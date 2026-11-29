@@ -34,8 +34,9 @@ func (s *Service) WithMeetingRemover(fn MeetingRemover) *Service {
 //     only for a meeting still on);
 //   - its activities, tasks, custom field values, chat sessions and follow-up enrollments with
 //     their delivery events;
-//   - its link on contacts and deals, which are kept: a contact is the CRM's own record of the
-//     person (other services may hold it) and a deal is pipeline history.
+//   - its own deals (no company account) with their activities, tasks and custom fields;
+//   - its link on contacts and company deals, which are kept: a contact is the CRM's own record
+//     of the person (other services may hold it) and a company deal holds others' history.
 //
 // The database part runs in one transaction. It returns a warning for any calendar event that
 // could not be removed, and ent's not-found error for an unknown lead or another tenant's.
@@ -105,6 +106,27 @@ func purgeLead(ctx context.Context, tx *ent.Tx, tid, id uuid.UUID) error {
 	}
 	if _, err := tx.Contact.Update().Where(contact.TenantID(tid), contact.LeadID(id)).ClearLeadID().Save(ctx); err != nil {
 		return fmt.Errorf("unlink lead contacts: %w", err)
+	}
+	// The lead's own deals (no company account, made from its booking or chat) go with it, with
+	// their activities, tasks and custom fields (owner 2026-11-29: nothing of a deleted lead stays
+	// in the activity log). A company account's deal holds other people's history: unlinked only.
+	personal, err := tx.Deal.Query().Where(deal.TenantID(tid), deal.LeadID(id), deal.AccountIDIsNil()).IDs(ctx)
+	if err != nil {
+		return fmt.Errorf("list lead deals: %w", err)
+	}
+	if len(personal) > 0 {
+		if _, err := tx.Activity.Delete().Where(activity.TenantID(tid), activity.EntityType("deal"), activity.EntityIDIn(personal...)).Exec(ctx); err != nil {
+			return fmt.Errorf("delete deal activities: %w", err)
+		}
+		if _, err := tx.Task.Delete().Where(task.TenantID(tid), task.EntityType("deal"), task.EntityIDIn(personal...)).Exec(ctx); err != nil {
+			return fmt.Errorf("delete deal tasks: %w", err)
+		}
+		if _, err := tx.CustomFieldValue.Delete().Where(customfieldvalue.TenantID(tid), customfieldvalue.EntityType("deal"), customfieldvalue.EntityIDIn(personal...)).Exec(ctx); err != nil {
+			return fmt.Errorf("delete deal custom fields: %w", err)
+		}
+		if _, err := tx.Deal.Delete().Where(deal.IDIn(personal...)).Exec(ctx); err != nil {
+			return fmt.Errorf("delete lead deals: %w", err)
+		}
 	}
 	if _, err := tx.Deal.Update().Where(deal.TenantID(tid), deal.LeadID(id)).ClearLeadID().Save(ctx); err != nil {
 		return fmt.Errorf("unlink lead deals: %w", err)

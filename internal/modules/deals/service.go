@@ -8,8 +8,11 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/account"
+	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/ent/customfieldvalue"
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
+	"github.com/bengobox/marketflow-api/internal/ent/task"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/pipeline"
 	"github.com/bengobox/marketflow-api/internal/ent/pipelinestage"
@@ -390,15 +393,36 @@ func (s *Service) MarkLost(ctx context.Context, tenantID, dealID uuid.UUID, reas
 }
 
 // Delete hard-deletes a deal.
+// Its activities, tasks and custom field values go in the same transaction (owner 2026-11-29: a
+// deleted record leaves nothing in the activity log).
 func (s *Service) Delete(ctx context.Context, tenantID, dealID uuid.UUID) error {
-	n, err := s.client.Deal.Delete().
-		Where(deal.ID(dealID), deal.TenantID(tenantID)).
-		Exec(ctx)
+	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return fmt.Errorf("delete deal: %w", err)
 	}
+	fail := func(err error) error {
+		_ = tx.Rollback()
+		return fmt.Errorf("delete deal: %w", err)
+	}
+	n, err := tx.Deal.Delete().Where(deal.ID(dealID), deal.TenantID(tenantID)).Exec(ctx)
+	if err != nil {
+		return fail(err)
+	}
 	if n == 0 {
+		_ = tx.Rollback()
 		return fmt.Errorf("deal not found")
+	}
+	if _, err := tx.Activity.Delete().Where(activity.TenantID(tenantID), activity.EntityType("deal"), activity.EntityID(dealID)).Exec(ctx); err != nil {
+		return fail(err)
+	}
+	if _, err := tx.Task.Delete().Where(task.TenantID(tenantID), task.EntityType("deal"), task.EntityID(dealID)).Exec(ctx); err != nil {
+		return fail(err)
+	}
+	if _, err := tx.CustomFieldValue.Delete().Where(customfieldvalue.TenantID(tenantID), customfieldvalue.EntityType("deal"), customfieldvalue.EntityID(dealID)).Exec(ctx); err != nil {
+		return fail(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delete deal: %w", err)
 	}
 	return nil
 }
