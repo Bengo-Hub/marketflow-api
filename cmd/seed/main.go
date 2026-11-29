@@ -580,7 +580,13 @@ func seedCampaignTemplates(ctx context.Context, client *ent.Client, tenantID uui
 		exists, _ := client.Campaign.Query().
 			Where(campaign.ScopeEQ("platform"), campaign.NameEQ(t.Name)).
 			Exist(ctx)
+		// A template is seeded once: one the owner deleted stays deleted on later deploys.
+		marker := "seed.campaign_template." + t.Name
 		if exists {
+			markSeeded(ctx, client, marker) // seeded before markers existed
+			continue
+		}
+		if seededOnce(ctx, client, marker) {
 			continue
 		}
 		b := client.Campaign.Create().
@@ -602,10 +608,30 @@ func seedCampaignTemplates(ctx context.Context, client *ent.Client, tenantID uui
 			log.Printf("  failed to seed campaign template %q: %v", t.Name, err)
 			continue
 		}
+		markSeeded(ctx, client, marker)
 		count++
 		log.Printf("  seeded campaign template: %s (%s)", t.Name, t.Platform)
 	}
 	return count
+}
+
+// seededOnce reports whether a platform seed marker exists (a service_configs row, platform level).
+func seededOnce(ctx context.Context, client *ent.Client, key string) bool {
+	ok, _ := client.ServiceConfig.Query().
+		Where(serviceconfig.ConfigKey(key), serviceconfig.TenantIDIsNil()).Exist(ctx)
+	return ok
+}
+
+// markSeeded records that a platform seed ran once, so a record the owner deletes is not
+// created again on the next deploy.
+func markSeeded(ctx context.Context, client *ent.Client, key string) {
+	if seededOnce(ctx, client, key) {
+		return
+	}
+	if err := client.ServiceConfig.Create().SetConfigKey(key).SetConfigValue("true").SetConfigType("bool").
+		SetDescription("Seed marker: this record was seeded once; deleting it keeps it deleted.").Exec(ctx); err != nil {
+		log.Printf("  seed marker %q not saved: %v", key, err)
+	}
 }
 
 func seedNurtureSequences(ctx context.Context, client *ent.Client, tenantID uuid.UUID, scope string) int {

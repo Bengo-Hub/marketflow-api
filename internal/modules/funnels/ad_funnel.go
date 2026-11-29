@@ -42,7 +42,10 @@ func (s *Service) CreateForAd(ctx context.Context, in AdFunnelInput) (AdFunnel, 
 	}
 	meta := map[string]any{"source": "ad", "brief_id": in.BriefID.String(), "headline": clipRunes(headline, 120)}
 	if d := strings.TrimSpace(in.Description); d != "" {
-		meta["subheadline"] = clipRunes(d, 240)
+		// The page shows the whole description; the subheadline ends at a sentence or a whole
+		// word, never mid-word (2026-11-29: "...for kids and te" on live lead pages).
+		meta["description"] = clipRunes(d, 4000)
+		meta["subheadline"] = clipAtBoundary(d, 240)
 	}
 	if u, err := url.Parse(in.ImageURL); err == nil && u.Scheme == "https" && u.Host != "" {
 		meta["hero_image_url"] = in.ImageURL
@@ -132,6 +135,24 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// clipAtBoundary keeps at most n runes, ending at the last full sentence when one fits in the
+// second half, else at the last whole word with an ellipsis.
+func clipAtBoundary(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	cut := string(r[:n])
+	if i := strings.LastIndexAny(cut, ".!?"); i >= len(cut)/2 {
+		return strings.TrimSpace(cut[:i+1])
+	}
+	if i := strings.LastIndex(cut, " "); i > 0 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(strings.TrimSpace(cut), ",;:-") + "…"
 }
 
 func clipRunes(s string, n int) string {

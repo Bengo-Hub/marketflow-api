@@ -163,10 +163,12 @@ func (s *Service) Get(ctx context.Context, tenantID, campaignID uuid.UUID) (*ent
 
 // List retrieves campaigns with filtering and pagination.
 func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.Campaign, int, error) {
+	// The platform starter templates (scope platform) live under the platform tenant's id. They
+	// are not the platform business's own campaigns, so they never show in its list (owner,
+	// 2026-11-29: deleted draft templates kept appearing on Codevertex's campaigns page).
 	query := s.client.Campaign.Query().
-		Where(campaign.TenantID(in.TenantID))
-	// The platform starter templates live under the platform tenant's id; the Forever ones are
-	// for Forever distributors only.
+		Where(campaign.TenantID(in.TenantID), campaign.ScopeNEQ("platform"))
+	// The Forever ones are for Forever distributors only.
 	if !flp.TenantIsFLP(ctx, s.client, in.TenantID) {
 		query = query.Where(flp.NotPlatformFLP())
 	}
