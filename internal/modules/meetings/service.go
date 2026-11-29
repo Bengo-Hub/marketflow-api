@@ -10,6 +10,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -118,8 +119,12 @@ type ListInput struct {
 	MeetingType *string
 	DateFrom    *time.Time
 	DateTo      *time.Time
-	Limit       int
-	Offset      int
+	// Search matches the attendee's name or email; every word must match.
+	Search string
+	// Ascending lists the soonest first (upcoming meetings); the default is latest first.
+	Ascending bool
+	Limit     int
+	Offset    int
 }
 
 // Create creates a new scheduled meeting.
@@ -284,6 +289,9 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.ScheduledMeeti
 	if in.DateTo != nil {
 		query = query.Where(scheduledmeeting.ScheduledAtLTE(*in.DateTo))
 	}
+	for _, t := range search.Terms(in.Search) {
+		query = query.Where(scheduledmeeting.Or(scheduledmeeting.AttendeeNameContainsFold(t), scheduledmeeting.AttendeeEmailContainsFold(t)))
+	}
 
 	total, err := query.Clone().Count(ctx)
 	if err != nil {
@@ -297,8 +305,12 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.ScheduledMeeti
 		in.Limit = 100
 	}
 
+	order := ent.Desc(scheduledmeeting.FieldScheduledAt, scheduledmeeting.FieldID)
+	if in.Ascending {
+		order = ent.Asc(scheduledmeeting.FieldScheduledAt, scheduledmeeting.FieldID)
+	}
 	results, err := query.
-		Order(ent.Desc(scheduledmeeting.FieldScheduledAt)).
+		Order(order).
 		Limit(in.Limit).
 		Offset(in.Offset).
 		All(ctx)

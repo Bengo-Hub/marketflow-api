@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
+	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -54,8 +55,10 @@ type ListInput struct {
 	TenantID   uuid.UUID
 	Status     *string
 	FunnelType *string
-	Limit      int
-	Offset     int
+	// Search matches the name or link slug; every word must match.
+	Search string
+	Limit  int
+	Offset int
 }
 
 // ErrSlugTaken means another tenant already uses the slug. Public funnel links are /f/{slug}
@@ -148,6 +151,9 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.Funnel, int, e
 	}
 	if in.FunnelType != nil {
 		query = query.Where(funnel.FunnelTypeEQ(*in.FunnelType))
+	}
+	for _, t := range search.Terms(in.Search) {
+		query = query.Where(funnel.Or(funnel.NameContainsFold(t), funnel.SlugContainsFold(t)))
 	}
 
 	total, err := query.Clone().Count(ctx)

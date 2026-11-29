@@ -9,6 +9,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -53,8 +54,10 @@ type ListInput struct {
 	TenantID     uuid.UUID
 	TriggerEvent *string
 	Active       *bool
-	Limit        int
-	Offset       int
+	// Search matches the name; every word must match.
+	Search string
+	Limit  int
+	Offset int
 }
 
 // Create creates a new nurture sequence.
@@ -121,6 +124,9 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.NurtureSequenc
 	}
 	if in.Active != nil {
 		query = query.Where(nurturesequence.ActiveEQ(*in.Active))
+	}
+	for _, t := range search.Terms(in.Search) {
+		query = query.Where(nurturesequence.NameContainsFold(t))
 	}
 
 	total, err := query.Clone().Count(ctx)

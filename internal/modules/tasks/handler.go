@@ -105,6 +105,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // @Param entity_type query string false "lead | contact | deal"
 // @Param entity_id query string false "Entity UUID"
 // @Param status query string false "open | in_progress | done"
+// @Param q query string false "Search title or description (every word must match)"
 // @Param overdue query bool false "Only overdue tasks"
 // @Param limit query int false "Page size"
 // @Param offset query int false "Offset"
@@ -123,6 +124,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		Limit:    p.Limit,
 		Offset:   p.Offset,
 		Overdue:  r.URL.Query().Get("overdue") == "true",
+		Search:   r.URL.Query().Get("q"),
 	}
 	if s := r.URL.Query().Get("entity_type"); s != "" {
 		in.EntityType = &s

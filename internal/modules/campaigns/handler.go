@@ -140,6 +140,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // @Param status query string false "Filter by status: draft, active, paused, completed, failed"
 // @Param campaign_type query string false "Filter by type: lead_gen, retargeting, recruitment, re_engagement"
 // @Param platform query string false "Filter by platform: meta, manual, google"
+// @Param q query string false "Search name (every word must match)"
 // @Param limit query int false "Page size (default 20, max 100)"
 // @Param offset query int false "Offset for pagination"
 // @Success 200 {object} map[string]interface{}
@@ -159,6 +160,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	p := pagination.Parse(r)
 	input := ListInput{
 		TenantID: tenantID,
+		Search:   r.URL.Query().Get("q"),
 		Limit:    p.Limit,
 		Offset:   p.Offset,
 	}

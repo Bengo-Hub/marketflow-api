@@ -100,6 +100,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param trigger_event query string false "Filter by trigger event: lead.created, lead.qualified, contact.dormant"
 // @Param active query string false "Filter by active status: true, false"
+// @Param q query string false "Search name (every word must match)"
 // @Param limit query int false "Page size (default 20, max 100)"
 // @Param offset query int false "Offset for pagination"
 // @Success 200 {object} map[string]interface{}
@@ -118,6 +119,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	p := pagination.Parse(r)
 	input := ListInput{
 		TenantID: tenantID,
+		Search:   r.URL.Query().Get("q"),
 		Limit:    p.Limit,
 		Offset:   p.Offset,
 	}

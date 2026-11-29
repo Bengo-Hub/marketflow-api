@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/task"
+	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -56,8 +57,10 @@ type ListInput struct {
 	Status     *string
 	AssignedTo *uuid.UUID
 	Overdue    bool
-	Limit      int
-	Offset     int
+	// Search matches the title or description; every word must match.
+	Search string
+	Limit  int
+	Offset int
 }
 
 // Create creates a new task.
@@ -130,6 +133,9 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.Task, int, err
 			task.DueAtLT(time.Now()),
 			task.StatusNEQ("done"),
 		)
+	}
+	for _, t := range search.Terms(in.Search) {
+		query = query.Where(task.Or(task.TitleContainsFold(t), task.DescriptionContainsFold(t)))
 	}
 
 	total, err := query.Clone().Count(ctx)

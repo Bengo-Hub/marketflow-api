@@ -123,6 +123,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param status query string false "Filter by status: draft, published, archived"
 // @Param funnel_type query string false "Filter by type: product_inquiry, recruitment, c9_challenge, generic"
+// @Param q query string false "Search name or link (every word must match)"
 // @Param limit query int false "Page size (default 20, max 100)"
 // @Param offset query int false "Offset for pagination"
 // @Success 200 {object} map[string]interface{}
@@ -141,6 +142,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	p := pagination.Parse(r)
 	input := ListInput{
 		TenantID: tenantID,
+		Search:   r.URL.Query().Get("q"),
 		Limit:    p.Limit,
 		Offset:   p.Offset,
 	}

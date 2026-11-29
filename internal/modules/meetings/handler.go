@@ -251,7 +251,9 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param status query string false "Filter by status: scheduled, completed, no_show, cancelled, rescheduled"
 // @Param meeting_type query string false "Filter by type: product_demo, business_opportunity, follow_up, onboarding"
-// @Param date_from query string false "Filter meetings from date (RFC3339)"
+// @Param q query string false "Search attendee name or email (every word must match)"
+// @Param order query string false "asc lists the soonest first; latest first by default"
+// @Param date_from query string false "Filter meetings from date (RFC3339 or YYYY-MM-DD)"
 // @Param date_to query string false "Filter meetings to date (RFC3339)"
 // @Param limit query int false "Page size (default 20, max 100)"
 // @Param offset query int false "Offset for pagination"
@@ -272,9 +274,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	p := pagination.Parse(r)
 	input := ListInput{
-		TenantID: tenantID,
-		Limit:    p.Limit,
-		Offset:   p.Offset,
+		TenantID:  tenantID,
+		Search:    r.URL.Query().Get("q"),
+		Ascending: r.URL.Query().Get("order") == "asc",
+		Limit:     p.Limit,
+		Offset:    p.Offset,
 	}
 	if status != "" {
 		input.Status = &status
@@ -282,14 +286,21 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if meetingType != "" {
 		input.MeetingType = &meetingType
 	}
+	// A plain date (YYYY-MM-DD) is accepted too, as the leads list does: date_to then covers
+	// that whole day.
 	if dateFromStr != "" {
 		if t, err := time.Parse(time.RFC3339, dateFromStr); err == nil {
+			input.DateFrom = &t
+		} else if t, err := time.Parse("2006-01-02", dateFromStr); err == nil {
 			input.DateFrom = &t
 		}
 	}
 	if dateToStr != "" {
 		if t, err := time.Parse(time.RFC3339, dateToStr); err == nil {
 			input.DateTo = &t
+		} else if t, err := time.Parse("2006-01-02", dateToStr); err == nil {
+			eod := t.Add(24*time.Hour - time.Nanosecond)
+			input.DateTo = &eod
 		}
 	}
 

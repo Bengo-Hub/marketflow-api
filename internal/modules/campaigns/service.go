@@ -10,6 +10,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -77,8 +78,10 @@ type ListInput struct {
 	Status       *string
 	CampaignType *string
 	Platform     *string
-	Limit        int
-	Offset       int
+	// Search matches the name; every word must match.
+	Search string
+	Limit  int
+	Offset int
 }
 
 // Create creates a new campaign.
@@ -181,6 +184,9 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.Campaign, int,
 	}
 	if in.Platform != nil {
 		query = query.Where(campaign.PlatformEQ(*in.Platform))
+	}
+	for _, t := range search.Terms(in.Search) {
+		query = query.Where(campaign.NameContainsFold(t))
 	}
 
 	total, err := query.Clone().Count(ctx)
