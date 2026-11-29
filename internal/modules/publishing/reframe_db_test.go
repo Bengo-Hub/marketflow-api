@@ -3,6 +3,7 @@ package publishing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -33,21 +34,40 @@ func TestEntReframerMakesOnceThenReuses(t *testing.T) {
 		SetURL("https://media.example/marketflow/" + tid.String() + "/v.mp4").SetBytes(10 << 20).SetDurationMs(30000).
 		SetWidth(1920).SetHeight(1080).SetMetadata(map[string]any{"fps": 30.0}).SaveX(ctx)
 
-	var calls atomic.Int32
+	// marketflow-ai's job protocol: no job yet (404), then the first start answers running (202),
+	// the next read answers done (200) with the file.
+	var calls, starts atomic.Int32
 	var got map[string]string
+	result := map[string]any{"url": "https://media.example/" + v.ID.String() + "-1080x1920.mp4",
+		"key": "k/" + v.ID.String() + "-1080x1920.mp4", "bytes": 12 << 20, "width": 1080, "height": 1920, "sha256": "abc"}
 	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.URL.Path != "/api/v1/internal/creative/reframe" || r.Header.Get("X-API-Key") != "svc" {
-			http.Error(w, `{"error":"bad call"}`, http.StatusBadRequest)
+		if r.Header.Get("X-API-Key") != "svc" {
+			http.Error(w, `{"error":"bad key"}`, http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewDecoder(r.Body).Decode(&got)
-		_ = json.NewEncoder(w).Encode(map[string]any{"url": "https://media.example/" + v.ID.String() + "-1080x1920.mp4",
-			"key": "k/" + v.ID.String() + "-1080x1920.mp4", "bytes": 12 << 20, "width": 1080, "height": 1920, "sha256": "abc"})
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/internal/creative/jobs/"+v.ID.String()+":reframe:1080x1920":
+			if starts.Load() == 0 {
+				http.Error(w, `{"error":"no job"}`, http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "done", "result": result, "attempt": 1})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/internal/creative/reframe":
+			starts.Add(1)
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "running", "attempt": 1})
+		default:
+			http.Error(w, `{"error":"bad call"}`, http.StatusBadRequest)
+		}
 	}))
 	defer ai.Close()
 
 	rf := &EntReframer{DB: db, AIURL: ai.URL, ServiceKey: "svc"}
+	if _, _, err := rf.Vertical(ctx, tid.String(), src.ID.String()); !errors.Is(err, ErrReframePending) {
+		t.Fatalf("first call must start the job and wait: %v", err)
+	}
 	video, id, err := rf.Vertical(ctx, tid.String(), src.ID.String())
 	if err != nil {
 		t.Fatal(err)
@@ -58,8 +78,9 @@ func TestEntReframerMakesOnceThenReuses(t *testing.T) {
 	if got["format"] != VerticalFormat || got["version_id"] != v.ID.String() || got["source_url"] != src.URL {
 		t.Fatalf("request = %v", got)
 	}
+	before := calls.Load()
 	again, id2, err := rf.Vertical(ctx, tid.String(), src.ID.String())
-	if err != nil || id2 != id || again.URL != video.URL || calls.Load() != 1 {
+	if err != nil || id2 != id || again.URL != video.URL || calls.Load() != before || starts.Load() != 1 {
 		t.Fatalf("second call: err=%v id=%s/%s calls=%d", err, id, id2, calls.Load())
 	}
 	// Another tenant cannot reach this video.

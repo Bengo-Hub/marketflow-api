@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeReframer hands back a 9:16 copy, or an error.
@@ -67,6 +68,20 @@ func TestRunnerReframeFailureAndNoReframer(t *testing.T) {
 	}
 	if j.Status != StatusFailed || !strings.Contains(j.Error, "vertical") {
 		t.Fatalf("want the vertical refusal: %+v", j)
+	}
+}
+
+// While the copy is being made the post waits a short while without using a try.
+func TestRunnerWaitsForThePendingCopy(t *testing.T) {
+	ad := &fakeAdapter{platform: YouTube, chunk: 10}
+	j := landscapeJob()
+	r := NewRunner(&memStore{}, fixedAccounts{}, switches{YouTube: true}, ad).WithReframer(&fakeReframer{err: ErrReframePending})
+	now := r.Now()
+	if err := r.Step(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if j.Status != StatusPending || j.Attempts != 0 || ad.starts != 0 || j.ScheduledAt.Before(now.Add(ReframePoll-time.Second)) {
+		t.Fatalf("want a short wait without a try: %+v", j)
 	}
 }
 

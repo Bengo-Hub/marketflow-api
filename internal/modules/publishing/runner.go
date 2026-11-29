@@ -129,8 +129,13 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 			return r.fail(ctx, j, "the video file is missing or its size is unknown; render it again")
 		}
 		if r.Reframer != nil && j.AssetID != "" && needsReframe(j.Platform, j.Video) {
-			// A failed encode is retried with the usual backoff, at most MaxAttempts times.
+			// The copy is made as an async job: while it runs the post waits (no try used, the
+			// job's own time limit bounds the wait); a failed encode backs off like any error.
 			v, id, err := r.Reframer.Vertical(ctx, j.TenantID, j.AssetID)
+			if errors.Is(err, ErrReframePending) {
+				j.ScheduledAt = r.Now().Add(ReframePoll)
+				return r.Store.Save(ctx, j)
+			}
 			if err != nil {
 				return r.retry(ctx, j, err)
 			}

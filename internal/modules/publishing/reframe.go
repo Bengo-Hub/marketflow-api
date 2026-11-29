@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -66,8 +68,11 @@ type EntReframer struct {
 	group      singleflight.Group
 }
 
-// reframeTimeout bounds one encode: a 90 s ad takes well under this on a pod's CPU.
-const reframeTimeout = 5 * time.Minute
+// reframeCallTimeout bounds one call to marketflow-ai; the encode itself runs there as a job.
+const reframeCallTimeout = 20 * time.Second
+
+// ReframePoll is how soon the runner asks again while the copy is being made.
+const ReframePoll = 15 * time.Second
 
 // Vertical returns the asset's 9:16 copy and the copy's asset id.
 func (r *EntReframer) Vertical(ctx context.Context, tenantID, assetID string) (Video, string, error) {
@@ -145,48 +150,103 @@ type reframeResult struct {
 	SHA256 string `json:"sha256"`
 }
 
+// reframeJob is marketflow-ai's media job state for a reframe.
+type reframeJob struct {
+	Status  string         `json:"status"` // running | done | failed
+	Result  *reframeResult `json:"result"`
+	Error   string         `json:"error"`
+	Attempt int            `json:"attempt"`
+}
+
+// ErrReframePending: marketflow-ai is still making the copy; ask again shortly (the publish
+// runner waits without using up the post's tries).
+var ErrReframePending = errors.New("the 9:16 version is still being made")
+
+// maxReframeAttempts bounds how often a failing copy is started again.
+const maxReframeAttempts = 3
+
+// make reads the copy's job and starts it when needed (owner 2026-11-29: heavy media runs as an
+// async job, never on a held request). Each call is short: done gives the file, running gives
+// ErrReframePending, a job failed maxReframeAttempts times gives its error.
 func (r *EntReframer) make(ctx context.Context, src *ent.CreativeAsset) (*reframeResult, error) {
 	if r.AIURL == "" {
 		return nil, fmt.Errorf("reframing is not configured (marketflow-ai URL missing)")
 	}
-	body, _ := json.Marshal(map[string]string{
-		"tenant_id": src.TenantID.String(), "version_id": src.VersionID.String(),
-		"source_url": src.URL, "format": VerticalFormat,
-	})
-	ctx, cancel := context.WithTimeout(ctx, reframeTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimRight(r.AIURL, "/")+"/api/v1/internal/creative/reframe", bytes.NewReader(body))
+	jobID := src.VersionID.String() + ":reframe:" + VerticalFormat
+	job, status, err := r.call(ctx, http.MethodGet, "/api/v1/internal/creative/jobs/"+url.PathEscape(jobID), nil)
 	if err != nil {
 		return nil, err
+	}
+	if status == http.StatusOK && job.Status == "failed" && job.Attempt >= maxReframeAttempts {
+		return nil, fmt.Errorf("the 9:16 version could not be made: %s", job.Error)
+	}
+	if status != http.StatusOK || job.Status == "failed" {
+		// No job yet, or a failed one to start again.
+		job, status, err = r.call(ctx, http.MethodPost, "/api/v1/internal/creative/reframe", map[string]string{
+			"tenant_id": src.TenantID.String(), "version_id": src.VersionID.String(),
+			"source_url": src.URL, "format": VerticalFormat,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if status == http.StatusTooManyRequests {
+			return nil, ErrReframePending
+		}
+	}
+	switch {
+	case job.Status == "done" && job.Result != nil && job.Result.URL != "" && job.Result.Key != "" && job.Result.Width > 0:
+		return job.Result, nil
+	case job.Status == "running":
+		return nil, ErrReframePending
+	case job.Error != "":
+		return nil, fmt.Errorf("making the 9:16 version: %s", job.Error)
+	}
+	return nil, fmt.Errorf("making the 9:16 version: unexpected reply (%d)", status)
+}
+
+// call sends one short request to marketflow-ai and reads a job (or an error) back.
+func (r *EntReframer) call(ctx context.Context, method, path string, body any) (reframeJob, int, error) {
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	ctx, cancel := context.WithTimeout(ctx, reframeCallTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(r.AIURL, "/")+path, rd)
+	if err != nil {
+		return reframeJob{}, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(httpware.HeaderAPIKey, r.ServiceKey)
 	hc := r.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: reframeTimeout}
+		hc = &http.Client{Timeout: reframeCallTimeout}
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("making the 9:16 version: %w", err)
+		return reframeJob{}, 0, fmt.Errorf("making the 9:16 version: %w", err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode != http.StatusOK {
-		var e struct {
-			Error string `json:"error"`
+	var job reframeJob
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
+		if err := json.Unmarshal(data, &job); err != nil {
+			return reframeJob{}, resp.StatusCode, fmt.Errorf("making the 9:16 version: unreadable reply")
 		}
-		_ = json.Unmarshal(data, &e)
-		if e.Error == "" {
-			e.Error = http.StatusText(resp.StatusCode)
-		}
-		return nil, fmt.Errorf("making the 9:16 version: %s", e.Error)
+		return job, resp.StatusCode, nil
 	}
-	var res reframeResult
-	if err := json.Unmarshal(data, &res); err != nil || res.URL == "" || res.Key == "" || res.Width == 0 {
-		return nil, fmt.Errorf("making the 9:16 version: unreadable reply")
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusTooManyRequests {
+		return reframeJob{}, resp.StatusCode, nil
 	}
-	return &res, nil
+	var e struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(data, &e)
+	if e.Error == "" {
+		e.Error = http.StatusText(resp.StatusCode)
+	}
+	return reframeJob{}, resp.StatusCode, fmt.Errorf("making the 9:16 version: %s", e.Error)
 }
 
 func videoOf(a *ent.CreativeAsset) Video {
