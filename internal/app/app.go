@@ -831,7 +831,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		}
 		return d.TenantOpeningHours(), d.TenantLocation()
 	}
-	publicHandler.WithAvailability(meetings.NewAvailability(entClient, availabilitySvc, bookingHours))
+	bookingAvailability := meetings.NewAvailability(entClient, availabilitySvc, bookingHours)
+	publicHandler.WithAvailability(bookingAvailability)
+	// The AI's bookings go through the same settings and lock as the public page.
+	meetingHandler.WithAvailability(bookingAvailability)
 
 	// Tenant backups are made from the SSO client area (auth-api collects this service's
 	// /api/v1/s2s/tenant-export); the platform pg_dumpall covers disaster recovery.
@@ -929,6 +932,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Update: meetingHandler.Update,
 			Delete: meetingHandler.Delete,
 			// Settings > Booking (owner 2026-11-29).
+			Availability:       meetingHandler.Availability,
 			GetBookingSettings: meetingHandler.GetBookingSettings,
 			PutBookingSettings: meetingHandler.PutBookingSettings,
 		},

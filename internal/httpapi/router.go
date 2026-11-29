@@ -342,6 +342,8 @@ type MeetingHandlers struct {
 	Get    http.HandlerFunc
 	Update http.HandlerFunc
 	Delete http.HandlerFunc
+	// Availability: the business's reasons and free slots on a date (the AI's check_availability).
+	Availability http.HandlerFunc
 	// Booking settings (Settings > Booking): GET for members, PUT for admins (rbac settings).
 	GetBookingSettings http.HandlerFunc
 	PutBookingSettings http.HandlerFunc
@@ -1018,6 +1020,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Route("/meetings", func(r chi.Router) {
 				r.Post("/", deps.MeetingHandlers.Create)
 				r.Get("/", deps.MeetingHandlers.List)
+				if deps.MeetingHandlers.Availability != nil {
+					r.Get("/availability", deps.MeetingHandlers.Availability)
+				}
 				r.Get("/{id}", deps.MeetingHandlers.Get)
 				r.Put("/{id}", deps.MeetingHandlers.Update)
 				if deps.MeetingHandlers.Delete != nil {

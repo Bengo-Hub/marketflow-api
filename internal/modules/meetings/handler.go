@@ -24,6 +24,61 @@ type Handler struct {
 	// guard checks invites a service key books for a visitor (marketflow-ai's book_meeting tool);
 	// nil leaves them unchecked (booking_guard.go).
 	guard *BookingGuard
+	// availability checks a booking made for one of the business's reasons against its hours,
+	// meetings, calendar and gap (the AI's book_meeting, owner 2026-11-29); nil skips the check.
+	availability *Availability
+}
+
+// WithAvailability makes bookings with a reason, and GET /meetings/availability, use the
+// business's booking settings.
+func (h *Handler) WithAvailability(a *Availability) *Handler {
+	h.availability = a
+	return h
+}
+
+// Availability handles GET /api/v1/meetings/availability?date=YYYY-MM-DD&reason=: the business's
+// booking reasons and the free slots that day for the reason (the AI's check_availability tool).
+// @Summary Free booking slots
+// @Tags Meetings
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param date query string true "YYYY-MM-DD in the business's time zone"
+// @Param reason query string false "Booking reason key"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /meetings/availability [get]
+func (h *Handler) Availability(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	if h.availability == nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "unavailable", "booking is not available", nil)
+		return
+	}
+	date := r.URL.Query().Get("date")
+	plan, err := h.availability.Plan(r.Context(), tenantID, date, date, r.URL.Query().Get("reason"))
+	if errors.Is(err, ErrInvalidBookingSettings) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
+		return
+	}
+	if err != nil {
+		h.logger.Warn("availability", zap.Error(err))
+		httpapi.Error(w, http.StatusServiceUnavailable, "availability_failed", "could not check the calendar; try again shortly", nil)
+		return
+	}
+	slots := make([]string, 0, len(plan.Slots[date]))
+	for _, s := range plan.Slots[date] {
+		slots = append(slots, s.Start.UTC().Format(time.RFC3339))
+	}
+	reasons := make([]map[string]any, 0, len(plan.Settings.Reasons))
+	for _, rs := range plan.Settings.Reasons {
+		reasons = append(reasons, map[string]any{"key": rs.Key, "label": rs.Label, "description": rs.Description,
+			"duration_minutes": plan.Settings.MinutesFor(rs)})
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"date": date, "timezone": plan.Location.String(),
+		"reason": plan.Reason.Key, "slots": slots, "reasons": reasons})
 }
 
 // WithBookingGuard checks the invites a service key books (the AI's book_meeting tool): the
@@ -55,6 +110,10 @@ type createMeetingRequest struct {
 	AttendeeEmail     *string        `json:"attendee_email"`
 	AttendeeName      *string        `json:"attendee_name"`
 	OrganizerEmail    *string        `json:"organizer_email"`
+	// Reason is one of the business's booking reasons (Settings > Booking). With it the time is
+	// checked against the business's hours, meetings, calendar and gap, and the length, type and
+	// invite title come from the reason.
+	Reason *string `json:"reason"`
 }
 
 type updateMeetingRequest struct {
@@ -126,6 +185,38 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			req.Metadata["booking_notes"] = *req.Notes
 			req.Notes = nil
 		}
+	}
+
+	// A booking for one of the business's reasons: one at a time per business, the slot checked
+	// against its settings inside the lock, and the reason's length, type and label used.
+	if req.Reason != nil && h.availability != nil {
+		tx, err := h.service.client.Tx(r.Context())
+		if err != nil {
+			httpapi.Error(w, http.StatusInternalServerError, "create_failed", "failed to create meeting", nil)
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "booking:"+tenantID.String()); err != nil {
+			httpapi.Error(w, http.StatusInternalServerError, "create_failed", "failed to create meeting", nil)
+			return
+		}
+		open, plan, err := h.availability.SlotOpen(r.Context(), tenantID, req.ScheduledAt, *req.Reason)
+		if err != nil {
+			h.logger.Warn("booking availability", zap.Error(err))
+			httpapi.Error(w, http.StatusServiceUnavailable, "availability_failed", "could not check the calendar; try again shortly", nil)
+			return
+		}
+		if !open {
+			httpapi.Error(w, http.StatusConflict, "slot_unavailable", "that time is not free; check availability again", nil)
+			return
+		}
+		minutes, key := plan.Settings.MinutesFor(plan.Reason), plan.Reason.Key
+		req.DurationMinutes, req.MeetingType = &minutes, &key
+		if req.Metadata == nil {
+			req.Metadata = map[string]any{}
+		}
+		req.Metadata["booking_reason"] = map[string]any{"key": plan.Reason.Key, "label": plan.Reason.Label, "description": plan.Reason.Description}
+		defer func() { _ = tx.Commit() }() // releases the lock once the meeting is saved
 	}
 
 	result, err := h.service.Create(r.Context(), CreateInput{
