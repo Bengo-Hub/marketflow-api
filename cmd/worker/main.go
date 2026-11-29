@@ -281,7 +281,7 @@ func main() {
 		go worker.NewConvertedEnrol(entClient, logger).Run(ctx)
 		// Qualified leads whose deal was missed when they were saved.
 		tenant.PlatformCurrency = os.Getenv("MF_MONEY_DEFAULT_CURRENCY")
-		go worker.RunLeadDeals(ctx, entClient, logger)
+		go worker.RunLeadDeals(ctx, entClient, leadDealService(entClient, rdb, cfg.PlatformTenant, logger), logger)
 
 		// Lead response (owner, 2026-11-24): every tenant's copy of the default follow-up, the
 		// batched team alerts and the business-hours reminders for leads nobody contacted.

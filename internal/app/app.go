@@ -45,6 +45,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	custom_agents "github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	custom_fields "github.com/bengobox/marketflow-api/internal/modules/custom_fields"
+	"github.com/bengobox/marketflow-api/internal/modules/dealpricing"
 	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/modules/endpoints"
 	"github.com/bengobox/marketflow-api/internal/modules/funnels"
@@ -464,21 +465,18 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// One cached reader of codevertex-website's catalogue and courses serves both the
 	// onboarding draft and the platform tenant's offering picker.
 	websiteCatalog := onboarding.NewWebsiteCatalog(cfg.CrossService.WebsiteURL, sharedcache.New(redisClient, logger))
-	catalogueOfferings := creative.NewOfferings(cfg.CrossService.InventoryURL, cfg.CrossService.InternalServiceKey, logger).
-		WithPromotions(cfg.CrossService.POSURL).
-		WithSource(onboarding.WebsiteOfferings(entClient, websiteCatalog, cfg.Security.PlatformTenant)).
-		// Every tenant's own offers (public profile and brand context), so a business without
-		// inventory or ordering still has something to advertise (owner, 2026-11-28).
-		WithSource(onboarding.BrandOfferings(entClient, marketingOSService))
+	// Every tenant's own offers (public profile and brand context) are included, so a business
+	// without inventory or ordering still has something to advertise (owner, 2026-11-28).
+	catalogueOfferings := dealpricing.Offerings(entClient, dealpricing.Options{
+		InventoryURL: cfg.CrossService.InventoryURL, POSURL: cfg.CrossService.POSURL,
+		InternalKey: cfg.CrossService.InternalServiceKey, PlatformTenant: cfg.Security.PlatformTenant,
+		Website: websiteCatalog, Brand: marketingOSService,
+	}, logger)
 	// Deal amounts link to what the tenant already prices (owner, 2026-11-29): the same offering
 	// picker, and for the platform tenant subscriptions-api's plans and credit bundles, converted
 	// to the deal's currency with the one treasury rate helper. A lead's new deal is prefilled
-	// from the line it asked about.
-	dealService.WithPriceSources(
-		deals.OfferingSource(catalogueOfferings),
-		deals.PlanSource(entClient, subsClient, cfg.Security.PlatformTenant),
-		deals.CreditBundleSource(entClient, subsClient, cfg.Security.PlatformTenant),
-	).WithConverter(fxRates.ConvertForDisplay)
+	// from the line it asked about. The worker's deal repair wires the same sources.
+	dealpricing.Wire(dealService, entClient, catalogueOfferings, subsClient, cfg.Security.PlatformTenant, fxRates.ConvertForDisplay)
 	leadService.WithDealPricing(dealService)
 	// Team setup also sees what the business sells in its own systems, not only the knowledge
 	// base: inventory, POS promotions and, for the platform tenant, the website catalogue.

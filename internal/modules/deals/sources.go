@@ -18,9 +18,6 @@ import (
 // for the platform tenant, the tenant's own profile and brand offers) and subscriptions-api's
 // public plans and credit bundles, which only the platform tenant sells.
 
-// creditCatalogCurrency is the currency of subscriptions-api's credit catalogue: its contract
-// names the field price_kes, so the data itself says KES.
-const creditCatalogCurrency = "KES"
 
 // OfferingSource lists the offering picker's matches. Their prices are in the tenant's currency.
 func OfferingSource(o *creative.Offerings) PriceSource {
@@ -107,7 +104,7 @@ func CreditBundleSource(db *ent.Client, sub *subscriptions.Client, platformSlug 
 				price := b.PriceKES
 				out = append(out, PriceOption{Source: "credit_bundle", SourceID: s.Service + ":" + b.Code, Kind: "CREDIT_BUNDLE",
 					Name: fmt.Sprintf("%s, %d credits", label, b.Units), Group: s.Service, Tier: "one off",
-					CatalogPrice: &price, CatalogCurrency: creditCatalogCurrency})
+					CatalogPrice: &price, CatalogCurrency: s.Currency})
 			}
 			for _, t := range s.Tiers {
 				price := t.PriceKES
@@ -117,7 +114,7 @@ func CreditBundleSource(db *ent.Client, sub *subscriptions.Client, platformSlug 
 				}
 				out = append(out, PriceOption{Source: "credit_bundle", SourceID: s.Service + ":" + t.Code, Kind: "CREDIT_TIER",
 					Name: fmt.Sprintf("%s, %s", label, name), Group: s.Service, Tier: "monthly",
-					CatalogPrice: &price, CatalogCurrency: creditCatalogCurrency})
+					CatalogPrice: &price, CatalogCurrency: s.Currency})
 			}
 		}
 		return out, nil

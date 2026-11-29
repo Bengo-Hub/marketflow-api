@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -40,7 +41,14 @@ type CreditService struct {
 	Label   string         `json:"label"`
 	Bundles []CreditBundle `json:"bundles"`
 	Tiers   []CreditBundle `json:"tiers"`
+	// Currency is the currency of every price in the list, as the catalog states it
+	// (subscriptions-api billing.CreditCurrency); DefaultCreditCurrency when it does not say.
+	Currency string `json:"-"`
 }
+
+// DefaultCreditCurrency is used only when the catalog does not state its currency (an older
+// subscriptions-api); its price fields are named price_kes.
+const DefaultCreditCurrency = "KES"
 
 // pricingCacheTTL: plans and bundles change with a seed or an admin edit, not by the minute.
 const pricingCacheTTL = 15 * time.Minute
@@ -98,12 +106,20 @@ func (c *Client) CreditCatalog(ctx context.Context) ([]CreditService, error) {
 	pricingMu.Unlock()
 	var body struct {
 		Services []CreditService `json:"services"`
+		Currency string          `json:"currency"`
 	}
 	if err := c.getJSON(ctx, "/api/v1/credits/catalog", &body); err != nil {
 		return nil, err
 	}
 	if body.Services == nil {
 		body.Services = []CreditService{}
+	}
+	cur := strings.ToUpper(strings.TrimSpace(body.Currency))
+	if cur == "" {
+		cur = DefaultCreditCurrency
+	}
+	for i := range body.Services {
+		body.Services[i].Currency = cur
 	}
 	pricingMu.Lock()
 	creditsCache, creditsAt = body.Services, time.Now()

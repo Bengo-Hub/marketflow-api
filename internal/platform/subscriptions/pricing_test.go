@@ -37,7 +37,8 @@ func TestPublicPlansAndCreditCatalog(t *testing.T) {
 		t.Fatalf("plans are cached: %d calls, err %v", calls.Load(), err)
 	}
 	cat, err := c.CreditCatalog(ctx)
-	if err != nil || len(cat) != 1 || cat[0].Bundles[0].PriceKES != 750 || cat[0].Tiers[0].Name != "AI Pro" {
+	// The catalog in this test states no currency, so the default applies.
+	if err != nil || len(cat) != 1 || cat[0].Bundles[0].PriceKES != 750 || cat[0].Tiers[0].Name != "AI Pro" || cat[0].Currency != DefaultCreditCurrency {
 		t.Fatalf("catalog %+v err %v", cat, err)
 	}
 	if _, err := NewClient(Config{}).PublicPlans(ctx); err == nil {

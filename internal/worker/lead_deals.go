@@ -15,9 +15,13 @@ import (
 const leadDealsEvery = time.Hour
 
 // RunLeadDeals makes the deals of qualified and converted leads that were missed when the lead was
-// saved.
-func RunLeadDeals(ctx context.Context, db *ent.Client, logger *zap.Logger) {
-	svc, log := leads.NewService(db, logger), logger.Named("lead-deals")
+// saved. svc carries the deal pricing (dealpricing.Wire), so a repaired deal is prefilled from the
+// catalogue like one made by the API; nil makes a plain lead service.
+func RunLeadDeals(ctx context.Context, db *ent.Client, svc *leads.Service, logger *zap.Logger) {
+	if svc == nil {
+		svc = leads.NewService(db, logger)
+	}
+	log := logger.Named("lead-deals")
 	t := time.NewTicker(leadDealsEvery)
 	defer t.Stop()
 	for {
