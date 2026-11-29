@@ -2,6 +2,7 @@ package gcal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/bengobox/marketflow-api/internal/encryption"
@@ -80,6 +81,55 @@ func (s *Syncer) Sync(ctx context.Context, m *ent.ScheduledMeeting) (*meetings.S
 		HTMLLink:   res.HTMLLink,
 		MeetURL:    res.MeetURL,
 	}, nil
+}
+
+// eventClient is the calendar client for a meeting that has an event, or nil when there is
+// nothing to update (no event, or calendar no longer linked: the caller gets an error then).
+func (s *Syncer) eventClient(ctx context.Context, m *ent.ScheduledMeeting) (*Client, string, string, error) {
+	if m == nil || m.GoogleEventID == nil || *m.GoogleEventID == "" {
+		return nil, "", "", nil
+	}
+	platform, err := loadPlatformCreds(ctx, s.db, s.keys)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("gcal platform creds: %w", err)
+	}
+	tenant, err := loadTenantCreds(ctx, s.db, s.keys, m.TenantID.String())
+	if err != nil {
+		return nil, "", "", fmt.Errorf("google calendar is not connected: %w", err)
+	}
+	calID := ""
+	if m.GoogleCalendarID != nil {
+		calID = *m.GoogleCalendarID
+	}
+	return New(platform, tenant), calID, *m.GoogleEventID, nil
+}
+
+// SetCancelled cancels (true) or confirms again (false) the meeting's event, emailing the guest.
+func (s *Syncer) SetCancelled(ctx context.Context, m *ent.ScheduledMeeting, cancelled bool) error {
+	cli, calID, eventID, err := s.eventClient(ctx, m)
+	if err != nil || cli == nil {
+		return err
+	}
+	status := "confirmed"
+	if cancelled {
+		status = "cancelled"
+	}
+	if err := cli.SetEventStatus(ctx, calID, eventID, status); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return meetings.ErrEventGone
+		}
+		return err
+	}
+	return nil
+}
+
+// Remove deletes the meeting's event; notify emails the guest a cancellation.
+func (s *Syncer) Remove(ctx context.Context, m *ent.ScheduledMeeting, notify bool) error {
+	cli, calID, eventID, err := s.eventClient(ctx, m)
+	if err != nil || cli == nil {
+		return err
+	}
+	return cli.DeleteEvent(ctx, calID, eventID, notify)
 }
 
 func humanMeetingType(t string) string {

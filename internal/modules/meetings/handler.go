@@ -9,6 +9,7 @@ import (
 
 	"github.com/Bengo-Hub/pagination"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -286,12 +287,58 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		Metadata:          req.Metadata,
 	})
 	if err != nil {
-		h.logger.Error("failed to update meeting", zap.Error(err))
-		httpapi.Error(w, http.StatusInternalServerError, "update_failed", "failed to update meeting", nil)
+		switch {
+		case errors.Is(err, ErrInvalidStatus):
+			httpapi.Error(w, http.StatusBadRequest, "invalid_status", "status must be scheduled, completed, no_show, cancelled or rescheduled", nil)
+		case ent.IsNotFound(err):
+			httpapi.Error(w, http.StatusNotFound, "not_found", "meeting not found", nil)
+		default:
+			h.logger.Error("failed to update meeting", zap.Error(err))
+			httpapi.Error(w, http.StatusInternalServerError, "update_failed", "failed to update meeting", nil)
+		}
 		return
 	}
 
 	httpapi.JSON(w, http.StatusOK, result)
+}
+
+// Delete handles DELETE /api/v1/meetings/{id} (admins only, see rbac write_gate recordDelete).
+// @Summary Delete a meeting for good
+// @Description Removes the meeting and its Google Calendar event. A meeting still on is cancelled to the guest by Google first.
+// @Tags Meetings
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Meeting UUID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /meetings/{id} [delete]
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	meetingID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid meeting ID", nil)
+		return
+	}
+	warning, err := h.service.Delete(r.Context(), tenantID, meetingID)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			httpapi.Error(w, http.StatusNotFound, "not_found", "meeting not found", nil)
+			return
+		}
+		h.logger.Error("failed to delete meeting", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "delete_failed", "failed to delete meeting", nil)
+		return
+	}
+	out := map[string]any{"deleted": true}
+	if warning != "" {
+		out["calendar_warning"] = warning
+	}
+	httpapi.JSON(w, http.StatusOK, out)
 }
 
 // extractTenantID extracts tenant ID from X-Tenant-ID header.

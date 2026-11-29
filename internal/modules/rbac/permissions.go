@@ -71,7 +71,7 @@ var actions = []struct{ code, name, desc string }{
 }
 
 // adminDeletes are the modules whose record deletes the gate keeps to admins (recordDelete).
-var adminDeletes = map[string]bool{"leads": true, "contacts": true}
+var adminDeletes = map[string]bool{"leads": true, "contacts": true, "meetings": true}
 
 // Permissions is the whole catalogue, in a stable order.
 func Permissions() []Permission {

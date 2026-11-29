@@ -899,6 +899,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			List:   meetingHandler.List,
 			Get:    meetingHandler.Get,
 			Update: meetingHandler.Update,
+			Delete: meetingHandler.Delete,
 		},
 		WebhookHandlers: httpapi.WebhookHandlers{
 			MetaVerify:            metaWebhookHandler.Verify,

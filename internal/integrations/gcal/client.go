@@ -17,11 +17,14 @@ package gcal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"golang.org/x/oauth2"
 	calendar "google.golang.org/api/calendar/v3"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 )
 
@@ -193,6 +196,58 @@ func (c *Client) CreateEvent(ctx context.Context, in EventInput) (*EventResult, 
 		}
 	}
 	return out, nil
+}
+
+// ErrNotFound: the event was deleted in Google Calendar (404 or 410).
+var ErrNotFound = errors.New("gcal: event not found")
+
+func eventErr(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var gerr *googleapi.Error
+	if errors.As(err, &gerr) && (gerr.Code == http.StatusNotFound || gerr.Code == http.StatusGone) {
+		return ErrNotFound
+	}
+	return fmt.Errorf("gcal %s: %w", op, err)
+}
+
+// SetEventStatus sets an event to "cancelled" or "confirmed" and emails the guests. A cancelled
+// event stays restorable by confirming it again, which a delete does not allow.
+func (c *Client) SetEventStatus(ctx context.Context, calendarID, eventID, status string) error {
+	svc, err := c.service(ctx)
+	if err != nil {
+		return err
+	}
+	if calendarID == "" {
+		calendarID = c.tenant.CalendarID
+	}
+	_, err = svc.Events.Patch(calendarID, eventID, &calendar.Event{Status: status}).SendUpdates("all").Context(ctx).Do()
+	if err != nil {
+		return eventErr("patch", err)
+	}
+	return nil
+}
+
+// DeleteEvent removes an event; notify emails the guests a cancellation. An event that is
+// already gone counts as deleted.
+func (c *Client) DeleteEvent(ctx context.Context, calendarID, eventID string, notify bool) error {
+	svc, err := c.service(ctx)
+	if err != nil {
+		return err
+	}
+	if calendarID == "" {
+		calendarID = c.tenant.CalendarID
+	}
+	updates := "none"
+	if notify {
+		updates = "all"
+	}
+	err = eventErr("delete", svc.Events.Delete(calendarID, eventID).SendUpdates(updates).Context(ctx).Do())
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 // MarshalResult is a convenience for storing the provider metadata blob.

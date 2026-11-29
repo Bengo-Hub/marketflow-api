@@ -337,6 +337,7 @@ type MeetingHandlers struct {
 	List   http.HandlerFunc
 	Get    http.HandlerFunc
 	Update http.HandlerFunc
+	Delete http.HandlerFunc
 }
 
 // AnalyticsHandlers groups dashboard/aggregate HTTP handlers.
@@ -1003,6 +1004,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Get("/", deps.MeetingHandlers.List)
 				r.Get("/{id}", deps.MeetingHandlers.Get)
 				r.Put("/{id}", deps.MeetingHandlers.Update)
+				if deps.MeetingHandlers.Delete != nil {
+					r.Delete("/{id}", deps.MeetingHandlers.Delete)
+				}
 			})
 
 			// Testimonial CRUD — rendered on the public /p/{slug} page.

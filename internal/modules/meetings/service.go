@@ -2,6 +2,7 @@ package meetings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -18,6 +19,31 @@ import (
 // so the meetings package doesn't import Google SDKs directly.
 type CalendarSyncer interface {
 	Sync(ctx context.Context, m *ent.ScheduledMeeting) (*SyncResult, error)
+	// SetCancelled cancels the meeting's calendar event (true) or confirms it again (false),
+	// emailing the guest either way. ErrEventGone: the event no longer exists.
+	SetCancelled(ctx context.Context, m *ent.ScheduledMeeting, cancelled bool) error
+	// Remove deletes the meeting's calendar event; notify emails the guest a cancellation.
+	// An event that is already gone is not an error.
+	Remove(ctx context.Context, m *ent.ScheduledMeeting, notify bool) error
+}
+
+// ErrEventGone: the meeting's calendar event was deleted outside MarketFlow.
+var ErrEventGone = errors.New("calendar event no longer exists")
+
+// ErrInvalidStatus: a status outside the meeting lifecycle.
+var ErrInvalidStatus = errors.New("invalid meeting status")
+
+// Meeting statuses.
+const (
+	StatusScheduled   = "scheduled"
+	StatusCompleted   = "completed"
+	StatusNoShow      = "no_show"
+	StatusCancelled   = "cancelled"
+	StatusRescheduled = "rescheduled"
+)
+
+var validStatuses = map[string]bool{
+	StatusScheduled: true, StatusCompleted: true, StatusNoShow: true, StatusCancelled: true, StatusRescheduled: true,
 }
 
 // SyncResult describes the external event created by the syncer.
@@ -157,30 +183,71 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.ScheduledMee
 	// hasn't opted out. Failures are logged but non-fatal: the local record
 	// remains authoritative.
 	if !in.SkipCalendarSync && s.calSync != nil {
-		if sync, err := s.calSync.Sync(ctx, result); err != nil {
-			s.logger.Warn("gcal sync failed",
-				zap.String("meeting", result.ID.String()), zap.Error(err))
-		} else if sync != nil && sync.EventID != "" {
-			upd := s.client.ScheduledMeeting.UpdateOneID(result.ID).
-				SetGoogleEventID(sync.EventID).
-				SetGoogleCalendarID(sync.CalendarID).
-				SetGoogleEventLink(sync.HTMLLink)
-			if sync.MeetURL != "" && (result.MeetingURL == nil || *result.MeetingURL == "") {
-				upd.SetMeetingURL(sync.MeetURL)
-			}
-			if saved, err := upd.Save(ctx); err == nil {
-				result = saved
-			} else {
-				s.logger.Warn("persist gcal fields", zap.Error(err))
-			}
-			s.logger.Info("meeting synced to gcal",
-				zap.String("meeting", result.ID.String()),
-				zap.String("event_id", sync.EventID),
-			)
-		}
+		result, _ = s.pushToCalendar(ctx, result)
 	}
 
 	return result, nil
+}
+
+// pushToCalendar creates the meeting's calendar event and stores its ids on the row. It returns
+// the row (updated when the event was made) and the sync error, which callers treat as non-fatal.
+func (s *Service) pushToCalendar(ctx context.Context, m *ent.ScheduledMeeting) (*ent.ScheduledMeeting, error) {
+	sync, err := s.calSync.Sync(ctx, m)
+	if err != nil {
+		s.logger.Warn("gcal sync failed", zap.String("meeting", m.ID.String()), zap.Error(err))
+		return m, err
+	}
+	if sync == nil || sync.EventID == "" {
+		return m, nil
+	}
+	upd := s.client.ScheduledMeeting.UpdateOneID(m.ID).
+		SetGoogleEventID(sync.EventID).
+		SetGoogleCalendarID(sync.CalendarID).
+		SetGoogleEventLink(sync.HTMLLink)
+	if sync.MeetURL != "" && (m.MeetingURL == nil || *m.MeetingURL == "") {
+		upd.SetMeetingURL(sync.MeetURL)
+	}
+	saved, err := upd.Save(ctx)
+	if err != nil {
+		s.logger.Warn("persist gcal fields", zap.Error(err))
+		return m, err
+	}
+	s.logger.Info("meeting synced to gcal", zap.String("meeting", m.ID.String()), zap.String("event_id", sync.EventID))
+	return saved, nil
+}
+
+// syncStatusChange mirrors a cancel or a restore to the calendar event and returns a message for
+// the person when the calendar could not be updated (the local change stands either way).
+func (s *Service) syncStatusChange(ctx context.Context, before string, m *ent.ScheduledMeeting) (*ent.ScheduledMeeting, string) {
+	if s.calSync == nil || before == m.Status {
+		return m, ""
+	}
+	hasEvent := m.GoogleEventID != nil && *m.GoogleEventID != ""
+	switch {
+	case m.Status == StatusCancelled && hasEvent:
+		if err := s.calSync.SetCancelled(ctx, m, true); err != nil && !errors.Is(err, ErrEventGone) {
+			s.logger.Warn("gcal cancel failed", zap.String("meeting", m.ID.String()), zap.Error(err))
+			return m, "The meeting is cancelled here, but Google Calendar could not be updated, so the guest was not told. Cancel the event in Google Calendar too."
+		}
+	case before == StatusCancelled && m.Status == StatusScheduled:
+		if hasEvent {
+			err := s.calSync.SetCancelled(ctx, m, false)
+			if err == nil {
+				return m, ""
+			}
+			if !errors.Is(err, ErrEventGone) {
+				s.logger.Warn("gcal restore failed", zap.String("meeting", m.ID.String()), zap.Error(err))
+				return m, "The meeting is back on here, but Google Calendar could not be updated, so the guest was not told."
+			}
+		}
+		// No event yet, or it was deleted in Google: book a new one (a fresh invite to the guest).
+		saved, err := s.pushToCalendar(ctx, m)
+		if err != nil {
+			return saved, "The meeting is back on here, but a new Google Calendar invite could not be sent."
+		}
+		return saved, ""
+	}
+	return m, ""
 }
 
 // Get retrieves a scheduled meeting by ID within a tenant.
@@ -239,12 +306,24 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.ScheduledMeeti
 	return results, total, nil
 }
 
-// Update updates a scheduled meeting.
-func (s *Service) Update(ctx context.Context, tenantID, meetingID uuid.UUID, in UpdateInput) (*ent.ScheduledMeeting, error) {
+// UpdateResult is the saved meeting plus a note for the person when its calendar event could not
+// follow a cancel or a restore.
+type UpdateResult struct {
+	*ent.ScheduledMeeting
+	CalendarWarning string `json:"calendar_warning,omitempty"`
+}
+
+// Update updates a scheduled meeting. A cancel cancels its Google Calendar event and a restore
+// (cancelled back to scheduled) confirms it again, both with an email to the guest.
+func (s *Service) Update(ctx context.Context, tenantID, meetingID uuid.UUID, in UpdateInput) (*UpdateResult, error) {
+	if in.Status != nil && !validStatuses[*in.Status] {
+		return nil, ErrInvalidStatus
+	}
 	existing, err := s.Get(ctx, tenantID, meetingID)
 	if err != nil {
 		return nil, err
 	}
+	before := existing.Status
 
 	builder := existing.Update()
 
@@ -284,5 +363,28 @@ func (s *Service) Update(ctx context.Context, tenantID, meetingID uuid.UUID, in 
 		return nil, fmt.Errorf("update meeting: %w", err)
 	}
 
-	return result, nil
+	result, warning := s.syncStatusChange(ctx, before, result)
+	return &UpdateResult{ScheduledMeeting: result, CalendarWarning: warning}, nil
+}
+
+// Delete removes a meeting for good, and its Google Calendar event with it. A meeting still on
+// is cancelled to the guest by Google; one already cancelled is removed without a second email.
+// The row goes even when the calendar cannot be reached; the warning then says so.
+func (s *Service) Delete(ctx context.Context, tenantID, meetingID uuid.UUID) (string, error) {
+	existing, err := s.Get(ctx, tenantID, meetingID)
+	if err != nil {
+		return "", err
+	}
+	warning := ""
+	if s.calSync != nil && existing.GoogleEventID != nil && *existing.GoogleEventID != "" {
+		notify := existing.Status == StatusScheduled && existing.ScheduledAt.After(time.Now())
+		if err := s.calSync.Remove(ctx, existing, notify); err != nil {
+			s.logger.Warn("gcal delete failed", zap.String("meeting", existing.ID.String()), zap.Error(err))
+			warning = "The meeting is deleted here, but its Google Calendar event could not be removed. Delete it in Google Calendar too."
+		}
+	}
+	if err := s.client.ScheduledMeeting.DeleteOneID(existing.ID).Exec(ctx); err != nil {
+		return "", fmt.Errorf("delete meeting: %w", err)
+	}
+	return warning, nil
 }
