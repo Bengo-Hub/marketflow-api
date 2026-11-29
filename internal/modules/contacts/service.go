@@ -46,6 +46,9 @@ func nationalSubscriberDigits(s string) string {
 type Service struct {
 	client *ent.Client
 	logger *zap.Logger
+	// removeCalendarEvent removes a meeting's Google Calendar event before an erasure (erase.go);
+	// nil leaves the events alone.
+	removeCalendarEvent CalendarEventRemover
 }
 
 // NewService creates a new contact service.

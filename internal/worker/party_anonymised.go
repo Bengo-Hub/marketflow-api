@@ -180,6 +180,14 @@ func NewPartyAnonymisedHandler(db *ent.Client, services, key string, logger *zap
 	}
 }
 
+// WithCalendarRemover makes an erasure remove the person's Google Calendar events too.
+func (h *PartyAnonymisedHandler) WithCalendarRemover(fn contacts.CalendarEventRemover) *PartyAnonymisedHandler {
+	if s, ok := h.contacts.(*contacts.Service); ok {
+		s.WithCalendarRemover(fn)
+	}
+	return h
+}
+
 func (*PartyAnonymisedHandler) Subject() string { return partyAnonymisedSubject }
 func (*PartyAnonymisedHandler) Durable() string {
 	return "marketflow-worker-privacy-party-anonymised"

@@ -30,6 +30,9 @@ type CalendarSyncer interface {
 // ErrEventGone: the meeting's calendar event was deleted outside MarketFlow.
 var ErrEventGone = errors.New("calendar event no longer exists")
 
+// ErrSlotTaken: a cancelled meeting cannot be restored because another meeting now holds its time.
+var ErrSlotTaken = errors.New("another meeting now holds this time")
+
 // ErrInvalidStatus: a status outside the meeting lifecycle.
 var ErrInvalidStatus = errors.New("invalid meeting status")
 
@@ -324,6 +327,13 @@ func (s *Service) Update(ctx context.Context, tenantID, meetingID uuid.UUID, in 
 		return nil, err
 	}
 	before := existing.Status
+	if before == StatusCancelled && in.Status != nil && *in.Status == StatusScheduled {
+		if taken, err := s.slotTaken(ctx, existing); err != nil {
+			return nil, err
+		} else if taken {
+			return nil, ErrSlotTaken
+		}
+	}
 
 	builder := existing.Update()
 
@@ -365,6 +375,47 @@ func (s *Service) Update(ctx context.Context, tenantID, meetingID uuid.UUID, in 
 
 	result, warning := s.syncStatusChange(ctx, before, result)
 	return &UpdateResult{ScheduledMeeting: result, CalendarWarning: warning}, nil
+}
+
+// slotTaken reports whether another scheduled meeting of the tenant overlaps m's time (checked
+// before a cancelled meeting is restored; bookings made after the cancel may hold it).
+func (s *Service) slotTaken(ctx context.Context, m *ent.ScheduledMeeting) (bool, error) {
+	start := m.ScheduledAt
+	end := start.Add(time.Duration(max(m.DurationMinutes, 1)) * time.Minute)
+	// A meeting starting before m can still run into it; 24 h bounds the scan (no meeting is longer).
+	others, err := s.client.ScheduledMeeting.Query().Where(
+		scheduledmeeting.TenantID(m.TenantID), scheduledmeeting.IDNEQ(m.ID),
+		scheduledmeeting.StatusEQ(StatusScheduled),
+		scheduledmeeting.ScheduledAtLT(end), scheduledmeeting.ScheduledAtGT(start.Add(-24*time.Hour)),
+	).All(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check meeting time: %w", err)
+	}
+	for _, o := range others {
+		if o.ScheduledAt.Add(time.Duration(max(o.DurationMinutes, 1)) * time.Minute).After(start) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RemoveCalendarEvent deletes the meeting's Google Calendar event and forgets its ids, keeping the
+// meeting row (a person's erasure: Google holds their email on the invite). The guest is told
+// only when the meeting was still on. A meeting without an event is a no-op.
+func (s *Service) RemoveCalendarEvent(ctx context.Context, tenantID, meetingID uuid.UUID) error {
+	m, err := s.Get(ctx, tenantID, meetingID)
+	if err != nil {
+		return err
+	}
+	if s.calSync == nil || m.GoogleEventID == nil || *m.GoogleEventID == "" {
+		return nil
+	}
+	notify := m.Status == StatusScheduled && m.ScheduledAt.After(time.Now())
+	if err := s.calSync.Remove(ctx, m, notify); err != nil {
+		return fmt.Errorf("remove calendar event: %w", err)
+	}
+	return s.client.ScheduledMeeting.UpdateOneID(m.ID).
+		ClearGoogleEventID().ClearGoogleCalendarID().ClearGoogleEventLink().Exec(ctx)
 }
 
 // Delete removes a meeting for good, and its Google Calendar event with it. A meeting still on

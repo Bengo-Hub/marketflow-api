@@ -290,6 +290,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, ErrInvalidStatus):
 			httpapi.Error(w, http.StatusBadRequest, "invalid_status", "status must be scheduled, completed, no_show, cancelled or rescheduled", nil)
+		case errors.Is(err, ErrSlotTaken):
+			httpapi.Error(w, http.StatusConflict, "slot_taken", "another meeting now holds this time; book a new time instead", nil)
 		case ent.IsNotFound(err):
 			httpapi.Error(w, http.StatusNotFound, "not_found", "meeting not found", nil)
 		default:

@@ -61,8 +61,11 @@ func TestMeetingCalendarFollowsStatus(t *testing.T) {
 		_, _ = db.ScheduledMeeting.Delete().Where(scheduledmeeting.TenantID(tid)).Exec(ctx)
 		_ = db.Tenant.DeleteOneID(tid).Exec(ctx)
 	})
+	// Each meeting gets its own day, so they never overlap (restore checks the time is free).
+	day := 0
 	newMeeting := func() *ent.ScheduledMeeting {
-		return db.ScheduledMeeting.Create().SetTenantID(tid).SetScheduledAt(time.Now().Add(48 * time.Hour)).
+		day++
+		return db.ScheduledMeeting.Create().SetTenantID(tid).SetScheduledAt(time.Now().Add(time.Duration(48+24*day) * time.Hour)).
 			SetGoogleEventID("ev-1").SetGoogleCalendarID("primary").SetAttendeeEmail("guest@example.com").SaveX(ctx)
 	}
 	status := func(s string) UpdateInput { return UpdateInput{Status: &s} }
@@ -109,6 +112,32 @@ func TestMeetingCalendarFollowsStatus(t *testing.T) {
 		res, err := svc.Update(ctx, tid, m.ID, status(StatusCancelled))
 		if err != nil || res.Status != StatusCancelled || res.CalendarWarning == "" {
 			t.Fatalf("want warning: %v %+v", err, res)
+		}
+	})
+
+	t.Run("restore refused when another meeting took the time", func(t *testing.T) {
+		svc := NewService(db, &fakeCalendar{}, zap.NewNop())
+		m := newMeeting()
+		if _, err := svc.Update(ctx, tid, m.ID, status(StatusCancelled)); err != nil {
+			t.Fatal(err)
+		}
+		// A booking 15 minutes into the cancelled 30-minute meeting.
+		db.ScheduledMeeting.Create().SetTenantID(tid).SetScheduledAt(m.ScheduledAt.Add(15 * time.Minute)).ExecX(ctx)
+		if _, err := svc.Update(ctx, tid, m.ID, status(StatusScheduled)); !errors.Is(err, ErrSlotTaken) {
+			t.Fatalf("want ErrSlotTaken, got %v", err)
+		}
+	})
+
+	t.Run("calendar event removed, meeting kept", func(t *testing.T) {
+		cal := &fakeCalendar{}
+		svc := NewService(db, cal, zap.NewNop())
+		m := newMeeting()
+		if err := svc.RemoveCalendarEvent(ctx, tid, m.ID); err != nil {
+			t.Fatal(err)
+		}
+		got := db.ScheduledMeeting.GetX(ctx, m.ID)
+		if got.GoogleEventID != nil || len(cal.removed) != 1 || !cal.removed[0] {
+			t.Fatalf("event id %v, removed %v", got.GoogleEventID, cal.removed)
 		}
 	})
 

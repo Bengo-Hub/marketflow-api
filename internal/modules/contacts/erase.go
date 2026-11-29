@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/activity"
@@ -51,6 +52,45 @@ func (rec ErasureRecord) auditPayload() map[string]any {
 	return map[string]any{"source": rec.Source, "source_id": rec.SourceID, "reasons": rec.Reasons}
 }
 
+// CalendarEventRemover deletes one meeting's Google Calendar event and forgets its ids
+// (meetings.Service.RemoveCalendarEvent).
+type CalendarEventRemover func(ctx context.Context, tenantID, meetingID uuid.UUID) error
+
+// WithCalendarRemover makes an erasure remove the person's Google Calendar events too: Google
+// keeps the guest's name and email on each invite, outside MarketFlow's database.
+func (s *Service) WithCalendarRemover(fn CalendarEventRemover) *Service {
+	s.removeCalendarEvent = fn
+	return s
+}
+
+// removePersonCalendarEvents removes the Google Calendar events of the meetings booked by the
+// contact or the lead it came from. It runs before the erasure's transaction (a Google call must
+// not hold one open); an event that cannot be removed is logged and the erasure goes on.
+func (s *Service) removePersonCalendarEvents(ctx context.Context, tenantID, contactID uuid.UUID) {
+	if s.removeCalendarEvent == nil {
+		return
+	}
+	c, err := s.client.Contact.Query().Where(contact.ID(contactID), contact.TenantID(tenantID)).Only(ctx)
+	if err != nil {
+		return
+	}
+	or := []predicate.ScheduledMeeting{scheduledmeeting.ContactID(contactID)}
+	if c.LeadID != nil {
+		or = append(or, scheduledmeeting.LeadID(*c.LeadID))
+	}
+	ids, err := s.client.ScheduledMeeting.Query().
+		Where(scheduledmeeting.TenantID(tenantID), scheduledmeeting.Or(or...), scheduledmeeting.GoogleEventIDNotNil()).IDs(ctx)
+	if err != nil {
+		s.logger.Warn("erasure: meetings not read for calendar removal", zap.Error(err))
+		return
+	}
+	for _, id := range ids {
+		if err := s.removeCalendarEvent(ctx, tenantID, id); err != nil {
+			s.logger.Warn("erasure: calendar event not removed", zap.String("meeting", id.String()), zap.Error(err))
+		}
+	}
+}
+
 // Exists reports whether the tenant has a contact with this id.
 func (s *Service) Exists(ctx context.Context, tenantID, contactID uuid.UUID) (bool, error) {
 	ok, err := s.client.Contact.Query().Where(contact.ID(contactID), contact.TenantID(tenantID)).Exist(ctx)
@@ -72,6 +112,7 @@ func (s *Service) Exists(ctx context.Context, tenantID, contactID uuid.UUID) (bo
 // publishes nothing, and it answers false (the related records are scrubbed again, which is a
 // no-op unless something new was added). Another tenant's id, or one already deleted, is a no-op.
 func (s *Service) Erase(ctx context.Context, tenantID, contactID uuid.UUID, rec ErasureRecord) (bool, error) {
+	s.removePersonCalendarEvents(ctx, tenantID, contactID)
 	var changed bool
 	err := s.inTx(ctx, func(tx *ent.Tx) error {
 		var err error
@@ -93,6 +134,7 @@ func (s *Service) Erase(ctx context.Context, tenantID, contactID uuid.UUID, rec 
 // publishes crm.contact.deleted like the normal delete and writes a tenant audit row. It answers
 // false when the contact is already gone (another tenant's id included).
 func (s *Service) DeleteErased(ctx context.Context, tenantID, contactID uuid.UUID, rec ErasureRecord) (bool, error) {
+	s.removePersonCalendarEvents(ctx, tenantID, contactID)
 	var deleted bool
 	err := s.inTx(ctx, func(tx *ent.Tx) error {
 		c, err := tx.Contact.Query().Where(contact.ID(contactID), contact.TenantID(tenantID)).Only(ctx)
