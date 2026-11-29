@@ -95,6 +95,10 @@ type scanResult struct {
 		Query string `json:"query"`
 		Ads   []scanAd `json:"ads"`
 		Error string   `json:"error"`
+		// Domain is the website searched for a plain name; Region where the ads were found
+		// ("anywhere" when Kenya had none).
+		Domain string `json:"domain"`
+		Region string `json:"region"`
 	} `json:"results"`
 	QuotaUsed bool `json:"quota_used"`
 	ShareUsed bool `json:"share_used"`
@@ -125,7 +129,10 @@ func (c *CompetitorScan) scan(ctx context.Context, t *ent.Tenant) (bool, error) 
 		}
 	}
 	// brand is the tenant's own positioning, audience and offers, for the winners' relevance tag.
-	body, _ := json.Marshal(map[string]any{"tenant_id": t.ID.String(), "queries": queries, "brand": marketingos.ScanBrand(t.Metadata)})
+	// domains are the websites the owner confirmed or corrected per competitor name (research
+	// page); marketflow-ai searches those instead of looking the name up.
+	domains, _ := t.Metadata[competitorDomainsKey].(map[string]any)
+	body, _ := json.Marshal(map[string]any{"tenant_id": t.ID.String(), "queries": queries, "brand": marketingos.ScanBrand(t.Metadata), "domains": domains})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.aiURL+"/api/v1/internal/adintel/scan", bytes.NewReader(body))
 	if err != nil {
 		return false, err
@@ -154,6 +161,20 @@ func (c *CompetitorScan) scan(ctx context.Context, t *ent.Tenant) (bool, error) 
 	_, err = c.db.Tenant.Update().Where(tenant.IDEQ(t.ID)).
 		Modify(func(u *entsql.UpdateBuilder) { u.Set(tenant.FieldMetadata, value) }).Save(ctx)
 	return out.QuotaUsed, err
+}
+
+// competitorDomainsKey is tenant metadata {name: domain}: websites the owner confirmed or corrected.
+const competitorDomainsKey = "competitor_domains"
+
+// withWhere records the searched website and region on a competitor's entry when known.
+func withWhere(m map[string]any, domain, region string) map[string]any {
+	if domain != "" {
+		m["domain"] = domain
+	}
+	if region != "" {
+		m["region"] = region
+	}
+	return m
 }
 
 // mergeScan keeps a small summary, the top 5 winners per competitor, in the tenant's list order.
@@ -207,15 +228,21 @@ func mergeScan(meta map[string]any, queries []string, out scanResult, now time.T
 					ads[j].Tags = earlierTags[ads[j].CreativeID]
 				}
 			}
-			per = append(per, map[string]any{"query": q, "winners": ads, "read_at": stamp})
+			per = append(per, withWhere(map[string]any{"query": q, "winners": ads, "read_at": stamp}, out.Results[i].Domain, out.Results[i].Region))
 		case old != nil:
 			kept := map[string]any{"query": q, "winners": old["winners"], "read_at": old["read_at"]}
+			for _, k := range []string{"domain", "region"} {
+				if v, ok := old[k]; ok {
+					kept[k] = v
+				}
+			}
 			if searched {
 				kept["error"] = out.Results[i].Error
+				withWhere(kept, out.Results[i].Domain, "")
 			}
 			per = append(per, kept)
 		case searched:
-			per = append(per, map[string]any{"query": q, "winners": []any{}, "error": out.Results[i].Error})
+			per = append(per, withWhere(map[string]any{"query": q, "winners": []any{}, "error": out.Results[i].Error}, out.Results[i].Domain, ""))
 		default:
 			per = append(per, map[string]any{"query": q, "winners": []any{}, "pending": true})
 		}

@@ -550,6 +550,8 @@ type MarketingOSHandlers struct {
 	FindComplaints http.HandlerFunc
 	// GetResearch reads what the weekly competitor scan found.
 	GetResearch http.HandlerFunc
+	// PutCompetitorDomain sets the website the scan searches for a competitor name.
+	PutCompetitorDomain http.HandlerFunc
 }
 
 // LearningHandlers are the internal routes of what the Marketing OS learns (Sprint 25).
@@ -1297,6 +1299,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.MarketingOSHandlers.GetResearch != nil {
 					r.Get("/tenant/market-research", deps.MarketingOSHandlers.GetResearch)
+				}
+				if deps.MarketingOSHandlers.PutCompetitorDomain != nil {
+					r.Put("/tenant/market-research/domain", deps.MarketingOSHandlers.PutCompetitorDomain)
 				}
 			}
 

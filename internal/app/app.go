@@ -22,21 +22,20 @@ import (
 	"github.com/bengobox/marketflow-api/internal/database"
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
+	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/httpapi/handlers"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
-	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	mfmiddleware "github.com/bengobox/marketflow-api/internal/middleware"
 	"github.com/bengobox/marketflow-api/internal/modules/accounts"
 	"github.com/bengobox/marketflow-api/internal/modules/activities"
+	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
 	"github.com/bengobox/marketflow-api/internal/modules/admin"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
-	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
-	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/analytics"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
@@ -49,6 +48,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/modules/endpoints"
 	"github.com/bengobox/marketflow-api/internal/modules/funnels"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/inbox"
 	"github.com/bengobox/marketflow-api/internal/modules/integrations"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
@@ -64,14 +64,14 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/sequences"
 	"github.com/bengobox/marketflow-api/internal/modules/shortlinks"
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
-	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
-	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/modules/testimonials"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
+	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
+	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/bengobox/marketflow-api/internal/providers"
 	"github.com/bengobox/marketflow-api/internal/worker"
@@ -548,7 +548,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	canReframe := cfg.CrossService.AIURL != ""
 	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
-		Studio:  creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate),
+		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Publish: pubStore,
@@ -981,10 +981,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Remove:     tenantMembersHandler.RemoveMember,
 		},
 		TestimonialHandlers: httpapi.TestimonialHandlers{
-			List:   testimonialHandler.List,
-			Create: testimonialHandler.Create,
-			Update: testimonialHandler.Update,
-			Delete: testimonialHandler.Delete,
+			List:    testimonialHandler.List,
+			Create:  testimonialHandler.Create,
+			Update:  testimonialHandler.Update,
+			Delete:  testimonialHandler.Delete,
 			Approve: testimonialHandler.Approve,
 			Reject:  testimonialHandler.Reject,
 			Submit:  testimonialHandler.PublicSubmit,
@@ -1181,18 +1181,19 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			AddFace: brandImagesHandler.AddFace, RemoveFace: brandImagesHandler.RemoveFace,
 		},
 		MarketingOSHandlers: httpapi.MarketingOSHandlers{
-			GetBrandContext:   marketingOSHandler.GetBrandContext,
-			PutBrandContext:   marketingOSHandler.PutBrandContext,
-			ListTeam:          marketingOSHandler.ListTeam,
-			PutTeamMember:     marketingOSHandler.PutTeamMember,
-			GetSettings:       marketingOSHandler.GetSettings,
-			PutSettings:       marketingOSHandler.PutSettings,
-			InternalContext:   marketingOSHandler.InternalContext,
-			BusinessFacts:     marketingOSHandler.InternalBusinessFacts,
-			SetupTeam:         marketingOSHandler.SetupTeam,
-			InternalSetupTeam: marketingOSHandler.InternalSetupTeam,
-			FindComplaints:    marketingOSHandler.FindComplaints,
-			GetResearch:       marketingOSHandler.GetResearch,
+			GetBrandContext:     marketingOSHandler.GetBrandContext,
+			PutBrandContext:     marketingOSHandler.PutBrandContext,
+			ListTeam:            marketingOSHandler.ListTeam,
+			PutTeamMember:       marketingOSHandler.PutTeamMember,
+			GetSettings:         marketingOSHandler.GetSettings,
+			PutSettings:         marketingOSHandler.PutSettings,
+			InternalContext:     marketingOSHandler.InternalContext,
+			BusinessFacts:       marketingOSHandler.InternalBusinessFacts,
+			SetupTeam:           marketingOSHandler.SetupTeam,
+			InternalSetupTeam:   marketingOSHandler.InternalSetupTeam,
+			FindComplaints:      marketingOSHandler.FindComplaints,
+			GetResearch:         marketingOSHandler.GetResearch,
+			PutCompetitorDomain: marketingOSHandler.PutCompetitorDomain,
 		},
 		LearningHandlers: httpapi.LearningHandlers{
 			Phrases: learningHandler.Phrases,
@@ -1240,10 +1241,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		},
 		AdsHandlers: httpapi.AdsHandlers{
 			BoostPreset: adsHandler.BoostPresetFor,
-			AdAccounts: adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
+			AdAccounts:  adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
 			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, Boost: adsHandler.Boost,
 			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
-			BoostOTP:         adsHandler.BoostOTP,
+			BoostOTP:       adsHandler.BoostOTP,
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,
 			GoogleConversionActions: googleAdsHandler.ConversionActions, GoogleSetMapping: googleAdsHandler.SetMapping,
 			Campaigns: adCampaignsHandler.List, CampaignDetail: adCampaignsHandler.Get,
