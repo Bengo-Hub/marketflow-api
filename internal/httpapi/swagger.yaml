@@ -98,11 +98,126 @@ definitions:
           type: string
         type: object
     type: object
+  admin.patchMediaRoutesRequest:
+    properties:
+      environment:
+        type: string
+      settings:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
   admin.setDefaultRequest:
     properties:
       group:
         type: string
       provider:
+        type: string
+    type: object
+  adsetup.Account:
+    properties:
+      connected_account_id:
+        type: string
+      external_id:
+        type: string
+      name:
+        type: string
+      platform:
+        type: string
+      status:
+        type: string
+    type: object
+  adsetup.Checklist:
+    properties:
+      account:
+        $ref: '#/definitions/adsetup.Account'
+      can_fix:
+        type: boolean
+      checked_at:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/adsetup.Item'
+        type: array
+    type: object
+  adsetup.Field:
+    properties:
+      key:
+        type: string
+      label:
+        type: string
+      max:
+        description: characters, 0 for no limit of its own
+        type: integer
+      picture:
+        allOf:
+        - $ref: '#/definitions/adsetup.PictureChoice'
+        description: 'Picture makes the field a tick: "yes" sends the picture.'
+      required:
+        type: boolean
+      value:
+        type: string
+    type: object
+  adsetup.Fix:
+    properties:
+      changes:
+        items:
+          type: string
+        type: array
+      fields:
+        items:
+          $ref: '#/definitions/adsetup.Field'
+        type: array
+      label:
+        type: string
+      token:
+        description: 'Token names this exact proposal: a fix whose proposal changed
+          since it was shown is refused.'
+        type: string
+    type: object
+  adsetup.Item:
+    properties:
+      detail:
+        type: string
+      fix:
+        $ref: '#/definitions/adsetup.Fix'
+      key:
+        type: string
+      link:
+        $ref: '#/definitions/adsetup.Link'
+      points:
+        items:
+          type: string
+        type: array
+      status:
+        type: string
+      steps:
+        description: Steps are what the owner does themselves, in order.
+        items:
+          type: string
+        type: array
+      support:
+        description: Support is the provider's own words, for MarketFlow support,
+          not shown as an explanation.
+        type: string
+      title:
+        type: string
+    type: object
+  adsetup.Link:
+    properties:
+      label:
+        type: string
+      url:
+        type: string
+    type: object
+  adsetup.PictureChoice:
+    properties:
+      ratio:
+        description: width over height
+        type: number
+      source:
+        type: string
+      url:
         type: string
     type: object
   adsmanager.AccountView:
@@ -120,6 +235,9 @@ definitions:
       funding:
         $ref: '#/definitions/adsmanager.Funding'
       name:
+        type: string
+      owner:
+        description: Owner is portfolio, personal or unknown.
         type: string
       problem:
         type: string
@@ -177,6 +295,44 @@ definitions:
       whatsapp_number:
         type: string
     type: object
+  adsmanager.BoostPreset:
+    properties:
+      ad_account_connected_id:
+        type: string
+      budgets:
+        additionalProperties:
+          format: int64
+          type: integer
+        description: |-
+          Budgets is the default budget per ad account, in that account's own currency; an account whose
+          rate cannot be read is missing.
+        type: object
+      days:
+        type: integer
+      link:
+        description: Link is the ad's lead page, PrivacyURL the business's own policy
+          ("" when it has none).
+        type: string
+      message:
+        type: string
+      objective:
+        type: string
+      page_connected_id:
+        type: string
+      privacy_prompt:
+        type: string
+      privacy_url:
+        type: string
+    type: object
+  adsmanager.DaysHint:
+    properties:
+      days:
+        type: integer
+      label:
+        type: string
+      source:
+        type: string
+    type: object
   adsmanager.Funding:
     enum:
     - card
@@ -189,6 +345,126 @@ definitions:
     - FundingPrepaid
     - FundingNeeded
     - FundingUnknown
+  adsmanager.FundingView:
+    properties:
+      can_spend:
+        type: boolean
+      detail:
+        type: string
+      link:
+        type: string
+      shortfall:
+        description: account currency
+        type: integer
+      status:
+        type: string
+    type: object
+  adsmanager.PlanAccount:
+    properties:
+      connected_account_id:
+        type: string
+      currency:
+        type: string
+      external_id:
+        type: string
+      name:
+        type: string
+    type: object
+  adsmanager.PlanStep:
+    properties:
+      done:
+        type: boolean
+      label:
+        type: string
+      path:
+        type: string
+      url:
+        type: string
+    type: object
+  adsmanager.PlatformChoice:
+    properties:
+      daily:
+        type: integer
+      enabled:
+        type: boolean
+      platform:
+        type: string
+      tier:
+        type: string
+    type: object
+  adsmanager.PlatformPlan:
+    properties:
+      account:
+        $ref: '#/definitions/adsmanager.PlanAccount'
+      account_daily:
+        type: integer
+      account_total:
+        type: integer
+      blockers:
+        items:
+          type: string
+        type: array
+      daily:
+        type: integer
+      days:
+        type: integer
+      enabled:
+        type: boolean
+      estimates:
+        items:
+          $ref: '#/definitions/runads.Estimate'
+        type: array
+      funding:
+        $ref: '#/definitions/adsmanager.FundingView'
+      goal:
+        description: Goal is what the ads are aimed at and Link where they lead (""
+          for WhatsApp messages).
+        type: string
+      launch_credits:
+        description: LaunchCredits is MarketFlow's charge for a Meta launch (0 on
+          a plan that includes it).
+        type: integer
+      link:
+        type: string
+      local_daily:
+        type: integer
+      local_total:
+        type: integer
+      mode:
+        description: Mode is automatic (Meta boost), api (Google Ads API, or TikTok
+          once approved) or guided.
+        type: string
+      month_spend:
+        description: MonthSpend is what ads on the platform have spent this month;
+          nil when there is no data.
+        type: integer
+      notes:
+        items:
+          type: string
+        type: array
+      platform:
+        type: string
+      results_note:
+        description: ResultsNote says plainly where results come from, or that there
+          are none yet.
+        type: string
+      setup:
+        items:
+          $ref: '#/definitions/adsmanager.PlanStep'
+        type: array
+      steps:
+        items:
+          $ref: '#/definitions/adsmanager.PlanStep'
+        type: array
+      tier:
+        type: string
+      tiers:
+        items:
+          $ref: '#/definitions/runads.Tier'
+        type: array
+      total:
+        type: integer
+    type: object
   adsmanager.Quote:
     properties:
       account_name:
@@ -217,6 +493,72 @@ definitions:
       shortfall:
         description: what to add on Meta, whole units
         type: integer
+    type: object
+  adsmanager.RunInput:
+    properties:
+      currency:
+        description: |-
+          Currency is what the amounts below were typed in ("" for the plan's). A plan now in another
+          currency converts them, so an amount is never relabelled.
+        type: string
+      days:
+        type: integer
+      fingerprint:
+        description: Fingerprint is the plan the owner saw (POST /ads/plan); run and
+          otp refuse another plan.
+        type: string
+      otp_code:
+        type: string
+      otp_id:
+        type: string
+      platforms:
+        items:
+          $ref: '#/definitions/adsmanager.PlatformChoice'
+        type: array
+      total_cap:
+        type: integer
+      version_id:
+        type: string
+    type: object
+  adsmanager.RunPlan:
+    properties:
+      blockers:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      days:
+        type: integer
+      days_hint:
+        $ref: '#/definitions/adsmanager.DaysHint'
+      fingerprint:
+        type: string
+      local_currency:
+        description: |-
+          LocalCurrency and LocalTotal are the tenant's own currency, shown beside ("" when the plan is
+          already in it or no rate can be read).
+        type: string
+      local_total:
+        type: integer
+      notes:
+        items:
+          type: string
+        type: array
+      otp_required:
+        type: boolean
+      platforms:
+        items:
+          $ref: '#/definitions/adsmanager.PlatformPlan'
+        type: array
+      ready:
+        type: boolean
+      total:
+        type: integer
+      total_cap:
+        type: integer
+      version_id:
+        type: string
     type: object
   analytics.CampaignROI:
     properties:
@@ -384,6 +726,51 @@ definitions:
       state:
         type: string
     type: object
+  brandimages.Face:
+    properties:
+      end_reason:
+        type: string
+      ended_at:
+        type: string
+      ended_by:
+        type: string
+      id:
+        type: string
+      image_id:
+        type: string
+      name:
+        type: string
+      recorded_at:
+        type: string
+      recorded_by:
+        type: string
+      statement:
+        type: string
+      until:
+        description: Until is the last moment the consent holds (RFC 3339).
+        type: string
+      use:
+        type: string
+    type: object
+  brandimages.FaceInput:
+    properties:
+      agreed:
+        description: Agreed confirms FaceStatement.
+        type: boolean
+      image_id:
+        type: string
+      name:
+        type: string
+      under_18:
+        description: Under18 must be answered; nil is refused, true is refused and
+          nothing is stored.
+        type: boolean
+      until:
+        description: Until is a date, YYYY-MM-DD; the consent holds through that day.
+        type: string
+      use:
+        type: string
+    type: object
   brandimages.ImportResult:
     properties:
       added:
@@ -405,11 +792,25 @@ definitions:
       total:
         type: integer
     type: object
+  brandimages.KindUpdate:
+    properties:
+      device:
+        type: string
+      kind:
+        type: string
+      no_customer_data:
+        description: |-
+          NoCustomerData is the person's statement that the screenshot shows no customer's names,
+          phone numbers, payments or other data. Required for a screenshot and kept with it.
+        type: boolean
+    type: object
   brandimages.View:
     properties:
       bytes:
         type: integer
       content_type:
+        type: string
+      device:
         type: string
       from:
         description: 'From says where on the website, for the portal: "Services page"
@@ -418,6 +819,9 @@ definitions:
       height:
         type: integer
       id:
+        type: string
+      kind:
+        description: Kind and Device mark a screenshot of the business's app.
         type: string
       name:
         type: string
@@ -431,6 +835,53 @@ definitions:
       width:
         type: integer
     type: object
+  brandimages.faceView:
+    properties:
+      end_reason:
+        type: string
+      ended_at:
+        type: string
+      ended_by:
+        type: string
+      id:
+        type: string
+      image_id:
+        type: string
+      live:
+        description: Live says whether the face may be used now.
+        type: boolean
+      name:
+        type: string
+      recorded_at:
+        type: string
+      recorded_by:
+        type: string
+      statement:
+        type: string
+      until:
+        description: Until is the last moment the consent holds (RFC 3339).
+        type: string
+      use:
+        type: string
+    type: object
+  brandimages.facesReply:
+    properties:
+      available:
+        description: Available is the platform's switch; On the tenant's own opt-in.
+        type: boolean
+      faces:
+        items:
+          $ref: '#/definitions/brandimages.faceView'
+        type: array
+      max_days:
+        type: integer
+      max_faces:
+        type: integer
+      "on":
+        type: boolean
+      statement:
+        type: string
+    type: object
   brandimages.listReply:
     properties:
       images:
@@ -441,10 +892,20 @@ definitions:
         type: integer
       max_bytes:
         type: integer
+      max_screens:
+        type: integer
       min:
+        type: integer
+      min_screen_short_side:
         type: integer
       min_short_side:
         type: integer
+      screenshots:
+        description: Screenshots are the business's own app screens, with their own
+          limits (kinds.go).
+        items:
+          $ref: '#/definitions/brandimages.View'
+        type: array
     type: object
   campaigns.createCampaignRequest:
     properties:
@@ -597,6 +1058,10 @@ definitions:
         type: object
       phone:
         type: string
+      subscribed_email:
+        description: SubscribedEmail is the person's own email opt-in (a newsletter
+          signup).
+        type: boolean
     type: object
   contacts.createContactRequest:
     properties:
@@ -729,6 +1194,33 @@ definitions:
           promotional versions are held until one is entered, availability posts are not.
         type: boolean
     type: object
+  creative.PostPreset:
+    properties:
+      ad_url:
+        type: string
+      caption:
+        description: Caption is the whole post caption; Words are the ad's own words,
+          the start of an ad's text.
+        type: string
+      contacts:
+        items:
+          type: string
+        type: array
+      lead_url:
+        description: LeadURL and AdURL are the ad's lead page tagged for posts and
+          for paid ads ("" without one).
+        type: string
+      privacy_prompt:
+        type: string
+      privacy_url:
+        description: PrivacyURL is the business's own privacy policy link; PrivacyPrompt
+          says what to do without one.
+        type: string
+      version_id:
+        type: string
+      words:
+        type: string
+    type: object
   creative.ReviseInput:
     properties:
       cta:
@@ -818,6 +1310,10 @@ definitions:
         type: string
       delivery:
         description: ad (default) | ugc | kids | story | info
+        type: string
+      face_id:
+        description: FaceID is one of the tenant's live brand faces, the presenter's
+          look (faces.go).
         type: string
       footage_urls:
         description: the owner's clips
@@ -983,6 +1479,14 @@ definitions:
       end_date:
         description: YYYY-MM-DD, optional
         type: string
+      follow_cadence:
+        description: |-
+          FollowCadence makes the agent follow the tenant's posting plan (publishing/postingplan,
+          the one source of posting windows and cadence): a run starts only while one of its
+          platforms still needs a post this week or month, and each platform's post goes out at its
+          next best-time window after the veto window, spaced from its other posts. Off keeps the
+          old behaviour: every run posts to every platform when the veto window ends.
+        type: boolean
       languages:
         items:
           type: string
@@ -1459,6 +1963,21 @@ definitions:
       title:
         type: string
     type: object
+  leads.Stats:
+    properties:
+      by_source:
+        additionalProperties:
+          type: integer
+        type: object
+      by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      this_week:
+        type: integer
+      total:
+        type: integer
+    type: object
   leads.createLeadRequest:
     properties:
       campaign_id:
@@ -1490,6 +2009,90 @@ definitions:
       utm_medium:
         type: string
       utm_source:
+        type: string
+    type: object
+  leads.importRequest:
+    properties:
+      leads:
+        items:
+          $ref: '#/definitions/leads.importRowRequest'
+        type: array
+    type: object
+  leads.importRowRequest:
+    properties:
+      created_at:
+        type: string
+      email:
+        type: string
+      external_ref:
+        type: string
+      first_name:
+        type: string
+      interest:
+        type: string
+      last_name:
+        type: string
+      lead_type:
+        type: string
+      metadata:
+        additionalProperties: {}
+        type: object
+      phone:
+        type: string
+      source:
+        type: string
+      status:
+        type: string
+    type: object
+  leads.ingestFromServiceRequest:
+    properties:
+      email:
+        type: string
+      first_name:
+        type: string
+      interest:
+        type: string
+      last_name:
+        type: string
+      lead_type:
+        description: customer | recruit
+        type: string
+      metadata:
+        additionalProperties: {}
+        type: object
+      phone:
+        type: string
+      service_origin:
+        description: e.g. "codevertex-website", "maskani-api"
+        type: string
+      source:
+        description: |-
+          Source is the lead source to record ("website_contact", "property_enquiry"); default
+          platform_service.
+        type: string
+      utm_campaign:
+        type: string
+      utm_medium:
+        type: string
+      utm_source:
+        type: string
+    type: object
+  leads.patchInternalRequest:
+    properties:
+      email:
+        type: string
+      first_name:
+        type: string
+      interest:
+        type: string
+      last_name:
+        type: string
+      metadata:
+        additionalProperties: {}
+        type: object
+      phone:
+        type: string
+      status:
         type: string
     type: object
   leads.updateLeadRequest:
@@ -1546,6 +2149,13 @@ definitions:
       positioning:
         type: string
       proof:
+        items:
+          type: string
+        type: array
+      shared_banned_claims:
+        description: |-
+          SharedBannedClaims are the platform's claims this business inherits, read only. BannedClaims
+          are the ones it added itself; both apply (EffectiveContext).
         items:
           type: string
         type: array
@@ -1769,6 +2379,7 @@ definitions:
       current:
         $ref: '#/definitions/marketingos.BrandContext'
       offerings:
+        description: never null (compose)
         items:
           $ref: '#/definitions/onboarding.Suggestion'
         type: array
@@ -1952,10 +2563,57 @@ definitions:
       status:
         type: string
     type: object
+  publishing.PlannedPost:
+    properties:
+      at:
+        type: string
+      connected_account_id:
+        type: string
+      display_name:
+        type: string
+      note:
+        description: Note says what the platform will do differently (TikTok's privacy).
+        type: string
+      platform:
+        type: string
+    type: object
+  publishing.PostPlan:
+    properties:
+      ai_generated:
+        type: boolean
+      best_time:
+        type: boolean
+      caption:
+        type: string
+      fingerprint:
+        type: string
+      posts:
+        items:
+          $ref: '#/definitions/publishing.PlannedPost'
+        type: array
+      skipped:
+        items:
+          $ref: '#/definitions/publishing.SkippedAccount'
+        type: array
+      timezone:
+        type: string
+      version_id:
+        type: string
+    type: object
   publishing.ScheduleInput:
     properties:
+      ai_generated:
+        description: |-
+          AIGenerated is the person's tick for this post (each platform's own AI label); unset follows
+          the business's setting (owner, 2026-11-25).
+        type: boolean
       asset_id:
         type: string
+      best_time:
+        description: |-
+          BestTime moves each platform's post to its next best-time window at or after ScheduledAt
+          (or now), in the tenant's time zone (postingplan).
+        type: boolean
       caption:
         type: string
       connected_account_ids:
@@ -1980,6 +2638,13 @@ definitions:
           Content Policy when branded content is on) shown under the TikTok options.
         type: boolean
     type: object
+  publishing.SkippedAccount:
+    properties:
+      display_name:
+        type: string
+      reason:
+        type: string
+    type: object
   publishing.TikTokOptions:
     properties:
       allow_comment:
@@ -1998,6 +2663,38 @@ definitions:
           brand").'
         type: boolean
       privacy_level:
+        type: string
+    type: object
+  runads.Estimate:
+    properties:
+      label:
+        type: string
+      metric:
+        description: Metric is reach, impressions, clicks, conversions or leads.
+        type: string
+      per:
+        description: Per is day, week or run (the whole plan).
+        type: string
+      source:
+        type: string
+      value:
+        type: integer
+    type: object
+  runads.Tier:
+    properties:
+      daily:
+        type: integer
+      estimates:
+        items:
+          $ref: '#/definitions/runads.Estimate'
+        type: array
+      label:
+        type: string
+      name:
+        type: string
+      recommended:
+        type: boolean
+      source:
         type: string
     type: object
   sequences.createSequenceRequest:
@@ -2086,6 +2783,12 @@ definitions:
       whatsapp_number:
         type: string
     type: object
+  testimonials.reviewRequest:
+    properties:
+      publish:
+        description: Publish shows an approved testimonial at once (default true).
+        type: boolean
+    type: object
   testimonials.upsertRequest:
     properties:
       author_name:
@@ -2152,6 +2855,10 @@ definitions:
         type: string
       phone:
         type: string
+      reason:
+        description: Reason is the business's booking reason key (Settings > Booking);
+          unknown keys get the first.
+        type: string
       slot_start:
         type: string
     type: object
@@ -2171,6 +2878,8 @@ definitions:
       funnel_variant:
         description: 'FunnelVariant is the A/B version ("a" or "b") the visitor saw
           (Sprint 7 #53).'
+        type: string
+      gbraid:
         type: string
       gclid:
         type: string
@@ -2197,6 +2906,9 @@ definitions:
       utm_source:
         type: string
       utm_term:
+        type: string
+      wbraid:
+        description: Google's click ids for iPhone clicks without a gclid
         type: string
       whatsapp_consent:
         description: |-
@@ -2735,6 +3447,94 @@ paths:
       summary: Set a provider group's default
       tags:
       - Admin - Providers
+  /admin/providers/fal-pricing:
+    get:
+      description: Unit price per endpoint from fal's pricing API (cached a day).
+      parameters:
+      - description: Comma-separated endpoint ids (up to 50)
+        in: query
+        name: ids
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - bearerAuth: []
+      summary: fal.ai prices
+      tags:
+      - Admin - Providers
+  /admin/providers/media-routes:
+    get:
+      description: 'The model behind each media tier (poster, video, presenter, voice):
+        the saved value, what runs, the default and the last value replaced.'
+      parameters:
+      - description: 'Only the tiers of one card: fal or elevenlabs'
+        in: query
+        name: card
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Media route models
+      tags:
+      - Admin - Providers
+    patch:
+      consumes:
+      - application/json
+      description: Merges the sent keys into the media routes (other keys are kept).
+        An empty value resets a tier to its default; a fal id must be in fal's model
+        list and fit the tier's category.
+      parameters:
+      - description: Keys to change
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/admin.patchMediaRoutesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Change media route models
+      tags:
+      - Admin - Providers
   /admin/providers/resolve:
     get:
       description: Returns decrypted secret values. Requires platform X-API-Key; platform_owner
@@ -2970,6 +3770,83 @@ paths:
       summary: Platform-wide usage rollup
       tags:
       - Admin - Analytics
+  /ads-setup:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Ad accounts with a setup checklist
+      tags:
+      - Ads
+  /ads-setup/{id}:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 1 reads the account again
+        in: query
+        name: refresh
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Checklist'
+      security:
+      - bearerAuth: []
+      summary: Ad account setup checklist
+      tags:
+      - Ads
+  /ads-setup/{id}/fix:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Checklist'
+      security:
+      - bearerAuth: []
+      summary: Run one ad account setup fix
+      tags:
+      - Ads
   /ads/accounts:
     get:
       parameters:
@@ -3015,6 +3892,80 @@ paths:
       security:
       - bearerAuth: []
       summary: Create a KES ad account in the client's business portfolio
+      tags:
+      - Ads
+  /ads/ad-accounts:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Connected ad accounts and which one ads run on
+      tags:
+      - Ads
+  /ads/ad-accounts/{id}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Choose or hide an ad account
+      tags:
+      - Ads
+  /ads/boost-preset:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version UUID
+        in: query
+        name: version_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsmanager.BoostPreset'
+      security:
+      - bearerAuth: []
+      summary: What the Boost dialog starts with
       tags:
       - Ads
   /ads/boosts:
@@ -3320,6 +4271,34 @@ paths:
       summary: Map MarketFlow events to Google Ads conversion actions
       tags:
       - Ads
+  /ads/plan:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: The video and any changes
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/adsmanager.RunInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsmanager.RunPlan'
+      security:
+      - bearerAuth: []
+      summary: Run ads plan for an approved video
+      tags:
+      - Ads
   /ads/quote:
     post:
       consumes:
@@ -3340,6 +4319,91 @@ paths:
       security:
       - bearerAuth: []
       summary: Quote a boost
+      tags:
+      - Ads
+  /ads/run:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: The plan's choices, its fingerprint and any code
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/adsmanager.RunInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "428":
+          description: Precondition Required
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Confirm and run a Run ads plan
+      tags:
+      - Ads
+  /ads/run/{id}/done:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Campaign UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Mark a guided TikTok campaign as set up
+      tags:
+      - Ads
+  /ads/run/otp:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Send the confirmation code for a Run ads plan
       tags:
       - Ads
   /agents/autopilot/auto-publish:
@@ -4399,6 +5463,36 @@ paths:
       summary: Pause a campaign
       tags:
       - Campaigns
+  /campaigns/{id}/permanent:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Campaign UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Delete a campaign for good
+      tags:
+      - Campaigns
   /campaigns/{id}/resume:
     post:
       description: Sets campaign status to active
@@ -5099,6 +6193,40 @@ paths:
       tags:
       - Creative
   /creative/versions/{id}:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Delete a draft version permanently
+      tags:
+      - Creative
     get:
       parameters:
       - description: Tenant UUID
@@ -5159,6 +6287,27 @@ paths:
         are superseded'
       tags:
       - Creative
+  /creative/versions/{id}/caption-contacts:
+    get:
+      parameters:
+      - description: Version ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Contact lines for a post's caption, the same as the end card's
+      tags:
+      - Creative
   /creative/versions/{id}/discard:
     post:
       parameters:
@@ -5187,6 +6336,40 @@ paths:
       security:
       - bearerAuth: []
       summary: 'Discard a draft: the next hourly purge deletes its files'
+      tags:
+      - Creative
+  /creative/versions/{id}/end-card-preview:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Video ad version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Recompose a video ad's end card preview
       tags:
       - Creative
   /creative/versions/{id}/extend:
@@ -5260,6 +6443,31 @@ paths:
       summary: Make a motion poster (a short clip) of a finished poster
       tags:
       - Creative
+  /creative/versions/{id}/post-preset:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.PostPreset'
+      security:
+      - bearerAuth: []
+      summary: What a finished video is posted and advertised with
+      tags:
+      - Creative
   /creative/versions/{id}/quote:
     get:
       parameters:
@@ -5326,6 +6534,40 @@ paths:
       security:
       - bearerAuth: []
       summary: Render a reviewed video ad script
+      tags:
+      - Creative
+  /creative/versions/{id}/restore:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Restore a discarded version
       tags:
       - Creative
   /creative/versions/{id}/review-link:
@@ -5497,6 +6739,40 @@ paths:
       security:
       - bearerAuth: []
       summary: Edit a video ad's script and end card before rendering
+      tags:
+      - Creative
+  /creative/versions/{id}/settings:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Video ad version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Place a video ad's scenes again
       tags:
       - Creative
   /creative/versions/{id}/storyboard:
@@ -5689,6 +6965,10 @@ paths:
       - description: Filter by contact UUID
         in: query
         name: contact_id
+        type: string
+      - description: Filter by lead UUID
+        in: query
+        name: lead_id
         type: string
       - description: Page size (default 20)
         in: query
@@ -6824,6 +8104,194 @@ paths:
       summary: YouTube channel OAuth callback
       tags:
       - Integrations
+  /internal/leads:
+    get:
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Status
+        in: query
+        name: status
+        type: string
+      - description: Sources, comma separated
+        in: query
+        name: source
+        type: string
+      - description: Sources to leave out, comma separated
+        in: query
+        name: exclude_source
+        type: string
+      - description: Search name, email, phone or interest
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: List leads (service to service)
+      tags:
+      - Internal
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Lead
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/leads.ingestFromServiceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Push a lead from another service
+      tags:
+      - Internal
+  /internal/leads/{id}:
+    delete:
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Lead UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Delete a lead (service to service; marks it lost)
+      tags:
+      - Internal
+    get:
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Lead UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Get a lead (service to service)
+      tags:
+      - Internal
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Lead UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to change
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/leads.patchInternalRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Update a lead (service to service)
+      tags:
+      - Internal
+  /internal/leads/import:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Up to 500 leads
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/leads.importRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Import leads from another service
+      tags:
+      - Internal
+  /internal/leads/stats:
+    get:
+      parameters:
+      - description: Tenant UUID or slug
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/leads.Stats'
+      summary: Lead counts (service to service)
+      tags:
+      - Internal
   /knowledge/entries:
     get:
       parameters:
@@ -7236,6 +8704,36 @@ paths:
       summary: Update a lead
       tags:
       - Leads
+  /leads/{id}/permanent:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Lead UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Delete a lead for good
+      tags:
+      - Leads
   /leads/export:
     get:
       description: Returns leads matching the given filters as a downloadable CSV
@@ -7385,6 +8883,37 @@ paths:
       tags:
       - Meetings
   /meetings/{id}:
+    delete:
+      description: Removes the meeting and its Google Calendar event. A meeting still
+        on is cancelled to the guest by Google first.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Meeting UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Delete a meeting for good
+      tags:
+      - Meetings
     get:
       parameters:
       - description: Tenant UUID
@@ -7720,9 +9249,9 @@ paths:
       - Public
   /public/availability/{slug}:
     get:
-      description: 'Returns open time slots for the tenant''s linked Google Calendar
-        on the given date. `connected: false` means the tenant hasn''t linked a calendar
-        yet.'
+      description: Returns the open time slots on the given date for the reason (the
+        business's hours, closed dates, meetings, calendar busy times and gap between
+        meetings).
       parameters:
       - description: Tenant URL slug
         in: path
@@ -7733,6 +9262,10 @@ paths:
         in: query
         name: date
         required: true
+        type: string
+      - description: Booking reason key
+        in: query
+        name: reason
         type: string
       produces:
       - application/json
@@ -7792,6 +9325,60 @@ paths:
           schema:
             $ref: '#/definitions/httpapi.ErrorResponse'
       summary: Public booking creation
+      tags:
+      - Public
+  /public/book/{slug}/days:
+    get:
+      parameters:
+      - description: Tenant URL slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: YYYY-MM-DD
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: YYYY-MM-DD
+        in: query
+        name: to
+        required: true
+        type: string
+      - description: Booking reason key
+        in: query
+        name: reason
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Public bookable days
+      tags:
+      - Public
+  /public/book/{slug}/options:
+    get:
+      description: The business's booking reasons, meeting length, time zone and how
+        far ahead it can be booked.
+      parameters:
+      - description: Tenant URL slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Public booking options
       tags:
       - Public
   /public/data-deletion/{code}:
@@ -7984,6 +9571,61 @@ paths:
       summary: Public testimonials for a tenant slug
       tags:
       - Public
+  /public/provider-billing/{provider}:
+    get:
+      parameters:
+      - description: Provider name (fal, higgsfield, elevenlabs, openai, ...)
+        in: path
+        name: provider
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: A provider's billing page
+      tags:
+      - Public
+  /public/testimonials/{slug}:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: Tenant slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Send a testimonial to a business (public)
+      tags:
+      - Public
   /publishing/accounts:
     get:
       parameters:
@@ -8036,6 +9678,53 @@ paths:
       security:
       - bearerAuth: []
       summary: TikTok creator info for the publish dialog
+      tags:
+      - Publishing
+  /publishing/best-times:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Posting times and cadence
+      tags:
+      - Publishing
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Save posting times and cadence
       tags:
       - Publishing
   /publishing/jobs:
@@ -8237,6 +9926,31 @@ paths:
       security:
       - bearerAuth: []
       summary: Retry a failed post
+      tags:
+      - Publishing
+  /publishing/post-plan:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version UUID
+        in: query
+        name: version_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/publishing.PostPlan'
+      security:
+      - bearerAuth: []
+      summary: What a finished video is posted with
       tags:
       - Publishing
   /segments:
@@ -8884,6 +10598,166 @@ paths:
       summary: Mark a task as done
       tags:
       - Tasks
+  /tenant/booking:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Booking settings
+      tags:
+      - Meetings
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Save booking settings
+      tags:
+      - Meetings
+  /tenant/brand-faces:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/brandimages.facesReply'
+      security:
+      - bearerAuth: []
+      summary: List the tenant's brand face consents
+      tags:
+      - BrandImages
+    post:
+      consumes:
+      - application/json
+      description: The picture must be one of the tenant's own brand images. under_18
+        must be answered; true is refused and nothing is stored.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Consent
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/brandimages.FaceInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/brandimages.Face'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Record a person's consent to be a brand face
+      tags:
+      - BrandImages
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/brandimages.facesReply'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Turn brand faces on or off for the tenant
+      tags:
+      - BrandImages
+  /tenant/brand-faces/{id}:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Face id
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/brandimages.facesReply'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: End a brand face consent
+      tags:
+      - BrandImages
   /tenant/brand-images:
     get:
       parameters:
@@ -8918,6 +10792,18 @@ paths:
         name: file
         required: true
         type: file
+      - description: screenshot for a screen of the business's app
+        in: query
+        name: kind
+        type: string
+      - description: laptop, tablet, pos or phone; empty goes by the picture's shape
+        in: query
+        name: device
+        type: string
+      - description: 'must be true for a screenshot: it shows no customer''s data'
+        in: query
+        name: no_customer_data
+        type: boolean
       produces:
       - application/json
       responses:
@@ -8961,6 +10847,52 @@ paths:
       security:
       - bearerAuth: []
       summary: Delete a brand image
+      tags:
+      - BrandImages
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Image id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'kind: photo or screenshot; a screenshot needs no_customer_data
+          true'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/brandimages.KindUpdate'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/brandimages.View'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Mark a brand image as a screenshot of the business's app, or back as
+        a photo
       tags:
       - BrandImages
   /tenant/brand-images/import-site:
@@ -9401,6 +11333,149 @@ paths:
       summary: List business types
       tags:
       - Tenant
+  /tenant/profile/kes-rate:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: ISO 4217 code; default the tenant's currency
+        in: query
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: KES per unit of the tenant's currency
+      tags:
+      - Tenant
+  /tenant/profile/lead-filter:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Lead filter words
+      tags:
+      - Tenant
+  /tenant/profile/lead-response:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Lead response settings
+      tags:
+      - Tenant
+  /tenant/profile/run-ads:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Run ads defaults
+      tags:
+      - Tenant
+  /tenant/profile/sources:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Settings that come from other services
+      tags:
+      - Tenant
+  /tenant/profile/sources/{key}/sync:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Source key
+        in: path
+        name: key
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Sync one setting from its source
+      tags:
+      - Tenant
   /testimonials:
     get:
       parameters:
@@ -9502,6 +11577,65 @@ paths:
       security:
       - bearerAuth: []
       summary: Update a testimonial
+      tags:
+      - Testimonials
+  /testimonials/{id}/approve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Testimonial ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: publish (default true)
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/testimonials.reviewRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Approve a testimonial
+      tags:
+      - Testimonials
+  /testimonials/{id}/reject:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Testimonial ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Reject a testimonial
       tags:
       - Testimonials
   /webhooks/meta/leadgen:
