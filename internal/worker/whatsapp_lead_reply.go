@@ -11,6 +11,7 @@ import (
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -111,39 +112,53 @@ func (h *WhatsAppAssistantHandler) handleLeadReply(ctx context.Context, in waInb
 	if err != nil || l == nil {
 		return false, err
 	}
+	return true, h.answerLead(ctx, in, l, true)
+}
+
+// answerLead records a lead's WhatsApp message on the timeline, moves a new lead to contacted, and,
+// when answer is true, lets the business's assistant reply under the usual hand-off rules. The
+// reply goes through notifications-api, which sends it from the channel the tenant set up (its own
+// number, else the platform's).
+func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound, l *ent.Lead, answer bool) error {
 	phone := ""
 	if l.Phone != nil {
 		phone = *l.Phone
 	}
 	if _, phoneOut := contactOptOuts(ctx, h.db, l.TenantID, "", phone); phoneOut {
-		return true, nil // opted out: a lead's message, but never answered by the bot
+		return nil // opted out: a lead's message, but never answered by the bot
 	}
 	t, err := h.db.Tenant.Get(ctx, l.TenantID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	threshold, _ := t.Metadata[tenantHandoffKey].(float64)
 	ref := "wa-in-" + in.WaMessageID
 	_ = logWhatsAppActivity(ctx, h.db, l, "inbound", in.Text, ref, nil)
+	// The lead wrote to the business: a lead still at new is now in contact (owner 2026-11-29,
+	// Owen Paul had to be moved by hand). Only new moves; a later status is never stepped back.
+	markLeadContacted(ctx, h.db, l.ID)
+	if !answer {
+		return nil
+	}
 	// The business switched the assistant off (Sprint 23 L45): the message stays on the
 	// timeline for a person to answer.
 	if on, set := t.Metadata[tenantAutoReplyKey].(bool); set && !on {
-		return true, nil
+		return nil
 	}
 	// A message that reads like instructions to the assistant is never answered by it: the owner
 	// takes over, as for any other hand-off. Same check and bar as the social inbox.
 	intent, err := askInboxIntent(ctx, h.http, h.aiURL, h.aiKey, in.Text, "whatsapp", "dm")
 	if err != nil {
-		return true, fmt.Errorf("lead reply intent: %w", err)
+		return fmt.Errorf("lead reply intent: %w", err)
 	}
 	if intent.Injection >= InjectionBar {
 		h.handOff(ctx, t, l, in.Text, "the message looked like an attempt to instruct the assistant")
-		return true, nil
+		return nil
 	}
 
 	ans, err := h.askLeadReply(ctx, t, l, in.Text, threshold)
 	if err != nil {
-		return true, err
+		return err
 	}
 	if ans.Reply != "" && h.notif != nil {
 		if err := h.notif.Send(ctx, l.TenantID.String(), notifications.Message{
@@ -151,14 +166,20 @@ func (h *WhatsAppAssistantHandler) handleLeadReply(ctx context.Context, in waInb
 			Metadata:       map[string]string{"source": "marketflow-worker", "kind": "sales_follow_up", "lead_id": l.ID.String()},
 			IdempotencyKey: "wa-lead-reply-" + in.WaMessageID,
 		}); err != nil {
-			return true, err
+			return err
 		}
 		_ = logWhatsAppActivity(ctx, h.db, l, "outbound", ans.Reply, "wa-out-"+in.WaMessageID, ans.ReviewNotes)
 	}
 	if ans.Handoff {
 		h.handOff(ctx, t, l, in.Text, ans.HandoffReason)
 	}
-	return true, nil
+	return nil
+}
+
+// markLeadContacted moves a lead from new to contacted in one guarded UPDATE.
+func markLeadContacted(ctx context.Context, db *ent.Client, leadID uuid.UUID) {
+	_, _ = db.Lead.Update().Where(lead.ID(leadID), lead.StatusEQ("new")).
+		SetStatus("contacted").SetContactedAt(time.Now().UTC()).Save(ctx)
 }
 
 func (h *WhatsAppAssistantHandler) askLeadReply(ctx context.Context, t *ent.Tenant, l *ent.Lead, text string, threshold float64) (leadReplyAnswer, error) {

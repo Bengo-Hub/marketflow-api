@@ -486,27 +486,29 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 		zap.String("idem", idemKey),
 	)
 	if err := h.notif.Send(ctx, enrollment.TenantID.String(), payload); err != nil {
+		// A failed send is tried again later, a bounded number of times (5m, 30m, 2h): a broken
+		// route once skipped every step of every follow-up silently, and a required step whose
+		// send kept failing was left with no next_step_at, so it never ran again.
+		if retryAt, ok := nurtureSendRetryAt(enrollment, time.Now().UTC()); ok {
+			h.logger.Warn("nurture step not sent; retrying later", zap.String("enrollment", enrollmentID.String()),
+				zap.String("channel", channel), zap.Bool("optional", optional), zap.Time("retry_at", retryAt), zap.Error(err))
+			return h.scheduleSendRetry(ctx, enrollment, retryAt)
+		}
+		h.logger.Warn("nurture step not sent after retries", zap.String("enrollment", enrollmentID.String()),
+			zap.String("channel", channel), zap.Bool("optional", optional), zap.Error(err))
+		if leadRow != nil {
+			_ = logNurtureActivity(ctx, h.db, enrollment.TenantID, leadRow.ID, "note", "Follow-up step not sent",
+				"The "+channel+" follow-up step could not be sent: "+truncateErr(err), idemKey+"-failed",
+				map[string]any{"sequence_id": enrollment.SequenceID.String(), "enrollment_id": enrollmentID.String(),
+					"step_index": enrollment.CurrentStep, "failed": true})
+		}
 		if optional {
-			// A failed send is tried again later, a bounded number of times, before the step is
-			// skipped: a broken route once skipped every step of every follow-up silently.
-			if retryAt, ok := nurtureSendRetryAt(enrollment, time.Now().UTC()); ok {
-				h.logger.Warn("optional nurture step not sent; retrying later", zap.String("enrollment", enrollmentID.String()),
-					zap.String("channel", channel), zap.Time("retry_at", retryAt), zap.Error(err))
-				return h.scheduleSendRetry(ctx, enrollment, retryAt)
-			}
 			// A template still in Meta review or a tenant without its own WhatsApp number: the
-			// other steps still go, and the timeline says this one did not.
-			h.logger.Warn("optional nurture step not sent; skipped", zap.String("enrollment", enrollmentID.String()),
-				zap.String("channel", channel), zap.Error(err))
-			if leadRow != nil {
-				_ = logNurtureActivity(ctx, h.db, enrollment.TenantID, leadRow.ID, "note", "Follow-up step not sent",
-					"The "+channel+" follow-up step could not be sent: "+truncateErr(err), idemKey+"-failed",
-					map[string]any{"sequence_id": enrollment.SequenceID.String(), "enrollment_id": enrollmentID.String(),
-						"step_index": enrollment.CurrentStep, "failed": true})
-			}
+			// other steps still go.
 			return h.skipStep(ctx, enrollment, seq, "send failed")
 		}
-		return fmt.Errorf("notifications send: %w", err)
+		// A required step that cannot be sent ends the enrolment as errored, visibly.
+		return h.completeEnrollment(ctx, enrollment, "errored")
 	}
 	// The message on the lead's timeline (Sprint 23 L29). Best effort: it was already sent.
 	if leadRow != nil {

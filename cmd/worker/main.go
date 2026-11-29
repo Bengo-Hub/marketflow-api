@@ -241,11 +241,14 @@ func main() {
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
 			cfg.API.PortalURL, logger)
 		reg.Add(leadAlerts)
-		reg.Add(worker.NewWhatsAppAssistantHandler(entClient, rdb,
+		waAssistant := worker.NewWhatsAppAssistantHandler(entClient, rdb,
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
 			cfg.AuthServiceURL, cfg.CrossServiceKey,
 			cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL, cfg.PlatformTenant, logger).
-			WithRich(waRichCfg, cfg.API.SignupURL, cfg.API.SignupReplyEvery))
+			WithRich(waRichCfg, cfg.API.SignupURL, cfg.API.SignupReplyEvery)
+		reg.Add(waAssistant)
+		// Leads writing to a tenant's own number: timeline, new to contacted, assistant answer.
+		reg.Add(worker.NewWhatsAppTenantInboundHandler(waAssistant))
 		// A WhatsApp Buy credits purchase was paid: marketflow-ai resumes what waited (Sprint 17).
 		reg.Add(worker.NewWhatsAppTopupPaidHandler(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey,
 			creative.NewPlatformWhatsApp(entClient,
