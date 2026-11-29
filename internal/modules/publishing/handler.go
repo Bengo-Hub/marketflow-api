@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing/postingplan"
 	"github.com/go-chi/chi/v5"
@@ -82,6 +84,8 @@ type ScheduleInput struct {
 	// (or now), in the tenant's time zone (postingplan).
 	BestTime    bool `json:"best_time,omitempty"`
 	MadeForKids bool `json:"made_for_kids"`
+	// AllowComments is the post dialog's "Allow comments" tick; unset keeps comments on.
+	AllowComments *bool `json:"allow_comments,omitempty"`
 	// AIGenerated is the person's tick for this post (each platform's own AI label); unset follows
 	// the business's setting (owner, 2026-11-25).
 	AIGenerated *bool `json:"ai_generated,omitempty"`
@@ -208,7 +212,8 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	fps, _ := asset.Metadata["fps"].(float64)
 	video := Video{URL: asset.URL, Bytes: asset.Bytes, DurationMS: asset.DurationMs, Width: asset.Width, Height: asset.Height, FPS: fps}
 	// The owner's AI label choice covers posts scheduled by hand too (owner 2026-11-14).
-	post := Post{Caption: strings.TrimSpace(in.Caption), AIGenerated: aiLabelOn(ctx, h.Store.DB, tid), MadeForKids: in.MadeForKids}
+	post := Post{Caption: strings.TrimSpace(in.Caption), AIGenerated: aiLabelOn(ctx, h.Store.DB, tid), MadeForKids: in.MadeForKids,
+		DisableComments: in.AllowComments != nil && !*in.AllowComments}
 	if in.AIGenerated != nil {
 		post.AIGenerated = *in.AIGenerated
 	}
@@ -272,9 +277,10 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 			at = plan.BestTime(t.platform, when).UTC().Truncate(time.Second)
 		}
 		md := map[string]any{
-			"ai_generated":  post.AIGenerated,
-			"made_for_kids": post.MadeForKids,
-			"planned_at":    at.Format(time.RFC3339),
+			"ai_generated":   post.AIGenerated,
+			"made_for_kids":  post.MadeForKids,
+			"allow_comments": !post.DisableComments,
+			"planned_at":     at.Format(time.RFC3339),
 		}
 		if plan != nil {
 			md["best_time"] = true
@@ -318,6 +324,19 @@ type AccountView struct {
 	// NeedsReconnectToDelete: the account can post but was connected before MarketFlow asked to
 	// delete posts; reconnecting grants it (owner 2026-11-14).
 	NeedsReconnectToDelete bool `json:"needs_reconnect_to_delete"`
+	// PictureURL is the account's own picture (Page picture, channel thumbnail, TikTok avatar,
+	// Instagram profile picture), the same one Settings > Integrations shows.
+	PictureURL string `json:"picture_url,omitempty"`
+}
+
+// accountPicture is the picture shown for a connected account: a Facebook Page's picture is
+// served by the Graph API from its id, the others were saved on connect.
+func accountPicture(a *ent.ConnectedAccount) string {
+	if a.AccountType == "facebook_page" {
+		return meta.GraphURL + "/" + url.PathEscape(a.ExternalID) + "/picture?type=square"
+	}
+	p, _ := a.Metadata["picture_url"].(string)
+	return p
 }
 
 // Accounts handles GET /api/v1/publishing/accounts: the tenant's active accounts that take an
@@ -358,7 +377,7 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 			enabled[p] = on
 		}
 		out = append(out, AccountView{ID: a.ID.String(), Platform: p, DisplayName: a.DisplayName, Enabled: on,
-			NeedsReauth: len(MissingScopes(p, a.Scopes)) > 0, NeedsReconnectToDelete: NeedsReconnectToDelete(p, a.Scopes)})
+			NeedsReauth: len(MissingScopes(p, a.Scopes)) > 0, NeedsReconnectToDelete: NeedsReconnectToDelete(p, a.Scopes), PictureURL: accountPicture(a)})
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]any{"data": out})
 }

@@ -111,9 +111,10 @@ func (s *EntStore) ScheduleForVeto(ctx context.Context, req VetoRequest) (VetoSc
 			SetScheduledAt(at).
 			SetDedupeKey(key).
 			SetMetadata(map[string]any{
-				"ai_generated":  post.AIGenerated,
-				"made_for_kids": false,
-				"planned_at":    at.Format(time.RFC3339),
+				"ai_generated":   post.AIGenerated,
+				"made_for_kids":  false,
+				"allow_comments": true,
+				"planned_at":     at.Format(time.RFC3339),
 				"autopilot": map[string]any{
 					"agent_id": req.AgentID.String(), "version_id": req.VersionID.String(), "veto_until": at.Format(time.RFC3339),
 				},

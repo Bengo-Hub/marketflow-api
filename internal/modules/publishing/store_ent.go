@@ -121,6 +121,10 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	j.Post.Caption = row.Caption
 	j.Post.AIGenerated, _ = row.Metadata["ai_generated"].(bool)
 	j.Post.MadeForKids, _ = row.Metadata["made_for_kids"].(bool)
+	// Comments stay on unless the person unticked them (jobs from before the tick keep them on).
+	if allow, ok := row.Metadata["allow_comments"].(bool); ok {
+		j.Post.DisableComments = !allow
+	}
 	if raw, ok := row.Metadata["tiktok"]; ok {
 		var o TikTokOptions
 		if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &o) == nil && o.PrivacyLevel != "" {

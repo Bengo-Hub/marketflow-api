@@ -99,7 +99,7 @@ func (g *InstagramReels) Upload(ctx context.Context, a Account, v Video, st Uplo
 
 // Finish waits for the container to be FINISHED, then publishes it. It polls once every
 // pollEvery for at most pollFor, the guide's advice (once a minute, up to 5 minutes).
-func (g *InstagramReels) Finish(ctx context.Context, a Account, _ Post, st UploadState) (UploadState, error) {
+func (g *InstagramReels) Finish(ctx context.Context, a Account, p Post, st UploadState) (UploadState, error) {
 	deadline := time.Now().Add(g.pollFor())
 	for {
 		code, err := g.containerStatus(ctx, a, st.ExternalID)
@@ -119,6 +119,11 @@ func (g *InstagramReels) Finish(ctx context.Context, a Account, _ Post, st Uploa
 				return st, fmt.Errorf("instagram publish: no media id in the answer")
 			}
 			st.ExternalID = out.ID
+			if p.DisableComments {
+				// Instagram has no comment switch on the container, only on the published media.
+				// The reel is live by now, so a failure here never fails (and reposts) the job.
+				_ = g.disableComments(ctx, a, out.ID)
+			}
 			return st, nil
 		case "ERROR", "EXPIRED":
 			return st, fmt.Errorf("instagram could not process the video (%s)", strings.ToLower(code))
@@ -132,6 +137,19 @@ func (g *InstagramReels) Finish(ctx context.Context, a Account, _ Post, st Uploa
 		case <-time.After(g.pollEvery()):
 		}
 	}
+}
+
+// disableComments turns comments off on a published media (Graph API: POST /{ig-media-id}
+// with comment_enabled=false).
+func (g *InstagramReels) disableComments(ctx context.Context, a Account, mediaID string) error {
+	var out struct {
+		Success bool `json:"success"`
+	}
+	form := url.Values{"comment_enabled": {"false"}, "access_token": {a.Token}}
+	if err := g.fb.postForm(ctx, g.fb.Graph+"/"+url.PathEscape(mediaID), form, &out); err != nil {
+		return fmt.Errorf("instagram comments off: %w", err)
+	}
+	return nil
 }
 
 // Status reads the published media's permalink.

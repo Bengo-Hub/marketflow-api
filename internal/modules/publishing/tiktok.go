@@ -160,7 +160,7 @@ func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (U
 // autopilot) keeps the earlier behaviour: the fallback privacy level and the creator's own
 // interaction settings.
 func tiktokPostInfo(ci tiktokCreator, p Post, fallbackPrivacy string) (map[string]any, error) {
-	o := TikTokOptions{PrivacyLevel: fallbackPrivacy, AllowComment: true, AllowDuet: true, AllowStitch: true}
+	o := TikTokOptions{PrivacyLevel: fallbackPrivacy, AllowComment: !p.DisableComments, AllowDuet: true, AllowStitch: true}
 	if p.TikTok != nil {
 		o = *p.TikTok
 	}

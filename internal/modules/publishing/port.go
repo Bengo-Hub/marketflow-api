@@ -45,6 +45,13 @@ type Post struct {
 	AIGenerated bool
 	// MadeForKids is YouTube's selfDeclaredMadeForKids, always sent explicitly.
 	MadeForKids bool
+	// DisableComments turns comments off for this post. Comments are on by default on every
+	// platform (owner, 2026-11-29); the person can untick "Allow comments" in the post dialog.
+	// Stored on the job's metadata as allow_comments; a job without it keeps comments on.
+	// Instagram turns them off after publishing (comment_enabled=false), TikTok sends
+	// disable_comment when the TikTok choices are missing. YouTube's own made-for-kids rule turns
+	// them off on kids videos; Facebook Reels take no comment switch in the API.
+	DisableComments bool
 	// TikTok holds what the person chose in the publish dialog for a TikTok post. TikTok's
 	// posting guidelines require the privacy level and the interaction switches to be the
 	// person's own choice, so nil (a job from before this field) falls back to the defaults.

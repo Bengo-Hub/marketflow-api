@@ -145,7 +145,7 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 		if x := plan.Posts[i].At; x != nil {
 			at = *x
 		}
-		meta := map[string]any{"ai_generated": plan.AIGenerated, "made_for_kids": false, "planned_at": at.Format(time.RFC3339),
+		meta := map[string]any{"ai_generated": plan.AIGenerated, "made_for_kids": false, "allow_comments": true, "planned_at": at.Format(time.RFC3339),
 			"requested_via": "whatsapp"}
 		if plan.BestTime {
 			meta["best_time"] = true
