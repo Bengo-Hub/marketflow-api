@@ -353,6 +353,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		PerIPDay:     cfg.Security.BookingsPerIPDay,
 	}, logger)
 	meetingHandler := meetings.NewHandler(meetingService, logger).WithBookingGuard(bookingGuard)
+	// A lead deleted for good takes its meetings' Google Calendar events with it.
+	leadService.WithMeetingRemover(meetingService.Delete)
 	availabilitySvc := gcal.NewAvailabilityService(entClient, keyProvider, logger)
 
 	analyticsHandler := analytics.NewHandler(entClient, logger).WithCache(sharedcache.New(redisClient, logger))
@@ -836,6 +838,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Update: leadHandler.Update,
 			Delete: leadHandler.Delete,
 			Export: leadHandler.Export,
+			// Delete for good, with the lead's meetings and their Google Calendar events.
+			DeletePermanent: leadHandler.DeletePermanent,
 		},
 		ContactHandlers: httpapi.ContactHandlers{
 			Create:         contactHandler.Create,

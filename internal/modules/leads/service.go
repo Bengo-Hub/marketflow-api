@@ -18,6 +18,8 @@ import (
 type Service struct {
 	client *ent.Client
 	logger *zap.Logger
+	// removeMeeting deletes a meeting with its calendar event (DeletePermanent); nil deletes rows only.
+	removeMeeting MeetingRemover
 }
 
 // NewService creates a new lead service.

@@ -300,6 +300,47 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
+// DeletePermanent handles DELETE /api/v1/leads/{id}/permanent: the lead removed for good with its
+// meetings (and their Google Calendar events), activities, tasks, chats and follow-ups. Admins
+// only (rbac write_gate recordDelete); the plain Delete marks a lead lost.
+// @Summary Delete a lead for good
+// @Tags Leads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Lead UUID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /leads/{id}/permanent [delete]
+func (h *Handler) DeletePermanent(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	leadID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid lead ID", nil)
+		return
+	}
+	warning, err := h.service.DeletePermanent(r.Context(), tenantID, leadID)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			httpapi.Error(w, http.StatusNotFound, "not_found", "lead not found", nil)
+			return
+		}
+		h.logger.Error("failed to delete lead for good", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "delete_failed", "failed to delete lead", nil)
+		return
+	}
+	audit.Tenant(r.Context(), h.service.client, h.logger, tenantID, "lead.deleted_permanently", "lead", &leadID, nil)
+	out := map[string]any{"deleted": true}
+	if warning != "" {
+		out["calendar_warning"] = warning
+	}
+	httpapi.JSON(w, http.StatusOK, out)
+}
+
 // Export handles GET /api/v1/leads/export
 // @Summary Export leads as CSV
 // @Description Returns leads matching the given filters as a downloadable CSV file

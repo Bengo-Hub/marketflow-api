@@ -246,6 +246,8 @@ type LeadHandlers struct {
 	Update http.HandlerFunc
 	Delete http.HandlerFunc
 	Export http.HandlerFunc
+	// DeletePermanent removes a lead for good (admins only); Delete marks it lost.
+	DeletePermanent http.HandlerFunc
 }
 
 // InternalLeadHandlers groups service-to-service lead ingestion handlers.
@@ -923,6 +925,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Get("/{id}", deps.LeadHandlers.Get)
 				r.Put("/{id}", deps.LeadHandlers.Update)
 				r.Delete("/{id}", deps.LeadHandlers.Delete)
+				if deps.LeadHandlers.DeletePermanent != nil {
+					r.Delete("/{id}/permanent", deps.LeadHandlers.DeletePermanent)
+				}
 			})
 
 			// Contact management
