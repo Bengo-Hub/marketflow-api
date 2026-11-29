@@ -10,6 +10,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
+	"github.com/bengobox/marketflow-api/internal/modules/meetings"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -109,6 +111,28 @@ func (s *AvailabilityService) ComputeSlots(ctx context.Context, tenantID string,
 		slots = append(slots, Slot{Start: t, End: slotEnd})
 	}
 	return slots, nil
+}
+
+// Busy implements meetings.BusySource: the tenant calendar's busy times in [from, to), one
+// free/busy call. A tenant without a linked calendar answers meetings.ErrCalendarNotConnected.
+func (s *AvailabilityService) Busy(ctx context.Context, tenantID uuid.UUID, from, to time.Time) ([]meetings.Interval, error) {
+	platform, err := loadPlatformCreds(ctx, s.db, s.keys)
+	if err != nil {
+		return nil, meetings.ErrCalendarNotConnected
+	}
+	tenant, err := loadTenantCreds(ctx, s.db, s.keys, tenantID.String())
+	if err != nil {
+		return nil, meetings.ErrCalendarNotConnected
+	}
+	busy, err := New(platform, tenant).FreeBusy(ctx, from.UTC(), to.UTC())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]meetings.Interval, len(busy))
+	for i, b := range busy {
+		out[i] = meetings.Interval{Start: b.Start, End: b.End}
+	}
+	return out, nil
 }
 
 func weekdayAllowed(day time.Weekday, allowed []time.Weekday) bool {

@@ -1,6 +1,7 @@
 package meetings
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -339,6 +340,59 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"deleted": true}
 	if warning != "" {
 		out["calendar_warning"] = warning
+	}
+	httpapi.JSON(w, http.StatusOK, out)
+}
+
+// GetBookingSettings handles GET /api/v1/tenant/booking: the business's booking settings with the
+// platform defaults filled in (Settings > Booking).
+// @Summary Booking settings
+// @Tags Meetings
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /tenant/booking [get]
+func (h *Handler) GetBookingSettings(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, LoadBookingSettings(r.Context(), h.service.client, tenantID))
+}
+
+// PutBookingSettings handles PUT /api/v1/tenant/booking (admins only): meeting length, gap,
+// start spacing, notice, how far ahead, closed dates, per-day hours and booking reasons.
+// @Summary Save booking settings
+// @Tags Meetings
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /tenant/booking [put]
+func (h *Handler) PutBookingSettings(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	var in BookingSettings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
+		return
+	}
+	out, err := SaveBookingSettings(r.Context(), h.service.client, tenantID, in)
+	if errors.Is(err, ErrInvalidBookingSettings) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_settings", err.Error(), nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("save booking settings", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "save_failed", "could not save the booking settings", nil)
+		return
 	}
 	httpapi.JSON(w, http.StatusOK, out)
 }

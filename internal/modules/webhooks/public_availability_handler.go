@@ -3,6 +3,7 @@ package webhooks
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,13 +43,90 @@ func (h *PublicHandler) resolveTenantForBooking(w http.ResponseWriter, r *http.R
 	return t.ID, tz, true
 }
 
+// WithAvailability makes the booking page use the business's booking settings (hours from the
+// SSO, its overrides, closed dates, meeting length, gap and reasons) instead of the old Google-only
+// slots (owner 2026-11-29).
+func (h *PublicHandler) WithAvailability(a *meetings.Availability) *PublicHandler {
+	h.availability = a
+	return h
+}
+
+// BookingOptions handles GET /api/v1/public/book/{slug}/options: what a visitor can book.
+// @Summary Public booking options
+// @Description The business's booking reasons, meeting length, time zone and how far ahead it can be booked.
+// @Tags Public
+// @Produce json
+// @Param slug path string true "Tenant URL slug"
+// @Success 200 {object} map[string]interface{}
+// @Router /public/book/{slug}/options [get]
+func (h *PublicHandler) BookingOptions(w http.ResponseWriter, r *http.Request) {
+	tenantID, tz, ok := h.resolveTenantForBooking(w, r)
+	if !ok {
+		return
+	}
+	set := meetings.LoadBookingSettings(r.Context(), h.entClient, tenantID)
+	reasons := make([]map[string]any, 0, len(set.Reasons))
+	for _, rs := range set.Reasons {
+		reasons = append(reasons, map[string]any{"key": rs.Key, "label": rs.Label, "description": rs.Description,
+			"duration_minutes": set.MinutesFor(rs)})
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"reasons": reasons, "timezone": tz,
+		"duration_minutes": set.DurationMinutes, "max_days_ahead": set.MaxDaysAhead})
+}
+
+// BookingDays handles GET /api/v1/public/book/{slug}/days?from&to&reason: the dates in the range
+// (at most 62 days) that have at least one free slot, so the page greys out the rest.
+// @Summary Public bookable days
+// @Tags Public
+// @Produce json
+// @Param slug path string true "Tenant URL slug"
+// @Param from query string true "YYYY-MM-DD"
+// @Param to query string true "YYYY-MM-DD"
+// @Param reason query string false "Booking reason key"
+// @Success 200 {object} map[string]interface{}
+// @Router /public/book/{slug}/days [get]
+func (h *PublicHandler) BookingDays(w http.ResponseWriter, r *http.Request) {
+	tenantID, _, ok := h.resolveTenantForBooking(w, r)
+	if !ok {
+		return
+	}
+	if h.availability == nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "unavailable", "booking is not available", nil)
+		return
+	}
+	q := r.URL.Query()
+	plan, err := h.availability.Plan(r.Context(), tenantID, q.Get("from"), q.Get("to"), q.Get("reason"))
+	if err != nil {
+		h.availabilityFailed(w, tenantID, err)
+		return
+	}
+	days := []string{}
+	for d, slots := range plan.Slots {
+		if len(slots) > 0 {
+			days = append(days, d)
+		}
+	}
+	slices.Sort(days)
+	httpapi.JSON(w, http.StatusOK, map[string]any{"days": days, "timezone": plan.Location.String()})
+}
+
+func (h *PublicHandler) availabilityFailed(w http.ResponseWriter, tenantID uuid.UUID, err error) {
+	if errors.Is(err, meetings.ErrInvalidBookingSettings) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
+		return
+	}
+	h.logger.Error("compute availability failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+	httpapi.Error(w, http.StatusServiceUnavailable, "availability_failed", "could not check the calendar; try again shortly", nil)
+}
+
 // GetAvailability handles GET /api/v1/public/availability/{slug}
 // @Summary Public booking availability
-// @Description Returns open time slots for the tenant's linked Google Calendar on the given date. `connected: false` means the tenant hasn't linked a calendar yet.
+// @Description Returns the open time slots on the given date for the reason (the business's hours, closed dates, meetings, calendar busy times and gap between meetings).
 // @Tags Public
 // @Produce json
 // @Param slug path string true "Tenant URL slug"
 // @Param date query string true "Date to check, YYYY-MM-DD"
+// @Param reason query string false "Booking reason key"
 // @Success 200 {object} map[string]interface{}
 // @Failure 400 {object} httpapi.ErrorResponse
 // @Failure 404 {object} httpapi.ErrorResponse
@@ -67,6 +145,21 @@ func (h *PublicHandler) GetAvailability(w http.ResponseWriter, r *http.Request) 
 	date, err := time.Parse("2006-01-02", dateStr)
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_date", "date must be YYYY-MM-DD", nil)
+		return
+	}
+	if h.availability != nil {
+		plan, err := h.availability.Plan(r.Context(), tenantID, dateStr, dateStr, r.URL.Query().Get("reason"))
+		if err != nil {
+			h.availabilityFailed(w, tenantID, err)
+			return
+		}
+		out := make([]map[string]any, 0, len(plan.Slots[dateStr]))
+		for _, s := range plan.Slots[dateStr] {
+			out = append(out, map[string]any{"start": s.Start.Format(time.RFC3339), "end": s.End.Format(time.RFC3339)})
+		}
+		// Booking works without a calendar now; connected only says whether Google was read.
+		httpapi.JSON(w, http.StatusOK, map[string]any{"connected": true, "calendar": plan.Connected,
+			"timezone": plan.Location.String(), "date": dateStr, "slots": out})
 		return
 	}
 
@@ -106,6 +199,8 @@ type publicBookingInput struct {
 	LeadID      string `json:"lead_id"`
 	Notes       string `json:"notes"`
 	MeetingType string `json:"meeting_type"`
+	// Reason is the business's booking reason key (Settings > Booking); unknown keys get the first.
+	Reason string `json:"reason"`
 }
 
 // maxBookingNotes caps the notes kept on the booking's lead.
@@ -169,6 +264,14 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	if slotStart.Before(time.Now()) {
 		httpapi.Error(w, http.StatusBadRequest, "slot_in_past", "slot_start must be in the future", nil)
+		return
+	}
+
+	// The booking settings path (owner 2026-11-29): one booking at a time per business (an
+	// advisory lock held until the meeting is saved), the slot checked again inside it against the
+	// business's hours, meetings, calendar and gap, and the meeting made with the chosen reason.
+	if h.availability != nil {
+		h.bookWithSettings(w, r, tenantID, slotStart, in)
 		return
 	}
 
@@ -277,6 +380,89 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	if leadID != nil {
 		resp["lead_id"] = *leadID
+	}
+	httpapi.JSON(w, http.StatusCreated, resp)
+}
+
+// maxVisitorNote caps the visitor's "what would you like to cover?" note.
+const maxVisitorNote = 300
+
+// bookWithSettings books a slot under the business's booking settings.
+func (h *PublicHandler) bookWithSettings(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, slotStart time.Time, in publicBookingInput) {
+	ctx := r.Context()
+	tx, err := h.entClient.Tx(ctx)
+	if err != nil {
+		h.logger.Error("booking lock", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create booking", nil)
+		return
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "booking:"+tenantID.String()); err != nil {
+		h.logger.Error("booking lock", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create booking", nil)
+		return
+	}
+	open, plan, err := h.availability.SlotOpen(ctx, tenantID, slotStart, in.Reason)
+	if err != nil {
+		h.availabilityFailed(w, tenantID, err)
+		return
+	}
+	if !open {
+		httpapi.Error(w, http.StatusConflict, "slot_unavailable", "that time is no longer available", nil)
+		return
+	}
+	if err := h.bookingGuard.Allow(ctx, tenantID, in.Email, ratelimit.ClientIP(r)); errors.Is(err, meetings.ErrBookingLimit) {
+		httpapi.Error(w, http.StatusTooManyRequests, "booking_limit", err.Error(), nil)
+		return
+	}
+
+	reason := plan.Reason
+	note := truncateRunes(strings.TrimSpace(in.Notes), maxVisitorNote)
+	email, name := in.Email, in.Name
+	leadMeta := map[string]any{
+		"captured_via":   "booking_widget",
+		"captured_at":    time.Now().UTC().Format(time.RFC3339),
+		"booking_reason": reason.Label,
+	}
+	if note != "" {
+		leadMeta["booking_notes"] = note
+	}
+	lead, err := h.leadService.Create(ctx, leads.CreateInput{TenantID: tenantID, Source: "booking", LeadType: "customer",
+		Email: &email, FirstName: &name, Interest: &reason.Label, Metadata: leadMeta})
+	if err != nil {
+		h.logger.Error("lead create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create lead", nil)
+		return
+	}
+	// The visitor's note stays on the meeting and lead, off the calendar invite (OWASP M2): the
+	// invite carries only the business's own reason name and description.
+	md := map[string]any{"booking_reason": map[string]any{"key": reason.Key, "label": reason.Label, "description": reason.Description}}
+	if note != "" {
+		md["booking_notes"] = note
+	}
+	minutes := plan.Settings.MinutesFor(reason)
+	meetingType := reason.Key
+	meeting, err := h.meetingService.Create(ctx, meetings.CreateInput{TenantID: tenantID, LeadID: &lead.ID, ScheduledAt: slotStart,
+		DurationMinutes: &minutes, MeetingType: &meetingType, Metadata: md, AttendeeEmail: &email, AttendeeName: &name})
+	if err != nil {
+		h.logger.Error("meeting create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create booking", nil)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		h.logger.Warn("booking lock release", zap.Error(err))
+	}
+	qualified := "qualified"
+	if _, err := h.leadService.Update(ctx, tenantID, lead.ID, leads.UpdateInput{Status: &qualified}); err != nil {
+		h.logger.Warn("failed to qualify lead from booking", zap.String("lead_id", lead.ID.String()), zap.Error(err))
+	}
+	resp := map[string]any{"meeting_id": meeting.ID, "scheduled_at": meeting.ScheduledAt, "lead_id": lead.ID,
+		"reason": reason.Label, "duration_minutes": minutes}
+	if meeting.MeetingURL != nil {
+		resp["meeting_url"] = *meeting.MeetingURL
+	}
+	if meeting.GoogleEventLink != nil {
+		resp["google_event_link"] = *meeting.GoogleEventLink
 	}
 	httpapi.JSON(w, http.StatusCreated, resp)
 }

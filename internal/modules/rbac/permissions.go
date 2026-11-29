@@ -55,7 +55,7 @@ var modules = []module{
 	{code: "onboarding", label: "Setup Guide", paths: []string{"/tenant/onboarding"}},
 	// Profile, currency, lead filter, lead response, Run ads defaults, brand context.
 	{code: "settings", label: "Business Setting", adminWrites: true,
-		paths: []string{"/tenant/profile", "/tenant/os-settings", "/tenant/marketing-context"}},
+		paths: []string{"/tenant/profile", "/tenant/os-settings", "/tenant/marketing-context", "/tenant/booking"}},
 	{code: "providers", label: "Provider Config", paths: []string{"/admin/providers"}, platform: true},
 	{code: "config", label: "Service Config", paths: []string{"/admin"}, platform: true},
 }

@@ -8,7 +8,7 @@ replace github.com/Bengo-Hub/shared-auth-client => github.com/Bengo-Hub/auth-cli
 require (
 	ariga.io/atlas v0.32.1-0.20250325101103-175b25e1c1b9
 	entgo.io/ent v0.14.5
-	github.com/Bengo-Hub/cache v0.5.7
+	github.com/Bengo-Hub/cache v0.5.11
 	github.com/Bengo-Hub/httpware v0.23.0
 	github.com/Bengo-Hub/pagination v0.3.0
 	github.com/Bengo-Hub/reports v0.2.0

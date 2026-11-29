@@ -323,6 +323,41 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
+// DeletePermanent handles DELETE /api/v1/campaigns/{id}/permanent: MarketFlow's campaign record
+// removed for good (admins only, rbac recordDelete); its leads and short links stay, unlinked.
+// @Summary Delete a campaign for good
+// @Tags Campaigns
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Campaign UUID"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /campaigns/{id}/permanent [delete]
+func (h *Handler) DeletePermanent(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	campaignID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid campaign ID", nil)
+		return
+	}
+	if err := h.service.DeletePermanent(r.Context(), tenantID, campaignID); err != nil {
+		if ent.IsNotFound(err) {
+			httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
+			return
+		}
+		h.logger.Error("failed to delete campaign for good", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "delete_failed", "failed to delete campaign", nil)
+		return
+	}
+	audit.Tenant(r.Context(), h.service.client, h.logger, tenantID, "campaign.deleted_permanently", "campaign", &campaignID, nil)
+	httpapi.JSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
 // statusError writes the client errors pause and resume can return; it reports whether it wrote.
 func (h *Handler) statusError(w http.ResponseWriter, err error) bool {
 	switch {

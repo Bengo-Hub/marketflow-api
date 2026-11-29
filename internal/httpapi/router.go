@@ -308,6 +308,8 @@ type CampaignHandlers struct {
 	Pause   http.HandlerFunc
 	Resume  http.HandlerFunc
 	SendSMS http.HandlerFunc
+	// DeletePermanent removes the campaign record for good (admins only); Delete marks it completed.
+	DeletePermanent http.HandlerFunc
 }
 
 // FunnelHandlers groups funnel management HTTP handlers.
@@ -340,6 +342,9 @@ type MeetingHandlers struct {
 	Get    http.HandlerFunc
 	Update http.HandlerFunc
 	Delete http.HandlerFunc
+	// Booking settings (Settings > Booking): GET for members, PUT for admins (rbac settings).
+	GetBookingSettings http.HandlerFunc
+	PutBookingSettings http.HandlerFunc
 }
 
 // AnalyticsHandlers groups dashboard/aggregate HTTP handlers.
@@ -398,6 +403,9 @@ type PublicHandlers struct {
 	FunnelStepView     http.HandlerFunc
 	GetAvailability    http.HandlerFunc
 	CreateBooking      http.HandlerFunc
+	// BookingOptions (reasons, length, time zone) and BookingDays (dates with a free slot).
+	BookingOptions http.HandlerFunc
+	BookingDays    http.HandlerFunc
 }
 
 // TenantProfileHandlers groups tenant profile settings endpoints.
@@ -969,6 +977,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Get("/{id}", deps.CampaignHandlers.Get)
 				r.Put("/{id}", deps.CampaignHandlers.Update)
 				r.Delete("/{id}", deps.CampaignHandlers.Delete)
+				if deps.CampaignHandlers.DeletePermanent != nil {
+					r.Delete("/{id}/permanent", deps.CampaignHandlers.DeletePermanent)
+				}
 				r.Post("/{id}/pause", deps.CampaignHandlers.Pause)
 				r.Post("/{id}/resume", deps.CampaignHandlers.Resume)
 			})
@@ -1013,6 +1024,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Delete("/{id}", deps.MeetingHandlers.Delete)
 				}
 			})
+			if deps.MeetingHandlers.GetBookingSettings != nil {
+				r.Get("/tenant/booking", deps.MeetingHandlers.GetBookingSettings)
+				r.Put("/tenant/booking", deps.MeetingHandlers.PutBookingSettings)
+			}
 
 			// Testimonial CRUD — rendered on the public /p/{slug} page.
 			// Tenant profile settings (FBO branding, phone, bio, distribID)
@@ -1687,6 +1702,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.With(eventLimit).Post("/funnels/{slug}/step-view", deps.PublicHandlers.FunnelStepView)
 			r.With(readLimit).Get("/availability/{slug}", deps.PublicHandlers.GetAvailability)
 			r.With(bookLimit, deps.TrackMeetingBooked).Post("/book/{slug}", deps.PublicHandlers.CreateBooking)
+			if deps.PublicHandlers.BookingOptions != nil {
+				r.With(readLimit).Get("/book/{slug}/options", deps.PublicHandlers.BookingOptions)
+				r.With(readLimit).Get("/book/{slug}/days", deps.PublicHandlers.BookingDays)
+			}
 			// The heads-up email's "Cancel this post" link (signed, expiring token), limited per
 			// IP like the other public writes.
 			if deps.CustomAgentHandlers.PublicVetoView != nil {

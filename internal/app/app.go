@@ -812,6 +812,26 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithFeatureCheck(subsClient.StrictHasFeature).
 		WithCache(publicProfileCache).
 		WithBookingGuard(bookingGuard)
+	// Booking (owner 2026-11-29): bookable hours follow the business's SSO opening hours (read
+	// through the shared cache, 10 minutes), over which its own booking settings, meetings, Google
+	// Calendar busy times and gap between meetings apply.
+	bookingHours := func(ctx context.Context, tid uuid.UUID) (sharedcache.OpeningHours, *time.Location) {
+		t, err := entClient.Tenant.Get(ctx, tid)
+		if err != nil {
+			return nil, nil
+		}
+		d, err := sharedcache.GetTenantDetails(ctx, publicProfileCache, cfg.Security.AuthServiceURL, t.Slug, 10*time.Minute)
+		if err != nil {
+			logger.Warn("booking: SSO opening hours not read; default hours", zap.String("tenant", t.Slug), zap.Error(err))
+			tz := ""
+			if t.Timezone != nil {
+				tz = *t.Timezone
+			}
+			return nil, sharedcache.TimezoneLocation(tz)
+		}
+		return d.TenantOpeningHours(), d.TenantLocation()
+	}
+	publicHandler.WithAvailability(meetings.NewAvailability(entClient, availabilitySvc, bookingHours))
 
 	// Tenant backups are made from the SSO client area (auth-api collects this service's
 	// /api/v1/s2s/tenant-export); the platform pg_dumpall covers disaster recovery.
@@ -881,6 +901,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Pause:   campaignHandler.Pause,
 			Resume:  campaignHandler.Resume,
 			SendSMS: campaignHandler.SendSMS,
+			// Delete for good (admins only).
+			DeletePermanent: campaignHandler.DeletePermanent,
 		},
 		FunnelHandlers: httpapi.FunnelHandlers{
 			Create:    funnelHandler.Create,
@@ -906,6 +928,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Get:    meetingHandler.Get,
 			Update: meetingHandler.Update,
 			Delete: meetingHandler.Delete,
+			// Settings > Booking (owner 2026-11-29).
+			GetBookingSettings: meetingHandler.GetBookingSettings,
+			PutBookingSettings: meetingHandler.PutBookingSettings,
 		},
 		WebhookHandlers: httpapi.WebhookHandlers{
 			MetaVerify:            metaWebhookHandler.Verify,
@@ -923,6 +948,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			FunnelStepView:     funnelAnalyticsHandler.RecordStepView,
 			GetAvailability:    publicHandler.GetAvailability,
 			CreateBooking:      publicHandler.CreateBooking,
+			BookingOptions:     publicHandler.BookingOptions,
+			BookingDays:        publicHandler.BookingDays,
 		},
 		TenantSyncer: tenantSyncer,
 		TenantProfileHandlers: httpapi.TenantProfileHandlers{

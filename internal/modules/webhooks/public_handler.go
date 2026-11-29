@@ -41,6 +41,9 @@ type PublicHandler struct {
 	leadService        *leads.Service
 	meetingService     *meetings.Service
 	availabilitySvc    *gcal.AvailabilityService
+	// availability is the booking-settings engine (hours, closed dates, gap, reasons); nil keeps
+	// the old Google-only slots.
+	availability *meetings.Availability
 	testimonialService TestimonialReader
 	tenantSyncer       TenantSyncer
 	logger             *zap.Logger

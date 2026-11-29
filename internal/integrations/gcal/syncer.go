@@ -70,6 +70,16 @@ func (s *Syncer) Sync(ctx context.Context, m *ent.ScheduledMeeting) (*meetings.S
 	if m.Notes != nil {
 		in.Description = *m.Notes
 	}
+	// A booking made for one of the business's own reasons (owner 2026-11-29) is titled with it
+	// and described with the business's own words; the visitor's note never goes on the invite.
+	if br, ok := m.Metadata["booking_reason"].(map[string]any); ok {
+		if label, _ := br["label"].(string); label != "" {
+			in.Title = "MarketFlow: " + label
+		}
+		if desc, _ := br["description"].(string); desc != "" && in.Description == "" {
+			in.Description = desc
+		}
+	}
 
 	res, err := cli.CreateEvent(ctx, in)
 	if err != nil {

@@ -22,6 +22,8 @@ var (
 // adminWritePrefixes are the areas only a MarketFlow admin may change.
 var adminWritePrefixes = []string{
 	"/tenant/profile", "/tenant/members", "/tenant/os-settings", "/tenant/marketing-context",
+	// Booking settings: hours, closed dates, gap and reasons (owner 2026-11-29).
+	"/tenant/booking",
 	"/integrations", "/agents/team", "/custom-fields/defs",
 	// The Autopilot terms and the veto-window hold categories are autopilot settings.
 	"/agents/autopilot/auto-publish",
@@ -34,7 +36,7 @@ var adminWritePrefixes = []string{
 var (
 	autopilotPath = regexp.MustCompile(`^/agents/custom/[^/]+/autopilot(/|$)`)
 	// A lead, a contact, a Studio ad (owner 2026-11-19) or a meeting (owner 2026-11-29) deleted for good.
-	recordDelete = regexp.MustCompile(`^/(leads|contacts|creative/briefs|meetings)/[^/]+$|^/(funnels|leads)/[^/]+/permanent$`)
+	recordDelete = regexp.MustCompile(`^/(leads|contacts|creative/briefs|meetings)/[^/]+$|^/(funnels|leads|campaigns)/[^/]+/permanent$`)
 	exportPath    = regexp.MustCompile(`^/(leads|contacts)/export$`)
 	// connectPath starts an integration's OAuth connection. It is a GET, yet it connects or
 	// replaces the business's account, so owner 2026-11-12 made it admin only.
