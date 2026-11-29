@@ -661,6 +661,12 @@ type AdsHandlers struct {
 	GoogleCampaigns         http.HandlerFunc
 	GoogleConversionActions http.HandlerFunc
 	GoogleSetMapping        http.HandlerFunc
+	// Campaigns is the unified list over every connected ad account; CampaignDetail one campaign
+	// with its days; CampaignPause and CampaignResume change it on its platform (admins).
+	Campaigns      http.HandlerFunc
+	CampaignDetail http.HandlerFunc
+	CampaignPause  http.HandlerFunc
+	CampaignResume http.HandlerFunc
 	// OSTurnBoostQuote, OSTurnBoost and OSTurnBoostOTP are S2S POST
 	// /internal/ads/os-turn/boost-quote, /boost and /boost-otp: boost from WhatsApp (marketflow-ai).
 	OSTurnBoostQuote http.HandlerFunc
@@ -1390,6 +1396,13 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/google/accounts/{id}/campaigns", deps.AdsHandlers.GoogleCampaigns)
 						r.Get("/google/accounts/{id}/conversion-actions", deps.AdsHandlers.GoogleConversionActions)
 						r.Put("/google/accounts/{id}/conversion-actions", deps.AdsHandlers.GoogleSetMapping)
+					}
+					// The unified Campaigns list (owner 2026-11-29): every connected ad account.
+					if deps.AdsHandlers.Campaigns != nil {
+						r.Get("/campaigns", deps.AdsHandlers.Campaigns)
+						r.Get("/campaigns/{platform}/{account}/{external}", deps.AdsHandlers.CampaignDetail)
+						r.Post("/campaigns/{platform}/{account}/{external}/pause", deps.AdsHandlers.CampaignPause)
+						r.Post("/campaigns/{platform}/{account}/{external}/resume", deps.AdsHandlers.CampaignResume)
 					}
 				})
 			}

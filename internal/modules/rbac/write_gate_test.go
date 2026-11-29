@@ -54,6 +54,8 @@ func TestRequiredRoles(t *testing.T) {
 		{"PUT", "/api/v1/meetings/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b", member},
 		{"DELETE", "/api/v1/leads/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/permanent", admin},
 		{"DELETE", "/api/v1/campaigns/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/permanent", admin},
+		{"POST", "/api/v1/ads/campaigns/google/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/24538030746/pause", admin},
+		{"GET", "/api/v1/ads/campaigns", nil},
 		{"PUT", "/api/v1/tenant/brand-faces", admin},
 		// Owner 2026-11-24: approving or rejecting a customer's testimonial is an admin's call.
 		{"POST", "/api/v1/testimonials/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/approve", admin},

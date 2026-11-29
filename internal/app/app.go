@@ -35,6 +35,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/admin"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
+	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/analytics"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
@@ -655,6 +656,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// Google Ads (owner 2026-11-19): the business's own account results and conversion mapping;
 	// an admin changes the mapping (the role gate too).
 	googleAdsHandler := googleads.New(entClient, keyProvider, logger.Named("google-ads"))
+	// The unified Campaigns list over every connected Google Ads, Meta and TikTok ad account, read
+	// live and cached (service config ads.campaigns_cache, 30 minutes), owner 2026-11-29.
+	adCampaignsHandler := adcampaigns.NewHandler(adcampaigns.New(entClient, keyProvider,
+		meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), tiktok.NewClient(),
+		sharedcache.New(redisClient, logger), logger), logger)
 	googleAdsHandler.CanManage = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
 	}
@@ -1240,6 +1246,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			BoostOTP:         adsHandler.BoostOTP,
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,
 			GoogleConversionActions: googleAdsHandler.ConversionActions, GoogleSetMapping: googleAdsHandler.SetMapping,
+			Campaigns: adCampaignsHandler.List, CampaignDetail: adCampaignsHandler.Get,
+			CampaignPause: adCampaignsHandler.Pause, CampaignResume: adCampaignsHandler.Resume,
 			OSTurnBoostQuote: adsHandler.OSTurnBoostQuote, OSTurnBoost: adsHandler.OSTurnBoost, OSTurnBoostOTP: adsHandler.OSTurnBoostOTP,
 			Plan: adsHandler.Plan, Run: adsHandler.Run, RunOTP: adsHandler.RunOTP, RunDone: adsHandler.TikTokDone,
 			OSTurnRunPlan: adsHandler.OSTurnRunPlan, OSTurnRun: adsHandler.OSTurnRun, OSTurnRunOTP: adsHandler.OSTurnRunOTP,

@@ -1,0 +1,83 @@
+// Package adcampaigns is the unified Campaigns list (owner 2026-11-29): every campaign in the
+// business's connected Google Ads, Meta and TikTok ad accounts, read live and cached, merged with
+// MarketFlow's own campaign records, with one status vocabulary, a Manage link (the platform's
+// owner console) and a public View link (the platform's ad library or transparency page) on
+// each, a daily detail, and pause or resume for admins.
+package adcampaigns
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Platforms.
+const (
+	Google     = "google"
+	Meta       = "meta"
+	TikTok     = "tiktok"
+	MarketFlow = "marketflow" // a MarketFlow record not (yet) running on a platform: a draft, organic or manual
+)
+
+// Statuses, one vocabulary over the platforms' own words (kept in PlatformStatus).
+const (
+	StatusActive        = "active"
+	StatusPaused        = "paused"
+	StatusInReview      = "in_review"
+	StatusNotDelivering = "not_delivering"
+	StatusCompleted     = "completed"
+	StatusRemoved       = "removed"
+	StatusDraft         = "draft"
+	StatusFailed        = "failed"
+)
+
+// Row is one campaign on the list.
+type Row struct {
+	// Key identifies the row: <platform>:<connected account id>:<platform campaign id>, or
+	// marketflow:<campaign uuid> for a MarketFlow-only record.
+	Key            string     `json:"key"`
+	Platform       string     `json:"platform"`
+	AccountID      string     `json:"account_id,omitempty"`
+	AccountName    string     `json:"account_name,omitempty"`
+	ExternalID     string     `json:"external_id,omitempty"`
+	CampaignID     *uuid.UUID `json:"campaign_id,omitempty"` // MarketFlow's record, when it has one
+	MadeInMF       bool       `json:"made_in_marketflow"`
+	Name           string     `json:"name"`
+	Status         string     `json:"status"`
+	PlatformStatus string     `json:"platform_status,omitempty"`
+	// StatusReasons are the platform's own reasons a campaign is limited or not serving.
+	StatusReasons []string `json:"status_reasons,omitempty"`
+	Objective     string   `json:"objective,omitempty"`
+	Currency      string   `json:"currency,omitempty"`
+	DailyBudget   float64  `json:"daily_budget,omitempty"`
+	Impressions   int64    `json:"impressions"`
+	Clicks        int64    `json:"clicks"`
+	Conversions   float64  `json:"conversions"`
+	Spend         float64  `json:"spend"`
+	Leads         int      `json:"leads"` // MarketFlow leads attributed to the campaign
+	StartDate     string   `json:"start_date,omitempty"`
+	EndDate       string   `json:"end_date,omitempty"`
+	// ManageURL opens the campaign in the platform's owner console; ViewURL is the public page
+	// people can see (ad library, transparency centre), safe to share.
+	ManageURL string `json:"manage_url,omitempty"`
+	ViewURL   string `json:"view_url,omitempty"`
+	CanToggle bool   `json:"can_toggle"`
+}
+
+// Day is one day's results.
+type Day struct {
+	Date        string  `json:"date"`
+	Impressions int64   `json:"impressions"`
+	Clicks      int64   `json:"clicks"`
+	Conversions float64 `json:"conversions"`
+	Spend       float64 `json:"spend"`
+}
+
+// SourceState says how one ad account's read went.
+type SourceState struct {
+	Platform    string    `json:"platform"`
+	AccountID   string    `json:"account_id"`
+	AccountName string    `json:"account_name"`
+	ReadAt      time.Time `json:"read_at"`
+	Error       string    `json:"error,omitempty"`
+}

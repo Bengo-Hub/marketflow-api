@@ -242,6 +242,12 @@ type CampaignResult struct {
 	Conversions float64 `json:"conversions"`
 	// Cost is in the account currency (cost_micros / 1,000,000).
 	Cost float64 `json:"cost"`
+	// PrimaryStatus and PrimaryReasons are Google's own word on whether the campaign serves
+	// (ELIGIBLE, LIMITED, NOT_ELIGIBLE, PAUSED...) and why (e.g. ASSET_GROUP_LIMITED_BY_AD_STRENGTH).
+	PrimaryStatus  string   `json:"primary_status,omitempty"`
+	PrimaryReasons []string `json:"primary_reasons,omitempty"`
+	// DailyBudget is the campaign budget in the account currency.
+	DailyBudget float64 `json:"daily_budget,omitempty"`
 }
 
 // periods Google Ads accepts in DURING.
@@ -269,6 +275,22 @@ func (a Ads) CampaignResultsBetween(ctx context.Context, customerID string, from
 		return nil, err
 	}
 	return campaignResults(rows), nil
+}
+
+// SetCampaignStatus turns a campaign on (ENABLED) or off (PAUSED). campaignID is the numeric id.
+func (a Ads) SetCampaignStatus(ctx context.Context, customerID, campaignID string, enabled bool) error {
+	status := "PAUSED"
+	if enabled {
+		status = "ENABLED"
+	}
+	if !regexp.MustCompile(`^\d+$`).MatchString(campaignID) {
+		return fmt.Errorf("google ads: %q is not a campaign id", campaignID)
+	}
+	_, err := a.mutate(ctx, customerID, "campaigns", []map[string]any{{
+		"updateMask": "status",
+		"update":     map[string]any{"resourceName": "customers/" + CustomerDigits(customerID) + "/campaigns/" + campaignID, "status": status},
+	}})
+	return err
 }
 
 // CampaignDay is one campaign's results on one day (the account's time zone).
@@ -304,6 +326,7 @@ func (a Ads) CampaignDays(ctx context.Context, customerID, resource string, from
 var campaignResource = regexp.MustCompile(`^customers/\d+/campaigns/\d+$`)
 
 const campaignResultsQuery = "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, " +
+	"campaign.primary_status, campaign.primary_status_reasons, campaign_budget.amount_micros, " +
 	"metrics.impressions, metrics.clicks, metrics.conversions, metrics.cost_micros FROM campaign "
 
 func campaignResults(rows []map[string]any) []CampaignResult {
@@ -320,6 +343,17 @@ func campaignResults(rows []map[string]any) []CampaignResult {
 		res.Clicks = int64Of(m["clicks"])
 		res.Conversions, _ = m["conversions"].(float64)
 		res.Cost = float64(int64Of(m["costMicros"])) / 1e6
+		res.PrimaryStatus, _ = c["primaryStatus"].(string)
+		if rs, ok := c["primaryStatusReasons"].([]any); ok {
+			for _, x := range rs {
+				if s, ok := x.(string); ok {
+					res.PrimaryReasons = append(res.PrimaryReasons, s)
+				}
+			}
+		}
+		if b, ok := r["campaignBudget"].(map[string]any); ok {
+			res.DailyBudget = float64(int64Of(b["amountMicros"])) / 1e6
+		}
 		out = append(out, res)
 	}
 	return out

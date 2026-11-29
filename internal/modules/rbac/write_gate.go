@@ -49,7 +49,8 @@ var (
 	// adminAction (owner 2026-11-25): deleting a post from its platform, hiring a ready-made agent
 	// and opening a KES ad account. Changing an Autopilot agent is checked in its handler, since
 	// plain agents share the route. The app reviewer keeps its allow-list.
-	adminAction = regexp.MustCompile(`^/publishing/jobs/[^/]+/delete-from-platform$|^/agents/templates/[^/]+/hire$|^/ads/accounts/kes$`)
+	// Pausing or resuming any campaign of a connected ad account is an admin's (owner 2026-11-29).
+	adminAction = regexp.MustCompile(`^/publishing/jobs/[^/]+/delete-from-platform$|^/agents/templates/[^/]+/hire$|^/ads/accounts/kes$|^/ads/campaigns/[^/]+/[^/]+/[^/]+/(pause|resume)$`)
 )
 
 // spendPaths are the writes that spend the business's money or post in its name: launching or
