@@ -470,6 +470,16 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Every tenant's own offers (public profile and brand context), so a business without
 		// inventory or ordering still has something to advertise (owner, 2026-11-28).
 		WithSource(onboarding.BrandOfferings(entClient, marketingOSService))
+	// Deal amounts link to what the tenant already prices (owner, 2026-11-29): the same offering
+	// picker, and for the platform tenant subscriptions-api's plans and credit bundles, converted
+	// to the deal's currency with the one treasury rate helper. A lead's new deal is prefilled
+	// from the line it asked about.
+	dealService.WithPriceSources(
+		deals.OfferingSource(catalogueOfferings),
+		deals.PlanSource(entClient, subsClient, cfg.Security.PlatformTenant),
+		deals.CreditBundleSource(entClient, subsClient, cfg.Security.PlatformTenant),
+	).WithConverter(fxRates.ConvertForDisplay)
+	leadService.WithDealPricing(dealService)
 	// Team setup also sees what the business sells in its own systems, not only the knowledge
 	// base: inventory, POS promotions and, for the platform tenant, the website catalogue.
 	marketingOSService.WithCatalogue(func(ctx context.Context, tenantID uuid.UUID) bool {
@@ -1086,6 +1096,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			MarkWon:  dealHandler.MarkWon,
 			MarkLost: dealHandler.MarkLost,
 			Delete:   dealHandler.Delete,
+			// Line items link to the tenant's prices; the board sums stages in its currency.
+			PriceOptions: dealHandler.PriceOptions,
+			Totals:       dealHandler.Totals,
 		},
 		PipelineHandlers: httpapi.PipelineHandlers{
 			Create:      pipelineHandler.Create,

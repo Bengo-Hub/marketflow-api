@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -23,8 +24,10 @@ import (
 
 // Service handles deal business logic.
 type Service struct {
-	client *ent.Client
-	logger *zap.Logger
+	client  *ent.Client
+	logger  *zap.Logger
+	sources []PriceSource
+	convert Converter
 }
 
 // NewService creates a new deal service.
@@ -136,10 +139,13 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Deal, error)
 		contactID: in.ContactID, leadID: in.LeadID, accountID: in.AccountID}); err != nil {
 		return nil, err
 	}
-	currency := in.Currency
+	// No currency given: the tenant's own (the schema default is only for rows written elsewhere).
+	currency := strings.ToUpper(strings.TrimSpace(in.Currency))
 	if currency == "" {
-		currency = "USD"
+		currency = s.Currency(ctx, in.TenantID)
 	}
+	priced := ApplyPricing(in.Metadata, in.Value)
+	in.Value, in.Metadata = priced.Value, priced.Metadata
 
 	builder := s.client.Deal.Create().
 		SetTenantID(in.TenantID).
@@ -261,6 +267,26 @@ func (s *Service) Update(ctx context.Context, tenantID, dealID uuid.UUID, in Upd
 	}
 	if err := s.checkRefs(ctx, tenantID, check); err != nil {
 		return nil, err
+	}
+	// Metadata is merged into the deal's (a null key removes it), so a form that sends only its
+	// pricing keeps the deal's other notes; the value and pricing are settled together.
+	if in.Metadata != nil || in.Value != nil {
+		meta := existing.Metadata
+		if in.Metadata != nil {
+			meta = mergeMetadata(existing.Metadata, in.Metadata)
+		}
+		if in.Value != nil || touchesPricing(in.Metadata) {
+			value := in.Value
+			if value == nil {
+				value = existing.Value
+			}
+			priced := ApplyPricing(meta, value)
+			meta = priced.Metadata
+			if priced.Value != nil {
+				in.Value = priced.Value
+			}
+		}
+		in.Metadata = meta
 	}
 
 	stageChanged := in.StageID != nil && *in.StageID != existing.StageID

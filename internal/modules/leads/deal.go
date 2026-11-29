@@ -73,6 +73,13 @@ func (s *Service) EnsureDeal(ctx context.Context, tenantID, leadID uuid.UUID) (*
 	if _, err := pipelines.NewService(s.client, s.logger).EnsureDefault(ctx, tenantID); err != nil {
 		return nil, err
 	}
+	currency, _ := tenant.ResolveCurrency(t.Metadata, t.Country, tenant.PlatformCurrency)
+	// Priced before the lock: the catalogue is another service and is asked within its budget.
+	meta := map[string]any{"source": "lead"}
+	if line := s.dealLine(ctx, tenantID, l, currency); line != nil {
+		meta[deals.MetaLineItems] = []deals.LineItem{*line}
+		meta[deals.MetaPricing] = deals.PricingLinked
+	}
 
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
@@ -106,10 +113,10 @@ func (s *Service) EnsureDeal(ctx context.Context, tenantID, leadID uuid.UUID) (*
 	if err != nil {
 		return nil, fmt.Errorf("lead deal: stage: %w", err)
 	}
-	// No value: a lead records none, and an amount is never made up.
+	// The value comes from the catalogue line the lead asked about, else none: the deal is then a
+	// custom quote flagged needs_quote, and an amount is never made up.
 	in := deals.CreateInput{TenantID: tenantID, Title: dealTitle(l), LeadID: &leadID, PipelineID: p.ID, StageID: st.ID,
-		OwnerUserID: l.OwnerUserID, Metadata: map[string]any{"source": "lead"}}
-	in.Currency, _ = tenant.ResolveCurrency(t.Metadata, t.Country, tenant.PlatformCurrency)
+		OwnerUserID: l.OwnerUserID, Metadata: meta, Currency: currency}
 	if len(people) > 0 {
 		in.ContactID, in.AccountID = &people[0].ID, people[0].AccountID
 		if in.OwnerUserID == nil {
@@ -127,6 +134,51 @@ func (s *Service) EnsureDeal(ctx context.Context, tenantID, leadID uuid.UUID) (*
 		return nil, fmt.Errorf("lead deal: commit: %w", err)
 	}
 	return d, nil
+}
+
+// WithDealPricing prices a lead's new deal from the tenant's catalogue (deals.Service price
+// sources): what the lead asked about, when it names something the tenant sells.
+func (s *Service) WithDealPricing(ds *deals.Service) *Service {
+	s.dealPricing = ds
+	return s
+}
+
+// DealPrefillKey is "off" to make lead deals without a catalogue line; a tenant's row wins.
+const DealPrefillKey = "deals.prefill_from_catalogue"
+
+// dealLine is the catalogue line matching the lead's interest or service, or nil.
+func (s *Service) dealLine(ctx context.Context, tenantID uuid.UUID, l *ent.Lead, currency string) *deals.LineItem {
+	if s.dealPricing == nil || strings.EqualFold(svcconfig.Value(ctx, s.client, tenantID, DealPrefillKey), "off") {
+		return nil
+	}
+	svc, _ := l.Metadata["service"].(string)
+	terms := []string{}
+	for _, t := range []string{derefStr(l.Interest), svc} {
+		if t = strings.TrimSpace(strings.ReplaceAll(t, "_", " ")); t != "" && len([]rune(t)) <= 120 {
+			terms = append(terms, t)
+		}
+	}
+	if len(terms) == 0 {
+		return nil
+	}
+	// The sources filter by name, so each term is asked, then everything (a service id such as
+	// "software" is matched on the option's id). All of it within one budget, so saving a lead is
+	// never held longer than that.
+	ctx, cancel := context.WithTimeout(ctx, s.dealPricing.PriceBudget(ctx, tenantID))
+	defer cancel()
+	var opts []deals.PriceOption
+	for _, q := range append(append([]string{}, terms...), "") {
+		list, _, err := s.dealPricing.PriceOptions(ctx, tenantID, q, currency)
+		if err != nil {
+			continue
+		}
+		opts = append(opts, list...)
+		if m := deals.MatchOption(opts, terms...); m != nil {
+			line := m.Line()
+			return &line
+		}
+	}
+	return nil
 }
 
 // RepairDeals makes the deals that were missed (the lead was saved, its deal was not). It returns

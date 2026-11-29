@@ -467,6 +467,9 @@ type DealHandlers struct {
 	MarkWon  http.HandlerFunc
 	MarkLost http.HandlerFunc
 	Delete   http.HandlerFunc
+	// PriceOptions lists what a deal line can link to; Totals sums a pipeline's stages.
+	PriceOptions http.HandlerFunc
+	Totals       http.HandlerFunc
 }
 
 // PipelineHandlers groups pipeline and stage HTTP handlers.
@@ -1137,6 +1140,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Route("/deals", func(r chi.Router) {
 					r.Post("/", deps.DealHandlers.Create)
 					r.Get("/", deps.DealHandlers.List)
+					if deps.DealHandlers.PriceOptions != nil {
+						r.Get("/price-options", deps.DealHandlers.PriceOptions)
+					}
+					if deps.DealHandlers.Totals != nil {
+						r.Get("/totals", deps.DealHandlers.Totals)
+					}
 					r.Get("/{id}", deps.DealHandlers.Get)
 					r.Put("/{id}", deps.DealHandlers.Update)
 					r.Delete("/{id}", deps.DealHandlers.Delete)

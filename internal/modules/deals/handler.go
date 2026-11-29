@@ -422,6 +422,63 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
+// PriceOptions handles GET /api/v1/deals/price-options?q=&currency=
+// @Summary What the tenant already prices, for a deal's line items
+// @Description Inventory items, website services and courses, subscription plans and credit bundles matching q, each with its catalogue price and that price in the deal currency (the tenant's when not given). An option without a price is still listed so it can be linked and quoted by hand.
+// @Tags Deals
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param q query string false "Search text"
+// @Param currency query string false "Deal currency (ISO 4217)"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /deals/price-options [get]
+func (h *Handler) PriceOptions(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	q := r.URL.Query()
+	list, currency, err := h.service.PriceOptions(r.Context(), tenantID, q.Get("q"), q.Get("currency"))
+	if err != nil {
+		h.logger.Error("failed to list deal price options", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "price_options_failed", "failed to list price options", nil)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"data": list, "currency": currency})
+}
+
+// Totals handles GET /api/v1/deals/totals?pipeline_id=&status=
+// @Summary Deal count and value per pipeline stage, in the tenant's currency
+// @Tags Deals
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param pipeline_id query string true "Pipeline UUID"
+// @Param status query string false "open (default) | won | lost"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /deals/totals [get]
+func (h *Handler) Totals(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	pid, err := uuid.Parse(r.URL.Query().Get("pipeline_id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_pipeline", "pipeline_id is required", nil)
+		return
+	}
+	list, err := h.service.StageTotals(r.Context(), tenantID, pid, r.URL.Query().Get("status"))
+	if err != nil {
+		h.logger.Error("failed to total deals", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "totals_failed", "failed to total deals", nil)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"data": list, "currency": h.service.Currency(r.Context(), tenantID)})
+}
+
 // extractTenantID extracts tenant ID from X-Tenant-ID header.
 func extractTenantID(r *http.Request) (uuid.UUID, error) {
 	header := r.Header.Get("X-Tenant-ID")

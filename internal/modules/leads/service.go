@@ -8,6 +8,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
@@ -20,6 +21,8 @@ type Service struct {
 	logger *zap.Logger
 	// removeMeeting deletes a meeting with its calendar event (DeletePermanent); nil deletes rows only.
 	removeMeeting MeetingRemover
+	// dealPricing prices a lead's deal from what the tenant already sells; nil leaves it unquoted.
+	dealPricing *deals.Service
 }
 
 // NewService creates a new lead service.
