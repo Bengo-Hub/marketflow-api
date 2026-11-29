@@ -383,7 +383,7 @@ func main() {
 		// Organic publishing (Sprint 16): posts approved videos to connected accounts. Each
 		// platform stays off until its ProviderSetting publishing/<platform>_enabled switch is
 		// set, after its app review passes.
-		pubStore := &publishing.EntStore{DB: entClient, Keys: keys}
+		pubStore := &publishing.EntStore{DB: entClient, Keys: keys, CanReframe: cfg.API.MarketFlowAIURL != ""}
 
 		// Ad autopilot veto window (Sprint 20, owner 2026-11-14): an auto_publish agent's video goes
 		// storyboard, render and an organic post after the window, through the Studio's own charges,
@@ -440,6 +440,10 @@ func main() {
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
 				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")))
+		if pubStore.CanReframe {
+			// A landscape or square ad goes to Shorts, Reels and TikTok as its 9:16 copy, made once.
+			pubRunner.WithReframer(&publishing.EntReframer{DB: entClient, AIURL: cfg.API.MarketFlowAIURL, ServiceKey: cfg.API.InternalServiceKey})
+		}
 		// Paid ads (Sprint 18): moves confirmed boosts through PAUSED creation, review and funding.
 		go adsmanager.NewWorker(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))), logger).Run(ctx)
 

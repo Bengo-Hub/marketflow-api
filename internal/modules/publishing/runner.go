@@ -22,6 +22,7 @@ const (
 type Job struct {
 	ID          string
 	TenantID    string
+	AssetID     string // the approved video asset the post was scheduled with
 	AccountID   string
 	Platform    string
 	Status      string
@@ -75,6 +76,15 @@ type Runner struct {
 	Accounts Accounts
 	Switches Switches
 	Now      func() time.Time
+	// Reframer makes the 9:16 copy of a landscape or square ad for a vertical platform; nil posts
+	// the video as it is (preflight then refuses a shape the platform cannot take).
+	Reframer Reframer
+}
+
+// WithReframer posts landscape and square ads to vertical platforms as their 9:16 copy.
+func (r *Runner) WithReframer(rf Reframer) *Runner {
+	r.Reframer = rf
+	return r
 }
 
 func NewRunner(store Store, accounts Accounts, switches Switches, adapters ...Adapter) *Runner {
@@ -118,6 +128,14 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		if j.Video.Bytes <= 0 || j.Video.URL == "" {
 			return r.fail(ctx, j, "the video file is missing or its size is unknown; render it again")
 		}
+		if r.Reframer != nil && j.AssetID != "" && needsReframe(j.Platform, j.Video) {
+			// A failed encode is retried with the usual backoff, at most MaxAttempts times.
+			v, id, err := r.Reframer.Vertical(ctx, j.TenantID, j.AssetID)
+			if err != nil {
+				return r.retry(ctx, j, err)
+			}
+			j.Video, j.State.VideoAssetID = v, id
+		}
 		if problems := Preflight(j.Platform, j.Video, j.Post, acct.Scopes, 0); len(problems) > 0 {
 			return r.fail(ctx, j, strings.Join(problems, "; "))
 		}
@@ -125,7 +143,7 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		if err != nil {
 			return r.retry(ctx, j, err)
 		}
-		j.State, j.Status = st, StatusUploading
+		j.State, j.Status = keepCopy(st, j.State), StatusUploading
 		if err := r.Store.Save(ctx, j); err != nil {
 			return err
 		}
@@ -138,7 +156,7 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 				if err != nil {
 					return r.retry(ctx, j, err)
 				}
-				j.State = st
+				j.State = keepCopy(st, j.State)
 			}
 		}
 		for j.State.Offset < j.Video.Bytes {
@@ -149,7 +167,7 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 			if st.Offset <= j.State.Offset {
 				return r.retry(ctx, j, errors.New("the upload made no progress"))
 			}
-			j.State = st
+			j.State = keepCopy(st, j.State)
 			if err := r.Store.Save(ctx, j); err != nil {
 				return err
 			}
@@ -158,7 +176,7 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		if err != nil {
 			return r.retry(ctx, j, err)
 		}
-		j.State, j.Status, j.FinishedAt = st, StatusProcessing, r.Now()
+		j.State, j.Status, j.FinishedAt = keepCopy(st, j.State), StatusProcessing, r.Now()
 		j.Attempts, j.Error = 0, ""
 		if err := r.Store.Save(ctx, j); err != nil {
 			return err
@@ -182,6 +200,15 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 	}
 	j.ScheduledAt = r.Now().Add(ProcessingPoll)
 	return r.Store.Save(ctx, j)
+}
+
+// keepCopy carries the reshaped copy's id into an adapter's new state: adapters only know their
+// own platform's fields, and a resumed upload must keep sending the same file.
+func keepCopy(next, prev UploadState) UploadState {
+	if next.VideoAssetID == "" {
+		next.VideoAssetID = prev.VideoAssetID
+	}
+	return next
 }
 
 // retry records a platform error and backs off (1, 2, 4, 8 minutes); the fifth error fails the

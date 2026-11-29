@@ -72,6 +72,9 @@ type UploadState struct {
 	ExternalID string `json:"external_id,omitempty"` // video_id, container id or publish_id
 	Offset     int64  `json:"offset"`
 	ChunkIndex int    `json:"chunk_index"`
+	// VideoAssetID is the reshaped copy being posted instead of the job's asset (a 9:16
+	// rendition of a landscape ad), so a resumed upload keeps sending the same file.
+	VideoAssetID string `json:"video_asset_id,omitempty"`
 }
 
 // Result is a platform's answer to a status check.

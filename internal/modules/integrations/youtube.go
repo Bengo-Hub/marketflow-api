@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
+	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
@@ -186,6 +187,68 @@ func (h *Handler) revokeGoogleGrants(ctx context.Context, tenantID, accountType 
 		}
 		h.revokeGrant(ctx, tenantID, rt)
 	}
+}
+
+// providerGoogleCalendar is Google Calendar's provider type (ProviderSetting google_calendar/oauth).
+const providerGoogleCalendar = "google_calendar"
+
+// googleStillConnected reports whether the tenant keeps another Google integration (Calendar,
+// YouTube or Google Ads) besides the one being disconnected. Calendar, YouTube and Google Ads
+// share MarketFlow's one Google OAuth client, and Google's revoke removes the client's whole grant
+// for that Google account, so revoking while another is connected would silently break it.
+func (h *Handler) googleStillConnected(ctx context.Context, tenantID, leaving string) bool {
+	tid, err := uuid.Parse(tenantID)
+	if err != nil {
+		return true // unsure: keep the grant
+	}
+	if leaving != providerGoogleCalendar {
+		n, err := h.db.ProviderSetting.Query().Where(
+			providersetting.TenantIDEQ(tenantID), providersetting.ProviderTypeEQ(providerGoogleCalendar),
+			providersetting.KeyEQ("refresh_token"), providersetting.IsActiveEQ(true)).Count(ctx)
+		if err != nil || n > 0 {
+			return true
+		}
+	}
+	types := []string{}
+	if leaving != providerYouTube {
+		types = append(types, AccountYouTubeChannel)
+	}
+	if leaving != providerGoogleAds {
+		types = append(types, AccountGoogleAdsCustomer)
+	}
+	n, err := h.db.ConnectedAccount.Query().Where(connectedaccount.TenantIDEQ(tid),
+		connectedaccount.AccountTypeIn(types...), connectedaccount.StatusNEQ("revoked")).Count(ctx)
+	return err != nil || n > 0
+}
+
+// revokeGoogleOnDisconnect hands the Google grant back when the tenant's last Google integration
+// is disconnected, so MarketFlow leaves the person's Google third-party access list and the next
+// connect shows Google's full consent screen. It reports whether the grant was revoked.
+func (h *Handler) revokeGoogleOnDisconnect(ctx context.Context, tenantID, provider string) bool {
+	if h.googleStillConnected(ctx, tenantID, provider) {
+		h.logger.Info("google grant kept: another Google integration still uses it",
+			zap.String("tenant", tenantID), zap.String("provider", provider))
+		return false
+	}
+	switch provider {
+	case providerYouTube:
+		h.revokeGoogleGrants(ctx, tenantID, AccountYouTubeChannel)
+	case providerGoogleAds:
+		h.revokeGoogleGrants(ctx, tenantID, AccountGoogleAdsCustomer)
+	case providerGoogleCalendar:
+		row, err := h.db.ProviderSetting.Query().Where(
+			providersetting.TenantIDEQ(tenantID), providersetting.ProviderTypeEQ(providerGoogleCalendar),
+			providersetting.ProviderNameEQ("oauth"), providersetting.KeyEQ("refresh_token")).First(ctx)
+		if err != nil || h.keys == nil {
+			return false
+		}
+		rt, err := h.keys.SettingValue(ctx, h.db, row)
+		if err != nil || rt == "" {
+			return false
+		}
+		h.revokeGrant(ctx, tenantID, rt)
+	}
+	return true
 }
 
 func (h *Handler) httpClient() *http.Client {

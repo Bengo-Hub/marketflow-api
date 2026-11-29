@@ -541,7 +541,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// Ad autopilot veto window: a job report settled here carries the agent's video on at once
 	// (the worker's sweep catches anything missed). It works through its own Studio service with
 	// the daily render quota, and quotes renders through marketflow-ai like the Studio.
-	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider}
+	// The worker posts landscape ads to vertical platforms as a 9:16 copy made by marketflow-ai.
+	canReframe := cfg.CrossService.AIURL != ""
+	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
 		Studio:  creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
@@ -689,7 +691,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 	}
 	// Organic publishing: the same roles that approve an ad may post it or cancel a post.
-	publishingHandler := publishing.NewHandler(&publishing.EntStore{DB: entClient, Keys: keyProvider}, logger)
+	publishingHandler := publishing.NewHandler(&publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}, logger)
 	publishingHandler.CanPost = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, reviewActionRoles...)
 	}

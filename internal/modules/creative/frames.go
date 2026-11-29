@@ -81,11 +81,12 @@ func brandLogo(ctx context.Context, db *ent.Client, tenantID uuid.UUID, brief *e
 	return ""
 }
 
-// Video formats. 1920x1080 is the default (owner, 2026-11-19): a platform setting
-// (ProviderSetting platform / creative / video, key default_format) with a tenant override
-// (Tenant.metadata video_format), both checked against the formats on offer.
+// Video formats. 1080x1920 (9:16) is the default (owner, 2026-11-29, replacing the 2026-11-19
+// landscape default): Shorts, Reels and TikTok play it natively, and landscape is still on offer.
+// A platform setting (ProviderSetting platform / creative / video, key default_format) and a
+// tenant override (Tenant.metadata video_format) win over it, both checked against the formats.
 const (
-	defaultVideoFormat = "1920x1080"
+	defaultVideoFormat = "1080x1920"
 	metaVideoFormat    = "video_format"
 	videoSettingsType  = "creative"
 	videoSettingsName  = "video"

@@ -44,6 +44,9 @@ type EntStore struct {
 	YouTube TokenSource
 	// TikTok renews TikTok account access tokens; nil uses tiktok.NewTokens(DB, Keys).
 	TikTok TokenSource
+	// CanReframe: the worker posts landscape and square ads to vertical platforms as their 9:16
+	// copy (Runner.Reframer), so the checks before scheduling judge the copy, not the source.
+	CanReframe bool
 }
 
 // Claim takes up to limit due jobs. Each is claimed by one conditional UPDATE (still running,
@@ -103,6 +106,7 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	j := &Job{
 		ID:          row.ID.String(),
 		TenantID:    row.TenantID.String(),
+		AssetID:     row.AssetID.String(),
 		AccountID:   row.ConnectedAccountID.String(),
 		Platform:    row.Platform,
 		Status:      row.Status,
@@ -126,6 +130,16 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	if raw, ok := row.Metadata["upload"]; ok {
 		b, _ := json.Marshal(raw)
 		_ = json.Unmarshal(b, &j.State)
+	}
+	// A post going out as a reshaped copy keeps sending that copy after a restart.
+	if id, err := uuid.Parse(j.State.VideoAssetID); err == nil {
+		if r, err := s.DB.CreativeAsset.Query().
+			Where(creativeasset.IDEQ(id), creativeasset.TenantIDEQ(row.TenantID), creativeasset.PurgedAtIsNil()).
+			Only(ctx); err == nil {
+			j.Video = videoOf(r)
+		} else {
+			j.State.VideoAssetID = "" // gone: the runner makes it again
+		}
 	}
 	if v, ok := row.Metadata["finished_at"].(string); ok {
 		j.FinishedAt, _ = time.Parse(time.RFC3339, v)

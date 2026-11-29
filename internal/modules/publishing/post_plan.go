@@ -123,7 +123,7 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	}
 	fps, _ := asset.Metadata["fps"].(float64)
 	video := Video{URL: asset.URL, Bytes: asset.Bytes, DurationMS: asset.DurationMs, Width: asset.Width, Height: asset.Height, FPS: fps}
-	targets, skipped := pickTargets(accounts, func(pl string) bool { return h.Store.Enabled(ctx, pl) }, video, Post{Caption: p.Caption, AIGenerated: p.AIGenerated})
+	targets, skipped := pickTargets(accounts, func(pl string) bool { return h.Store.Enabled(ctx, pl) }, video, Post{Caption: p.Caption, AIGenerated: p.AIGenerated}, h.Store.CanReframe)
 	if skipped != nil {
 		p.Skipped = skipped
 	}

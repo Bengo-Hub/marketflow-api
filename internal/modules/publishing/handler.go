@@ -247,7 +247,7 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusConflict, "platform_disabled", fmt.Sprintf("posting to %s is not switched on yet", title(platform)), nil)
 			return
 		}
-		if problems := Preflight(platform, video, post, acc.Scopes, 0); len(problems) > 0 {
+		if problems := Preflight(platform, AsPosted(platform, video, h.Store.CanReframe), post, acc.Scopes, 0); len(problems) > 0 {
 			httpapi.Error(w, http.StatusBadRequest, "preflight_failed", title(platform)+": "+strings.Join(problems, "; "), map[string]any{"platform": platform, "problems": problems})
 			return
 		}

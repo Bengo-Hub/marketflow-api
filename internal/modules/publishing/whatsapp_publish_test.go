@@ -33,7 +33,7 @@ func TestPickTargets(t *testing.T) {
 		{ID: uuid.New(), AccountType: "meta_ad_account", DisplayName: "Ads"},
 	}
 	enabled := func(p string) bool { return p == Facebook }
-	targets, skipped := pickTargets(accounts, enabled, ok, Post{Caption: "Weekend offer"})
+	targets, skipped := pickTargets(accounts, enabled, ok, Post{Caption: "Weekend offer"}, false)
 	if len(targets) != 1 || targets[0].acc.DisplayName != "Boi Page" || targets[0].platform != Facebook {
 		t.Fatalf("targets: %+v", targets)
 	}
@@ -48,7 +48,7 @@ func TestPickTargets(t *testing.T) {
 		t.Fatal("an ad account never takes an organic post")
 	}
 	// A video that fails the preflight is skipped with the problem.
-	_, skipped = pickTargets(accounts[:1], enabled, Video{DurationMS: 2000, Width: 1080, Height: 1920}, Post{})
+	_, skipped = pickTargets(accounts[:1], enabled, Video{DurationMS: 2000, Width: 1080, Height: 1920}, Post{}, false)
 	if len(skipped) != 1 || !strings.Contains(skipped[0].Reason, "at least 3 s") {
 		t.Fatalf("preflight: %+v", skipped)
 	}
