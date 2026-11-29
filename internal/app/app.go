@@ -70,6 +70,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
+	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -337,7 +338,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	kbHandler := knowledge.NewHandler(kbService, logger)
 
 	campaignService := campaigns.NewService(entClient, logger).WithBroadcaster(notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}))
-	campaignHandler := campaigns.NewHandler(campaignService, logger)
+	// Paid campaigns are checked against each platform's lowest daily budget (adbudget).
+	campaignHandler := campaigns.NewHandler(campaignService, logger).WithBudgetCheck(func(ctx context.Context, tid uuid.UUID, in adbudget.Input) adbudget.Result {
+		return adbudget.Check(ctx, in, adbudget.MinimumsUSD(ctx, entClient, tid), adbudget.RateFromKESPer(fxRates.KESPer))
+	})
 
 	funnelService := funnels.NewService(entClient, logger)
 	funnelHandler := funnels.NewHandler(funnelService, logger)
@@ -1253,7 +1257,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdsHandlers: httpapi.AdsHandlers{
 			BoostPreset: adsHandler.BoostPresetFor,
 			AdAccounts:  adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
-			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, Boost: adsHandler.Boost,
+			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, BudgetCheck: adsHandler.BudgetCheck, Boost: adsHandler.Boost,
 			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
 			BoostOTP:       adsHandler.BoostOTP,
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,

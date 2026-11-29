@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -128,6 +129,9 @@ type PlatformPlan struct {
 	Link string `json:"link,omitempty"`
 	// LaunchCredits is MarketFlow's charge for a Meta launch (0 on a plan that includes it).
 	LaunchCredits int `json:"launch_credits,omitempty"`
+	// Checklist is every optimisation applied by default, and the ones that need more budget
+	// with the new recommended budget (the owner includes or skips them).
+	Checklist []Optimisation `json:"checklist"`
 }
 
 // Ready says whether this platform can be confirmed: on, an amount, no blocker, nothing to set up.
@@ -160,6 +164,9 @@ type RunPlan struct {
 	Ready         bool           `json:"ready"`
 	OTPRequired   bool           `json:"otp_required"`
 	Fingerprint   string         `json:"fingerprint"`
+	// Budget is the shared budget check over the platforms switched on: each one's lowest daily
+	// budget, the cap the days need and a recommended daily budget and cap.
+	Budget *adbudget.Result `json:"budget,omitempty"`
 }
 
 // PlatformChoice is the owner's change to one platform; zero values keep the default.
@@ -283,10 +290,12 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		plan.DaysHint = &DaysHint{Days: d, Source: runads.SourceCompetitors,
 			Label: "Your competitors' ads that are still running have run for a median of " + strconv.Itoa(d) + " days (your weekly competitor scan)"}
 	}
+	checks := map[string]checkIn{}
 	for _, p := range runads.AllPlatforms {
 		c := ch.of(p)
 		pp := PlatformPlan{Platform: p, Enabled: settings.On(p), Days: plan.Days, Tier: settings.Tier,
-			Tiers: []runads.Tier{}, Estimates: []runads.Estimate{}, Setup: []PlanStep{}, Steps: []PlanStep{}, Blockers: []string{}, Notes: []string{}}
+			Tiers: []runads.Tier{}, Estimates: []runads.Estimate{}, Setup: []PlanStep{}, Steps: []PlanStep{}, Blockers: []string{}, Notes: []string{},
+			Checklist: []Optimisation{}}
 		if c.Enabled != nil {
 			pp.Enabled = *c.Enabled
 		}
@@ -338,15 +347,13 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		if pp.Enabled {
 			plan.Total += pp.Total
 		}
+		checks[p] = planCheckIn(pc, pp, in, cur)
 		plan.Platforms = append(plan.Platforms, pp)
 	}
 	if n, ok := h.convert(ctx, plan.Total, cur, local); ok && cur != local {
 		plan.LocalCurrency, plan.LocalTotal = local, n
 	}
-	if plan.TotalCap > 0 && plan.Total > plan.TotalCap {
-		plan.Blockers = append(plan.Blockers, fmt.Sprintf("the plan totals %s %d, over your total cap of %s %d; lower a budget or the days",
-			cur, plan.Total, cur, plan.TotalCap))
-	}
+	h.applyBudgetCheck(ctx, tid, plan, checks)
 	on := 0
 	ready := len(plan.Blockers) == 0
 	for _, pp := range plan.Platforms {
@@ -706,12 +713,8 @@ func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 		// No advertiser account: left out of the plan and its total (owner, 2026-11-25).
 		pp.Setup = append(pp.Setup, PlanStep{Label: "Connect a TikTok for Business account (create one on TikTok first if you have none)", Path: "/settings/integrations"})
 	}
+	// TikTok's ad group minimum is checked with the other platforms' (adbudget, applyBudgetCheck).
 	pickDaily(pp, *in, own)
-	if s.TikTokMinUSD > 0 {
-		if min, ok := h.convert(ctx, s.TikTokMinUSD, "USD", cur); ok && pp.Daily > 0 && pp.Daily < min {
-			pp.Blockers = append(pp.Blockers, fmt.Sprintf("TikTok needs at least USD %d a day per ad group (about %s %d)", s.TikTokMinUSD, cur, min))
-		}
-	}
 	pp.AccountDaily, pp.AccountTotal = pp.Daily, pp.Daily*int64(pp.Days)
 	if pp.Account != nil && pp.Account.Currency != "" && !strings.EqualFold(pp.Account.Currency, cur) {
 		if d, ok := h.convert(ctx, pp.Daily, cur, pp.Account.Currency); ok {

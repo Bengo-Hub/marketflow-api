@@ -367,6 +367,19 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	if d.Row.Key == "" {
 		return nil, ErrNoAccount
 	}
+	// What the campaign's settings say on top of its status reasons (read only, best effort).
+	if dg, ok := src.(Diagnoser); ok {
+		seen := map[string]bool{}
+		for _, f := range d.Row.Fixes {
+			seen[f.Code] = true
+		}
+		for _, f := range dg.Diagnose(ctx, acc, externalID, d.Row) {
+			if !seen[f.Code] {
+				d.Row.Fixes = append(d.Row.Fixes, f)
+			}
+		}
+		sortFixes(d.Row.Fixes)
+	}
 	to := s.now().UTC()
 	from := to.AddDate(0, 0, -(days - 1))
 	dayRows, err := src.Days(ctx, acc, externalID, from, to)

@@ -223,6 +223,12 @@ func (a Ads) CreatePMax(ctx context.Context, customerID string, s PMaxSpec) (str
 			"endDateTime":                    s.End.Format("2006-01-02") + " 23:59:59",
 		}}},
 	}
+	if len(s.GeoTargets) > 0 {
+		// People in or regularly in the places, not people elsewhere only interested in them
+		// (Google's PRESENCE option; the default also reaches people searching from abroad).
+		camp := ops[1]["campaignOperation"].(map[string]any)["create"].(map[string]any)
+		camp["geoTargetTypeSetting"] = map[string]any{"positiveGeoTargetType": "PRESENCE"}
+	}
 	for _, g := range s.GeoTargets {
 		ops = append(ops, map[string]any{"campaignCriterionOperation": map[string]any{"create": map[string]any{
 			"campaign": campaignRN, "location": map[string]any{"geoTargetConstant": "geoTargetConstants/" + strconv.FormatInt(g, 10)}}}})

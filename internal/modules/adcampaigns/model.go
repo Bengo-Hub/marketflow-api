@@ -47,6 +47,10 @@ type Row struct {
 	PlatformStatus string     `json:"platform_status,omitempty"`
 	// StatusReasons are the platform's own reasons a campaign is limited or not serving.
 	StatusReasons []string `json:"status_reasons,omitempty"`
+	// StatusCodes are the same reasons as the platform's codes; Fixes says for each, in plain
+	// words, what it means and what to do (the detail adds what the settings show).
+	StatusCodes []string `json:"status_codes,omitempty"`
+	Fixes       []Fix    `json:"fixes,omitempty"`
 	Objective     string   `json:"objective,omitempty"`
 	Currency      string   `json:"currency,omitempty"`
 	DailyBudget   float64  `json:"daily_budget,omitempty"`

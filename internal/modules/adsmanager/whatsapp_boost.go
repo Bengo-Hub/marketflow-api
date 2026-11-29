@@ -283,7 +283,7 @@ func (h *Handler) OSTurnBoostQuote(w http.ResponseWriter, r *http.Request) {
 		h.waPlanFailed(w, err)
 		return
 	}
-	q, _, _, err := h.quote(ctx, tid, p.Input.QuoteInput)
+	q, _, _, err := h.boostQuote(ctx, tid, p.Input.QuoteInput)
 	if err != nil {
 		httpapi.Error(w, http.StatusConflict, "invalid_account", err.Error(), nil)
 		return

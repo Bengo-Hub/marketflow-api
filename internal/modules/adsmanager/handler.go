@@ -232,7 +232,7 @@ func (h *Handler) Quote(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid json", nil)
 		return
 	}
-	q, _, _, err := h.quote(r.Context(), tid, in)
+	q, _, _, err := h.boostQuote(r.Context(), tid, in)
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_account", err.Error(), nil)
 		return
@@ -345,9 +345,15 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	if len(in.Countries) == 0 {
 		in.Countries = []string{"KE"}
 	}
-	q, acc, _, err := h.quote(ctx, tid, in.QuoteInput)
+	q, acc, _, err := h.boostQuote(ctx, tid, in.QuoteInput)
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_account", err.Error(), nil)
+		return
+	}
+	if q.MinBudget > 0 && q.Budget > 0 && q.Budget < q.MinBudget {
+		// Under the platform's lowest budget for these days (adbudget): refused, with the fix.
+		httpapi.Error(w, http.StatusBadRequest, "budget_too_low", strings.Join(q.Blockers, "; "),
+			map[string]any{"quote": q, "min_budget": q.MinBudget, "recommended_budget": q.RecommendedBudget})
 		return
 	}
 	if len(q.Blockers) > 0 {

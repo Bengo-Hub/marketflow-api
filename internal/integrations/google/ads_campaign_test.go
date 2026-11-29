@@ -95,6 +95,10 @@ func TestCreatePMaxOneAtomicMutate(t *testing.T) {
 		campaign["status"] != "ENABLED" || campaign["containsEuPoliticalAdvertising"] == nil {
 		t.Fatalf("campaign = %v", campaign)
 	}
+	// Location targets people in the country, not people only interested in it.
+	if geo, _ := campaign["geoTargetTypeSetting"].(map[string]any); geo["positiveGeoTargetType"] != "PRESENCE" {
+		t.Fatalf("geo target type = %v", campaign["geoTargetTypeSetting"])
+	}
 	if groupAt == 0 || firstLinkAt < groupAt || video != 1 {
 		t.Fatalf("asset group at %d, first link at %d, video links %d", groupAt, firstLinkAt, video)
 	}

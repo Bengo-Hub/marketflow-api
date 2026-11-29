@@ -19,6 +19,8 @@ import (
 type Handler struct {
 	service *Service
 	logger  *zap.Logger
+	// budget is the shared ad budget check; nil skips it.
+	budget BudgetChecker
 }
 
 // NewHandler creates a new campaign handler.
@@ -101,6 +103,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	if req.Channel != nil && *req.Channel != "email" && *req.Channel != "sms" && *req.Channel != "whatsapp" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_channel", "channel must be email, sms or whatsapp", nil)
+		return
+	}
+	if h.refuseBudget(w, r, tenantID, budgetFields{platform: deref(req.Platform), daily: deref(req.BudgetDaily), total: deref(req.BudgetTotal),
+		currency: deref(req.Currency), start: req.StartDate, end: req.EndDate}) {
 		return
 	}
 	result, err := h.service.Create(r.Context(), CreateInput{
@@ -264,6 +270,33 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if req.Channel != nil && *req.Channel != "email" && *req.Channel != "sms" && *req.Channel != "whatsapp" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_channel", "channel must be email, sms or whatsapp", nil)
 		return
+	}
+	// A change to the platform, budget or dates is checked against the campaign as it will be.
+	if h.budget != nil && (req.Platform != nil || req.BudgetDaily != nil || req.BudgetTotal != nil || req.Currency != nil || req.StartDate != nil || req.EndDate != nil) {
+		if cur, err := h.service.Get(r.Context(), tenantID, campaignID); err == nil {
+			f := budgetFields{platform: cur.Platform, daily: deref(cur.BudgetDaily), total: deref(cur.BudgetTotal), currency: cur.Currency, start: cur.StartDate, end: cur.EndDate}
+			if req.Platform != nil {
+				f.platform = *req.Platform
+			}
+			if req.BudgetDaily != nil {
+				f.daily = *req.BudgetDaily
+			}
+			if req.BudgetTotal != nil {
+				f.total = *req.BudgetTotal
+			}
+			if req.Currency != nil {
+				f.currency = *req.Currency
+			}
+			if req.StartDate != nil {
+				f.start = req.StartDate
+			}
+			if req.EndDate != nil {
+				f.end = req.EndDate
+			}
+			if h.refuseBudget(w, r, tenantID, f) {
+				return
+			}
+		}
 	}
 	result, err := h.service.Update(r.Context(), tenantID, campaignID, UpdateInput{
 		Name:           req.Name,

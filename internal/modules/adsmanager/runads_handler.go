@@ -211,6 +211,12 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, tid, vid uuid.UUID
 		prev.Replayed = true
 		return prev, http.StatusOK, true
 	}
+	if plan.Budget != nil && !plan.Budget.Fits {
+		// The daily budgets, days and cap do not fit the platform minimums (adbudget): refused,
+		// with the recommended daily budgets and cap in plan.budget.
+		httpapi.Error(w, http.StatusBadRequest, "budget_does_not_fit", strings.Join(plan.Budget.Problems, " "), map[string]any{"plan": plan})
+		return RunOutcome{}, 0, false
+	}
 	if !plan.Ready {
 		httpapi.Error(w, http.StatusConflict, "not_ready", strings.Join(planProblems(plan), "; "), map[string]any{"plan": plan})
 		return RunOutcome{}, 0, false

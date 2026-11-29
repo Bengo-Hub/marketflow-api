@@ -151,7 +151,8 @@ func TestRunAdsInUSD(t *testing.T) {
 	}
 	h.KESPer = nil
 	plan, _, _ = h.BuildPlan(ctx, tid, vid, Choice{})
-	if plan.Currency != "KES" || plan.Platforms[2].Daily != 5000 || len(plan.Notes) != 1 {
+	// Two notes: the plan is in KES, and the USD platform minimums could not be checked.
+	if plan.Currency != "KES" || plan.Platforms[2].Daily != 5000 || len(plan.Notes) != 2 {
 		t.Fatalf("without a rate: %s %d %v", plan.Currency, plan.Platforms[2].Daily, plan.Notes)
 	}
 	// An amount typed in USD is not read as KES when the rate is gone.

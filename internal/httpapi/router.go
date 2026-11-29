@@ -652,6 +652,9 @@ type AdsHandlers struct {
 	Accounts    http.HandlerFunc
 	CreateKES   http.HandlerFunc
 	Quote       http.HandlerFunc
+	// BudgetCheck is POST /ads/budget-check: the shared check of daily budgets, days and total
+	// cap against each selected platform's lowest daily budget (adbudget).
+	BudgetCheck http.HandlerFunc
 	Boost       http.HandlerFunc
 	Get         http.HandlerFunc
 	ConfirmPaid http.HandlerFunc
@@ -1386,6 +1389,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					r.Post("/accounts/kes", deps.AdsHandlers.CreateKES)
 					r.Post("/quote", deps.AdsHandlers.Quote)
+					if deps.AdsHandlers.BudgetCheck != nil {
+						r.Post("/budget-check", deps.AdsHandlers.BudgetCheck)
+					}
 					r.Post("/boosts", deps.AdsHandlers.Boost)
 					if deps.AdsHandlers.BoostOTP != nil {
 						r.Post("/boosts/otp", deps.AdsHandlers.BoostOTP)

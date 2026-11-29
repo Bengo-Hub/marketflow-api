@@ -66,6 +66,11 @@ type Quote struct {
 	Blockers      []string `json:"blockers,omitempty"`
 	AccountName   string   `json:"account_name"`
 	AccountID     string   `json:"ad_account_id"`
+	// MinBudget is the smallest total this account takes for these days (Meta's own account
+	// minimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget
+	// is the budget to use when the one typed is under it.
+	MinBudget         int64 `json:"min_budget,omitempty"`
+	RecommendedBudget int64 `json:"recommended_budget,omitempty"`
 }
 
 // Limits for a boost.
@@ -87,14 +92,16 @@ func BuildQuote(a *meta.AdAccount, budget int64, days, launchCredits int) Quote 
 	if days < MinDays || days > MaxDays {
 		q.Blockers = append(q.Blockers, fmt.Sprintf("a boost runs for %d to %d days", MinDays, MaxDays))
 	}
+	if a.MinDailyBudget > 0 && days > 0 {
+		// min_daily_budget is in minor units like every budget field.
+		q.MinBudget = FromMinor(strconv.FormatInt(a.MinDailyBudget, 10), a.Currency) * int64(days)
+	}
 	if budget <= 0 {
 		q.Blockers = append(q.Blockers, "choose a budget")
-	} else if a.MinDailyBudget > 0 && days > 0 {
-		// min_daily_budget is in minor units like every budget field.
-		if min := FromMinor(strconv.FormatInt(a.MinDailyBudget, 10), a.Currency) * int64(days); budget < min {
-			q.Blockers = append(q.Blockers, fmt.Sprintf("Meta needs at least %s %d for %d days on this account", a.Currency, min, days))
-		}
+	} else if q.MinBudget > 0 && budget < q.MinBudget {
+		q.Blockers = append(q.Blockers, fmt.Sprintf("Meta needs at least %s %d for %d days on this account", a.Currency, q.MinBudget, days))
 	}
+	q.RecommendedBudget = max(budget, q.MinBudget)
 	switch {
 	case !a.IsPrepayAccount && a.FundingSource != "":
 		q.Funding = FundingCard

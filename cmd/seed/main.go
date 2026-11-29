@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
 	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
@@ -734,6 +735,11 @@ var runAdsDefaults = []configDefault{
 		`{"meta":{"low":650,"recommended":1300,"high":2600},"google":{"low":1000,"recommended":2000,"high":4000},"tiktok":{"low":2600,"recommended":3900,"high":6500}}`,
 		"json", "Daily budgets in KES per platform and tier, shown as MarketFlow's rule of thumb when the platform gives no estimate."},
 	{runads.KeyTikTokMinDailyUSD, "20", "int", "TikTok's minimum daily budget per ad group in USD (TikTok Ads help, About budget, read 2026-11-24)."},
+	// The shared budget check (adbudget, owner 2026-11-29): each platform's lowest daily budget in
+	// USD, converted to the plan's currency; create and launch refuse a plan under it.
+	{adbudget.Key(adbudget.Google), "5", "float", "Lowest daily budget for Google Ads in USD. Google publishes no floor; this is MarketFlow's so a Performance Max campaign can gather data."},
+	{adbudget.Key(adbudget.Meta), "1", "float", "Lowest daily budget for Meta in USD (impressions billing). The ad account's own minimum is checked as well."},
+	{adbudget.Key(adbudget.TikTok), "20", "float", "Lowest daily budget for TikTok in USD, per ad group (TikTok Ads help, About budgets, read 2026-11-29). A campaign level budget needs USD 50."},
 	{runads.KeyTikTokMode, "guided", "string", "TikTok in Run ads: guided (prefilled links) until TikTok approves the Marketing API app, then api."},
 	{runads.KeyTikTokLinks, `{"home":"https://ads.tiktok.com/i18n/home?aadvid={advertiser_id}","campaign":"https://ads.tiktok.com/i18n/perf/campaign?aadvid={advertiser_id}","payment":"https://ads.tiktok.com/i18n/account/payment?aadvid={advertiser_id}","signup":"https://ads.tiktok.com/"}`,
 		"json", "TikTok Ads Manager pages for the guided steps; {advertiser_id} is filled in."},

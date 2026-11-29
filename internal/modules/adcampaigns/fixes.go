@@ -1,0 +1,149 @@
+package adcampaigns
+
+import (
+	"context"
+	"strings"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
+)
+
+// Fix is one reason a campaign is stuck or limited, in plain words, with what to do.
+type Fix struct {
+	Code string `json:"code"`
+	// Severity is blocking (it does not run), limiting (it runs less) or info.
+	Severity string `json:"severity"`
+	Title    string `json:"title"`
+	Fix      string `json:"fix"`
+}
+
+const (
+	sevBlocking = "blocking"
+	sevLimiting = "limiting"
+	sevInfo     = "info"
+)
+
+// googleReasonFixes maps Google's CampaignPrimaryStatusReason (API v26 enum, read 2026-11-29)
+// to plain words. A reason not listed shows as Google's own words with a generic fix.
+var googleReasonFixes = map[string]Fix{
+	"CAMPAIGN_PAUSED":                        {Severity: sevBlocking, Title: "The campaign is paused", Fix: "Resume it here or in Google Ads."},
+	"CAMPAIGN_REMOVED":                       {Severity: sevBlocking, Title: "The campaign was removed", Fix: "Create a new campaign; a removed one cannot run again."},
+	"CAMPAIGN_ENDED":                         {Severity: sevBlocking, Title: "The end date has passed", Fix: "Set a later end date in Google Ads, or run the ad again from MarketFlow."},
+	"CAMPAIGN_PENDING":                       {Severity: sevInfo, Title: "The start date is in the future", Fix: "Nothing to do; it starts on its start date."},
+	"CAMPAIGN_DRAFT":                         {Severity: sevBlocking, Title: "The campaign is still a draft", Fix: "Open it in Google Ads and publish it."},
+	"BIDDING_STRATEGY_MISCONFIGURED":         {Severity: sevBlocking, Title: "The bidding settings are wrong", Fix: "In Google Ads, open Settings, Bidding. Use Maximise conversions with no target while the campaign is new, and check the conversion goals it uses are active."},
+	"BIDDING_STRATEGY_LIMITED":               {Severity: sevLimiting, Title: "Bidding is limited, usually by too little conversion data", Fix: "Map MarketFlow leads to a Google Ads conversion (Settings, Integrations, Google Ads) and remove any target CPA or ROAS until it has conversions."},
+	"BIDDING_STRATEGY_LEARNING":              {Severity: sevInfo, Title: "Google is still learning", Fix: "Leave the budget and settings unchanged for one to two weeks; Performance Max needs up to six weeks to settle."},
+	"BIDDING_STRATEGY_CONSTRAINED":           {Severity: sevLimiting, Title: "The CPA or ROAS target holds it back", Fix: "Loosen or remove the target in Settings, Bidding."},
+	"BUDGET_CONSTRAINED":                     {Severity: sevLimiting, Title: "The budget limits it", Fix: "Raise the daily budget towards Google's recommendation; the campaign misses people it could reach."},
+	"BUDGET_MISCONFIGURED":                   {Severity: sevBlocking, Title: "The budget settings are wrong", Fix: "Open the budget in Google Ads and check the amount, the dates of a campaign total, and that it is not shared with a removed campaign."},
+	"SEARCH_VOLUME_LIMITED":                  {Severity: sevLimiting, Title: "Few people search for what it targets", Fix: "Add broader search themes or keywords, or widen the locations."},
+	"AD_GROUPS_PAUSED":                       {Severity: sevBlocking, Title: "Every ad group is paused", Fix: "Enable at least one ad group."},
+	"NO_AD_GROUPS":                           {Severity: sevBlocking, Title: "The campaign has no ad groups", Fix: "Add an ad group with ads."},
+	"KEYWORDS_PAUSED":                        {Severity: sevBlocking, Title: "Every keyword is paused", Fix: "Enable some keywords."},
+	"NO_KEYWORDS":                            {Severity: sevBlocking, Title: "The campaign has no keywords", Fix: "Add keywords to an ad group."},
+	"AD_GROUP_ADS_PAUSED":                    {Severity: sevBlocking, Title: "Every ad is paused", Fix: "Enable at least one ad."},
+	"NO_AD_GROUP_ADS":                        {Severity: sevBlocking, Title: "The campaign has no ads", Fix: "Add an ad."},
+	"HAS_ADS_LIMITED_BY_POLICY":              {Severity: sevLimiting, Title: "Some ads are limited by Google's policies", Fix: "Open Ads in Google Ads, read the policy detail and edit the ad or ask for a review."},
+	"HAS_ADS_DISAPPROVED":                    {Severity: sevLimiting, Title: "Some ads were disapproved", Fix: "Open Ads in Google Ads, fix what the policy detail names and resubmit."},
+	"MOST_ADS_UNDER_REVIEW":                  {Severity: sevInfo, Title: "Google is still reviewing the ads", Fix: "Reviews usually take up to a day. Nothing to do yet."},
+	"MISSING_LEAD_FORM_EXTENSION":            {Severity: sevBlocking, Title: "A lead form goal without a lead form", Fix: "Add a lead form asset, or change the campaign goal."},
+	"MISSING_CALL_EXTENSION":                 {Severity: sevBlocking, Title: "A calls goal without a phone number", Fix: "Add a call asset with your number, or change the campaign goal."},
+	"LEAD_FORM_EXTENSION_UNDER_REVIEW":       {Severity: sevInfo, Title: "The lead form is under review", Fix: "Nothing to do yet."},
+	"LEAD_FORM_EXTENSION_DISAPPROVED":        {Severity: sevBlocking, Title: "The lead form was disapproved", Fix: "Fix the lead form (privacy link, questions) and resubmit."},
+	"CALL_EXTENSION_UNDER_REVIEW":            {Severity: sevInfo, Title: "The call asset is under review", Fix: "Nothing to do yet."},
+	"CALL_EXTENSION_DISAPPROVED":             {Severity: sevBlocking, Title: "The call asset was disapproved", Fix: "Check the phone number is yours and reachable, then resubmit."},
+	"MISSING_LOCATION_TARGETING":             {Severity: sevBlocking, Title: "No location is targeted", Fix: "Add the country or towns you serve in Settings, Locations."},
+	"CAMPAIGN_GROUP_PAUSED":                  {Severity: sevBlocking, Title: "Its campaign group is paused", Fix: "Enable the campaign group."},
+	"CAMPAIGN_GROUP_ALL_GROUP_BUDGETS_ENDED": {Severity: sevBlocking, Title: "Every group budget has ended", Fix: "Add a new group budget."},
+	"APP_NOT_RELEASED":                       {Severity: sevBlocking, Title: "The app is not released in the targeted countries", Fix: "Release the app there, or change the countries."},
+	"APP_PARTIALLY_RELEASED":                 {Severity: sevLimiting, Title: "The app is released in only some targeted countries", Fix: "Release it in the rest, or drop those countries."},
+	"HAS_ASSET_GROUPS_DISAPPROVED":           {Severity: sevLimiting, Title: "An asset group was disapproved", Fix: "Open Asset groups in Google Ads, fix what the policy detail names and resubmit."},
+	"HAS_ASSET_GROUPS_LIMITED_BY_POLICY":     {Severity: sevLimiting, Title: "An asset group is limited by policy", Fix: "Open Asset groups in Google Ads and read the policy detail."},
+	"MOST_ASSET_GROUPS_UNDER_REVIEW":         {Severity: sevInfo, Title: "Google is still reviewing the asset groups", Fix: "Reviews usually take up to a day."},
+	"NO_ASSET_GROUPS":                        {Severity: sevBlocking, Title: "The campaign has no asset groups", Fix: "Add an asset group with headlines, descriptions, pictures, a logo and a video."},
+	"ASSET_GROUPS_PAUSED":                    {Severity: sevBlocking, Title: "Every asset group is paused", Fix: "Enable at least one asset group."},
+}
+
+// googleFixes turns a campaign's primary status reasons into fixes, blocking first.
+func googleFixes(reasons []string) []Fix {
+	out := []Fix{}
+	for _, r := range reasons {
+		f, ok := googleReasonFixes[r]
+		if !ok {
+			f = Fix{Severity: sevInfo, Title: humanWord(r), Fix: "Open the campaign in Google Ads to see what this means for it."}
+		}
+		f.Code = r
+		out = append(out, f)
+	}
+	sortFixes(out)
+	return out
+}
+
+func sortFixes(fs []Fix) {
+	rank := map[string]int{sevBlocking: 0, sevLimiting: 1, sevInfo: 2}
+	for i := 1; i < len(fs); i++ {
+		for j := i; j > 0 && rank[fs[j].Severity] < rank[fs[j-1].Severity]; j-- {
+			fs[j], fs[j-1] = fs[j-1], fs[j]
+		}
+	}
+}
+
+// healthFixes reads what the settings say: a campaign limited to lapsed customers without a big
+// enough list does not run, and a Poor ad strength serves less. Only a campaign that delivers
+// nothing, or is limited, is worth the extra reads.
+func healthFixes(h google.CampaignHealth, impressions int64) []Fix {
+	var out []Fix
+	if h.RetentionTarget == "TARGET_SPECIFIC" {
+		out = append(out, Fix{Code: "RETENTION_ONLY", Severity: sevBlocking,
+			Title: "It only bids for lapsed customers",
+			Fix: "Customer retention is set to lapsed customers only, which needs a customer list with at least 100 active people; " +
+				"without one the campaign does not run. In Google Ads open Settings, Customer acquisition and retention, and untick " +
+				"the lapsed customers only option (or turn customer retention off), so it reaches new and existing customers."})
+	}
+	if h.AcquisitionTarget == "TARGET_SPECIFIC" {
+		out = append(out, Fix{Code: "NEW_CUSTOMERS_ONLY", Severity: sevLimiting,
+			Title: "It only bids for new customers",
+			Fix:   "Only new customers is on, which needs enough conversion data or a customer list to tell people apart. For a new account choose to bid higher for new customers instead, so it can still reach everyone."})
+	}
+	for _, g := range h.AssetGroups {
+		switch g.AdStrength {
+		case "POOR", "AVERAGE":
+			sev := sevLimiting
+			name := g.Name
+			if name == "" {
+				name = "An asset group"
+			}
+			out = append(out, Fix{Code: "AD_STRENGTH_" + g.AdStrength, Severity: sev,
+				Title: name + " has " + strings.ToLower(g.AdStrength) + " ad strength",
+				Fix: "Google shows ads with few assets less. Add up to 15 headlines (11 or more), 4 or 5 descriptions, 2 or more long headlines, " +
+					"landscape, square and portrait pictures, a logo and your own videos in horizontal, square and vertical shapes."})
+		}
+	}
+	if impressions == 0 && len(out) == 0 {
+		out = append(out, Fix{Code: "NO_IMPRESSIONS", Severity: sevInfo, Title: "No impressions in this period",
+			Fix: "Check billing is set up in Google Ads, that the dates include today, and that the ads were approved."})
+	}
+	return out
+}
+
+// Diagnoser is a Source that can read why one campaign is stuck (Google only for now).
+type Diagnoser interface {
+	Diagnose(ctx context.Context, acc *ent.ConnectedAccount, externalID string, row Row) []Fix
+}
+
+// Diagnose reads the campaign's goal settings and asset groups when it is not serving fully.
+func (s googleSource) Diagnose(ctx context.Context, acc *ent.ConnectedAccount, externalID string, row Row) []Fix {
+	if row.Status == StatusRemoved || row.Status == StatusPaused || row.Status == StatusCompleted {
+		return nil
+	}
+	ads, err := s.ads(ctx, acc)
+	if err != nil {
+		return nil
+	}
+	h, err := ads.CampaignHealth(ctx, acc.ExternalID, externalID)
+	if err != nil {
+		return nil
+	}
+	return healthFixes(h, row.Impressions)
+}
