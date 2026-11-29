@@ -40,11 +40,73 @@ const legacyTikTokKey = "run_ads.tiktok_min_daily_usd"
 // FallbackMinUSD is what applies when service_config has no row (cmd/seed writes the same):
 //   - meta 1: Meta's lowest ad set daily budget for impressions billing in USD; the account's own
 //     minimum (Graph API min_daily_budget) is still checked by the boost quote.
-//   - google 5: Google publishes no floor; this is MarketFlow's floor so a Performance Max
-//     campaign can gather data at all. An admin can lower it.
+//   - google 10: Google publishes no floor; this is MarketFlow's floor (owner 2026-11-29) so a
+//     Performance Max campaign can gather data at all. An admin can change it.
 //   - tiktok 20: TikTok's ad group daily minimum (TikTok Ads help "About budgets", read
 //     2026-11-29); MarketFlow puts the budget on the ad group.
-var FallbackMinUSD = map[string]float64{Meta: 1, Google: 5, TikTok: 20}
+var FallbackMinUSD = map[string]float64{Meta: 1, Google: 10, TikTok: 20}
+
+// Money is an amount in a currency.
+type Money struct {
+	Amount   float64 `json:"amount"`
+	Currency string  `json:"currency"`
+}
+
+// KeyFloorPrefix + platform is the service_config key holding a platform's lowest daily budget in
+// any currency, as "<amount> <currency>", e.g. ads.min_daily_floor.meta = "300 KES". The check uses
+// the highest of this floor, the USD minimum and the ad account's own live minimum (owner,
+// 2026-11-29: Meta and TikTok never under KES 300 a day; the platform row is inherited by every
+// tenant, and a tenant row overrides it).
+const KeyFloorPrefix = "ads.min_daily_floor."
+
+// FallbackFloor applies when service_config has no floor row (cmd/seed writes the same).
+var FallbackFloor = map[string]Money{Meta: {300, "KES"}, TikTok: {300, "KES"}}
+
+// FloorKey is the config key of a platform's floor.
+func FloorKey(platform string) string { return KeyFloorPrefix + platform }
+
+// ParseMoney reads "300 KES" (or "KES 300"); ok is false for anything else.
+func ParseMoney(s string) (Money, bool) {
+	f := strings.Fields(strings.ToUpper(strings.TrimSpace(s)))
+	if len(f) != 2 {
+		return Money{}, false
+	}
+	a, c := f[0], f[1]
+	n, err := strconv.ParseFloat(a, 64)
+	if err != nil {
+		a, c = f[1], f[0]
+		if n, err = strconv.ParseFloat(a, 64); err != nil {
+			return Money{}, false
+		}
+	}
+	if n <= 0 || math.IsInf(n, 0) || len(c) != 3 {
+		return Money{}, false
+	}
+	return Money{Amount: n, Currency: c}, true
+}
+
+// Floors reads each platform's floor for a tenant (tenant row over platform row over FallbackFloor).
+func Floors(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[string]Money {
+	out := map[string]Money{}
+	for p, v := range FallbackFloor {
+		out[p] = v
+	}
+	if db == nil {
+		return out
+	}
+	for p := range FallbackMinUSD {
+		for _, id := range []uuid.UUID{tenantID, uuid.Nil} {
+			if m, ok := ParseMoney(svcconfig.Value(ctx, db, id, FloorKey(p))); ok {
+				out[p] = m
+				break
+			}
+			if id == uuid.Nil {
+				break
+			}
+		}
+	}
+	return out
+}
 
 // Key is the config key of a platform's minimum.
 func Key(platform string) string { return KeyMinDailyPrefix + platform }
@@ -126,6 +188,11 @@ type Input struct {
 	// TotalCap is the most all platforms together may spend; 0 is no cap.
 	TotalCap float64 `json:"total_cap"`
 	Currency string  `json:"currency"`
+	// Floors are each platform's lowest daily budget in their own currency (Floors), and
+	// AccountMin an ad account's own live minimum (Meta min_daily_budget). Set by the caller;
+	// the check uses the highest of these and the USD minimum.
+	Floors     map[string]Money `json:"-"`
+	AccountMin map[string]Money `json:"-"`
 }
 
 // PlatformResult is one platform's part of the check.
@@ -209,6 +276,22 @@ func Check(ctx context.Context, in Input, minsUSD map[string]float64, rate Rate)
 		if usdTo > 0 {
 			pr.MinDaily = math.Ceil(minsUSD[p]*usdTo - 1e-9)
 		}
+		// The floor in its own currency and the account's live minimum raise the minimum.
+		for _, m := range []Money{in.Floors[p], in.AccountMin[p]} {
+			if m.Amount <= 0 {
+				continue
+			}
+			conv, ok := m.Amount, strings.EqualFold(m.Currency, cur)
+			if !ok && rate != nil {
+				var r float64
+				if r, ok = rate(ctx, m.Currency, cur); ok {
+					conv = m.Amount * r
+				}
+			}
+			if ok {
+				pr.MinDaily = max(pr.MinDaily, math.Ceil(conv-1e-9))
+			}
+		}
 		pr.DailyOK = daily > 0 && daily >= pr.MinDaily
 		pr.RecommendedDaily = max(daily, pr.MinDaily)
 		if !pr.DailyOK {
@@ -216,8 +299,8 @@ func Check(ctx context.Context, in Input, minsUSD map[string]float64, rate Rate)
 			if daily <= 0 {
 				res.Problems = append(res.Problems, fmt.Sprintf("Set a daily budget for %s (at least %s a day).", Name(p), money(pr.MinDaily, cur)))
 			} else {
-				res.Problems = append(res.Problems, fmt.Sprintf("%s needs at least %s a day (about USD %s); %s a day is too low.",
-					Name(p), money(pr.MinDaily, cur), trim(pr.MinDailyUSD), money(daily, cur)))
+				res.Problems = append(res.Problems, fmt.Sprintf("%s needs at least %s a day%s; %s a day is too low.",
+					Name(p), money(pr.MinDaily, cur), AboutUSD(cur, pr.MinDailyUSD), money(daily, cur)))
 			}
 		}
 		sumDaily += daily
@@ -252,6 +335,14 @@ func Check(ctx context.Context, in Input, minsUSD map[string]float64, rate Rate)
 	}
 	res.Fits = len(res.Problems) == 0
 	return res
+}
+
+// AboutUSD is " (about USD n)" for a plan not in USD, and "" for one in USD.
+func AboutUSD(cur string, usd float64) string {
+	if strings.EqualFold(cur, "USD") || usd <= 0 {
+		return ""
+	}
+	return " (about USD " + trim(usd) + ")"
 }
 
 // Name is a platform's name as the owner reads it.

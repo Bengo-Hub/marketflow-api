@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -48,17 +49,19 @@ type Optimisation struct {
 
 // checkIn is what one platform's checklist reads.
 type checkIn struct {
-	pp        PlatformPlan
-	cur       string
-	past      *runads.Past
-	googleRec int64 // Google's own recommended daily budget in the plan currency, 0 for none
-	country   string
-	headlines int
-	longHeads int
-	descs     int
-	pictures  int
-	leadMap   bool   // Google Ads: a Lead conversion action is mapped
-	objective string // Meta boost objective
+	// accountMin is the ad account's own live daily minimum (Meta), for the shared budget check.
+	accountMin adbudget.Money
+	pp         PlatformPlan
+	cur        string
+	past       *runads.Past
+	googleRec  int64 // Google's own recommended daily budget in the plan currency, 0 for none
+	country    string
+	headlines  int
+	longHeads  int
+	descs      int
+	pictures   int
+	leadMap    bool   // Google Ads: a Lead conversion action is mapped
+	objective  string // Meta boost objective
 	// otherTotal is what the plan's other platforms total, so CapNeeded covers the whole plan.
 	otherTotal int64
 	cap        int64

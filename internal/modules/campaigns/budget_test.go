@@ -39,7 +39,7 @@ func TestCreateRefusesABudgetThatDoesNotFit(t *testing.T) {
 	r.Header.Set("X-Tenant-ID", uuid.NewString())
 	w := httptest.NewRecorder()
 	h.Create(w, r)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "budget_does_not_fit") || !strings.Contains(w.Body.String(), "USD 35") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "budget_does_not_fit") || !strings.Contains(w.Body.String(), "USD 70") {
 		t.Fatalf("create = %d %s", w.Code, w.Body)
 	}
 	if _, ok := budgetInput(budgetFields{platform: "manual", daily: 1}); ok {

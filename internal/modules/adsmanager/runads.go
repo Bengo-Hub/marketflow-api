@@ -207,6 +207,8 @@ type planCtx struct {
 	meta     *waBoostPlan
 	google   *googleTarget
 	tiktok   *ent.ConnectedAccount
+	// metaMin is the Meta ad account's live daily minimum, read by the quote (zero when unknown).
+	metaMin adbudget.Money
 }
 
 var (
@@ -643,6 +645,9 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 	}
 	if q.Currency != "" {
 		pp.Account.Currency = q.Currency
+	}
+	if q.MinBudget > 0 && pp.Days > 0 && q.Currency != "" {
+		pc.metaMin = adbudget.Money{Amount: float64(q.MinBudget) / float64(pp.Days), Currency: q.Currency}
 	}
 	pp.Blockers = append(pp.Blockers, q.Blockers...)
 	pp.LaunchCredits = q.LaunchCredits

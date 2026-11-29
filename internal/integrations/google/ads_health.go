@@ -17,6 +17,9 @@ type CampaignHealth struct {
 	// TARGET_SPECIFIC is new customers only.
 	AcquisitionTarget string        `json:"acquisition_target,omitempty"`
 	AssetGroups       []AssetGroupH `json:"asset_groups,omitempty"`
+	// GoalsErr is why the goal settings could not be read (empty when they were), so a rejected
+	// field shows instead of silently hiding the retention check.
+	GoalsErr string `json:"-"`
 }
 
 // AssetGroupH is one asset group's ad strength (POOR, AVERAGE, GOOD, EXCELLENT, PENDING) and
@@ -73,6 +76,9 @@ func (a Ads) CampaignHealth(ctx context.Context, customerID, campaignID string) 
 	}
 	if gerr != nil && aerr != nil {
 		return h, gerr
+	}
+	if gerr != nil {
+		h.GoalsErr = gerr.Error()
 	}
 	return h, nil
 }

@@ -141,3 +141,48 @@ func TestMinimumsUSDFromConfig(t *testing.T) {
 		t.Fatalf("TikTok minimum: %v", got)
 	}
 }
+
+// Meta and TikTok are never under KES 300 a day, and a higher live account minimum wins (owner 2026-11-29).
+func TestFloorsAndAccountMinimum(t *testing.T) {
+	ctx := context.Background()
+	kes := func(ctx context.Context, from, to string) (float64, bool) {
+		if from == to {
+			return 1, true
+		}
+		if from == "USD" && to == "KES" {
+			return 129, true
+		}
+		if from == "KES" && to == "USD" {
+			return 1.0 / 129, true
+		}
+		return 0, false
+	}
+	in := Input{Platforms: []string{"meta"}, Days: 1, DailyBudget: 200, Currency: "KES", Floors: map[string]Money{Meta: {300, "KES"}}}
+	r := Check(ctx, in, map[string]float64{Meta: 1}, kes)
+	if r.Fits || r.Platform[0].MinDaily != 300 {
+		t.Fatalf("KES floor: %+v", r.Platform[0])
+	}
+	in.AccountMin = map[string]Money{Meta: {450, "KES"}}
+	r = Check(ctx, in, map[string]float64{Meta: 1}, kes)
+	if r.Platform[0].MinDaily != 450 {
+		t.Fatalf("live account minimum: %+v", r.Platform[0])
+	}
+	// In USD the KES 300 floor converts (about USD 2.33, rounded up to 3).
+	r = Check(ctx, Input{Platforms: []string{"meta"}, Days: 1, DailyBudget: 2, Currency: "USD", Floors: map[string]Money{Meta: {300, "KES"}}}, map[string]float64{Meta: 1}, kes)
+	if r.Platform[0].MinDaily != 3 || r.Fits {
+		t.Fatalf("converted floor: %+v", r.Platform[0])
+	}
+}
+
+func TestParseMoney(t *testing.T) {
+	for s, want := range map[string]Money{"300 KES": {300, "KES"}, "KES 300": {300, "KES"}, " 2.5 usd ": {2.5, "USD"}} {
+		if got, ok := ParseMoney(s); !ok || got != want {
+			t.Errorf("%q: %+v %v", s, got, ok)
+		}
+	}
+	for _, s := range []string{"", "300", "KES", "-1 KES", "300 KENYA"} {
+		if _, ok := ParseMoney(s); ok {
+			t.Errorf("%q accepted", s)
+		}
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -35,6 +34,9 @@ func (h *Handler) CheckBudget(ctx context.Context, tid uuid.UUID, in adbudget.In
 	if strings.TrimSpace(in.Currency) == "" {
 		in.Currency = h.tenantCurrency(ctx, tid)
 	}
+	if in.Floors == nil {
+		in.Floors = adbudget.Floors(ctx, h.DB, tid)
+	}
 	return adbudget.Check(ctx, in, adbudget.MinimumsUSD(ctx, h.DB, tid), h.budgetRate())
 }
 
@@ -51,8 +53,8 @@ func (h *Handler) boostQuote(ctx context.Context, tid uuid.UUID, in QuoteInput) 
 		floor := int64(res.Platform[0].MinDaily) * int64(q.Days)
 		if floor > q.MinBudget {
 			if q.Budget > 0 && q.Budget < floor && q.Budget >= q.MinBudget {
-				q.Blockers = append(q.Blockers, fmt.Sprintf("Meta needs at least %s a day (about USD %s), so %d days need at least %s",
-					money(int64(res.Platform[0].MinDaily), q.Currency), strconv.FormatFloat(res.Platform[0].MinDailyUSD, 'f', -1, 64), q.Days, money(floor, q.Currency)))
+				q.Blockers = append(q.Blockers, fmt.Sprintf("Meta needs at least %s a day%s, so %d days need at least %s",
+					money(int64(res.Platform[0].MinDaily), q.Currency), adbudget.AboutUSD(q.Currency, res.Platform[0].MinDailyUSD), q.Days, money(floor, q.Currency)))
 			}
 			q.MinBudget = floor
 		}
@@ -64,6 +66,9 @@ func (h *Handler) boostQuote(ctx context.Context, tid uuid.UUID, in QuoteInput) 
 // planCheckIn keeps what a platform's checklist needs from building its part of the plan.
 func planCheckIn(pc *planCtx, pp PlatformPlan, in runads.TierInput, cur string) checkIn {
 	ci := checkIn{pp: pp, cur: cur, past: in.Past}
+	if pp.Platform == runads.Meta {
+		ci.accountMin = pc.metaMin
+	}
 	if pc.tenant != nil {
 		if cc := countryCodes(pc.tenant); len(cc) > 0 {
 			ci.country = cc[0]
@@ -94,11 +99,16 @@ func planCheckIn(pc *planCtx, pp PlatformPlan, in runads.TierInput, cur string) 
 // and every platform gets its pre-launch checklist.
 func (h *Handler) applyBudgetCheck(ctx context.Context, tid uuid.UUID, plan *RunPlan, checks map[string]checkIn) {
 	cur := plan.Currency
-	in := adbudget.Input{Days: plan.Days, Daily: map[string]float64{}, TotalCap: float64(plan.TotalCap), Currency: cur}
+	in := adbudget.Input{Days: plan.Days, Daily: map[string]float64{}, TotalCap: float64(plan.TotalCap), Currency: cur,
+		AccountMin: map[string]adbudget.Money{}}
 	for _, pp := range plan.Platforms {
 		if pp.Enabled {
 			in.Platforms = append(in.Platforms, pp.Platform)
 			in.Daily[pp.Platform] = float64(pp.Daily)
+			// The ad account's own live minimum (Meta's min_daily_budget, read by the quote).
+			if m := checks[pp.Platform].accountMin; m.Amount > 0 {
+				in.AccountMin[pp.Platform] = m
+			}
 		}
 	}
 	if len(in.Platforms) > 0 {
@@ -111,8 +121,8 @@ func (h *Handler) applyBudgetCheck(ctx context.Context, tid uuid.UUID, plan *Run
 			}
 			for i := range plan.Platforms {
 				if plan.Platforms[i].Platform == pr.Platform {
-					plan.Platforms[i].Blockers = append(plan.Platforms[i].Blockers, fmt.Sprintf("%s needs at least %s a day (about USD %s); raise the daily budget",
-						adbudget.Name(pr.Platform), money(int64(pr.MinDaily), cur), strconv.FormatFloat(pr.MinDailyUSD, 'f', -1, 64)))
+					plan.Platforms[i].Blockers = append(plan.Platforms[i].Blockers, fmt.Sprintf("%s needs at least %s a day%s; raise the daily budget",
+						adbudget.Name(pr.Platform), money(int64(pr.MinDaily), cur), adbudget.AboutUSD(cur, pr.MinDailyUSD)))
 				}
 			}
 		}

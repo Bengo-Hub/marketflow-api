@@ -340,6 +340,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	campaignService := campaigns.NewService(entClient, logger).WithBroadcaster(notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}))
 	// Paid campaigns are checked against each platform's lowest daily budget (adbudget).
 	campaignHandler := campaigns.NewHandler(campaignService, logger).WithBudgetCheck(func(ctx context.Context, tid uuid.UUID, in adbudget.Input) adbudget.Result {
+		if in.Floors == nil {
+			in.Floors = adbudget.Floors(ctx, entClient, tid)
+		}
 		return adbudget.Check(ctx, in, adbudget.MinimumsUSD(ctx, entClient, tid), adbudget.RateFromKESPer(fxRates.KESPer))
 	})
 

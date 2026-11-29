@@ -80,8 +80,8 @@ func TestBudgetCheckEndpoint(t *testing.T) {
 		RecommendedCap float64 `json:"recommended_cap"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &res)
-	// Google 5 and Meta 1 a day: 7 days need at least 42; at 5 each the plan is 70.
-	if res.Fits || res.MinCap != 42 || res.RecommendedCap != 70 {
+	// Google 10 and Meta 3 a day (KES 300 floor at 130): 7 days need at least 91; raising Google to 10 makes 105.
+	if res.Fits || res.MinCap != 91 || res.RecommendedCap != 105 {
 		t.Fatalf("result: %s", w.Body)
 	}
 	if w := postJSON(h.BudgetCheck, tid, map[string]any{"platforms": []string{"google"}, "days": 400}, ""); w.Code != http.StatusBadRequest {

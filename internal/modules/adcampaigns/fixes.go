@@ -145,5 +145,15 @@ func (s googleSource) Diagnose(ctx context.Context, acc *ent.ConnectedAccount, e
 	if err != nil {
 		return nil
 	}
-	return healthFixes(h, row.Impressions)
+	fixes := healthFixes(h, row.Impressions)
+	if h.GoalsErr != "" {
+		msg := h.GoalsErr
+		if len(msg) > 240 {
+			msg = msg[:240]
+		}
+		fixes = append(fixes, Fix{Code: "GOAL_SETTINGS_UNREAD", Severity: sevInfo,
+			Title: "The campaign's customer settings could not be read",
+			Fix:   "Check Settings, Customer acquisition and Customer retention in Google Ads yourself. Google said: " + msg})
+	}
+	return fixes
 }

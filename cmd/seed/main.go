@@ -737,7 +737,11 @@ var runAdsDefaults = []configDefault{
 	{runads.KeyTikTokMinDailyUSD, "20", "int", "TikTok's minimum daily budget per ad group in USD (TikTok Ads help, About budget, read 2026-11-24)."},
 	// The shared budget check (adbudget, owner 2026-11-29): each platform's lowest daily budget in
 	// USD, converted to the plan's currency; create and launch refuse a plan under it.
-	{adbudget.Key(adbudget.Google), "5", "float", "Lowest daily budget for Google Ads in USD. Google publishes no floor; this is MarketFlow's so a Performance Max campaign can gather data."},
+	{adbudget.Key(adbudget.Google), "10", "float", "Lowest daily budget for Google Ads in USD. Google publishes no floor; this is MarketFlow's (owner 2026-11-29) so a Performance Max campaign can gather data."},
+	// Floors in any currency ("<amount> <currency>"): the check uses the highest of the floor, the USD
+	// minimum and the ad account's own live minimum (owner 2026-11-29: never under KES 300 a day).
+	{adbudget.FloorKey(adbudget.Meta), "300 KES", "string", "Lowest daily budget for Meta in any currency, e.g. 300 KES. The ad account's own live minimum wins when it is higher."},
+	{adbudget.FloorKey(adbudget.TikTok), "300 KES", "string", "Lowest daily budget for TikTok in any currency, e.g. 300 KES. TikTok's own USD 20 an ad group still applies when it is higher."},
 	{adbudget.Key(adbudget.Meta), "1", "float", "Lowest daily budget for Meta in USD (impressions billing). The ad account's own minimum is checked as well."},
 	{adbudget.Key(adbudget.TikTok), "20", "float", "Lowest daily budget for TikTok in USD, per ad group (TikTok Ads help, About budgets, read 2026-11-29). A campaign level budget needs USD 50."},
 	{runads.KeyTikTokMode, "guided", "string", "TikTok in Run ads: guided (prefilled links) until TikTok approves the Marketing API app, then api."},
