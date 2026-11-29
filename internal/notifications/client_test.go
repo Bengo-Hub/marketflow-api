@@ -48,7 +48,7 @@ func TestSendBodyUsesBroadcastTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *path != "/api/v1/t1/notifications/messages" || hdr.Get("Idempotency-Key") != "k1" || hdr.Get("X-API-Key") != "k" {
+	if *path != "/api/v1/notifications/messages" || hdr.Get("X-Tenant-ID") != "t1" || hdr.Get("Idempotency-Key") != "k1" || hdr.Get("X-API-Key") != "k" {
 		t.Errorf("request: %s %v", *path, hdr)
 	}
 	if got.Tenant != "t1" || got.Template != "broadcast/message" || len(got.To) != 1 || got.To[0] != "owner@example.com" {

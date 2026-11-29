@@ -103,7 +103,7 @@ func TestConnectedTokenHealthTikTok(t *testing.T) {
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		mu.Lock()
-		if strings.Contains(r.URL.Path, tid.String()) {
+		if r.Header.Get("X-Tenant-ID") == tid.String() {
 			sent = append(sent, m)
 		}
 		mu.Unlock()

@@ -182,7 +182,7 @@ func (r *WhatsAppRich) metadata(into map[string]any) {
 // bodyTemplate renders a ready-made Body (email: data.paragraphs; sms, whatsapp: data.body).
 const bodyTemplate = "broadcast/message"
 
-// sendRequest is notifications-api's POST /api/v1/{tenantId}/notifications/messages body
+// sendRequest is notifications-api's POST /api/v1/notifications/messages body
 // (CreateMessageRequest). It decodes without strict fields, so a wrong name is dropped
 // silently: the old template_id and recipient names left template and to empty, and every
 // email failed with "no valid recipient addresses".
@@ -322,7 +322,10 @@ func (c *Client) Send(ctx context.Context, tenantID string, msg Message) error {
 	if err != nil {
 		return fmt.Errorf("marshal: %w", err)
 	}
-	url := fmt.Sprintf("%s/api/v1/%s/notifications/messages", c.baseURL, tenantID)
+	// notifications-api serves the send at /api/v1/notifications/messages and takes the tenant from
+	// X-Tenant-ID and the body. The tenant in the path (/api/v1/{tenant}/...) answered 404 for every
+	// send, so no lead follow-up, team alert or owner email ever left (found 2026-11-29).
+	url := c.baseURL + "/api/v1/notifications/messages"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
