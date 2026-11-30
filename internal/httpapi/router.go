@@ -221,6 +221,7 @@ type AdminServiceConfigHandlers struct {
 	UpsertPlatform http.HandlerFunc
 	ListTenant     http.HandlerFunc
 	UpsertTenant   http.HandlerFunc
+	DeleteTenant   http.HandlerFunc
 }
 
 // EndpointHandlers are the endpoint discovery routes (Sprint 25, decision 61).
@@ -1607,6 +1608,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Put("/{key}", deps.AdminServiceConfigHandlers.UpsertPlatform)
 						r.Get("/tenant/{tenantId}", deps.AdminServiceConfigHandlers.ListTenant)
 						r.Put("/tenant/{tenantId}/{key}", deps.AdminServiceConfigHandlers.UpsertTenant)
+						if deps.AdminServiceConfigHandlers.DeleteTenant != nil {
+							r.Delete("/tenant/{tenantId}/{key}", deps.AdminServiceConfigHandlers.DeleteTenant)
+						}
 					})
 				}
 

@@ -103,6 +103,9 @@ func (h *ServiceConfigHandler) UpsertPlatformSetting(w http.ResponseWriter, r *h
 	var req struct {
 		ConfigValue string `json:"config_value"`
 		Description string `json:"description,omitempty"`
+		// ConfigType and IsSecret apply only when the key has no platform row yet.
+		ConfigType string `json:"config_type,omitempty"`
+		IsSecret   bool   `json:"is_secret,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
@@ -121,17 +124,33 @@ func (h *ServiceConfigHandler) UpsertPlatformSetting(w http.ResponseWriter, r *h
 			serviceconfig.TenantIDIsNil(),
 		).
 		First(ctx)
-	if err != nil {
-		httpapi.Error(w, http.StatusNotFound, "not_found", "platform default not found for key: "+key, nil)
+	if err != nil && !ent.IsNotFound(err) {
+		h.logger.Error("failed to read platform config", zap.Error(err), zap.String("key", key))
+		httpapi.Error(w, http.StatusInternalServerError, "query_failed", "failed to read platform setting", nil)
 		return
 	}
 
-	update := existing.Update().SetConfigValue(req.ConfigValue)
-	if req.Description != "" {
-		update = update.SetDescription(req.Description)
+	var cfg *ent.ServiceConfig
+	if existing == nil {
+		// A key with no platform row yet (Add setting, or a built-in default saved for the first
+		// time) gets one, so the platform default is set rather than refused.
+		configType := req.ConfigType
+		if configType == "" {
+			configType = "string"
+		}
+		create := h.client.ServiceConfig.Create().SetConfigKey(key).SetConfigValue(req.ConfigValue).
+			SetConfigType(configType).SetIsSecret(req.IsSecret)
+		if req.Description != "" {
+			create = create.SetDescription(req.Description)
+		}
+		cfg, err = create.Save(ctx)
+	} else {
+		update := existing.Update().SetConfigValue(req.ConfigValue)
+		if req.Description != "" {
+			update = update.SetDescription(req.Description)
+		}
+		cfg, err = update.Save(ctx)
 	}
-
-	cfg, err := update.Save(ctx)
 	if err != nil {
 		h.logger.Error("failed to update platform config", zap.Error(err), zap.String("key", key))
 		httpapi.Error(w, http.StatusInternalServerError, "update_failed", "failed to update platform setting", nil)
@@ -263,4 +282,35 @@ func (h *ServiceConfigHandler) UpsertTenantSetting(w http.ResponseWriter, r *htt
 	}
 
 	httpapi.JSON(w, http.StatusOK, toMFSCResponse(cfg, true))
+}
+
+// DeleteTenantSetting removes a tenant's override, so the tenant falls back to the platform
+// default ("Reset to default"). Deleting an override that is not there answers 204 too.
+// DELETE /api/v1/admin/service-config/tenant/{tenantId}/{key}
+// @Summary Reset a tenant setting to the platform default
+// @Tags Admin
+// @Param tenantId path string true "Tenant UUID"
+// @Param key path string true "Config key"
+// @Success 204
+// @Security bearerAuth
+// @Router /admin/service-config/tenant/{tenantId}/{key} [delete]
+func (h *ServiceConfigHandler) DeleteTenantSetting(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := uuid.Parse(chi.URLParam(r, "tenantId"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "invalid tenant ID", nil)
+		return
+	}
+	key := chi.URLParam(r, "key")
+	if key == "" {
+		httpapi.Error(w, http.StatusBadRequest, "missing_key", "config key is required", nil)
+		return
+	}
+	if _, err := h.client.ServiceConfig.Delete().
+		Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tenantID)).
+		Exec(r.Context()); err != nil {
+		h.logger.Error("failed to delete tenant config", zap.Error(err), zap.String("key", key))
+		httpapi.Error(w, http.StatusInternalServerError, "delete_failed", "failed to reset setting", nil)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

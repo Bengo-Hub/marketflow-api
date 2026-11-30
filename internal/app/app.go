@@ -1102,6 +1102,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			UpsertPlatform: serviceConfigHandler.UpsertPlatformSetting,
 			ListTenant:     serviceConfigHandler.ListTenantSettings,
 			UpsertTenant:   serviceConfigHandler.UpsertTenantSetting,
+			DeleteTenant:   serviceConfigHandler.DeleteTenantSetting,
 		},
 		AdminEncryptionKeyHandlers: httpapi.AdminEncryptionKeyHandlers{
 			Get: encryptionKeyHandler.GetEncryptionKey,

@@ -1112,6 +1112,40 @@
                 }
             }
         },
+        "/admin/service-config/tenant/{tenantId}/{key}": {
+            "delete": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Admin"
+                ],
+                "summary": "Reset a tenant setting to the platform default",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "tenantId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Config key",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/admin/tenants": {
             "get": {
                 "security": [
@@ -15492,6 +15526,10 @@
                 "platform": {
                     "type": "string"
                 },
+                "smart_creative": {
+                    "description": "SmartCreative switches TikTok's Smart Creative on or off for this plan's new ad group (TikTok\nin api mode only); nil keeps ads.tiktok.smart_creative.",
+                    "type": "boolean"
+                },
                 "tier": {
                     "type": "string"
                 }
@@ -15583,6 +15621,10 @@
                     "items": {
                         "$ref": "#/definitions/adsmanager.PlanStep"
                     }
+                },
+                "smart_creative": {
+                    "description": "SmartCreative is set on TikTok in api mode: whether the new ad group's ad is a Smart Creative\nad (TikTok mixes the texts and calls to action) or one manual ad.",
+                    "type": "boolean"
                 },
                 "steps": {
                     "type": "array",

@@ -568,6 +568,11 @@ definitions:
         type: boolean
       platform:
         type: string
+      smart_creative:
+        description: |-
+          SmartCreative switches TikTok's Smart Creative on or off for this plan's new ad group (TikTok
+          in api mode only); nil keeps ads.tiktok.smart_creative.
+        type: boolean
       tier:
         type: string
     type: object
@@ -638,6 +643,11 @@ definitions:
         items:
           $ref: '#/definitions/adsmanager.PlanStep'
         type: array
+      smart_creative:
+        description: |-
+          SmartCreative is set on TikTok in api mode: whether the new ad group's ad is a Smart Creative
+          ad (TikTok mixes the texts and calls to action) or one manual ad.
+        type: boolean
       steps:
         items:
           $ref: '#/definitions/adsmanager.PlanStep'
@@ -4045,6 +4055,27 @@ paths:
       summary: Test a platform provider
       tags:
       - Admin - Providers
+  /admin/service-config/tenant/{tenantId}/{key}:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: tenantId
+        required: true
+        type: string
+      - description: Config key
+        in: path
+        name: key
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+      summary: Reset a tenant setting to the platform default
+      tags:
+      - Admin
   /admin/tenants:
     get:
       parameters:
