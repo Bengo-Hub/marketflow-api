@@ -337,6 +337,11 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 // settled reports a key the optimiser must not try again: undone, dismissed or approved by the
 // owner, or refused by Google in the last week.
 func (o *AutoOptimiser) settled(ctx context.Context, a *ent.ConnectedAccount, key string) bool {
+	return o.settledExcept(ctx, a, key, false)
+}
+
+// settledExcept is settled, with retryFailed letting an owner-approved run try a refused change again.
+func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccount, key string, retryFailed bool) bool {
 	rows, err := o.H.DB.AuditLog.Query().
 		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
 			payloadIs("key", key)).
@@ -350,7 +355,7 @@ func (o *AutoOptimiser) settled(ctx context.Context, a *ent.ConnectedAccount, ke
 		case ChangeUndone, ChangeDismissed, ChangeApproved, ChangeApplied:
 			return true
 		case ChangeFailed:
-			if o.now().Sub(r.OccurredAt) < 7*24*time.Hour {
+			if !retryFailed && o.now().Sub(r.OccurredAt) < 7*24*time.Hour {
 				return true
 			}
 		}

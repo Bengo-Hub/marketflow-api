@@ -62,6 +62,8 @@ type LeadReadyOptions struct {
 	Approved bool
 	// LeadPageURL overrides the tenant's lead page for this run.
 	LeadPageURL string
+	// PrivacyURL is the business's privacy policy for the lead form when its profile has none.
+	PrivacyURL string
 }
 
 // leadReady runs the four fixes on one account.
@@ -73,7 +75,7 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 		}
 	}
 	note(o.conversions(ctx, ads, a))
-	note(o.exclusions(ctx, ads, a))
+	note(o.exclusions(ctx, ads, a, opt.Approved))
 	results, err := ads.CampaignResults(ctx, a.ExternalID, "LAST_30_DAYS")
 	note(err)
 	groups, err := ads.AssetGroups(ctx, a.ExternalID)
@@ -129,7 +131,7 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 		}
 		if !formDone[g.CampaignID] {
 			formDone[g.CampaignID] = true
-			note(o.leadForm(ctx, ads, a, t, g))
+			note(o.leadForm(ctx, ads, a, t, g, opt.PrivacyURL))
 		}
 	}
 	if len(errs) > 0 {
@@ -165,7 +167,7 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 	if len(have) > 0 && strings.EqualFold(have[0], page) {
 		return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName) // approved earlier: finish the change
 	}
-	if len(have) == 0 || (!homePage(have[0]) && !explicit) {
+	if !explicit && (len(have) == 0 || !homePage(have[0])) {
 		return nil
 	}
 	key := KindLeadPage + ":" + g.ID
@@ -177,7 +179,7 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 	}
 	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadPage, Key: key,
 		Title:  "Ads in \"" + g.Name + "\" now open your lead page",
-		Points: []string{"Was: " + have[0], "Now: " + page}}
+		Points: []string{"Was: " + firstNonEmptyS(strings.Join(have, ", "), "no final URL on the asset group"), "Now: " + page}}
 	if !ready {
 		if o.pending(ctx, a, key) {
 			return nil
@@ -192,7 +194,10 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 		o.log(ctx, a, c)
 		return err
 	}
-	c.Status, c.Undo = ChangeApplied, map[string]any{"group_id": g.ID, "urls": have, "urls_new": []string{page}}
+	c.Status = ChangeApplied
+	if len(have) > 0 { // Undo needs the URL it puts back; a group that had none cannot go back to none
+		c.Undo = map[string]any{"group_id": g.ID, "urls": have, "urls_new": []string{page}}
+	}
 	o.log(ctx, a, c)
 	return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName)
 }
@@ -252,9 +257,11 @@ func firstNonEmptyS(xs ...string) string {
 }
 
 // leadForm adds a lead form asset to a campaign that has none.
-func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, g google.AssetGroup) error {
+func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, g google.AssetGroup, fallback string) error {
 	privacy, _ := t.Metadata["privacy_url"].(string)
-	privacy = strings.TrimSpace(privacy)
+	if privacy = strings.TrimSpace(privacy); !httpsURL(privacy) {
+		privacy = strings.TrimSpace(fallback)
+	}
 	if !httpsURL(privacy) || g.CampaignID == "" {
 		if g.CampaignID != "" && !o.settled(ctx, a, KindLeadForm+":"+g.CampaignID) && !o.pending(ctx, a, KindLeadForm+":"+g.CampaignID) {
 			// Google needs the business's own privacy policy: say so once, on the campaign page.
@@ -317,7 +324,8 @@ func (o *AutoOptimiser) leadFormSecret(ctx context.Context, a *ent.ConnectedAcco
 }
 
 // exclusions excludes the configured app categories and placements for the whole account.
-func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount) error {
+// retry (an owner-approved run) tries again a change Google refused before.
+func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, retry bool) error {
 	tokens := parseExclusions(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyExclusions))
 	if len(tokens) == 0 {
 		return nil
@@ -326,7 +334,7 @@ func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.C
 	loaded := false
 	for _, tok := range tokens {
 		key := KindExclusions + ":" + tok.Spec
-		if o.settled(ctx, a, key) {
+		if o.settledExcept(ctx, a, key, retry) {
 			continue
 		}
 		if !loaded {

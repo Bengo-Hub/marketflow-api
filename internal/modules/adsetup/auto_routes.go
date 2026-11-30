@@ -32,12 +32,13 @@ func (h *Handler) InternalLeadReady(w http.ResponseWriter, r *http.Request) {
 		CampaignID  string `json:"campaign_id"`
 		Approved    bool   `json:"approved"`
 		LeadPageURL string `json:"lead_page_url"`
+		PrivacyURL  string `json:"privacy_url"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil || in.TenantSlug == "" || in.CustomerID == "" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "tenant_slug and customer_id are required", nil)
 		return
 	}
-	if in.LeadPageURL != "" && !httpsURL(in.LeadPageURL) {
+	if (in.LeadPageURL != "" && !httpsURL(in.LeadPageURL)) || (in.PrivacyURL != "" && !httpsURL(in.PrivacyURL)) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_url", "lead_page_url must be an https link", nil)
 		return
 	}
@@ -59,7 +60,7 @@ func (h *Handler) InternalLeadReady(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "no active Google Ads account with that customer id", nil)
 		return
 	}
-	changes, runErr := h.Auto.RunLeadReady(ctx, a, LeadReadyOptions{CampaignID: in.CampaignID, Approved: in.Approved, LeadPageURL: in.LeadPageURL})
+	changes, runErr := h.Auto.RunLeadReady(ctx, a, LeadReadyOptions{CampaignID: in.CampaignID, Approved: in.Approved, LeadPageURL: in.LeadPageURL, PrivacyURL: in.PrivacyURL})
 	out := map[string]any{"changes": changes, "read_back": h.Auto.ReadBack(ctx, a, in.CampaignID)}
 	if runErr != nil {
 		out["error"] = safeErr(runErr)
