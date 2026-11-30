@@ -1310,6 +1310,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdsSetupHandlers: httpapi.AdsSetupHandlers{List: adsSetupHandler.List, Get: adsSetupHandler.Get, Fix: adsSetupHandler.Fix,
 			OptimiseLog: adsSetupHandler.OptimiseLog, OptimiseUndo: adsSetupHandler.OptimiseUndo, OptimiseApprove: adsSetupHandler.OptimiseApprove,
 			OptimiseDismiss: adsSetupHandler.OptimiseDismiss, OptimiseNow: adsSetupHandler.OptimiseNow,
+			OptimiseRetry: adsSetupHandler.OptimiseRetry, OptimiseDelete: adsSetupHandler.OptimiseDelete,
 			InternalLeadReady: adsSetupHandler.InternalLeadReady, GoogleLeadForm: adsSetupHandler.GoogleLeadForm},
 		InboxHandlers: httpapi.InboxHandlers{
 			List:    inboxHandler.List,

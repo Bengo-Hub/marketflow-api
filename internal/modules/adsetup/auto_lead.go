@@ -41,12 +41,13 @@ const (
 
 // Config keys of the lead-ready fixes.
 const (
-	KeyAutoLeadReady  = "ads.auto_optimise.google_lead_ready"    // on (default) or off
-	KeyLeadPageURL    = "ads.lead_page_url"                      // tenant: where ad clicks go
-	KeyLeadPageClicks = "ads.auto_optimise.lead_page_min_clicks" // default 100
-	KeyExclusions     = "ads.auto_optimise.google_exclusions"    // "app:69500,placement:example.com"
-	metaLeadFormKey   = "lead_form_secret"                       // connected account metadata
-	urlExpansionType  = "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+	KeyAutoLeadReady    = "ads.auto_optimise.google_lead_ready"    // on (default) or off
+	KeyLeadPageURL      = "ads.lead_page_url"                      // tenant: where ad clicks go
+	KeyLeadPageClicks   = "ads.auto_optimise.lead_page_min_clicks" // default 100
+	KeyExclusions       = "ads.auto_optimise.google_exclusions"    // "app:69500,placement:example.com"
+	metaLeadFormKey     = "lead_form_secret"                       // connected account metadata
+	metaLeadFormPrivacy = "lead_form_privacy_url"                  // connected account metadata: the privacy link an approved run passed
+	urlExpansionType    = "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
 )
 
 // Conversion action names the optimiser makes when a tenant has none for the event.
@@ -68,6 +69,9 @@ type LeadReadyOptions struct {
 
 // leadReady runs the four fixes on one account.
 func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, opt LeadReadyOptions) error {
+	if opt.Approved {
+		ctx = WithOwnerRetry(ctx) // an owner-approved run tries refused changes again (the lead form too)
+	}
 	var errs []string
 	note := func(err error) {
 		if err != nil {
@@ -174,7 +178,7 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 	if explicit {
 		key += ":" + page
 	}
-	if o.settledExcept(ctx, a, key, explicit) {
+	if o.settledExcept(ctx, a, key, explicit || ownerRetry(ctx)) {
 		return nil
 	}
 	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadPage, Key: key,
@@ -300,6 +304,12 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	privacy, _ := t.Metadata["privacy_url"].(string)
 	if privacy = strings.TrimSpace(privacy); !httpsURL(privacy) {
 		privacy = strings.TrimSpace(fallback)
+		if httpsURL(privacy) {
+			// Kept on the account, so Try again and Check now use the link the owner approved.
+			_ = googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaLeadFormPrivacy: privacy})
+		} else if s, _ := a.Metadata[metaLeadFormPrivacy].(string); httpsURL(s) {
+			privacy = s
+		}
 	}
 	if !httpsURL(privacy) || g.CampaignID == "" {
 		if g.CampaignID != "" && !o.settled(ctx, a, KindLeadForm+":"+g.CampaignID) && !o.pending(ctx, a, KindLeadForm+":"+g.CampaignID) {
@@ -315,8 +325,12 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 		return nil
 	}
 	has, err := ads.HasCampaignLeadForm(ctx, a.ExternalID, g.CampaignID)
-	if err != nil || has {
+	if err != nil {
 		return err
+	}
+	if has {
+		o.resolve(ctx, a, key, "Google already has a lead form on this campaign")
+		return nil
 	}
 	o.closePending(ctx, a, key) // the "add your privacy policy" note is done with
 	secret, err := o.leadFormSecret(ctx, a)
@@ -373,7 +387,7 @@ func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.C
 	loaded := false
 	for _, tok := range tokens {
 		key := KindExclusions + ":" + tok.Spec
-		if o.settledExcept(ctx, a, key, retry) {
+		if o.settledExcept(ctx, a, key, retry || ownerRetry(ctx)) {
 			continue
 		}
 		if !loaded {

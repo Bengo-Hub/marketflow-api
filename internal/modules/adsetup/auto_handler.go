@@ -95,7 +95,23 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 		out[i].CanUndo = out[i].CanUndo && out[i].Status == ChangeApplied
 		out[i].Undo = nil // resource names stay on the server
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"changes": out, "can_manage": h.canManage(r.Context(), tid)})
+	resp := map[string]any{"changes": out, "can_manage": h.canManage(r.Context(), tid)}
+	if s := r.URL.Query().Get("account_id"); s != "" {
+		// When the account was last checked: the owner's Check now, else the scheduled run.
+		if id, err := uuid.Parse(s); err == nil {
+			if acc, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(id), connectedaccount.TenantIDEQ(tid)).Only(r.Context()); err == nil {
+				run, _ := acc.Metadata[autoMeta].(map[string]any)
+				last, _ := run["last_run"].(string)
+				if s, _ := acc.Metadata[metaLastCheck].(string); s > last {
+					last = s
+				}
+				if last != "" {
+					resp["last_checked_at"] = last
+				}
+			}
+		}
+	}
+	httpapi.JSON(w, http.StatusOK, resp)
 }
 
 func digitsOnly(s string) bool {
@@ -358,17 +374,155 @@ func (h *Handler) OptimiseNow(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "google_only", "automatic fixes run on Google Ads accounts", nil)
 		return
 	}
-	if !sharedcache.ClaimPeriod(r.Context(), "mf:ads-autoopt-now:"+a.ID.String(), 10*time.Minute) {
-		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "this account was checked a few minutes ago", nil)
+	if !sharedcache.ClaimPeriod(r.Context(), "mf:ads-autoopt-now:"+a.ID.String(), time.Minute) {
+		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "checked just now; try again in a minute", nil)
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(accountBudget + 10*time.Second))
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
 	defer cancel()
-	if err := h.Auto.RunAccount(ctx, a); err != nil {
+	// The owner's Check now re-reads Google and tries refused changes once more (CheckNow).
+	checked := time.Now().UTC().Format(time.RFC3339)
+	if err := h.Auto.CheckNow(ctx, a); err != nil {
 		h.Logger.Warn("auto-optimiser now", zap.String("account", a.ID.String()), zap.Error(err))
-		httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true, "error": safeErr(err)})
+		httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true, "checked_at": checked, "error": safeErr(err)})
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true})
+	httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true, "checked_at": checked})
+}
+
+// changeRow loads one optimiser record of the tenant and its connected account.
+func (h *Handler) changeRow(w http.ResponseWriter, r *http.Request, tid uuid.UUID) (*ent.AuditLog, *ent.ConnectedAccount, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid change id", nil)
+		return nil, nil, false
+	}
+	row, err := h.DB.AuditLog.Query().Where(auditlog.IDEQ(id), auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise)).Only(r.Context())
+	if ent.IsNotFound(err) || (err == nil && row.SubjectID == nil) {
+		httpapi.Error(w, http.StatusNotFound, "not_found", "change not found", nil)
+		return nil, nil, false
+	}
+	if err != nil {
+		h.fail(w, err)
+		return nil, nil, false
+	}
+	a, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(*row.SubjectID), connectedaccount.TenantIDEQ(tid)).Only(r.Context())
+	if err != nil {
+		httpapi.Error(w, http.StatusConflict, "reconnect", "the ad account is no longer connected", nil)
+		return nil, nil, false
+	}
+	return row, a, true
+}
+
+// OptimiseRetry handles POST /api/v1/ads-setup/optimise/{id}/retry: Try again on a refused change
+// or a manual step, now, without the 7-day wait (the approving roles; once per 30 seconds a record).
+// @Summary Try one refused auto-optimiser change again now
+// @Tags Ads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Change id"
+// @Success 200 {object} Change
+// @Security bearerAuth
+// @Router /ads-setup/optimise/{id}/retry [post]
+func (h *Handler) OptimiseRetry(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	if !h.canManage(r.Context(), tid) || h.Auto == nil {
+		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can change this", nil)
+		return
+	}
+	row, a, ok := h.changeRow(w, r, tid)
+	if !ok {
+		return
+	}
+	if !sharedcache.ClaimPeriod(r.Context(), "mf:ads-autoopt-retry:"+row.ID.String(), 30*time.Second) {
+		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "tried just now; try again in a moment", nil)
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(accountBudget + 10*time.Second))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
+	defer cancel()
+	c, err := h.Auto.RetryOne(ctx, a, row)
+	if errors.Is(err, errNotNow) {
+		httpapi.Error(w, http.StatusConflict, "not_now", "only a refused change or a step in Google Ads can be tried again", nil)
+		return
+	}
+	if err != nil {
+		h.Logger.Warn("auto-optimiser retry", zap.Error(err))
+	}
+	if cust := a.ExternalID; a.AccountType == typeGoogle {
+		guide(&c, cust)
+	}
+	c.Undo = nil
+	httpapi.JSON(w, http.StatusOK, c)
+}
+
+// OptimiseDelete handles DELETE /api/v1/ads-setup/optimise/{id}: removes a refused, dismissed,
+// resolved or manual change for good, every row of that issue on the account (the approving roles).
+// A row that can still be undone is kept: undo it first.
+// @Summary Delete an auto-optimiser change for good
+// @Tags Ads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Change id"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /ads-setup/optimise/{id} [delete]
+func (h *Handler) OptimiseDelete(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	if !h.canManage(r.Context(), tid) {
+		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can change this", nil)
+		return
+	}
+	row, a, ok := h.changeRow(w, r, tid)
+	if !ok {
+		return
+	}
+	n, err := DeleteIssue(r.Context(), h.DB, a, changeOf(row))
+	if errors.Is(err, errNotNow) {
+		httpapi.Error(w, http.StatusConflict, "undo_first", "this change can still be undone; undo it before deleting it", nil)
+		return
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"deleted": n})
+}
+
+// deletable are the statuses a record may be deleted in.
+var deletable = map[string]bool{ChangeFailed: true, ChangeDismissed: true, ChangeManual: true, ChangeResolved: true,
+	ChangeExpired: true, ChangeUndone: true}
+
+// DeleteIssue hard-deletes the rows of one issue (issueKey) on the account, never a row that can
+// still be undone; the record itself must be in a deletable state.
+func DeleteIssue(ctx context.Context, db *ent.Client, a *ent.ConnectedAccount, rec Change) (int, error) {
+	if !deletable[rec.Status] || (rec.Status == ChangeApplied && len(rec.Undo) > 0) {
+		return 0, errNotNow
+	}
+	rows, err := db.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("kind", rec.Kind)).
+		Limit(500).All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	want := issueKey(rec)
+	var ids []uuid.UUID
+	for _, r := range rows {
+		c := changeOf(r)
+		if issueKey(c) != want || (c.Status == ChangeApplied && len(c.Undo) > 0) || c.Status == ChangePending {
+			continue
+		}
+		ids = append(ids, r.ID)
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	return db.AuditLog.Delete().Where(auditlog.IDIn(ids...), auditlog.TenantIDEQ(a.TenantID)).Exec(ctx)
 }

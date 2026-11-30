@@ -203,6 +203,11 @@ definitions:
     type: object
   adsetup.Change:
     properties:
+      approve_label:
+        description: |-
+          ApproveLabel names what Approve does on a manual step that MarketFlow can also do once the
+          owner approves (a replacement asset group); empty when Approve does not apply.
+        type: string
       asset_group_id:
         description: AssetGroupID names the asset group a change is about, when it
           is about one.
@@ -229,6 +234,10 @@ definitions:
       connected_account_id:
         type: string
       error:
+        type: string
+      group:
+        description: Group is the issue the record stands for on the campaign page
+          (issueKey), set by the log.
         type: string
       id:
         type: string
@@ -4262,6 +4271,57 @@ paths:
       security:
       - bearerAuth: []
       summary: Auto-optimiser changes and approvals
+      tags:
+      - Ads
+  /ads-setup/optimise/{id}:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Change id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Delete an auto-optimiser change for good
+      tags:
+      - Ads
+  /ads-setup/optimise/{id}/retry:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Change id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Change'
+      security:
+      - bearerAuth: []
+      summary: Try one refused auto-optimiser change again now
       tags:
       - Ads
   /ads-setup/optimise/{id}/undo:

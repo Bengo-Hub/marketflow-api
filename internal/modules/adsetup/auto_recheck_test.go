@@ -1,0 +1,195 @@
+package adsetup
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
+)
+
+func TestGroupChangesFoldsVariantsOfOneIssue(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	rows := []Change{
+		{ID: "new", At: t0.Add(2 * time.Hour), Kind: KindExclusions, Key: KindExclusions + ":app:all", Status: ChangeApplied, Points: []string{"Every mobile app (all app categories)"}},
+		{ID: "old", At: t0, Kind: KindExclusions, Key: KindExclusions + ":app:69500", Status: ChangeDismissed, Error: "INVALID_MOBILE_APP_CATEGORY", Points: []string{"Every mobile app"}},
+		{ID: "lp1", At: t0, Kind: KindLeadPage, Key: KindLeadPage + ":44", CampaignID: "7", Status: ChangeFailed, Error: "x"},
+		{ID: "lp2", At: t0.Add(time.Hour), Kind: KindLeadPage, Key: KindLeadPage + ":44:https://a.example", CampaignID: "7", Status: ChangeManual},
+		{ID: "lp3", At: t0, Kind: KindLeadPage, Key: KindLeadPage + ":45", CampaignID: "7", Status: ChangeFailed},
+		{ID: "r1", At: t0, Kind: KindRecommendation, Key: KindRecommendation + ":customers/1/recommendations/1", Status: ChangePending},
+		{ID: "r2", At: t0, Kind: KindRecommendation, Key: KindRecommendation + ":customers/1/recommendations/2", Status: ChangePending},
+	}
+	got := groupChanges(rows)
+	ids := map[string]Change{}
+	for _, c := range got {
+		ids[c.ID] = c
+	}
+	if len(got) != 5 || ids["old"].ID != "" || ids["lp1"].ID != "" {
+		t.Fatalf("records: %v", got)
+	}
+	if ex := ids["new"]; len(ex.Attempts) != 1 || ex.Attempts[0].Status != ChangeDismissed || ex.Attempts[0].Error != "INVALID_MOBILE_APP_CATEGORY" || ex.Group != KindExclusions {
+		t.Fatalf("exclusions: %+v", ex)
+	}
+	if lp := ids["lp2"]; len(lp.Attempts) != 1 || lp.Group != KindLeadPage+":7:44" {
+		t.Fatalf("lead page: %+v", lp)
+	}
+}
+
+// recheckSetup is a tenant and Google Ads account with the asset, automation and recommendation
+// passes off, so a pass is the lead-ready fixes only.
+func recheckSetup(t *testing.T) (*ent.Client, *ent.ConnectedAccount, uuid.UUID) {
+	db := autoDB(t)
+	ctx := context.Background()
+	tid := uuid.New()
+	db.Tenant.Create().SetID(tid).SetName("Recheck").SetSlug("rc-" + tid.String()[:8]).SetBusinessType("saas").ExecX(ctx)
+	a := db.ConnectedAccount.Create().SetTenantID(tid).SetAccountType(typeGoogle).SetPlatform("google").SetExternalID("1").SetStatus("active").
+		SetDisplayName("Test Ads").SetMetadata(map[string]any{metaLeadFormPrivacy: "https://biz.example/privacy"}).SaveX(ctx)
+	for k, v := range map[string]string{KeyAutoAssets: "off", KeyAutoAutomation: "off", KeyAutoRecommend: "off", KeyExclusions: "app:60002"} {
+		db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(k).SetConfigValue(v).ExecX(ctx)
+	}
+	t.Cleanup(func() {
+		_, _ = db.AuditLog.Delete().Where(auditlog.TenantIDEQ(tid)).Exec(ctx)
+		_, _ = db.ServiceConfig.Delete().Where(func(s *entsql.Selector) { s.Where(entsql.EQ("tenant_id", tid)) }).Exec(ctx)
+		_ = db.ConnectedAccount.DeleteOneID(a.ID).Exec(ctx)
+		_ = db.Tenant.DeleteOneID(tid).Exec(ctx)
+	})
+	return db, a, tid
+}
+
+func recheckReads() map[string]string {
+	r := autoReads()
+	r["asset_group"] = `{"results":[{"assetGroup":{"id":"44","name":"Main","status":"ENABLED","finalUrls":["https://lead.example/f/x"]},"campaign":{"id":"7","name":"Software","status":"ENABLED"}},` +
+		`{"assetGroup":{"id":"55","name":"Profile group","status":"ENABLED"},"campaign":{"id":"7","name":"Software","status":"ENABLED"}}]}`
+	return r
+}
+
+func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	f := &fake{reads: recheckReads(), write: autoWrite}
+	srv := f.server(t)
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), WebhookBase: "https://api.example"}
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	tn := db.Tenant.GetX(ctx, tid)
+	o.log(ctx, a, Change{Kind: KindLeadForm, Key: KindLeadForm + ":7", CampaignID: "7", CampaignName: "Software", Status: ChangeFailed,
+		Title: "Added a Google lead form", Error: "google ads 400: x (LEAD_FORM_MISSING_AGREEMENT)"})
+
+	// The scheduled pass keeps the weekly wait: nothing is sent.
+	if err := o.leadForm(ctx, ads, a, tn, google.AssetGroup{CampaignID: "7", CampaignName: "Software"}, ""); err != nil || len(f.writes) != 0 {
+		t.Fatalf("scheduled run wrote: %v %v", err, f.writes)
+	}
+	// An approved run (owner retry) does try it again.
+	if !o.settled(ctx, a, KindLeadForm+":7") || o.settled(WithOwnerRetry(ctx), a, KindLeadForm+":7") {
+		t.Fatal("owner retry must lift the weekly wait")
+	}
+	row := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).OnlyX(ctx)
+	c, err := o.retryOne(ctx, ads, a, row)
+	if err != nil || c.Status != ChangeApplied || len(c.Attempts) != 1 || !strings.Contains(c.Attempts[0].Error, "LEAD_FORM_MISSING_AGREEMENT") {
+		t.Fatalf("retry: %+v %v", c, err)
+	}
+	if all := strings.Join(f.writes, "\n"); !strings.Contains(all, `"leadFormAsset"`) || !strings.Contains(all, `"privacyPolicyUrl":"https://biz.example/privacy"`) {
+		t.Fatalf("writes %v", f.writes)
+	}
+	if n := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).CountX(ctx); n != 1 {
+		t.Fatalf("one record, got %d rows", n)
+	}
+	if _, err := o.retryOne(ctx, ads, a, db.AuditLog.GetX(ctx, row.ID)); err != errNotNow {
+		t.Fatalf("an applied change was tried again: %v", err)
+	}
+	f2 := Change{Kind: KindLeadForm, CampaignID: "7", Status: ChangeFailed, Error: "LEAD_FORM_MISSING_AGREEMENT"}
+	guide(&f2, "1")
+	if !strings.Contains(strings.Join(f2.Steps, " "), "press Try again") {
+		t.Fatalf("steps %v", f2.Steps)
+	}
+}
+
+func TestCheckNowRetriesRefusedAndRereadsManualSteps(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	f := &fake{reads: recheckReads(), write: autoWrite}
+	srv := f.server(t)
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), WebhookBase: "https://api.example"}
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	o.log(ctx, a, Change{Kind: KindExclusions, Key: KindExclusions + ":app:60002", Status: ChangeFailed, Error: "timeout"})
+	o.log(ctx, a, Change{Kind: KindLeadPage, Key: KindLeadPage + ":55", AssetGroupID: "55", CampaignID: "7", Status: ChangeManual,
+		Title: "Send the clicks of \"Profile group\" to your lead page", Error: "VALUE_MUST_BE_UNSET"})
+	o.log(ctx, a, Change{Kind: KindAutomation, Key: KindAutomation + ":9", CampaignID: "9", Status: ChangeDismissed})
+
+	// The scheduled run keeps the wait: the refused exclusion is not sent.
+	_ = o.runGoogle(ctx, ads, a)
+	for _, w := range f.writes {
+		if strings.Contains(w, "customerNegativeCriteria") {
+			t.Fatal("the scheduled run retried within the week")
+		}
+	}
+	if err := o.checkNow(ctx, ads, a); err != nil {
+		t.Fatal(err)
+	}
+	rows := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).AllX(ctx)
+	by := map[string]Change{}
+	for _, r := range rows {
+		c := changeOf(r)
+		by[c.Kind] = c
+	}
+	if ex := by[KindExclusions]; ex.Status != ChangeApplied || len(ex.Attempts) != 1 || ex.LastAt == nil {
+		t.Fatalf("exclusion: %+v", ex)
+	}
+	lp := by[KindLeadPage]
+	if lp.Status != ChangeManual || len(lp.Attempts) == 0 || !strings.Contains(lp.Attempts[0].Error, "still sends its clicks") {
+		t.Fatalf("manual step: %+v", lp)
+	}
+	if by[KindAutomation].Status != ChangeDismissed || len(by[KindAutomation].Attempts) != 0 {
+		t.Fatalf("a dismissed change was touched: %+v", by[KindAutomation])
+	}
+	for _, w := range f.writes {
+		if strings.Contains(w, "assetGroups:mutate") {
+			t.Fatalf("the Business Profile group was written: %s", w)
+		}
+	}
+	if s, _ := db.ConnectedAccount.GetX(ctx, a.ID).Metadata[metaLastCheck].(string); s == "" {
+		t.Fatal("last check not kept")
+	}
+
+	// The owner fixed the group in Google Ads: the next check marks the step done.
+	f.reads["asset_group"] = strings.Replace(f.reads["asset_group"], `"name":"Profile group","status":"ENABLED"`, `"name":"Profile group","status":"PAUSED"`, 1)
+	_ = o.checkNow(ctx, ads, a)
+	lpRow := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("kind", KindLeadPage)).OnlyX(ctx)
+	if c := changeOf(lpRow); c.Status != ChangeResolved {
+		t.Fatalf("not resolved: %+v", c)
+	}
+}
+
+func TestDeleteIssueKeepsWhatCanBeUndone(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop()}
+	o.log(ctx, a, Change{Kind: KindExclusions, Key: KindExclusions + ":app:69500", Status: ChangeDismissed})
+	o.log(ctx, a, Change{Kind: KindExclusions, Key: KindExclusions + ":app:all", Status: ChangeApplied, Undo: map[string]any{"criteria": []string{"x"}}})
+	o.log(ctx, a, Change{Kind: KindExclusions, Key: KindExclusions + ":app:60002", Status: ChangeFailed})
+	o.log(ctx, a, Change{Kind: KindLeadForm, Key: KindLeadForm + ":7", CampaignID: "7", Status: ChangeFailed})
+	applied := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("key", KindExclusions+":app:all")).OnlyX(ctx)
+	if _, err := DeleteIssue(ctx, db, a, changeOf(applied)); err != errNotNow {
+		t.Fatalf("an undoable change was deleted: %v", err)
+	}
+	failed := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("key", KindExclusions+":app:60002")).OnlyX(ctx)
+	n, err := DeleteIssue(ctx, db, a, changeOf(failed))
+	if err != nil || n != 2 {
+		t.Fatalf("deleted %d %v", n, err)
+	}
+	left := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).AllX(ctx)
+	if len(left) != 2 {
+		t.Fatalf("left %d rows", len(left))
+	}
+	for _, r := range left {
+		if k := changeOf(r).Key; k != KindExclusions+":app:all" && k != KindLeadForm+":7" {
+			t.Fatalf("unexpected row left: %s", k)
+		}
+	}
+}

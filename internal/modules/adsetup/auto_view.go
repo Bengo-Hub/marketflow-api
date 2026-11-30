@@ -18,26 +18,38 @@ import (
 // as a manual step become its attempts, and older rows in any other state are history the record
 // already supersedes. Records come back newest try first.
 func groupChanges(rows []Change) []Change {
-	var out []Change
-	at := map[string]int{}
+	// One issue per card (issueKey): its newest try is the record, every other row of the issue
+	// (refused, dismissed, an older variant) is folded into the record's history.
+	var order []string
+	byIssue := map[string][]Change{}
 	for _, c := range rows {
-		k := c.Key
-		if k == "" {
-			k = "id:" + c.ID
+		k := issueKey(c)
+		if _, ok := byIssue[k]; !ok {
+			order = append(order, k)
 		}
-		i, seen := at[k]
-		if !seen {
-			at[k] = len(out)
-			out = append(out, c)
-			continue
+		byIssue[k] = append(byIssue[k], c)
+	}
+	out := make([]Change, 0, len(order))
+	for _, k := range order {
+		list := byIssue[k]
+		best := 0
+		for i, c := range list {
+			if c.when().After(list[best].when()) {
+				best = i
+			}
 		}
-		if retried(c.Status) {
-			rec := &out[i]
-			rec.Attempts = foldAttempt(rec.Attempts, Attempt{At: c.when(), Status: c.Status, Error: c.Error})
+		rec := list[best]
+		rec.Group = k
+		for i, c := range list {
+			if i == best {
+				continue
+			}
+			rec.Attempts = foldAttempt(rec.Attempts, Attempt{At: c.when(), Status: c.Status, Error: firstNonEmptyS(c.Error, strings.Join(c.Points, "; "))})
 			for _, x := range c.Attempts {
 				rec.Attempts = foldAttempt(rec.Attempts, x)
 			}
 		}
+		out = append(out, rec)
 	}
 	slices.SortStableFunc(out, func(x, y Change) int { return y.when().Compare(x.when()) })
 	return out
@@ -156,7 +168,7 @@ func guide(c *Change, customerID string) {
 			c.Steps = []string{
 				"Open the campaign's assets in Google Ads.",
 				"Press the plus button, Lead form. Google asks you to accept its lead form terms once for the account: accept them. You can leave the form without saving it.",
-				"MarketFlow adds the lead form on its next weekly check.",
+				"After accepting the terms, press Try again on this item.",
 			}
 		}
 		if camp != "" {

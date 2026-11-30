@@ -1343,6 +1343,87 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads-setup/optimise/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Delete an auto-optimiser change for good",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Change id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads-setup/optimise/{id}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Try one refused auto-optimiser change again now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Change id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.Change"
+                        }
+                    }
+                }
+            }
+        },
         "/ads-setup/optimise/{id}/undo": {
             "post": {
                 "security": [
@@ -14819,6 +14900,10 @@ const docTemplate = `{
         "adsetup.Change": {
             "type": "object",
             "properties": {
+                "approve_label": {
+                    "description": "ApproveLabel names what Approve does on a manual step that MarketFlow can also do once the\nowner approves (a replacement asset group); empty when Approve does not apply.",
+                    "type": "string"
+                },
                 "asset_group_id": {
                     "description": "AssetGroupID names the asset group a change is about, when it is about one.",
                     "type": "string"
@@ -14852,6 +14937,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "error": {
+                    "type": "string"
+                },
+                "group": {
+                    "description": "Group is the issue the record stands for on the campaign page (issueKey), set by the log.",
                     "type": "string"
                 },
                 "id": {

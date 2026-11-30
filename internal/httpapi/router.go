@@ -651,7 +651,9 @@ type AdsSetupHandlers struct {
 	// InternalLeadReady is the service-key run of an approved change; GoogleLeadForm is Google's
 	// lead form webhook (public, its own key).
 	OptimiseLog, OptimiseUndo, OptimiseApprove, OptimiseDismiss, OptimiseNow http.HandlerFunc
-	InternalLeadReady, GoogleLeadForm                                       http.HandlerFunc
+	// OptimiseRetry is Try again on one refused change; OptimiseDelete removes a closed one for good.
+	OptimiseRetry, OptimiseDelete     http.HandlerFunc
+	InternalLeadReady, GoogleLeadForm http.HandlerFunc
 }
 
 // AdsHandlers groups the paid ads routes (Sprint 18).
@@ -1464,6 +1466,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Post("/optimise/{id}/undo", s.OptimiseUndo)
 						r.Post("/optimise/{id}/approve", s.OptimiseApprove)
 						r.Post("/optimise/{id}/dismiss", s.OptimiseDismiss)
+						if s.OptimiseRetry != nil {
+							r.Post("/optimise/{id}/retry", s.OptimiseRetry)
+						}
+						if s.OptimiseDelete != nil {
+							r.Delete("/optimise/{id}", s.OptimiseDelete)
+						}
 						r.Post("/{id}/optimise-now", s.OptimiseNow)
 					}
 				})
