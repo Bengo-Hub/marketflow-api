@@ -332,3 +332,19 @@ func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []
 func (a Ads) RemoveAccountNegatives(ctx context.Context, customerID string, criteria []string) error {
 	return a.removeAll(ctx, customerID, "customerNegativeCriteria", criteria)
 }
+
+// AppCategoryIDs lists the mobile app category ids Google has (mobile_app_category_constant), so
+// every app can be excluded one category at a time (at most 500).
+func (a Ads) AppCategoryIDs(ctx context.Context, customerID string) ([]string, error) {
+	rows, err := a.search(ctx, customerID, "SELECT mobile_app_category_constant.id FROM mobile_app_category_constant LIMIT 500")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, r := range rows {
+		if id := idText(obj(r, "mobileAppCategoryConstant")["id"]); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}

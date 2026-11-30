@@ -50,7 +50,8 @@ func autoReads() map[string]string {
 		"recommendation": `{"results":[{"recommendation":{"resourceName":"customers/1/recommendations/9","type":"CAMPAIGN_BUDGET","campaign":"customers/1/campaigns/7"}},` +
 			`{"recommendation":{"resourceName":"customers/1/recommendations/10","type":"SITELINK_ASSET","campaign":"customers/1/campaigns/7"}}]}`,
 		"campaign_asset":              `{}`,
-		"customer_negative_criterion": `{}`,
+		"customer_negative_criterion": `{"results":[{"customerNegativeCriterion":{"mobileAppCategory":{"mobileAppCategoryConstant":"mobileAppCategoryConstants/60001"}}}]}`,
+		"mobile_app_category_constant": `{"results":[{"mobileAppCategoryConstant":{"id":"60001"}},{"mobileAppCategoryConstant":{"id":"60002"}}]}`,
 		"conversion_action":           `{"results":[{"conversionAction":{"resourceName":"customers/1/conversionActions/5","name":"MarketFlow lead","primaryForGoal":true}}]}`,
 		"customer":                    `{"results":[{"customer":{"currencyCode":"KES"}}]}`,
 	}
@@ -99,7 +100,7 @@ func TestAutoOptimiserFreeFixesUndoAndNoRepeat(t *testing.T) {
 		`"finalUrls":["https://app.example/book/cvx"]`, // 120 clicks, no conversion: the lead page
 		`"assetAutomationStatus":"OPTED_OUT","assetAutomationType":"FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"`,
 		`"leadFormAsset"`, `"privacyPolicyUrl":"https://codevertex.example/privacy"`, `"advertiserWebhookUrl":"https://api.example/api/v1/public/google-lead-form/`,
-		`"mobileAppCategoryConstant":"mobileAppCategoryConstants/69500"`, // every app excluded
+		`"mobileAppCategoryConstant":"mobileAppCategoryConstants/60002"`, // every app category excluded
 		`"name":"MarketFlow new lead"`, `"category":"SUBMIT_LEAD_FORM"`, `"name":"MarketFlow booked meeting"`,
 		"/customers/1/recommendations:apply", // the free sitelink recommendation
 	} {
@@ -160,14 +161,14 @@ func TestAutoOptimiserFreeFixesUndoAndNoRepeat(t *testing.T) {
 }
 
 func TestParseExclusionsAndHomePage(t *testing.T) {
-	if got := parseExclusions(""); len(got) != 1 || got[0].AppCategory != "69500" {
+	if got := parseExclusions(""); len(got) != 1 || !got[0].AllApps {
 		t.Fatalf("default %v", got)
 	}
 	if parseExclusions("off") != nil {
 		t.Fatal("off")
 	}
 	got := parseExclusions("app:60000, placement:bad.example ,junk")
-	if len(got) != 2 || got[1].Placement != "bad.example" {
+	if len(got) != 2 || got[1].List[0].Placement != "bad.example" || got[0].List[0].AppCategory != "60000" {
 		t.Fatalf("%v", got)
 	}
 	if !homePage("https://a.example/") || !homePage("https://a.example") || homePage("https://a.example/book") {

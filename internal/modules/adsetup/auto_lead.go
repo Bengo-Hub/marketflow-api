@@ -100,7 +100,7 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 		res := stats[g.CampaignID]
 		ready := opt.Approved || (res.Clicks >= minClicks && res.Conversions == 0)
 		if page != "" {
-			note(o.leadPageFor(ctx, ads, a, g, urls[g.ID], page, ready))
+			note(o.leadPageFor(ctx, ads, a, g, urls[g.ID], page, ready, opt.Approved && opt.LeadPageURL != ""))
 		}
 		if !formDone[g.CampaignID] {
 			formDone[g.CampaignID] = true
@@ -135,14 +135,18 @@ func homePage(u string) bool {
 
 // leadPageFor moves one asset group from the home page to the lead page and turns off final URL
 // expansion on its campaign. A campaign not ready yet gets an approval item instead.
-func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, have []string, page string, ready bool) error {
+// explicit is an owner-approved run naming the page: it replaces any final URL, once per page.
+func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, have []string, page string, ready, explicit bool) error {
 	if len(have) > 0 && strings.EqualFold(have[0], page) {
 		return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName) // approved earlier: finish the change
 	}
-	if len(have) == 0 || !homePage(have[0]) {
+	if len(have) == 0 || (!homePage(have[0]) && !explicit) {
 		return nil
 	}
 	key := KindLeadPage + ":" + g.ID
+	if explicit {
+		key += ":" + page
+	}
 	if o.settled(ctx, a, key) {
 		return nil
 	}
@@ -281,78 +285,91 @@ func (o *AutoOptimiser) leadFormSecret(ctx context.Context, a *ent.ConnectedAcco
 
 // exclusions excludes the configured app categories and placements for the whole account.
 func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount) error {
-	want := parseExclusions(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyExclusions))
-	if len(want) == 0 {
+	tokens := parseExclusions(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyExclusions))
+	if len(tokens) == 0 {
 		return nil
 	}
-	have, err := ads.AccountNegatives(ctx, a.ExternalID)
-	if err != nil {
-		return err
-	}
-	seen := map[google.Negative]bool{}
-	for _, n := range have {
-		seen[n] = true
-	}
-	var add []google.Negative
-	var points []string
-	for _, n := range want {
-		key := KindExclusions + ":" + n.AppCategory + n.Placement
-		if seen[n] || o.settled(ctx, a, key) {
+	var have []google.Negative
+	loaded := false
+	for _, tok := range tokens {
+		key := KindExclusions + ":" + tok.Spec
+		if o.settled(ctx, a, key) {
 			continue
 		}
-		add = append(add, n)
-		if n.AppCategory == "69500" {
-			points = append(points, "Every mobile app")
-		} else if n.AppCategory != "" {
-			points = append(points, "Mobile app category "+n.AppCategory)
-		} else {
-			points = append(points, n.Placement)
+		if !loaded {
+			var err error
+			if have, err = ads.AccountNegatives(ctx, a.ExternalID); err != nil {
+				return err
+			}
+			loaded = true
 		}
-	}
-	if len(add) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(add))
-	for _, n := range add {
-		keys = append(keys, n.AppCategory+n.Placement)
-	}
-	c := Change{Kind: KindExclusions, Key: KindExclusions + ":" + strings.Join(keys, "+"), Title: "Your ads no longer show in low-quality places", Points: points}
-	criteria, err := ads.AddAccountNegatives(ctx, a.ExternalID, add)
-	if err != nil {
-		c.Status, c.Error = ChangeFailed, safeErr(err)
+		seen := map[google.Negative]bool{}
+		for _, n := range have {
+			seen[n] = true
+		}
+		list := tok.List
+		if tok.AllApps {
+			ids, err := ads.AppCategoryIDs(ctx, a.ExternalID)
+			if err != nil {
+				return err
+			}
+			for _, id := range ids {
+				list = append(list, google.Negative{AppCategory: id})
+			}
+		}
+		var add []google.Negative
+		for _, n := range list {
+			if !seen[n] {
+				add = append(add, n)
+			}
+		}
+		if len(add) == 0 {
+			continue
+		}
+		c := Change{Kind: KindExclusions, Key: key, Title: "Your ads no longer show in low-quality places", Points: []string{tok.Label}}
+		criteria, err := ads.AddAccountNegatives(ctx, a.ExternalID, add)
+		if err != nil {
+			c.Status, c.Error = ChangeFailed, safeErr(err)
+			o.log(ctx, a, c)
+			return err
+		}
+		c.Status, c.Undo = ChangeApplied, map[string]any{"criteria": criteria}
 		o.log(ctx, a, c)
-		return err
-	}
-	c.Status, c.Undo = ChangeApplied, map[string]any{"criteria": criteria}
-	o.log(ctx, a, c)
-	// Each exclusion is settled on its own key too, so an undo is never re-applied.
-	for _, n := range add {
-		if k := KindExclusions + ":" + n.AppCategory + n.Placement; k != c.Key {
-			o.log(ctx, a, Change{Kind: KindExclusions, Key: k, Status: ChangeApplied, Title: "Excluded " + n.AppCategory + n.Placement, Points: []string{"Part of the change above"}})
-		}
 	}
 	return nil
 }
 
-// parseExclusions reads "app:69500,placement:example.com"; "" is the default (every app), "off" none.
-func parseExclusions(v string) []google.Negative {
+// exclusionToken is one configured exclusion: every app (each mobile app category Google lists),
+// one app category or one placement.
+type exclusionToken struct {
+	Spec, Label string
+	AllApps     bool
+	List        []google.Negative
+}
+
+// parseExclusions reads "app:all,app:60008,placement:example.com"; "" is the default (every app,
+// owner 2026-11-30), "off" none.
+func parseExclusions(v string) []exclusionToken {
 	v = strings.TrimSpace(v)
 	if v == "" {
-		v = "app:69500"
+		v = "app:all"
 	}
 	if strings.EqualFold(v, "off") {
 		return nil
 	}
-	var out []google.Negative
+	var out []exclusionToken
 	for _, part := range strings.Split(v, ",") {
 		kind, val, ok := strings.Cut(strings.TrimSpace(part), ":")
 		val = strings.TrimSpace(val)
+		spec := kind + ":" + val
 		switch {
 		case !ok || val == "":
+		case kind == "app" && val == "all":
+			out = append(out, exclusionToken{Spec: spec, Label: "Every mobile app (all app categories)", AllApps: true})
 		case kind == "app":
-			out = append(out, google.Negative{AppCategory: val})
+			out = append(out, exclusionToken{Spec: spec, Label: "Mobile app category " + val, List: []google.Negative{{AppCategory: val}}})
 		case kind == "placement":
-			out = append(out, google.Negative{Placement: val})
+			out = append(out, exclusionToken{Spec: spec, Label: val, List: []google.Negative{{Placement: val}}})
 		}
 	}
 	return out
