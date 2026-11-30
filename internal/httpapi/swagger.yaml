@@ -50,6 +50,71 @@ definitions:
       subject:
         type: string
     type: object
+  adbudget.PlatformResult:
+    properties:
+      daily:
+        type: number
+      daily_ok:
+        type: boolean
+      min_daily:
+        type: number
+      min_daily_usd:
+        type: number
+      platform:
+        type: string
+      recommended_daily:
+        description: 'RecommendedDaily is the daily budget the check suggests: at
+          least the minimum.'
+        type: number
+    type: object
+  adbudget.Result:
+    properties:
+      cap_ok:
+        type: boolean
+      currency:
+        type: string
+      daily_ok:
+        type: boolean
+      days:
+        type: integer
+      fits:
+        type: boolean
+      max_days_at_cap:
+        description: |-
+          MaxDaysAtCap is how many days the cap holds at the minimums (0 when there is no cap or it
+          holds less than one day).
+        type: integer
+      min_cap:
+        description: MinCap is the smallest cap that holds every platform's minimum
+          for every day.
+        type: number
+      notes:
+        items:
+          type: string
+        type: array
+      platforms:
+        items:
+          $ref: '#/definitions/adbudget.PlatformResult'
+        type: array
+      problems:
+        description: Problems are plain sentences for the owner; empty when Fits.
+        items:
+          type: string
+        type: array
+      rate_missing:
+        description: |-
+          RateMissing is true when the USD rate for Currency could not be read; the minimums are
+          then not checked (MinDaily 0) and Notes says so.
+        type: boolean
+      recommended_cap:
+        description: RecommendedCap is the cap that holds the recommended daily budgets
+          for every day.
+        type: number
+      total:
+        type: number
+      total_cap:
+        type: number
+    type: object
   admin.SyncModelsRequest:
     properties:
       environment:
@@ -126,6 +191,79 @@ definitions:
         type: string
       status:
         type: string
+    type: object
+  adsetup.Attempt:
+    properties:
+      at:
+        type: string
+      error:
+        type: string
+      status:
+        type: string
+    type: object
+  adsetup.Change:
+    properties:
+      asset_group_id:
+        description: AssetGroupID names the asset group a change is about, when it
+          is about one.
+        type: string
+      at:
+        type: string
+      attempts:
+        description: |-
+          Attempts are the earlier tries of the same change, newest first: one record per key on the
+          campaign page, with the failures that came before folded under it.
+        items:
+          $ref: '#/definitions/adsetup.Attempt'
+        type: array
+      by:
+        type: string
+      campaign_id:
+        type: string
+      campaign_name:
+        type: string
+      can_undo:
+        type: boolean
+      changes_spend:
+        type: boolean
+      connected_account_id:
+        type: string
+      error:
+        type: string
+      id:
+        type: string
+      key:
+        type: string
+      kind:
+        type: string
+      last_at:
+        description: LastAt is when this change was last tried (At is when it was
+          first logged).
+        type: string
+      links:
+        items:
+          $ref: '#/definitions/adsetup.Link'
+        type: array
+      platform:
+        type: string
+      points:
+        items:
+          type: string
+        type: array
+      status:
+        type: string
+      steps:
+        description: |-
+          Steps and Links are what the owner does in Google Ads when MarketFlow cannot (status manual,
+          or a refusal only the owner can clear); the links open the exact page in the right account.
+        items:
+          type: string
+        type: array
+      title:
+        type: string
+      undo:
+        additionalProperties: {}
+        type: object
     type: object
   adsetup.Checklist:
     properties:
@@ -359,6 +497,38 @@ definitions:
       status:
         type: string
     type: object
+  adsmanager.Optimisation:
+    properties:
+      cap_needed:
+        description: |-
+          CapNeeded is the total cap the whole plan needs with this included (0 when the plan has no
+          cap or the cap already holds it).
+        type: integer
+      detail:
+        type: string
+      id:
+        type: string
+      included:
+        type: boolean
+      path:
+        description: Path is a MarketFlow page that fixes an action item.
+        type: string
+      platform:
+        type: string
+      recommended_daily:
+        description: |-
+          RecommendedDaily and RecommendedTotal are what including a needs_budget item costs, in the
+          plan's currency; Included is true when the plan's daily budget already reaches it.
+        type: integer
+      recommended_total:
+        type: integer
+      source:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+    type: object
   adsmanager.PlanAccount:
     properties:
       connected_account_id:
@@ -403,6 +573,13 @@ definitions:
       blockers:
         items:
           type: string
+        type: array
+      checklist:
+        description: |-
+          Checklist is every optimisation applied by default, and the ones that need more budget
+          with the new recommended budget (the owner includes or skips them).
+        items:
+          $ref: '#/definitions/adsmanager.Optimisation'
         type: array
       daily:
         type: integer
@@ -490,6 +667,14 @@ definitions:
       launch_credits:
         description: MarketFlow's charge, credits
         type: integer
+      min_budget:
+        description: |-
+          MinBudget is the smallest total this account takes for these days (Meta's own account
+          minimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget
+          is the budget to use when the one typed is under it.
+        type: integer
+      recommended_budget:
+        type: integer
       shortfall:
         description: what to add on Meta, whole units
         type: integer
@@ -526,6 +711,12 @@ definitions:
         items:
           type: string
         type: array
+      budget:
+        allOf:
+        - $ref: '#/definitions/adbudget.Result'
+        description: |-
+          Budget is the shared budget check over the platforms switched on: each one's lowest daily
+          budget, the cap the days need and a recommended daily budget and cap.
       currency:
         type: string
       days:
@@ -1130,6 +1321,13 @@ definitions:
     properties:
       audience:
         type: string
+      audiences:
+        description: |-
+          Audiences are the Studio's "Who is it for?" picks (owner, 2026-11-30: several at once). They
+          are kept in metadata.audiences and joined with "; " into Audience, which every prompt reads.
+        items:
+          type: string
+        type: array
       language:
         type: string
       metadata:
@@ -1206,9 +1404,26 @@ definitions:
         items:
           type: string
         type: array
+      hashtags:
+        description: Hashtags are the ad's tags; each platform's post ends with as
+          many as it rewards (post_tune.go).
+        items:
+          type: string
+        type: array
       lead_url:
         description: LeadURL and AdURL are the ad's lead page tagged for posts and
           for paid ads ("" without one).
+        type: string
+      platform_links:
+        additionalProperties:
+          type: string
+        description: |-
+          PlatformLinks say how each platform's post shows the link when posted (post_links.go):
+          platform -> the line that takes the place of LeadURL in that platform's caption.
+        type: object
+      playlist_name:
+        description: PlaylistName is the YouTube playlist name the post dialog offers
+          for a new playlist.
         type: string
       privacy_prompt:
         type: string
@@ -1216,6 +1431,11 @@ definitions:
         description: PrivacyURL is the business's own privacy policy link; PrivacyPrompt
           says what to do without one.
         type: string
+      series:
+        allOf:
+        - $ref: '#/definitions/creative.SeriesPart'
+        description: Series is the ad's place in a teaser series; its publish_at is
+          the planned post time.
       version_id:
         type: string
       words:
@@ -1268,6 +1488,77 @@ definitions:
       visual:
         type: string
       voiceover:
+        type: string
+    type: object
+  creative.SeriesPart:
+    properties:
+      clue:
+        type: string
+      cta:
+        type: string
+      id:
+        type: string
+      index:
+        type: integer
+      launch:
+        type: string
+      next:
+        description: Next points to the next ad ("Clue 2 on Fri 5 Dec"); "" on the
+          reveal.
+        type: string
+      publish_at:
+        description: RFC 3339, the planned post time
+        type: string
+      stage:
+        type: string
+      tagline:
+        type: string
+      teaser:
+        description: Teaser is the clue's end card line in place of the product name
+          ("Something is coming").
+        type: string
+      total:
+        type: integer
+      waitlist_url:
+        type: string
+    type: object
+  creative.TeaserSeriesInput:
+    properties:
+      audiences:
+        items:
+          type: string
+        type: array
+      clues:
+        description: |-
+          Clues are the owner's own clue lines, one per part (the last is the reveal); empty ones take
+          the default ladder.
+        items:
+          type: string
+        type: array
+      cta:
+        type: string
+      interval_days:
+        type: integer
+      language:
+        type: string
+      launch:
+        type: string
+      offering:
+        additionalProperties: {}
+        type: object
+      parts:
+        type: integer
+      start_at:
+        description: StartAt is the first ad's post time; each next one follows IntervalDays
+          later.
+        type: string
+      tagline:
+        type: string
+      teaser:
+        type: string
+      title:
+        type: string
+      waitlist_url:
         type: string
     type: object
   creative.VersionInput:
@@ -2142,6 +2433,13 @@ definitions:
         items:
           type: string
         type: array
+      objections:
+        description: |-
+          Objections are buyer worries and how the business answers them (research suggestions,
+          owner 2026-11-29).
+        items:
+          type: string
+        type: array
       offers:
         items:
           type: string
@@ -2332,6 +2630,12 @@ definitions:
         type: string
       organizer_email:
         type: string
+      reason:
+        description: |-
+          Reason is one of the business's booking reasons (Settings > Booking). With it the time is
+          checked against the business's hours, meetings, calendar and gap, and the length, type and
+          invite title come from the reason.
+        type: string
       scheduled_at:
         type: string
     type: object
@@ -2511,11 +2815,17 @@ definitions:
         type: integer
       nickname:
         type: string
+      note:
+        type: string
       privacy_level_options:
         items:
           type: string
         type: array
       stitch_disabled:
+        type: boolean
+      unaudited:
+        description: 'Unaudited is set while TikTok has not audited MarketFlow: only
+          Only me is offered, Note says why.'
         type: boolean
       username:
         type: string
@@ -2587,10 +2897,24 @@ definitions:
         type: string
       fingerprint:
         type: string
+      hashtags:
+        description: |-
+          Hashtags are added per platform when posted (as many as each rewards); PlaylistName is
+          offered for a new YouTube playlist; SeriesAt is a teaser series part's planned post time,
+          which the dialog starts with (SeriesLabel names the part).
+        items:
+          type: string
+        type: array
+      playlist_name:
+        type: string
       posts:
         items:
           $ref: '#/definitions/publishing.PlannedPost'
         type: array
+      series_at:
+        type: string
+      series_label:
+        type: string
       skipped:
         items:
           $ref: '#/definitions/publishing.SkippedAccount'
@@ -2606,6 +2930,10 @@ definitions:
         description: |-
           AIGenerated is the person's tick for this post (each platform's own AI label); unset follows
           the business's setting (owner, 2026-11-25).
+        type: boolean
+      allow_comments:
+        description: AllowComments is the post dialog's "Allow comments" tick; unset
+          keeps comments on.
         type: boolean
       asset_id:
         type: string
@@ -2637,6 +2965,11 @@ definitions:
           TikTokConsent is the person agreeing to TikTok's Music Usage Confirmation (and the Branded
           Content Policy when branded content is on) shown under the TikTok options.
         type: boolean
+      youtube:
+        allOf:
+        - $ref: '#/definitions/publishing.YouTubeOptions'
+        description: YouTube is the playlists a YouTube post goes into (picked, or
+          one new one named); optional.
     type: object
   publishing.SkippedAccount:
     properties:
@@ -2664,6 +2997,15 @@ definitions:
         type: boolean
       privacy_level:
         type: string
+    type: object
+  publishing.YouTubeOptions:
+    properties:
+      new_playlist:
+        type: string
+      playlist_ids:
+        items:
+          type: string
+        type: array
     type: object
   runads.Estimate:
     properties:
@@ -2842,6 +3184,12 @@ definitions:
     properties:
       email:
         type: string
+      fbclid:
+        type: string
+      gbraid:
+        type: string
+      gclid:
+        type: string
       lead_id:
         description: |-
           LeadID is accepted so an older page's body still decodes, and ignored (OWASP M2): a public
@@ -2860,6 +3208,20 @@ definitions:
           unknown keys get the first.
         type: string
       slot_start:
+        type: string
+      ttclid:
+        type: string
+      utm_campaign:
+        type: string
+      utm_content:
+        type: string
+      utm_medium:
+        type: string
+      utm_source:
+        type: string
+      utm_term:
+        type: string
+      wbraid:
         type: string
     type: object
   webhooks.publicLeadInput:
@@ -3847,6 +4209,86 @@ paths:
       summary: Run one ad account setup fix
       tags:
       - Ads
+  /ads-setup/{id}/optimise-now:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Run the free fixes on one Google Ads account now
+      tags:
+      - Ads
+  /ads-setup/optimise:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account id
+        in: query
+        name: account_id
+        type: string
+      - description: Platform campaign id
+        in: query
+        name: campaign_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Auto-optimiser changes and approvals
+      tags:
+      - Ads
+  /ads-setup/optimise/{id}/undo:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Change id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Change'
+      security:
+      - bearerAuth: []
+      summary: Undo, approve or dismiss an auto-optimiser change
+      tags:
+      - Ads
   /ads/accounts:
     get:
       parameters:
@@ -4165,6 +4607,99 @@ paths:
       security:
       - bearerAuth: []
       summary: Send the confirmation code for a large boost
+      tags:
+      - Ads
+  /ads/budget-check:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adbudget.Result'
+      security:
+      - bearerAuth: []
+      summary: Check an ad budget against the platform minimums and the total cap
+      tags:
+      - Ads
+  /ads/campaigns:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: 7, 14, 30 or 90
+        in: query
+        name: days
+        type: integer
+      - description: Read the platforms again now
+        in: query
+        name: refresh
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: All campaigns
+      tags:
+      - Ads
+  /ads/campaigns/{platform}/{account}/{external}:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: One platform campaign
+      tags:
+      - Ads
+  /ads/campaigns/{platform}/{account}/{external}/pause:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Pause or resume a platform campaign
       tags:
       - Ads
   /ads/google/accounts:
@@ -5281,6 +5816,10 @@ paths:
         in: query
         name: platform
         type: string
+      - description: Search name (every word must match)
+        in: query
+        name: q
+        type: string
       - description: Page size (default 20, max 100)
         in: query
         name: limit
@@ -6192,6 +6731,39 @@ paths:
       summary: Save a product's PPB advert approval reference (owner or admin)
       tags:
       - Creative
+  /creative/teaser-series:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Series
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/creative.TeaserSeriesInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Create a teaser series (3 to 5 linked ads)
+      tags:
+      - Creative
   /creative/versions/{id}:
     delete:
       parameters:
@@ -6321,6 +6893,11 @@ paths:
         name: id
         required: true
         type: string
+      - description: also delete the version and its files now (owner or admin); the
+          last version deletes the ad
+        in: query
+        name: forever
+        type: boolean
       produces:
       - application/json
       responses:
@@ -7205,6 +7782,69 @@ paths:
       summary: Mark a deal as won
       tags:
       - Deals
+  /deals/price-options:
+    get:
+      description: Inventory items, website services and courses, subscription plans
+        and credit bundles matching q, each with its catalogue price and that price
+        in the deal currency (the tenant's when not given). An option without a price
+        is still listed so it can be linked and quoted by hand.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Search text
+        in: query
+        name: q
+        type: string
+      - description: Deal currency (ISO 4217)
+        in: query
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: What the tenant already prices, for a deal's line items
+      tags:
+      - Deals
+  /deals/totals:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Pipeline UUID
+        in: query
+        name: pipeline_id
+        required: true
+        type: string
+      - description: open (default) | won | lost
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Deal count and value per pipeline stage, in the tenant's currency
+      tags:
+      - Deals
   /f/{slug}:
     get:
       parameters:
@@ -7240,6 +7880,10 @@ paths:
           generic'
         in: query
         name: funnel_type
+        type: string
+      - description: Search name or link (every word must match)
+        in: query
+        name: q
         type: string
       - description: Page size (default 20, max 100)
         in: query
@@ -7504,10 +8148,26 @@ paths:
         in: query
         name: intent
         type: string
-      - description: only items not yet handled
+      - description: only items not yet handled (same as handled=false)
         in: query
         name: open
         type: boolean
+      - description: 'true: only handled items; false: only items not yet handled'
+        in: query
+        name: handled
+        type: boolean
+      - description: facebook or instagram
+        in: query
+        name: platform
+        type: string
+      - description: arrived on or after this day (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: arrived on or before this day (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
       - description: next_cursor of the previous page
         in: query
         name: cursor
@@ -7772,6 +8432,32 @@ paths:
       security:
       - bearerAuth: []
       summary: List available platform integrations
+      tags:
+      - Integrations
+  /integrations/facebook-pages/{id}/website:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: The Facebook Page id (or the connected account id)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Set the Facebook Page's website to the business's link page
       tags:
       - Integrations
   /integrations/google-ads/authorize:
@@ -8816,7 +9502,15 @@ paths:
         in: query
         name: meeting_type
         type: string
-      - description: Filter meetings from date (RFC3339)
+      - description: Search attendee name or email (every word must match)
+        in: query
+        name: q
+        type: string
+      - description: asc lists the soonest first; latest first by default
+        in: query
+        name: order
+        type: string
+      - description: Filter meetings from date (RFC3339 or YYYY-MM-DD)
         in: query
         name: date_from
         type: string
@@ -8978,6 +9672,36 @@ paths:
       security:
       - bearerAuth: []
       summary: Update a scheduled meeting
+      tags:
+      - Meetings
+  /meetings/availability:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: YYYY-MM-DD in the business's time zone
+        in: query
+        name: date
+        required: true
+        type: string
+      - description: Booking reason key
+        in: query
+        name: reason
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Free booking slots
       tags:
       - Meetings
   /pipelines:
@@ -9680,6 +10404,36 @@ paths:
       summary: TikTok creator info for the publish dialog
       tags:
       - Publishing
+  /publishing/accounts/{id}/youtube-playlists:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account id (a YouTube channel)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: A YouTube channel's playlists for the post dialog
+      tags:
+      - Publishing
   /publishing/best-times:
     get:
       parameters:
@@ -10117,6 +10871,10 @@ paths:
         in: query
         name: active
         type: string
+      - description: Search name (every word must match)
+        in: query
+        name: q
+        type: string
       - description: Page size (default 20, max 100)
         in: query
         name: limit
@@ -10439,6 +11197,10 @@ paths:
       - description: open | in_progress | done
         in: query
         name: status
+        type: string
+      - description: Search title or description (every word must match)
+        in: query
+        name: q
         type: string
       - description: Only overdue tasks
         in: query
@@ -11056,6 +11818,87 @@ paths:
       summary: Suggested brand context
       tags:
       - Onboarding
+  /tenant/marketing-context/suggestions:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Brand context suggestions from the weekly market research
+      tags:
+      - MarketingOS
+  /tenant/marketing-context/suggestions/{id}/approve:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Suggestion id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/marketingos.BrandContext'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Approve a brand context suggestion (merges it into the brand context)
+      tags:
+      - MarketingOS
+  /tenant/marketing-context/suggestions/{id}/dismiss:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Suggestion id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Dismiss a brand context suggestion
+      tags:
+      - MarketingOS
   /tenant/members:
     get:
       parameters:

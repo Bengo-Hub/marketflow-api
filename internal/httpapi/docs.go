@@ -1297,6 +1297,92 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads-setup/optimise": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Auto-optimiser changes and approvals",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id",
+                        "name": "account_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform campaign id",
+                        "name": "campaign_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads-setup/optimise/{id}/undo": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Undo, approve or dismiss an auto-optimiser change",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Change id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.Change"
+                        }
+                    }
+                }
+            }
+        },
         "/ads-setup/{id}": {
             "get": {
                 "security": [
@@ -1381,6 +1467,47 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/adsetup.Checklist"
+                        }
+                    }
+                }
+            }
+        },
+        "/ads-setup/{id}/optimise-now": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Run the free fixes on one Google Ads account now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -1886,6 +2013,156 @@ const docTemplate = `{
                         "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/budget-check": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Check an ad budget against the platform minimums and the total cap",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adbudget.Result"
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/campaigns": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "All campaigns",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "7, 14, 30 or 90",
+                        "name": "days",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Read the platforms again now",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/campaigns/{platform}/{account}/{external}": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "One platform campaign",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/campaigns/{platform}/{account}/{external}/pause": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Pause or resume a platform campaign",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -3644,6 +3921,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Search name (every word must match)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "Page size (default 20, max 100)",
                         "name": "limit",
@@ -5058,6 +5341,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/teaser-series": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Create a teaser series (3 to 5 linked ads)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Series",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/creative.TeaserSeriesInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/versions/{id}": {
             "get": {
                 "security": [
@@ -5267,6 +5602,12 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "also delete the version and its files now (owner or admin); the last version deletes the ad",
+                        "name": "forever",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -6358,6 +6699,100 @@ const docTemplate = `{
                 }
             }
         },
+        "/deals/price-options": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Inventory items, website services and courses, subscription plans and credit bundles matching q, each with its catalogue price and that price in the deal currency (the tenant's when not given). An option without a price is still listed so it can be linked and quoted by hand.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Deals"
+                ],
+                "summary": "What the tenant already prices, for a deal's line items",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search text",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Deal currency (ISO 4217)",
+                        "name": "currency",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/deals/totals": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Deals"
+                ],
+                "summary": "Deal count and value per pipeline stage, in the tenant's currency",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pipeline UUID",
+                        "name": "pipeline_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "open (default) | won | lost",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/deals/{id}": {
             "get": {
                 "security": [
@@ -6704,6 +7139,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by type: product_inquiry, recruitment, c9_challenge, generic",
                         "name": "funnel_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search name or link (every word must match)",
+                        "name": "q",
                         "in": "query"
                     },
                     {
@@ -7117,8 +7558,32 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "only items not yet handled",
+                        "description": "only items not yet handled (same as handled=false)",
                         "name": "open",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "true: only handled items; false: only items not yet handled",
+                        "name": "handled",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "facebook or instagram",
+                        "name": "platform",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "arrived on or after this day (YYYY-MM-DD)",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "arrived on or before this day (YYYY-MM-DD)",
+                        "name": "to",
                         "in": "query"
                     },
                     {
@@ -7478,6 +7943,47 @@ const docTemplate = `{
                     "Integrations"
                 ],
                 "summary": "List available platform integrations",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/facebook-pages/{id}/website": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Set the Facebook Page's website to the business's link page",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The Facebook Page id (or the connected account id)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -9144,7 +9650,19 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Filter meetings from date (RFC3339)",
+                        "description": "Search attendee name or email (every word must match)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "asc lists the soonest first; latest first by default",
+                        "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter meetings from date (RFC3339 or YYYY-MM-DD)",
                         "name": "date_from",
                         "in": "query"
                     },
@@ -9230,6 +9748,53 @@ const docTemplate = `{
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/meetings/availability": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Meetings"
+                ],
+                "summary": "Free booking slots",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "YYYY-MM-DD in the business's time zone",
+                        "name": "date",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Booking reason key",
+                        "name": "reason",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -10447,6 +11012,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/publishing/accounts/{id}/youtube-playlists": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Publishing"
+                ],
+                "summary": "A YouTube channel's playlists for the post dialog",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id (a YouTube channel)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/publishing/best-times": {
             "get": {
                 "security": [
@@ -11145,6 +11757,12 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Search name (every word must match)",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "Page size (default 20, max 100)",
                         "name": "limit",
@@ -11640,6 +12258,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "open | in_progress | done",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search title or description (every word must match)",
+                        "name": "q",
                         "in": "query"
                     },
                     {
@@ -12586,6 +13210,135 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/onboarding.Draft"
+                        }
+                    }
+                }
+            }
+        },
+        "/tenant/marketing-context/suggestions": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MarketingOS"
+                ],
+                "summary": "Brand context suggestions from the weekly market research",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/tenant/marketing-context/suggestions/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MarketingOS"
+                ],
+                "summary": "Approve a brand context suggestion (merges it into the brand context)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Suggestion id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/marketingos.BrandContext"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/tenant/marketing-context/suggestions/{id}/dismiss": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MarketingOS"
+                ],
+                "summary": "Dismiss a brand context suggestion",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Suggestion id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
                     }
                 }
@@ -13845,6 +14598,91 @@ const docTemplate = `{
                 }
             }
         },
+        "adbudget.PlatformResult": {
+            "type": "object",
+            "properties": {
+                "daily": {
+                    "type": "number"
+                },
+                "daily_ok": {
+                    "type": "boolean"
+                },
+                "min_daily": {
+                    "type": "number"
+                },
+                "min_daily_usd": {
+                    "type": "number"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "recommended_daily": {
+                    "description": "RecommendedDaily is the daily budget the check suggests: at least the minimum.",
+                    "type": "number"
+                }
+            }
+        },
+        "adbudget.Result": {
+            "type": "object",
+            "properties": {
+                "cap_ok": {
+                    "type": "boolean"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "daily_ok": {
+                    "type": "boolean"
+                },
+                "days": {
+                    "type": "integer"
+                },
+                "fits": {
+                    "type": "boolean"
+                },
+                "max_days_at_cap": {
+                    "description": "MaxDaysAtCap is how many days the cap holds at the minimums (0 when there is no cap or it\nholds less than one day).",
+                    "type": "integer"
+                },
+                "min_cap": {
+                    "description": "MinCap is the smallest cap that holds every platform's minimum for every day.",
+                    "type": "number"
+                },
+                "notes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adbudget.PlatformResult"
+                    }
+                },
+                "problems": {
+                    "description": "Problems are plain sentences for the owner; empty when Fits.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "rate_missing": {
+                    "description": "RateMissing is true when the USD rate for Currency could not be read; the minimums are\nthen not checked (MinDaily 0) and Notes says so.",
+                    "type": "boolean"
+                },
+                "recommended_cap": {
+                    "description": "RecommendedCap is the cap that holds the recommended daily budgets for every day.",
+                    "type": "number"
+                },
+                "total": {
+                    "type": "number"
+                },
+                "total_cap": {
+                    "type": "number"
+                }
+            }
+        },
         "admin.SyncModelsRequest": {
             "type": "object",
             "properties": {
@@ -13961,6 +14799,105 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "adsetup.Attempt": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "adsetup.Change": {
+            "type": "object",
+            "properties": {
+                "asset_group_id": {
+                    "description": "AssetGroupID names the asset group a change is about, when it is about one.",
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "attempts": {
+                    "description": "Attempts are the earlier tries of the same change, newest first: one record per key on the\ncampaign page, with the failures that came before folded under it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adsetup.Attempt"
+                    }
+                },
+                "by": {
+                    "type": "string"
+                },
+                "campaign_id": {
+                    "type": "string"
+                },
+                "campaign_name": {
+                    "type": "string"
+                },
+                "can_undo": {
+                    "type": "boolean"
+                },
+                "changes_spend": {
+                    "type": "boolean"
+                },
+                "connected_account_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "last_at": {
+                    "description": "LastAt is when this change was last tried (At is when it was first logged).",
+                    "type": "string"
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adsetup.Link"
+                    }
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "description": "Steps and Links are what the owner does in Google Ads when MarketFlow cannot (status manual,\nor a refusal only the owner can clear); the links open the exact page in the right account.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "undo": {
+                    "type": "object",
+                    "additionalProperties": {}
                 }
             }
         },
@@ -14296,6 +15233,47 @@ const docTemplate = `{
                 }
             }
         },
+        "adsmanager.Optimisation": {
+            "type": "object",
+            "properties": {
+                "cap_needed": {
+                    "description": "CapNeeded is the total cap the whole plan needs with this included (0 when the plan has no\ncap or the cap already holds it).",
+                    "type": "integer"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "included": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "description": "Path is a MarketFlow page that fixes an action item.",
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "recommended_daily": {
+                    "description": "RecommendedDaily and RecommendedTotal are what including a needs_budget item costs, in the\nplan's currency; Included is true when the plan's daily budget already reaches it.",
+                    "type": "integer"
+                },
+                "recommended_total": {
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "adsmanager.PlanAccount": {
             "type": "object",
             "properties": {
@@ -14363,6 +15341,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "checklist": {
+                    "description": "Checklist is every optimisation applied by default, and the ones that need more budget\nwith the new recommended budget (the owner includes or skips them).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adsmanager.Optimisation"
                     }
                 },
                 "daily": {
@@ -14483,6 +15468,13 @@ const docTemplate = `{
                     "description": "MarketFlow's charge, credits",
                     "type": "integer"
                 },
+                "min_budget": {
+                    "description": "MinBudget is the smallest total this account takes for these days (Meta's own account\nminimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget\nis the budget to use when the one typed is under it.",
+                    "type": "integer"
+                },
+                "recommended_budget": {
+                    "type": "integer"
+                },
                 "shortfall": {
                     "description": "what to add on Meta, whole units",
                     "type": "integer"
@@ -14531,6 +15523,14 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "budget": {
+                    "description": "Budget is the shared budget check over the platforms switched on: each one's lowest daily\nbudget, the cap the days need and a recommended daily budget and cap.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/adbudget.Result"
+                        }
+                    ]
                 },
                 "currency": {
                     "type": "string"
@@ -15428,6 +16428,13 @@ const docTemplate = `{
                 "audience": {
                     "type": "string"
                 },
+                "audiences": {
+                    "description": "Audiences are the Studio's \"Who is it for?\" picks (owner, 2026-11-30: several at once). They\nare kept in metadata.audiences and joined with \"; \" into Audience, which every prompt reads.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "language": {
                     "type": "string"
                 },
@@ -15533,8 +16540,26 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "hashtags": {
+                    "description": "Hashtags are the ad's tags; each platform's post ends with as many as it rewards (post_tune.go).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "lead_url": {
                     "description": "LeadURL and AdURL are the ad's lead page tagged for posts and for paid ads (\"\" without one).",
+                    "type": "string"
+                },
+                "platform_links": {
+                    "description": "PlatformLinks say how each platform's post shows the link when posted (post_links.go):\nplatform -\u003e the line that takes the place of LeadURL in that platform's caption.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "playlist_name": {
+                    "description": "PlaylistName is the YouTube playlist name the post dialog offers for a new playlist.",
                     "type": "string"
                 },
                 "privacy_prompt": {
@@ -15543,6 +16568,14 @@ const docTemplate = `{
                 "privacy_url": {
                     "description": "PrivacyURL is the business's own privacy policy link; PrivacyPrompt says what to do without one.",
                     "type": "string"
+                },
+                "series": {
+                    "description": "Series is the ad's place in a teaser series; its publish_at is the planned post time.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.SeriesPart"
+                        }
+                    ]
                 },
                 "version_id": {
                     "type": "string"
@@ -15615,6 +16648,103 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "voiceover": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.SeriesPart": {
+            "type": "object",
+            "properties": {
+                "clue": {
+                    "type": "string"
+                },
+                "cta": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "launch": {
+                    "type": "string"
+                },
+                "next": {
+                    "description": "Next points to the next ad (\"Clue 2 on Fri 5 Dec\"); \"\" on the reveal.",
+                    "type": "string"
+                },
+                "publish_at": {
+                    "description": "RFC 3339, the planned post time",
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                },
+                "tagline": {
+                    "type": "string"
+                },
+                "teaser": {
+                    "description": "Teaser is the clue's end card line in place of the product name (\"Something is coming\").",
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "waitlist_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.TeaserSeriesInput": {
+            "type": "object",
+            "properties": {
+                "audiences": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "clues": {
+                    "description": "Clues are the owner's own clue lines, one per part (the last is the reveal); empty ones take\nthe default ladder.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "cta": {
+                    "type": "string"
+                },
+                "interval_days": {
+                    "type": "integer"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "launch": {
+                    "type": "string"
+                },
+                "offering": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "parts": {
+                    "type": "integer"
+                },
+                "start_at": {
+                    "description": "StartAt is the first ad's post time; each next one follows IntervalDays later.",
+                    "type": "string"
+                },
+                "tagline": {
+                    "type": "string"
+                },
+                "teaser": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "waitlist_url": {
                     "type": "string"
                 }
             }
@@ -16864,6 +17994,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "objections": {
+                    "description": "Objections are buyer worries and how the business answers them (research suggestions,\nowner 2026-11-29).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "offers": {
                     "type": "array",
                     "items": {
@@ -17114,6 +18251,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "organizer_email": {
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason is one of the business's booking reasons (Settings \u003e Booking). With it the time is\nchecked against the business's hours, meetings, calendar and gap, and the length, type and\ninvite title come from the reason.",
                     "type": "string"
                 },
                 "scheduled_at": {
@@ -17386,6 +18527,9 @@ const docTemplate = `{
                 "nickname": {
                     "type": "string"
                 },
+                "note": {
+                    "type": "string"
+                },
                 "privacy_level_options": {
                     "type": "array",
                     "items": {
@@ -17393,6 +18537,10 @@ const docTemplate = `{
                     }
                 },
                 "stitch_disabled": {
+                    "type": "boolean"
+                },
+                "unaudited": {
+                    "description": "Unaudited is set while TikTok has not audited MarketFlow: only Only me is offered, Note says why.",
                     "type": "boolean"
                 },
                 "username": {
@@ -17496,11 +18644,27 @@ const docTemplate = `{
                 "fingerprint": {
                     "type": "string"
                 },
+                "hashtags": {
+                    "description": "Hashtags are added per platform when posted (as many as each rewards); PlaylistName is\noffered for a new YouTube playlist; SeriesAt is a teaser series part's planned post time,\nwhich the dialog starts with (SeriesLabel names the part).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "playlist_name": {
+                    "type": "string"
+                },
                 "posts": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/publishing.PlannedPost"
                     }
+                },
+                "series_at": {
+                    "type": "string"
+                },
+                "series_label": {
+                    "type": "string"
                 },
                 "skipped": {
                     "type": "array",
@@ -17521,6 +18685,10 @@ const docTemplate = `{
             "properties": {
                 "ai_generated": {
                     "description": "AIGenerated is the person's tick for this post (each platform's own AI label); unset follows\nthe business's setting (owner, 2026-11-25).",
+                    "type": "boolean"
+                },
+                "allow_comments": {
+                    "description": "AllowComments is the post dialog's \"Allow comments\" tick; unset keeps comments on.",
                     "type": "boolean"
                 },
                 "asset_id": {
@@ -17557,6 +18725,14 @@ const docTemplate = `{
                 "tiktok_consent": {
                     "description": "TikTokConsent is the person agreeing to TikTok's Music Usage Confirmation (and the Branded\nContent Policy when branded content is on) shown under the TikTok options.",
                     "type": "boolean"
+                },
+                "youtube": {
+                    "description": "YouTube is the playlists a YouTube post goes into (picked, or one new one named); optional.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/publishing.YouTubeOptions"
+                        }
+                    ]
                 }
             }
         },
@@ -17593,6 +18769,20 @@ const docTemplate = `{
                 },
                 "privacy_level": {
                     "type": "string"
+                }
+            }
+        },
+        "publishing.YouTubeOptions": {
+            "type": "object",
+            "properties": {
+                "new_playlist": {
+                    "type": "string"
+                },
+                "playlist_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -17862,6 +19052,15 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "fbclid": {
+                    "type": "string"
+                },
+                "gbraid": {
+                    "type": "string"
+                },
+                "gclid": {
+                    "type": "string"
+                },
                 "lead_id": {
                     "description": "LeadID is accepted so an older page's body still decodes, and ignored (OWASP M2): a public\ncaller cannot attach a booking to an existing lead.",
                     "type": "string"
@@ -17883,6 +19082,27 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "slot_start": {
+                    "type": "string"
+                },
+                "ttclid": {
+                    "type": "string"
+                },
+                "utm_campaign": {
+                    "type": "string"
+                },
+                "utm_content": {
+                    "type": "string"
+                },
+                "utm_medium": {
+                    "type": "string"
+                },
+                "utm_source": {
+                    "type": "string"
+                },
+                "utm_term": {
+                    "type": "string"
+                },
+                "wbraid": {
                     "type": "string"
                 }
             }
