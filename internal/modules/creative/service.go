@@ -136,6 +136,9 @@ type BriefInput struct {
 	Offering  map[string]any `json:"offering"`
 	Objective *string        `json:"objective"`
 	Audience  *string        `json:"audience"`
+	// Audiences are the Studio's "Who is it for?" picks (owner, 2026-11-30: several at once). They
+	// are kept in metadata.audiences and joined with "; " into Audience, which every prompt reads.
+	Audiences []string       `json:"audiences"`
 	Language  *string        `json:"language"`
 	Status    *string        `json:"status"`
 	Metadata  map[string]any `json:"metadata"`
@@ -161,6 +164,9 @@ func (in *BriefInput) validate(create bool) error {
 	if in.Language != nil && !languages[*in.Language] {
 		return invalid("language must be en or sw")
 	}
+	if err := in.joinAudiences(); err != nil {
+		return err
+	}
 	if in.Audience != nil && len(*in.Audience) > 500 {
 		return invalid("audience is limited to 500 characters")
 	}
@@ -168,6 +174,48 @@ func (in *BriefInput) validate(create bool) error {
 		return invalid("status must be active or archived")
 	}
 	return validateBriefPlan(in.Metadata)
+}
+
+// Audience limits: at most maxAudiences picks of maxAudienceLen characters each.
+const (
+	maxAudiences   = 5
+	maxAudienceLen = 200
+)
+
+// joinAudiences cleans the audiences list (trimmed, no repeats, at most five) and, when given,
+// makes it the brief's audience text and metadata.audiences. An empty list clears both.
+func (in *BriefInput) joinAudiences() error {
+	if in.Audiences == nil {
+		return nil
+	}
+	var list []any
+	var text []string
+	seen := map[string]bool{}
+	for _, a := range in.Audiences {
+		a = strings.Join(strings.Fields(strings.ReplaceAll(a, ";", ",")), " ")
+		if a == "" || seen[strings.ToLower(a)] {
+			continue
+		}
+		if len([]rune(a)) > maxAudienceLen {
+			return invalid(fmt.Sprintf("each audience is limited to %d characters", maxAudienceLen))
+		}
+		seen[strings.ToLower(a)] = true
+		list, text = append(list, a), append(text, a)
+	}
+	if len(text) > maxAudiences {
+		return invalid(fmt.Sprintf("pick at most %d audiences", maxAudiences))
+	}
+	joined := strings.Join(text, "; ")
+	in.Audience = &joined
+	if in.Metadata == nil {
+		// Only the audiences change: an update merges them in rather than replacing metadata.
+		in.Metadata, in.mergeMetadata = map[string]any{}, true
+	}
+	if list == nil {
+		list = []any{}
+	}
+	in.Metadata["audiences"] = list
+	return nil
 }
 
 // CreateBrief adds a brief.

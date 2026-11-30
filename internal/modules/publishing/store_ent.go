@@ -142,6 +142,14 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 			j.Post.TikTok = &o
 		}
 	}
+	if raw, ok := row.Metadata["youtube"]; ok {
+		var o YouTubeOptions
+		if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &o) == nil {
+			if c, err := o.clean(); err == nil {
+				j.Post.YouTube = c
+			}
+		}
+	}
 	if raw, ok := row.Metadata["upload"]; ok {
 		b, _ := json.Marshal(raw)
 		_ = json.Unmarshal(b, &j.State)

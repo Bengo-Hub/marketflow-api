@@ -174,12 +174,13 @@ func rangeEnd(h string) int64 {
 	return n + 1
 }
 
-// Finish has nothing left to send: the last chunk created the video.
-func (*YouTubeShorts) Finish(_ context.Context, _ Account, _ Post, st UploadState) (UploadState, error) {
+// Finish has nothing left to send (the last chunk created the video) but the playlists the
+// person chose, added best effort (youtube_playlists.go).
+func (y *YouTubeShorts) Finish(ctx context.Context, a Account, p Post, st UploadState) (UploadState, error) {
 	if st.ExternalID == "" {
 		return st, fmt.Errorf("youtube finish: the upload has not completed")
 	}
-	return st, nil
+	return y.addToPlaylists(ctx, a, p, st), nil
 }
 
 func (y *YouTubeShorts) Status(ctx context.Context, a Account, st UploadState) (Result, error) {

@@ -65,11 +65,27 @@ type PostPlan struct {
 	Posts       []PlannedPost    `json:"posts"`
 	Skipped     []SkippedAccount `json:"skipped"`
 	Fingerprint string           `json:"fingerprint"`
+	// Hashtags are added per platform when posted (as many as each rewards); PlaylistName is
+	// offered for a new YouTube playlist; SeriesAt is a teaser series part's planned post time,
+	// which the dialog starts with (SeriesLabel names the part).
+	Hashtags     []string   `json:"hashtags,omitempty"`
+	PlaylistName string     `json:"playlist_name,omitempty"`
+	SeriesAt     *time.Time `json:"series_at,omitempty"`
+	SeriesLabel  string     `json:"series_label,omitempty"`
 
 	targets []target
 	asset   *ent.CreativeAsset
 	version *ent.CreativeVersion
 	loc     *time.Location
+}
+
+// PlanPreset is what the creative post kit gives the plan (Handler.Preset).
+type PlanPreset struct {
+	Caption      string
+	Hashtags     []string
+	PlaylistName string
+	SeriesAt     *time.Time
+	SeriesLabel  string
 }
 
 // planRefusal is why there is nothing to post, as the WhatsApp route answers it.
@@ -116,7 +132,14 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	p := &PostPlan{VersionID: vid.String(), AIGenerated: aiLabelOn(ctx, h.Store.DB, tid), BestTime: bestTimeOn(ctx, h.Store.DB, t), Timezone: tz,
 		Caption: postcaption.Compose(postcaption.Parts{Words: postcaption.Words(v.Copy), PPB: postcaption.PPBLine(v.Metadata)}),
 		Posts:   []PlannedPost{}, Skipped: []SkippedAccount{}, asset: asset, version: v, loc: loc}
-	if h.Caption != nil {
+	if h.Preset != nil {
+		if pre, err := h.Preset(ctx, tid, vid); err == nil {
+			p.Caption, p.Hashtags, p.PlaylistName = pre.Caption, pre.Hashtags, pre.PlaylistName
+			if pre.SeriesAt != nil && pre.SeriesAt.After(now) {
+				p.SeriesAt, p.SeriesLabel = pre.SeriesAt, pre.SeriesLabel
+			}
+		}
+	} else if h.Caption != nil {
 		if c, err := h.Caption(ctx, tid, vid); err == nil {
 			p.Caption = c
 		}

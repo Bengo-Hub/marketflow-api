@@ -152,8 +152,12 @@ func (in *VideoAdInput) validate(brief *ent.CreativeBrief) error {
 	if in.Seconds == 0 {
 		in.Seconds = 30
 	}
-	if in.Seconds < minAdSeconds || in.Seconds > maxAdSeconds {
-		return invalid(fmt.Sprintf("seconds must be %d to %d", minAdSeconds, maxAdSeconds))
+	lo, hi := minAdSeconds, maxAdSeconds
+	if SeriesOf(brief.Metadata) != nil {
+		lo, hi = seriesMinSeconds, seriesMaxSeconds // teaser series ads are 6 to 15 seconds
+	}
+	if in.Seconds < lo || in.Seconds > hi {
+		return invalid(fmt.Sprintf("seconds must be %d to %d", lo, hi))
 	}
 	if in.Language == "" {
 		in.Language = brief.Language
@@ -235,6 +239,8 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
 		in.brandKeys = brandimages.Keys(t.Metadata, tenantID, 0)
 	}
+	series := SeriesOf(brief.Metadata)
+	seriesVideoDefaults(&in, series)
 	if in.Format == "" {
 		in.Format = videoDefaultFormat(ctx, s.db, tenantID)
 	}
@@ -257,6 +263,9 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	}
 	card := map[string]any{"headline": firstNonEmpty(in.Headline, name), "subline": in.Subline,
 		"price": firstNonEmpty(in.Price, offeringPrice(brief.Offering), s.catalogPrice(ctx, tenantID, brief.Offering)), "cta": in.CTA}
+	if series != nil && series.Stage == SeriesClueStage {
+		card["price"] = "" // a clue never shows what the product costs
+	}
 	meta := map[string]any{"stage": StageScript, "seconds": in.Seconds, "language": in.Language,
 		"photo_urls": in.PhotoURLs, "footage_urls": in.FootageURLs, "video_kind": in.Kind}
 	for k, v := range map[string]string{"voice": in.Voice, "delivery": in.Delivery, "voice_gender": in.VoiceGender,
@@ -576,6 +585,8 @@ type scriptCall struct {
 	Place *placeFacts `json:"place,omitempty"`
 	// ActorPrompt is the presenter the owner described (the brief's actor when kept), for the writer.
 	ActorPrompt string `json:"actor_prompt,omitempty"`
+	// Series is the ad's place in a teaser series (teaser_series.go); a clue never names the offering.
+	Series map[string]any `json:"series,omitempty"`
 }
 
 // maxScriptReviews is the most published reviews sent with one script call.
@@ -660,6 +671,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		Kind: videoKind(v), Charge: true, BrandPhotos: len(strs(meta[metaBrandImageKeys])), Format: v.Format,
 		Delivery: str(meta["delivery"]), Approach: str(meta["approach"]),
 		PresenterSpeaker: briefActorGender(b.Metadata), Reviews: r.publishedReviews(ctx, v.TenantID)}
+	call.Series = seriesScript(SeriesOf(b.Metadata))
 	call.ActorPrompt = excerpt(str(meta["actor_prompt"]), 300)
 	if call.ActorPrompt == "" {
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok {

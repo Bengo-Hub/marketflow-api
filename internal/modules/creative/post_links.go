@@ -100,15 +100,16 @@ func (k *PostKit) PlatformCaption(ctx context.Context, tenantID, versionID uuid.
 	if err != nil {
 		return caption
 	}
+	// Every platform's post ends with its own hashtags (post_tune.go), whatever happens to the link.
 	generic := k.Landing(ctx, b, "social", "social")
 	if generic == "" || !strings.Contains(caption, generic) {
-		return caption
+		return k.tune(ctx, b, platform, caption)
 	}
 	line, ok := k.platformLink(ctx, b, platform)
 	if !ok {
-		return caption
+		return k.tune(ctx, b, platform, caption)
 	}
-	return strings.Replace(caption, generic, line, 1)
+	return k.tune(ctx, b, platform, strings.Replace(caption, generic, line, 1))
 }
 
 func platformTitle(p string) string {

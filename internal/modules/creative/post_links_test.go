@@ -75,14 +75,15 @@ func TestPlatformCaptionUsesShortLinkAndCTA(t *testing.T) {
 		}
 	}
 	db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(PostLinkKeyPrefix + "youtube").SetConfigValue("off").ExecX(ctx)
-	if got := k.PlatformCaption(ctx, tid, v.ID, "youtube", p.Caption); got != p.Caption {
-		t.Fatalf("switched off: %q", got)
+	// The link stays as written; the platform's hashtags still close the post (post_tune.go).
+	if got := k.PlatformCaption(ctx, tid, v.ID, "youtube", p.Caption); !strings.HasPrefix(got, p.Caption) || !strings.HasSuffix(got, strings.Join(p.Hashtags, " ")) {
+		t.Fatalf("switched off: %q (tags %v)", got, p.Hashtags)
 	}
 	db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(PostLinkCTAKeyPrefix + "facebook").SetConfigValue("Order here: {link}").ExecX(ctx)
 	if got := k.PlatformCaption(ctx, tid, v.ID, "facebook", p.Caption); !strings.Contains(got, "Order here: app.example/s/") {
 		t.Fatalf("tenant wording: %q", got)
 	}
-	if got := k.PlatformCaption(ctx, tid, v.ID, "instagram", "My own words"); got != "My own words" {
+	if got := k.PlatformCaption(ctx, tid, v.ID, "instagram", "My own words"); !strings.HasPrefix(got, "My own words") || strings.Contains(got, "/s/") {
 		t.Fatalf("caption without the link: %q", got)
 	}
 }

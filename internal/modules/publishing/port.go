@@ -56,6 +56,9 @@ type Post struct {
 	// posting guidelines require the privacy level and the interaction switches to be the
 	// person's own choice, so nil (a job from before this field) falls back to the defaults.
 	TikTok *TikTokOptions
+	// YouTube holds the playlists the person picked or named for a YouTube post (job metadata
+	// "youtube", youtube_playlists.go); nil adds the video to none.
+	YouTube *YouTubeOptions
 }
 
 // TikTokOptions is the post_info the person chose for a TikTok post (stored on the job's
@@ -82,6 +85,12 @@ type UploadState struct {
 	// VideoAssetID is the reshaped copy being posted instead of the job's asset (a 9:16
 	// rendition of a landscape ad), so a resumed upload keeps sending the same file.
 	VideoAssetID string `json:"video_asset_id,omitempty"`
+	// YouTube playlists after the upload: the ones tried (never sent twice), the new playlist made
+	// (once), and what YouTube refused, for the post's detail.
+	Playlists        []string `json:"playlists,omitempty"`
+	NewPlaylistID    string   `json:"new_playlist_id,omitempty"`
+	NewPlaylistTried bool     `json:"new_playlist_tried,omitempty"`
+	PlaylistErrors   []string `json:"playlist_errors,omitempty"`
 }
 
 // Result is a platform's answer to a status check.

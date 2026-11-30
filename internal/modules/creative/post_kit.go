@@ -60,6 +60,12 @@ type PostPreset struct {
 	// PlatformLinks say how each platform's post shows the link when posted (post_links.go):
 	// platform -> the line that takes the place of LeadURL in that platform's caption.
 	PlatformLinks map[string]string `json:"platform_links,omitempty"`
+	// Hashtags are the ad's tags; each platform's post ends with as many as it rewards (post_tune.go).
+	Hashtags []string `json:"hashtags,omitempty"`
+	// PlaylistName is the YouTube playlist name the post dialog offers for a new playlist.
+	PlaylistName string `json:"playlist_name,omitempty"`
+	// Series is the ad's place in a teaser series; its publish_at is the planned post time.
+	Series *SeriesPart `json:"series,omitempty"`
 }
 
 // PrivacyPrompt is shown while a business has no privacy policy link.
@@ -81,6 +87,12 @@ func (k *PostKit) Compose(ctx context.Context, v *ent.CreativeVersion, words str
 	title := ""
 	if b != nil {
 		title = b.Title
+		if s := SeriesOf(b.Metadata); s != nil {
+			words = seriesWords(words, s)
+			p.Words, p.Series = words, s
+		}
+		p.Hashtags = k.Hashtags(ctx, b)
+		p.PlaylistName = playlistName(b)
 		p.LeadURL = k.Landing(ctx, b, "social", "social")
 		p.AdURL = k.Landing(ctx, b, "facebook", "paid")
 		p.PlatformLinks = k.platformLinkPreview(ctx, b)

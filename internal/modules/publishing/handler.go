@@ -51,12 +51,17 @@ type Handler struct {
 	// Caption is the version's whole post caption (creative.PostKit: words, contacts, lead page link
 	// and PPB line); nil keeps the words only. It makes the ad's lead page when it has none.
 	Caption func(ctx context.Context, tenantID, versionID uuid.UUID) (string, error)
+	// Preset is Caption with the post's extras (hashtags, YouTube playlist name, teaser series
+	// time); when set the post plan uses it instead of Caption.
+	Preset func(ctx context.Context, tenantID, versionID uuid.UUID) (PlanPreset, error)
 	// LeadPage makes the ad's lead page when it has none, before any post; nil skips it.
 	LeadPage func(ctx context.Context, tenantID, versionID uuid.UUID)
 	// Kick asks the worker to run now; nil leaves it to its next tick.
 	Kick func()
 	// TikTokInfo reads creator_info for the publish dialog; nil calls TikTok's own API.
 	TikTokInfo TikTokCreatorInfoFunc
+	// YouTubeAPIBase is the Data API base for the playlists list; "" is YouTube's own (tests set it).
+	YouTubeAPIBase string
 	// now is the clock of the TikTok webhook signature check (tests set it).
 	now func() time.Time
 }
@@ -96,6 +101,8 @@ type ScheduleInput struct {
 	// TikTokConsent is the person agreeing to TikTok's Music Usage Confirmation (and the Branded
 	// Content Policy when branded content is on) shown under the TikTok options.
 	TikTokConsent bool `json:"tiktok_consent"`
+	// YouTube is the playlists a YouTube post goes into (picked, or one new one named); optional.
+	YouTube *YouTubeOptions `json:"youtube,omitempty"`
 }
 
 // tiktokPrivacyLevels are the privacy_level values TikTok defines.
@@ -217,6 +224,11 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	if in.AIGenerated != nil {
 		post.AIGenerated = *in.AIGenerated
 	}
+	yt, err := in.YouTube.clean()
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_playlists", err.Error(), nil)
+		return
+	}
 
 	type target struct {
 		acc      *ent.ConnectedAccount
@@ -288,6 +300,9 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		}
 		if plan != nil {
 			md["best_time"] = true
+		}
+		if t.platform == YouTube && yt != nil {
+			md["youtube"] = yt
 		}
 		if t.platform == TikTok && in.TikTok != nil {
 			md["tiktok"] = in.TikTok

@@ -50,7 +50,8 @@ func (s *Service) EnsureLeadFunnel(ctx context.Context, tenantID, id uuid.UUID) 
 }
 
 func (s *Service) ensureLeadFunnel(ctx context.Context, b *ent.CreativeBrief) (*ent.CreativeBrief, error) {
-	if s.leadFunnels == nil {
+	if s.leadFunnels == nil || SeriesClue(b.Metadata) {
+		// A teaser clue gets no lead page: the page would name the product before the reveal.
 		return nil, ErrNoLeadFunnels
 	}
 	// The pipeline the leads are sold through; a failure never stops the ad.

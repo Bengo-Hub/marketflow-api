@@ -624,6 +624,7 @@ type CreativeHandlers struct {
 	QuoteVideoAd      http.HandlerFunc
 	CaptionContacts   http.HandlerFunc
 	PostPreset        http.HandlerFunc // POST /creative/versions/{id}/post-preset: caption, links, privacy link
+	TeaserSeries      http.HandlerFunc // POST /creative/teaser-series: 3 to 5 linked briefs
 	RecomposeEndCard  http.HandlerFunc
 	ResetSettings     http.HandlerFunc
 	JobCallback       http.HandlerFunc // S2S: POST /internal/creative/jobs/{id} from marketflow-ai
@@ -727,6 +728,8 @@ type PublishingHandlers struct {
 	PostPlan       http.HandlerFunc
 	// TikTokCreatorInfo reads creator_info for the publish dialog's TikTok options.
 	TikTokCreatorInfo http.HandlerFunc
+	// YouTubePlaylists lists a channel's playlists for the publish dialog.
+	YouTubePlaylists http.HandlerFunc
 	// TikTokWebhook is the TikTok developer app webhook (public, signature verified).
 	TikTokWebhook http.HandlerFunc
 	// BestTimes and SaveBestTimes are the tenant's posting windows and cadence (GET and PUT
@@ -1335,6 +1338,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/ad-templates", deps.CreativeHandlers.AdTemplates)
 					}
 					r.Post("/briefs", deps.CreativeHandlers.CreateBrief)
+					if deps.CreativeHandlers.TeaserSeries != nil {
+						r.Post("/teaser-series", deps.CreativeHandlers.TeaserSeries)
+					}
 					r.Get("/briefs/{id}", deps.CreativeHandlers.GetBrief)
 					r.Put("/briefs/{id}", deps.CreativeHandlers.UpdateBrief)
 					if deps.CreativeHandlers.DeleteBrief != nil {
@@ -1469,6 +1475,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Get("/accounts", deps.PublishingHandlers.Accounts)
 					if deps.PublishingHandlers.TikTokCreatorInfo != nil {
 						r.Get("/accounts/{id}/tiktok-creator-info", deps.PublishingHandlers.TikTokCreatorInfo)
+					}
+					if deps.PublishingHandlers.YouTubePlaylists != nil {
+						r.Get("/accounts/{id}/youtube-playlists", deps.PublishingHandlers.YouTubePlaylists)
 					}
 					r.Post("/jobs", deps.PublishingHandlers.Schedule)
 					r.Get("/jobs", deps.PublishingHandlers.List)

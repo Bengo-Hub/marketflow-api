@@ -732,6 +732,17 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		p, err := postKit.Preset(ctx, tenantID, versionID)
 		return p.Caption, err
 	}
+	publishingHandler.Preset = func(ctx context.Context, tenantID, versionID uuid.UUID) (publishing.PlanPreset, error) {
+		p, err := postKit.Preset(ctx, tenantID, versionID)
+		out := publishing.PlanPreset{Caption: p.Caption, Hashtags: p.Hashtags, PlaylistName: p.PlaylistName}
+		if s := p.Series; s != nil {
+			if at, perr := time.Parse(time.RFC3339, s.PublishAt); perr == nil {
+				out.SeriesAt = &at
+			}
+			out.SeriesLabel = fmt.Sprintf("Teaser %d of %d", s.Index, s.Total)
+		}
+		return out, err
+	}
 	// Approve and post from WhatsApp (Sprint 17): marketflow-ai redeems the code, this route does
 	// the Studio's approve and organic post with the same checks; never paid ads.
 	waApprover := creative.NewService(entClient, logger).WithFiles(creativeFiles(mediaStore))
@@ -1259,6 +1270,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			QuoteVideoAd:      creativeHandler.QuoteVideoAd,
 			CaptionContacts:   creativeHandler.CaptionContacts,
 			PostPreset:        creativeHandler.PostPresetFor,
+			TeaserSeries:      creativeHandler.TeaserSeries,
 			RecomposeEndCard:  creativeHandler.RecomposeEndCardPreview,
 			ResetSettings:     creativeHandler.ResetSettings,
 			JobCallback:       creativeHandler.JobCallback,
@@ -1308,6 +1320,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			OSTurnPostPlan:     publishingHandler.OSTurnPostPlan,
 			PostPlan:           publishingHandler.PostPlanFor,
 			TikTokCreatorInfo:  publishingHandler.TikTokCreatorInfo,
+			YouTubePlaylists:   publishingHandler.YouTubePlaylists,
 			TikTokWebhook:      publishingHandler.TikTokWebhook,
 			BestTimes:          publishingHandler.BestTimes,
 			SaveBestTimes:      publishingHandler.SaveBestTimes,
