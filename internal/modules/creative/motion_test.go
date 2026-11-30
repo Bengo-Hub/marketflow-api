@@ -192,6 +192,16 @@ func TestMotionPosterThroughCallback(t *testing.T) {
 	}
 
 	h := NewHandler(s, nil, nil, zap.NewNop()).WithJobs(NewRenderer(db, "", "", zap.NewNop()))
+	// A progress push (J6) stores the steps and keeps the version rendering.
+	progress := `{"kind":"render","status":"running","steps":[{"key":"voice","label":"Voice-over for each scene","status":"done","done":2,"total":2},
+		{"key":"visuals","label":"Presenter and scene clips","status":"running","done":1,"total":3}]}`
+	if code := callback(t, h, mv.ID, progress); code != http.StatusNoContent {
+		t.Fatalf("progress push: %d", code)
+	}
+	got, _ = s.GetVersion(ctx, tid, mv.ID)
+	if steps, _ := got.Metadata[metaRenderSteps].([]any); got.Status != StatusRendering || len(steps) != 2 {
+		t.Fatalf("after progress: %s %v", got.Status, got.Metadata[metaRenderSteps])
+	}
 	done := `{"status":"done","credits_charged":14,"result":{"url":"https://media.example.com/c.mp4","key":"marketflow/t/clips/c.mp4",
 		"bytes":2048000,"seconds":5,"width":1080,"height":1920,"sha256":"cliphash","route":"fal/seedance","cost_usd":0.3,"attempts":1}}`
 	if code := callback(t, h, mv.ID, done); code != http.StatusNoContent {
