@@ -39,7 +39,7 @@ func (h *Handler) WithPageWebsite(d PageWebsiteDeps) *Handler {
 // @Tags Integrations
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
-// @Param id path string true "Connected account id (a Facebook Page)"
+// @Param id path string true "The Facebook Page id (or the connected account id)"
 // @Success 200 {object} map[string]interface{}
 // @Security bearerAuth
 // @Router /integrations/facebook-pages/{id}/website [post]
@@ -55,13 +55,18 @@ func (h *Handler) SetPageWebsite(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can change this", nil)
 		return
 	}
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_account", "invalid account id", nil)
+	// The Page's own id, the one the Integrations page lists (or MarketFlow's account id).
+	ref := strings.TrimSpace(chi.URLParam(r, "id"))
+	if ref == "" || len(ref) > 64 {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_account", "invalid Page id", nil)
 		return
 	}
+	match := connectedaccount.ExternalIDEQ(ref)
+	if id, err := uuid.Parse(ref); err == nil {
+		match = connectedaccount.IDEQ(id)
+	}
 	ctx := r.Context()
-	a, err := h.db.ConnectedAccount.Query().Where(connectedaccount.IDEQ(id), connectedaccount.TenantIDEQ(tid),
+	a, err := h.db.ConnectedAccount.Query().Where(match, connectedaccount.TenantIDEQ(tid),
 		connectedaccount.AccountTypeEQ(AccountFacebookPage), connectedaccount.StatusEQ("active")).Only(ctx)
 	if err != nil {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "no connected Facebook Page with that id", nil)
