@@ -63,6 +63,9 @@ var appReviewerCapabilities = []Capability{
 	// Dashboard.
 	readable("/analytics/dashboard"),
 	readable("/analytics/profile"),
+	// The dashboard's campaign return panel: results only (owner 2026-11-30, RBAC review; it was
+	// refused and showed an error on the reviewer's dashboard). The report download stays closed.
+	readable("/analytics/roi"),
 
 	// Studio, read only: the ads, one ad, one version.
 	readable("/creative/briefs"),

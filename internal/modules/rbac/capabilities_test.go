@@ -24,6 +24,8 @@ func TestAppReviewerAllowList(t *testing.T) {
 		// Dashboard.
 		{"GET", "/api/v1/analytics/dashboard", true},
 		{"GET", "/api/v1/analytics/profile", true},
+		{"GET", "/api/v1/analytics/roi", true},
+		{"GET", "/api/v1/analytics/report", false},
 		// Studio: lists and a version's detail, read only.
 		{"GET", "/api/v1/creative/briefs", true},
 		{"GET", "/api/v1/creative/briefs/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b", true},
