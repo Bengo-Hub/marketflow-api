@@ -24,7 +24,7 @@ const DefaultWebhookBase = "https://marketflowapi.codevertexafrica.com"
 func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
 	portal = strings.TrimRight(strings.TrimSpace(portal), "/")
 	return &AutoOptimiser{H: h, AIURL: aiURL, AIKey: aiKey, HTTP: &http.Client{Timeout: 40 * time.Second},
-		Claim: sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase,
+		Claim: sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase, Portal: portal,
 		LeadPage: func(ctx context.Context, t *ent.Tenant) string {
 			if portal == "" {
 				return ""

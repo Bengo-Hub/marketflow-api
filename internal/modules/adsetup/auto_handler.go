@@ -169,7 +169,17 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 		}
 		return googleads.PatchMetadata(ctx, h.DB, a.ID, map[string]any{googleads.MetaConversionActions: clean})
 	}
-	c, err := ApplyAction(ctx, ads, a.ExternalID, changeOf(row), action, restore)
+	cur := changeOf(row)
+	var c Change
+	if action == "approve" && cur.Kind == KindLeadPage && (cur.Status == ChangeManual || (cur.Status == ChangeFailed && businessProfileRefusal(cur.Error))) && h.Auto != nil {
+		// The owner approved a replacement asset group for a Business Profile group (never automatic).
+		c, err = h.Auto.ReplaceGroup(ctx, ads, a, cur)
+		if err == nil {
+			c.Points = append(c.Points, "approve on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC")
+		}
+	} else {
+		c, err = ApplyAction(ctx, ads, a.ExternalID, cur, action, restore)
+	}
 	if errors.Is(err, errNotNow) {
 		httpapi.Error(w, http.StatusConflict, "not_now", err.Error(), nil)
 		return
@@ -220,6 +230,10 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			}
 			err = ads.SetAutomation(ctx, customerID, c.CampaignID, prev)
 		case KindLeadPage:
+			if _, ok := c.Undo["new_group"].(string); ok {
+				err = undoReplacement(ctx, ads, customerID, c) // remove the new group, enable the old one
+				break
+			}
 			gid, _ := c.Undo["group_id"].(string)
 			err = ads.SetGroupFinalURLs(ctx, customerID, gid, strsOf(c.Undo["urls"]))
 		case KindLeadForm:

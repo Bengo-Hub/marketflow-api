@@ -156,6 +156,9 @@ type Change struct {
 	// or a refusal only the owner can clear); the links open the exact page in the right account.
 	Steps []string `json:"steps,omitempty"`
 	Links []Link   `json:"links,omitempty"`
+	// ApproveLabel names what Approve does on a manual step that MarketFlow can also do once the
+	// owner approves (a replacement asset group); empty when Approve does not apply.
+	ApproveLabel string `json:"approve_label,omitempty"`
 }
 
 // Attempt is one earlier try of a change.
@@ -218,8 +221,10 @@ type AutoOptimiser struct {
 	// the public API base Google posts lead form leads to.
 	LeadPage    func(ctx context.Context, t *ent.Tenant) string
 	WebhookBase string
-	Now         func() time.Time
-	Logger      *zap.Logger
+	// Portal is where lead and booking pages are served (/f/{slug}, /book/{slug}).
+	Portal string
+	Now    func() time.Time
+	Logger *zap.Logger
 }
 
 // accountBudget bounds one account's run.
@@ -368,6 +373,10 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 	}
 	if on(ctx, db, a.TenantID, KeyAutoLeadReady) {
 		if err := o.leadReady(ctx, ads, a, t, LeadReadyOptions{}); err != nil {
+			errs = append(errs, err)
+		}
+		// Replacement asset groups the owner approved: one Eligible check each per run.
+		if err := o.followReplacements(ctx, ads, a); err != nil {
 			errs = append(errs, err)
 		}
 	}

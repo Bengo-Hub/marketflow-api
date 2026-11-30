@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 )
 
@@ -124,10 +125,24 @@ func guide(c *Change, customerID string) {
 			name := groupName(c.Title)
 			c.Status, c.CanUndo = ChangeManual, false
 			c.Title = "Send the clicks of \"" + name + "\" to your lead page (a step in Google Ads)"
-			c.Error = "Google sends the clicks of \"" + name + "\" to your linked Business Profile, so its Final URL cannot be set, by MarketFlow or in Google Ads. MarketFlow will not try again."
+			if !strings.HasPrefix(c.Error, replaceRefused) {
+				c.Error = "Google sends the clicks of \"" + name + "\" to your linked Business Profile, so its Final URL cannot be set, by MarketFlow or in Google Ads, and MarketFlow will not try again. Approve lets MarketFlow create a new asset group with your lead page and the same assets (it pauses the old one once Google shows the new one as Eligible), or follow the steps yourself."
+			}
 			c.Steps = businessProfileSteps(newPage(*c), name)
 			c.Links = []Link{
 				{Label: "Asset groups", URL: adlinks.GoogleAssetGroups(customerID, camp)},
+				{Label: "Old asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, gid)},
+				{Label: "Campaign settings", URL: adlinks.GoogleCampaignSettings(customerID, camp)},
+			}
+			if gid != "" && camp != "" {
+				// MarketFlow can make the new asset group itself once the owner approves.
+				c.ApproveLabel = replaceLabel
+			}
+			return
+		}
+		if newRN, _ := c.Undo["new_group"].(string); newRN != "" && camp != "" {
+			c.Links = []Link{
+				{Label: "New asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, google.GroupIDOf(newRN))},
 				{Label: "Old asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, gid)},
 				{Label: "Campaign settings", URL: adlinks.GoogleCampaignSettings(customerID, camp)},
 			}

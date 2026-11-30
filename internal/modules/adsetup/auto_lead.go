@@ -229,8 +229,8 @@ func (o *AutoOptimiser) profileGroup(ctx context.Context, a *ent.ConnectedAccoun
 		if groupOf(c) != groupID {
 			continue
 		}
-		if c.Status == ChangeManual || businessProfileRefusal(c.Error) {
-			return true
+		if c.Status == ChangeManual || businessProfileRefusal(c.Error) || c.Undo["new_group"] != nil {
+			return true // a replacement group exists: the old group is left as Google holds it
 		}
 		for _, x := range c.Attempts {
 			if businessProfileRefusal(x.Error) {
