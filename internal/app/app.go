@@ -1339,6 +1339,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Update:             publishingHandler.Update,
 			Delete:             publishingHandler.Delete,
 			DeleteFromPlatform: publishingHandler.DeleteFromPlatform,
+			SetAudience:        publishingHandler.SetAudience,
 			OSTurnPublish:      publishingHandler.OSTurnPublish,
 			OSTurnPostPlan:     publishingHandler.OSTurnPostPlan,
 			PostPlan:           publishingHandler.PostPlanFor,

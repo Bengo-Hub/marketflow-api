@@ -148,6 +148,8 @@ type JobView struct {
 	DeleteHelpURL       string     `json:"delete_help_url,omitempty"`
 	DeletedAt           *time.Time `json:"deleted_at,omitempty"`
 	DeletedBy           string     `json:"deleted_by,omitempty"`
+	// MadeForKids is a YouTube post's audience as sent (or last changed from the calendar).
+	MadeForKids *bool `json:"made_for_kids,omitempty"`
 }
 
 const maxAccountsPerPost = 10
@@ -587,6 +589,9 @@ func view(row *ent.PublishJob) JobView {
 		}
 	}
 	v.DeletedBy, _ = row.Metadata["deleted_by"].(string)
+	if k, ok := row.Metadata["made_for_kids"].(bool); ok && row.Platform == YouTube {
+		v.MadeForKids = &k
+	}
 	return v
 }
 

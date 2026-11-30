@@ -11448,6 +11448,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/publishing/jobs/{id}/audience": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Publishing"
+                ],
+                "summary": "Change a posted YouTube video's audience (made for kids)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Job UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/publishing/jobs/{id}/cancel": {
             "post": {
                 "security": [
@@ -18806,6 +18853,10 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "made_for_kids": {
+                    "description": "MadeForKids is a YouTube post's audience as sent (or last changed from the calendar).",
+                    "type": "boolean"
                 },
                 "permalink": {
                     "type": "string"

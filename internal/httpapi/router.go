@@ -732,6 +732,8 @@ type PublishingHandlers struct {
 	Delete http.HandlerFunc
 	// DeleteFromPlatform deletes a published post from its platform, where the API allows it.
 	DeleteFromPlatform http.HandlerFunc
+	// SetAudience changes a posted YouTube video's made-for-kids setting.
+	SetAudience http.HandlerFunc
 	// OSTurnPublish is S2S POST /internal/creative/os-turn/publish: approve and post a finished
 	// ad from WhatsApp (Sprint 17), organic only.
 	OSTurnPublish http.HandlerFunc
@@ -1527,6 +1529,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.PublishingHandlers.DeleteFromPlatform != nil {
 						r.Post("/jobs/{id}/delete-from-platform", deps.PublishingHandlers.DeleteFromPlatform)
+						if deps.PublishingHandlers.SetAudience != nil {
+							r.Post("/jobs/{id}/audience", deps.PublishingHandlers.SetAudience)
+						}
 					}
 				})
 			}
