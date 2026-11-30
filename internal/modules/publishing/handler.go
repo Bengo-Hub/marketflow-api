@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -38,6 +39,8 @@ type Handler struct {
 	CanPost func(ctx context.Context, tenantID uuid.UUID) bool
 	// OnJobDone runs after a job is cancelled from the calendar (the worker covers the rest).
 	OnJobDone func(ctx context.Context, jobID string)
+	// OnAssetCheck runs the same check by video, after a job record is deleted.
+	OnAssetCheck func(ctx context.Context, assetID uuid.UUID) error
 	// CanDelete gates deleting a published post from the platform (owner 2026-11-14: the
 	// approving roles, owner and admin); nil falls back to CanPost.
 	CanDelete func(ctx context.Context, tenantID uuid.UUID) bool
@@ -449,6 +452,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	if !to.After(from) || to.Sub(from) > 92*24*time.Hour {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "the window must be positive and at most 92 days", nil)
+		return
+	}
+	if q.Has("page") {
+		// The calendar table: numbered pages with a total and filters (shared pagination).
+		h.listPage(w, r, tid, []predicate.PublishJob{publishjob.TenantIDEQ(tid), publishjob.ScheduledAtGTE(from), publishjob.ScheduledAtLT(to)})
 		return
 	}
 	cp := pagination.ParseCursorParams(r)

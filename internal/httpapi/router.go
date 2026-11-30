@@ -726,6 +726,9 @@ type PublishingHandlers struct {
 	Cancel   http.HandlerFunc
 	Retry    http.HandlerFunc
 	Move     http.HandlerFunc
+	// Update edits a post that has not started (caption); Delete removes a post record for good.
+	Update http.HandlerFunc
+	Delete http.HandlerFunc
 	// DeleteFromPlatform deletes a published post from its platform, where the API allows it.
 	DeleteFromPlatform http.HandlerFunc
 	// OSTurnPublish is S2S POST /internal/creative/os-turn/publish: approve and post a finished
@@ -1510,6 +1513,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/jobs/{id}/cancel", deps.PublishingHandlers.Cancel)
 					r.Post("/jobs/{id}/retry", deps.PublishingHandlers.Retry)
 					r.Post("/jobs/{id}/move", deps.PublishingHandlers.Move)
+					if deps.PublishingHandlers.Update != nil {
+						r.Patch("/jobs/{id}", deps.PublishingHandlers.Update)
+						r.Delete("/jobs/{id}", deps.PublishingHandlers.Delete)
+					}
 					if deps.PublishingHandlers.PostPlan != nil {
 						r.Get("/post-plan", deps.PublishingHandlers.PostPlan)
 					}

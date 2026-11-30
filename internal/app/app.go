@@ -731,6 +731,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		return rbacService.CallerHasAnyRole(ctx, tenantID, reviewActionRoles...)
 	}
 	publishingHandler.OnJobDone = afterUse.CheckJob
+	publishingHandler.OnAssetCheck = afterUse.Check
 	publishingHandler.LeadPage = postKit.LeadPageOf
 	publishingHandler.Caption = func(ctx context.Context, tenantID, versionID uuid.UUID) (string, error) {
 		p, err := postKit.Preset(ctx, tenantID, versionID)
@@ -1330,6 +1331,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Cancel:             publishingHandler.Cancel,
 			Retry:              publishingHandler.Retry,
 			Move:               publishingHandler.Move,
+			Update:             publishingHandler.Update,
+			Delete:             publishingHandler.Delete,
 			DeleteFromPlatform: publishingHandler.DeleteFromPlatform,
 			OSTurnPublish:      publishingHandler.OSTurnPublish,
 			OSTurnPostPlan:     publishingHandler.OSTurnPostPlan,
