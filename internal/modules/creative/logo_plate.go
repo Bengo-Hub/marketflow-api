@@ -85,6 +85,19 @@ func brandColours(accent string, palette []string) []string {
 	return out
 }
 
+// VideoIntroKey turns the video ad's opening on or off (owner 2026-11-30, J7): the brand's name and
+// the ad's theme over the first 1.8 seconds (marketflow-ai media/motion.go). Tenant over platform;
+// unset is on.
+const VideoIntroKey = "creative.video_intro"
+
+// videoIntro reports whether a video ad opens with the brand and theme intro.
+func videoIntro(ctx context.Context, db *ent.Client, tenantID uuid.UUID) bool {
+	if b, err := strconv.ParseBool(strings.TrimSpace(svcconfig.Value(ctx, db, tenantID, VideoIntroKey))); err == nil {
+		return b
+	}
+	return true
+}
+
 // logoEveryScene reports whether a video ad lays the logo small over every scene.
 func logoEveryScene(ctx context.Context, db *ent.Client, tenantID uuid.UUID) bool {
 	if b, err := strconv.ParseBool(strings.TrimSpace(svcconfig.Value(ctx, db, tenantID, LogoEverySceneKey))); err == nil {
