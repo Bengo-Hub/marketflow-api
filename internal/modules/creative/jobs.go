@@ -80,7 +80,27 @@ type Job struct {
 	// Refunded is false on a failed job that was lost with its pod: its charge
 	// stands, so it is started again under the same charge key.
 	Refunded bool `json:"refunded"`
+	// Steps are a render's real steps (marketflow-ai media/progress.go, J6), pushed while it runs
+	// and with the settled job; kept on the version as render_steps for the Studio card.
+	Steps []JobStep `json:"steps,omitempty"`
 }
+
+// JobStep is one render step: key, label, pending|running|done|failed|skipped, scene counts and
+// the provider's message when it failed.
+type JobStep struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Status string `json:"status"`
+	Done   int    `json:"done,omitempty"`
+	Total  int    `json:"total,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// metaRenderSteps holds the render's steps on the version's metadata.
+const metaRenderSteps = "render_steps"
+
+// maxRenderSteps bounds what a push may store.
+const maxRenderSteps = 12
 
 // storyboardActor is a presenter ad's actor still.
 type storyboardActor struct {
@@ -143,6 +163,7 @@ func (e *aiError) Error() string { return e.msg }
 // through the push (or the fallback poll).
 func (r *Renderer) startJob(ctx context.Context, v *ent.CreativeVersion, meta map[string]any, path string, body any) {
 	meta["attempts"] = intOf(meta["attempts"]) + 1
+	delete(meta, metaRenderSteps) // a new start reports its own steps
 	if _, ok := meta["job_started_at"]; !ok {
 		meta["job_started_at"] = r.nowFn().UTC().Format(time.RFC3339)
 	}
@@ -185,7 +206,8 @@ func (r *Renderer) pollJobs(ctx context.Context) {
 			continue
 		}
 		job, err := r.jobRequest(ctx, http.MethodGet, path, nil)
-		if err == nil {
+		if err == nil && job.Status != "running" {
+			// A running job's steps come by push; touchJob below keeps the deadline check.
 			if err := r.SettleJob(ctx, v.ID, *job); err != nil {
 				r.logger.Warn("job poll not recorded", zap.String("version_id", v.ID.String()), zap.Error(err))
 			}
@@ -252,10 +274,27 @@ func (r *Renderer) SettleJob(ctx context.Context, id uuid.UUID, job Job) error {
 	}
 	pending := r.db.CreativeVersion.Update().
 		Where(creativeversion.ID(id), creativeversion.StatusEQ(StatusRendering))
+	if len(job.Steps) > maxRenderSteps {
+		job.Steps = job.Steps[:maxRenderSteps]
+	}
+	if job.Status == "running" {
+		// A progress push (J6): only the steps change; the version stays rendering. Writing it
+		// also counts as news, so the fallback poll waits.
+		if len(job.Steps) == 0 {
+			return nil
+		}
+		meta := copyMap(v.Metadata)
+		meta[metaRenderSteps] = job.Steps
+		_, err := pending.Where(creativeversion.UpdatedAt(v.UpdatedAt)).SetMetadata(meta).Save(ctx)
+		return err
+	}
 	switch {
 	case job.Status == "done" && job.Result != nil && job.Result.URL != "" && job.Result.Key != "":
 		res := job.Result
 		meta := copyMap(v.Metadata)
+		if len(job.Steps) > 0 {
+			meta[metaRenderSteps] = job.Steps
+		}
 		meta["route"], meta["cost_usd"], meta["provider_attempts"] = res.Route, res.CostUSD, res.Attempts
 		if res.CaptionLines > 0 {
 			meta["caption_lines"] = res.CaptionLines
@@ -333,6 +372,12 @@ func (r *Renderer) SettleJob(ctx context.Context, id uuid.UUID, job Job) error {
 		msg := job.Error
 		if msg == "" {
 			msg = "the video could not be made right now; nothing was charged"
+		}
+		if len(job.Steps) > 0 {
+			// The step that failed, with the provider's words, stays on the card next to Retry.
+			meta := copyMap(v.Metadata)
+			meta[metaRenderSteps] = job.Steps
+			pending.SetMetadata(meta)
 		}
 		n, err := pending.SetStatus(StatusFailed).SetError(excerpt(msg, 480)).Save(ctx)
 		if err == nil && n > 0 {
