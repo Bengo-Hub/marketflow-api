@@ -675,7 +675,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// live and cached (service config ads.campaigns_cache, 30 minutes), owner 2026-11-29.
 	adCampaignsHandler := adcampaigns.NewHandler(adcampaigns.New(entClient, keyProvider,
 		meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), tiktok.NewClient(),
-		sharedcache.New(redisClient, logger), logger), logger)
+		sharedcache.New(redisClient, logger), logger).WithWebsite(func(ctx context.Context, slug string) string {
+		if p, err := tenantSyncer.AuthProfile(ctx, slug); err == nil && p != nil {
+			return p.Website
+		}
+		return ""
+	}), logger)
 	googleAdsHandler.CanManage = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
 	}

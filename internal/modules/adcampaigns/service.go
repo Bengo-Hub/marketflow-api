@@ -42,6 +42,15 @@ type Service struct {
 	cache   *sharedcache.Aside
 	logger  *zap.Logger
 	now     func() time.Time
+	// website reads the business's website from its account profile (auth-api), for the Google
+	// public page when tenant metadata has none (owner 2026-11-30: no public link showed).
+	website func(ctx context.Context, slug string) string
+}
+
+// WithWebsite sets the account profile website lookup.
+func (s *Service) WithWebsite(fn func(ctx context.Context, slug string) string) *Service {
+	s.website = fn
+	return s
 }
 
 // New wires the three platform sources.
@@ -300,14 +309,27 @@ func (s *Service) leadCounts(ctx context.Context, tid uuid.UUID, ids []uuid.UUID
 // the business's website, Meta's Ad Library for its Page, TikTok's Ad Library for the advertiser.
 func (s *Service) viewLinks(ctx context.Context, tid uuid.UUID, rows []Row) {
 	domain := ""
+	hostOf := func(v string) string {
+		v = strings.TrimSpace(v)
+		if v != "" && !strings.Contains(v, "://") {
+			v = "https://" + v
+		}
+		if u, err := url.Parse(v); err == nil && u.Host != "" {
+			return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+		}
+		return ""
+	}
 	if t, err := s.db.Tenant.Get(ctx, tid); err == nil {
 		for _, k := range []string{"website", "website_url"} {
 			if v, _ := t.Metadata[k].(string); v != "" {
-				if u, err := url.Parse(strings.TrimSpace(v)); err == nil && u.Host != "" {
-					domain = strings.TrimPrefix(u.Host, "www.")
+				if d := hostOf(v); d != "" {
+					domain = d
 					break
 				}
 			}
+		}
+		if domain == "" && s.website != nil {
+			domain = hostOf(s.website(ctx, t.Slug))
 		}
 	}
 	page := ""
