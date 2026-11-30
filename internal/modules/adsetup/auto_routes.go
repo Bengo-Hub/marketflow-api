@@ -60,7 +60,7 @@ func (h *Handler) InternalLeadReady(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changes, runErr := h.Auto.RunLeadReady(ctx, a, LeadReadyOptions{CampaignID: in.CampaignID, Approved: in.Approved, LeadPageURL: in.LeadPageURL})
-	out := map[string]any{"changes": changes}
+	out := map[string]any{"changes": changes, "read_back": h.Auto.ReadBack(ctx, a, in.CampaignID)}
 	if runErr != nil {
 		out["error"] = safeErr(runErr)
 	}

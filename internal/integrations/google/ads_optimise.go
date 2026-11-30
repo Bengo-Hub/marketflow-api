@@ -325,7 +325,68 @@ func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []
 	if len(ops) == 0 {
 		return nil, nil
 	}
-	return a.mutate(ctx, customerID, "customerNegativeCriteria", ops)
+	// Partial failure: Google refuses some categories as exclusions (INVALID_MOBILE_APP_CATEGORY,
+	// seen 2026-11-30); the others still go in. Only an answer with none made is an error.
+	var out struct {
+		Results []struct {
+			ResourceName string `json:"resourceName"`
+		} `json:"results"`
+		PartialFailureError *struct {
+			Message string `json:"message"`
+		} `json:"partialFailureError"`
+	}
+	if err := a.do(ctx, http.MethodPost, "/customers/"+CustomerDigits(customerID)+"/customerNegativeCriteria:mutate",
+		map[string]any{"operations": ops, "partialFailure": true}, &out); err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, r := range out.Results {
+		if r.ResourceName != "" {
+			names = append(names, r.ResourceName)
+		}
+	}
+	if len(names) == 0 {
+		msg := "google ads made no exclusion"
+		if out.PartialFailureError != nil && out.PartialFailureError.Message != "" {
+			msg += ": " + out.PartialFailureError.Message
+		}
+		return nil, fmt.Errorf("%s", msg)
+	}
+	return names, nil
+}
+
+// GroupState is one asset group of a campaign as Google holds it, for the read-back.
+type GroupState struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Status    string   `json:"status"`
+	FinalURLs []string `json:"final_urls"`
+}
+
+// CampaignGroups reads every non-removed asset group of one campaign, whatever its status.
+func (a Ads) CampaignGroups(ctx context.Context, customerID, campaignID string) ([]GroupState, error) {
+	if !digitsOnly.MatchString(campaignID) {
+		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
+	}
+	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.status, asset_group.final_urls, campaign.status "+
+		"FROM asset_group WHERE campaign.id = "+campaignID+" AND asset_group.status != 'REMOVED' LIMIT 50")
+	if err != nil {
+		return nil, err
+	}
+	var out []GroupState
+	for _, r := range rows {
+		g := obj(r, "assetGroup")
+		s := GroupState{ID: idText(g["id"]), Name: text(g, "name"), Status: text(g, "status") + "/campaign " + text(obj(r, "campaign"), "status")}
+		if list, ok := g["finalUrls"].([]any); ok {
+			for _, u := range list {
+				if v, ok := u.(string); ok {
+					s.FinalURLs = append(s.FinalURLs, v)
+				}
+			}
+		}
+		out = append(out, s)
+	}
+	return out, nil
 }
 
 // RemoveAccountNegatives takes account-wide exclusions out again.

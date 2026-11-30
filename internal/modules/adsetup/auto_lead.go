@@ -80,6 +80,28 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 	note(err)
 	urls, err := ads.GroupFinalURLs(ctx, a.ExternalID)
 	note(err)
+	if opt.CampaignID != "" && opt.Approved {
+		// An approved run on one campaign takes its asset groups whatever their serving state (a
+		// campaign that is not serving is the one that needs the fix).
+		if list, err := ads.CampaignGroups(ctx, a.ExternalID, opt.CampaignID); err == nil {
+			known := map[string]bool{}
+			for _, g := range groups {
+				known[g.ID] = true
+			}
+			if urls == nil {
+				urls = map[string][]string{}
+			}
+			for _, s := range list {
+				if !known[s.ID] {
+					groups = append(groups, google.AssetGroup{ID: s.ID, Name: s.Name, CampaignID: opt.CampaignID,
+						Count: map[string]int{}, Texts: map[string]bool{}, Videos: map[string]bool{}, Names: map[string]bool{}})
+				}
+				urls[s.ID] = s.FinalURLs
+			}
+		} else {
+			note(err)
+		}
+	}
 	page := strings.TrimSpace(opt.LeadPageURL)
 	if page == "" {
 		page = o.leadPage(ctx, t)
@@ -98,6 +120,9 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 			continue
 		}
 		res := stats[g.CampaignID]
+		if g.CampaignName == "" {
+			g.CampaignName = res.Name
+		}
 		ready := opt.Approved || (res.Clicks >= minClicks && res.Conversions == 0)
 		if page != "" {
 			note(o.leadPageFor(ctx, ads, a, g, urls[g.ID], page, ready, opt.Approved && opt.LeadPageURL != ""))
@@ -228,9 +253,16 @@ func firstNonEmptyS(xs ...string) string {
 
 // leadForm adds a lead form asset to a campaign that has none.
 func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, g google.AssetGroup) error {
-	privacy := strings.TrimSpace(fmt.Sprint(t.Metadata["privacy_url"]))
+	privacy, _ := t.Metadata["privacy_url"].(string)
+	privacy = strings.TrimSpace(privacy)
 	if !httpsURL(privacy) || g.CampaignID == "" {
-		return nil // Google needs the business's own privacy policy
+		if g.CampaignID != "" && !o.settled(ctx, a, KindLeadForm+":"+g.CampaignID) && !o.pending(ctx, a, KindLeadForm+":"+g.CampaignID) {
+			// Google needs the business's own privacy policy: say so once, on the campaign page.
+			o.log(ctx, a, Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: KindLeadForm + ":" + g.CampaignID,
+				Status: ChangePending, Title: "Add your privacy policy link to get a Google lead form",
+				Points: []string{"Settings, Public profile, Privacy policy link. MarketFlow then adds the form."}})
+		}
+		return nil
 	}
 	key := KindLeadForm + ":" + g.CampaignID
 	if o.settled(ctx, a, key) {
@@ -240,6 +272,7 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	if err != nil || has {
 		return err
 	}
+	o.closePending(ctx, a, key) // the "add your privacy policy" note is done with
 	secret, err := o.leadFormSecret(ctx, a)
 	if err != nil {
 		return err
@@ -458,6 +491,41 @@ func (o *AutoOptimiser) RunLeadReady(ctx context.Context, a *ent.ConnectedAccoun
 	return o.recent(ctx, a, 20), runErr
 }
 
+// ReadBack is what Google holds for one campaign after a run: its asset groups with their final
+// URLs, its asset automation settings, whether it has a lead form, and the account's exclusions.
+func (o *AutoOptimiser) ReadBack(ctx context.Context, a *ent.ConnectedAccount, campaignID string) map[string]any {
+	out := map[string]any{}
+	ads, err := o.H.googleAds(ctx, a)
+	if err != nil {
+		out["error"] = safeErr(err)
+		return out
+	}
+	if campaignID != "" {
+		if g, err := ads.CampaignGroups(ctx, a.ExternalID, campaignID); err == nil {
+			out["asset_groups"] = g
+		} else {
+			out["asset_groups_error"] = safeErr(err)
+		}
+		if has, err := ads.HasCampaignLeadForm(ctx, a.ExternalID, campaignID); err == nil {
+			out["lead_form"] = has
+		}
+		if camps, err := ads.AutomationSettings(ctx, a.ExternalID); err == nil {
+			for _, c := range camps {
+				if c.ID == campaignID {
+					out["automation"] = c.Settings
+				}
+			}
+		}
+	}
+	if n, err := ads.AccountNegatives(ctx, a.ExternalID); err == nil {
+		out["account_exclusions"] = len(n)
+	}
+	if fresh, err := o.H.DB.ConnectedAccount.Get(ctx, a.ID); err == nil {
+		out["conversion_mapping"] = fresh.Metadata["conversion_actions"]
+	}
+	return out
+}
+
 // recent is the account's newest logged changes.
 func (o *AutoOptimiser) recent(ctx context.Context, a *ent.ConnectedAccount, n int) []Change {
 	rows, err := o.H.DB.AuditLog.Query().
@@ -473,4 +541,19 @@ func (o *AutoOptimiser) recent(ctx context.Context, a *ent.ConnectedAccount, n i
 		out = append(out, c)
 	}
 	return out
+}
+
+// closePending marks the account's pending notes of a key as no longer needed.
+func (o *AutoOptimiser) closePending(ctx context.Context, a *ent.ConnectedAccount, key string) {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
+			payloadIs("key", key), payloadIs("status", ChangePending)).Limit(10).All(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		c := changeOf(r)
+		c.Status = ChangeExpired
+		_, _ = r.Update().SetPayload(c.payload()).Save(ctx)
+	}
 }

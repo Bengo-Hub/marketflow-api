@@ -219,6 +219,14 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 		}
 		c.Status = ChangeUndone
 	case "approve", "dismiss":
+		if c.Kind == KindLeadForm && c.Status == ChangePending {
+			// A note that needs the owner's privacy policy link: it can be dismissed, not approved.
+			if action == "approve" {
+				return c, errNotNow
+			}
+			c.Status = ChangeDismissed
+			break
+		}
 		if c.Kind == KindLeadPage && c.Status == ChangePending {
 			if action == "dismiss" {
 				c.Status = ChangeDismissed
