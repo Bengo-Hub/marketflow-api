@@ -91,6 +91,11 @@ func adsErrorCode(data []byte) string {
 			Details []struct {
 				Errors []struct {
 					ErrorCode map[string]any `json:"errorCode"`
+					Location  struct {
+						FieldPathElements []struct {
+							FieldName string `json:"fieldName"`
+						} `json:"fieldPathElements"`
+					} `json:"location"`
 				} `json:"errors"`
 			} `json:"details"`
 		} `json:"error"`
@@ -102,6 +107,16 @@ func adsErrorCode(data []byte) string {
 		for _, x := range d.Errors {
 			for _, v := range x.ErrorCode {
 				if s, ok := v.(string); ok && s != "" {
+					// The field Google names, when it names one, says which value was refused.
+					var path []string
+					for _, f := range x.Location.FieldPathElements {
+						if f.FieldName != "" {
+							path = append(path, f.FieldName)
+						}
+					}
+					if len(path) > 0 {
+						return s + " at " + strings.Join(path, ".")
+					}
 					return s
 				}
 			}

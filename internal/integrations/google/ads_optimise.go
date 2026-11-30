@@ -178,7 +178,7 @@ func (a Ads) CampaignAssetLinks(ctx context.Context, customerID, campaignID stri
 	if !digitsOnly.MatchString(campaignID) {
 		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT campaign_asset.resource_name FROM campaign_asset WHERE campaign.id = "+campaignID+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign_asset.resource_name, campaign_asset.status FROM campaign_asset WHERE campaign.id = "+campaignID+
 		" AND campaign_asset.status != 'REMOVED' LIMIT 500")
 	if err != nil {
 		return nil, err
@@ -238,8 +238,8 @@ func (a Ads) HasCampaignLeadForm(ctx context.Context, customerID, campaignID str
 	if !digitsOnly.MatchString(campaignID) {
 		return false, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT campaign_asset.resource_name FROM campaign_asset WHERE campaign.id = "+campaignID+
-		" AND campaign_asset.field_type = 'LEAD_FORM' AND campaign_asset.status != 'REMOVED' LIMIT 1")
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign_asset.resource_name, campaign_asset.field_type, campaign_asset.status FROM campaign_asset "+
+		"WHERE campaign.id = "+campaignID+" AND campaign_asset.field_type = 'LEAD_FORM' AND campaign_asset.status != 'REMOVED' LIMIT 1")
 	return len(rows) > 0, err
 }
 
@@ -335,14 +335,21 @@ func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []
 			Message string `json:"message"`
 		} `json:"partialFailureError"`
 	}
-	if err := a.do(ctx, http.MethodPost, "/customers/"+CustomerDigits(customerID)+"/customerNegativeCriteria:mutate",
-		map[string]any{"operations": ops, "partialFailure": true}, &out); err != nil {
-		return nil, err
-	}
+	// In batches of 25: one call with every app category ran past the client's time limit.
 	var names []string
-	for _, r := range out.Results {
-		if r.ResourceName != "" {
-			names = append(names, r.ResourceName)
+	for start := 0; start < len(ops); start += 25 {
+		out.Results, out.PartialFailureError = nil, nil
+		if err := a.do(ctx, http.MethodPost, "/customers/"+CustomerDigits(customerID)+"/customerNegativeCriteria:mutate",
+			map[string]any{"operations": ops[start:min(start+25, len(ops))], "partialFailure": true}, &out); err != nil {
+			if len(names) > 0 {
+				return names, nil // keep what was made; Undo removes it
+			}
+			return nil, err
+		}
+		for _, r := range out.Results {
+			if r.ResourceName != "" {
+				names = append(names, r.ResourceName)
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -368,7 +375,8 @@ func (a Ads) CampaignGroups(ctx context.Context, customerID, campaignID string) 
 	if !digitsOnly.MatchString(campaignID) {
 		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.status, asset_group.final_urls, campaign.status "+
+	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.status, asset_group.final_urls, campaign.id, campaign.status, "+
+		"campaign.advertising_channel_type, campaign.advertising_channel_sub_type "+
 		"FROM asset_group WHERE campaign.id = "+campaignID+" AND asset_group.status != 'REMOVED' LIMIT 50")
 	if err != nil {
 		return nil, err
@@ -376,7 +384,9 @@ func (a Ads) CampaignGroups(ctx context.Context, customerID, campaignID string) 
 	var out []GroupState
 	for _, r := range rows {
 		g := obj(r, "assetGroup")
-		s := GroupState{ID: idText(g["id"]), Name: text(g, "name"), Status: text(g, "status") + "/campaign " + text(obj(r, "campaign"), "status")}
+		c := obj(r, "campaign")
+		s := GroupState{ID: idText(g["id"]), Name: text(g, "name"), Status: text(g, "status") + "/campaign " + text(c, "status") +
+			" " + text(c, "advertisingChannelType") + "/" + text(c, "advertisingChannelSubType")}
 		if list, ok := g["finalUrls"].([]any); ok {
 			for _, u := range list {
 				if v, ok := u.(string); ok {
