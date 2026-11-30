@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/outbox"
+	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 )
 
 // One person is one lead per tenant (owner, 2026-11-24). A submission whose email or phone the
@@ -170,6 +171,11 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 			return CaptureResult{}, fmt.Errorf("capture lead: commit: %w", err)
 		}
 		s.logger.Info("lead created", zap.String("id", l.ID.String()), zap.String("tenant_id", in.TenantID.String()), zap.String("source", in.Source))
+		// A person who came from an ad is reported as a new lead too (owner, 2026-11-30), not only
+		// once qualified; the platform counts it once (deterministic outbox id).
+		if _, err := adconversions.ReportNewLead(ctx, s.client, l); err != nil {
+			s.logger.Warn("new lead conversion not queued", zap.String("id", l.ID.String()), zap.Error(err))
+		}
 		return CaptureResult{Lead: l, Created: true}, nil
 	}
 

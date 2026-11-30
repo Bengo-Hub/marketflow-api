@@ -112,7 +112,7 @@ func TestCreateTwoLeadsTwoEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n, err := client.OutboxEvent.Query().Where(outboxevent.TenantID(tid)).Count(ctx)
+	n, err := client.OutboxEvent.Query().Where(outboxevent.TenantID(tid), outboxevent.AggregateTypeNEQ("conversion")).Count(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,24 @@ func TestCreateWithFixedIDIsOnce(t *testing.T) {
 	if _, err := svc.Create(ctx, CreateInput{TenantID: tid, Source: "meta_ad", LeadType: "customer", ID: &id}); !errors.Is(err, ErrDuplicateLead) {
 		t.Fatalf("second create: %v, want ErrDuplicateLead", err)
 	}
-	if n, _ := client.OutboxEvent.Query().Where(outboxevent.TenantID(tid)).Count(ctx); n != 1 {
+	if n, _ := client.OutboxEvent.Query().Where(outboxevent.TenantID(tid), outboxevent.AggregateTypeNEQ("conversion")).Count(ctx); n != 1 {
 		t.Fatalf("outbox rows = %d, want 1", n)
+	}
+}
+
+// A new person from an ad is reported once as a new lead (owner, 2026-11-30); a lead that did
+// not come from an ad is not.
+func TestNewLeadFromAnAdQueuesOneConversion(t *testing.T) {
+	svc, client := newLeadsTestService(t)
+	ctx := context.Background()
+	tid := seedLeadsTenant(t, client)
+	if _, err := svc.Create(ctx, CreateInput{TenantID: tid, Source: "google_ad", LeadType: "customer", Metadata: map[string]any{"gclid": "g1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(ctx, CreateInput{TenantID: tid, Source: "website", LeadType: "customer"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := client.OutboxEvent.Query().Where(outboxevent.TenantID(tid), outboxevent.AggregateTypeEQ("conversion")).Count(ctx); n != 1 {
+		t.Fatalf("conversion rows = %d, want 1", n)
 	}
 }

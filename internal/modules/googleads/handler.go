@@ -32,7 +32,8 @@ const AccountType = "google_ads_customer"
 const MetaConversionActions = "conversion_actions"
 
 // Events a business can map; the conversions worker sends these names.
-var Events = []string{"Lead", "Booking", "Purchase"}
+// NewLead (owner, 2026-11-30) is every new person from an ad; Lead stays the qualified lead.
+var Events = []string{"Lead", "NewLead", "Booking", "Purchase"}
 
 // Handler serves /api/v1/ads/google.
 type Handler struct {

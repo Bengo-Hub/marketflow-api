@@ -698,6 +698,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 		},
 	}
+	// The auto-optimiser (owner, 2026-11-30): free fixes with Undo, approvals for anything else.
+	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)
+	adsSetupHandler.CreateLead = adsetup.LeadCreator(leadService)
 	// Social inbox (Sprint 22): the approving roles may reply for the business.
 	inboxHandler := inbox.NewHandler(entClient, keyProvider, leadService, inbox.NewGraph(meta.GraphURL).WithProof(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), logger)
 	inboxHandler.CanReply = func(ctx context.Context, tenantID uuid.UUID) bool {
@@ -793,7 +796,13 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithPortal(cfg.CrossService.PortalURL).
 		WithMeta(cfg.Meta.AppSecret, cfg.Meta.DeletionStatusURL).
 		// OWASP M1: connect states are single use and bound to the starting browser.
-		WithStateStore(redisClient, cfg.Redis.Namespace, cfg.Security.OAuthBrowserBinding)
+		WithStateStore(redisClient, cfg.Redis.Namespace, cfg.Security.OAuthBrowserBinding).
+		// "Set my Page website" (owner, 2026-11-30): the approving roles only.
+		WithPageWebsite(integrations.PageWebsiteDeps{
+			Graph: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
+			CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
+				return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
+			}})
 
 	// Webhook handlers — Meta app credentials are platform-level (MF_META_*),
 	// shared across all tenants; per-tenant link is Tenant.meta_page_id.
@@ -1058,6 +1067,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			GoogleAdsAuthorize:                integrationsHandler.GoogleAdsAuthorize,
 			GoogleAdsCallback:                 integrationsHandler.GoogleAdsCallback,
 			ListTenant:                        integrationsHandler.ListTenant,
+			SetPageWebsite:                    integrationsHandler.SetPageWebsite,
 			DisconnectTenant:                  integrationsHandler.DisconnectTenant,
 		},
 		AdminTenantsHandlers: httpapi.AdminTenantsHandlers{
@@ -1296,7 +1306,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Plan: adsHandler.Plan, Run: adsHandler.Run, RunOTP: adsHandler.RunOTP, RunDone: adsHandler.TikTokDone,
 			OSTurnRunPlan: adsHandler.OSTurnRunPlan, OSTurnRun: adsHandler.OSTurnRun, OSTurnRunOTP: adsHandler.OSTurnRunOTP,
 		},
-		AdsSetupHandlers: httpapi.AdsSetupHandlers{List: adsSetupHandler.List, Get: adsSetupHandler.Get, Fix: adsSetupHandler.Fix},
+		AdsSetupHandlers: httpapi.AdsSetupHandlers{List: adsSetupHandler.List, Get: adsSetupHandler.Get, Fix: adsSetupHandler.Fix,
+			OptimiseLog: adsSetupHandler.OptimiseLog, OptimiseUndo: adsSetupHandler.OptimiseUndo, OptimiseApprove: adsSetupHandler.OptimiseApprove,
+			OptimiseDismiss: adsSetupHandler.OptimiseDismiss, OptimiseNow: adsSetupHandler.OptimiseNow,
+			InternalLeadReady: adsSetupHandler.InternalLeadReady, GoogleLeadForm: adsSetupHandler.GoogleLeadForm},
 		InboxHandlers: httpapi.InboxHandlers{
 			List:    inboxHandler.List,
 			Reply:   inboxHandler.Reply,

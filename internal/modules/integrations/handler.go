@@ -66,6 +66,8 @@ type Handler struct {
 	// (oauth_state.go); nil states keeps the signed state alone (tests).
 	states      stateStore
 	bindBrowser bool
+	// pageWebsite is "Set my Page website" (page_website.go).
+	pageWebsite PageWebsiteDeps
 }
 
 // NewHandler constructs a Handler.

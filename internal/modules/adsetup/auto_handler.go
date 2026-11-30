@@ -1,0 +1,310 @@
+package adsetup
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	sharedcache "github.com/Bengo-Hub/cache"
+	authclient "github.com/Bengo-Hub/shared-auth-client"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
+	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
+	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+)
+
+// The auto-optimiser's log on the campaign page: what MarketFlow changed on its own (with Undo)
+// and what waits for the owner's approval (Approve or Dismiss).
+
+// OptimiseLog handles GET /api/v1/ads-setup/optimise?account_id=&campaign_id=: the newest 50
+// changes of the business, of one ad account or one campaign.
+// @Summary Auto-optimiser changes and approvals
+// @Tags Ads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param account_id query string false "Connected account id"
+// @Param campaign_id query string false "Platform campaign id"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /ads-setup/optimise [get]
+func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	q := h.DB.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise))
+	if s := r.URL.Query().Get("account_id"); s != "" {
+		id, err := uuid.Parse(s)
+		if err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_account", "invalid account id", nil)
+			return
+		}
+		q = q.Where(auditlog.SubjectIDEQ(id))
+	}
+	if c := r.URL.Query().Get("campaign_id"); c != "" {
+		if !digitsOnly(c) {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_campaign", "invalid campaign id", nil)
+			return
+		}
+		q = q.Where(payloadIs("campaign_id", c))
+	}
+	rows, err := q.Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(50).All(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := make([]Change, 0, len(rows))
+	for _, row := range rows {
+		c := changeOf(row)
+		c.Undo = nil // resource names stay on the server
+		out = append(out, c)
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"changes": out, "can_manage": h.canManage(r.Context(), tid)})
+}
+
+func digitsOnly(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return s != "" && len(s) <= 20
+}
+
+// OptimiseUndo, OptimiseApprove and OptimiseDismiss handle POST
+// /api/v1/ads-setup/optimise/{id}/undo|approve|dismiss (the approving roles only).
+// @Summary Undo, approve or dismiss an auto-optimiser change
+// @Tags Ads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Change id"
+// @Success 200 {object} Change
+// @Security bearerAuth
+// @Router /ads-setup/optimise/{id}/undo [post]
+func (h *Handler) OptimiseUndo(w http.ResponseWriter, r *http.Request) { h.act(w, r, "undo") }
+
+// OptimiseApprove applies a recommendation that waits for approval.
+func (h *Handler) OptimiseApprove(w http.ResponseWriter, r *http.Request) { h.act(w, r, "approve") }
+
+// OptimiseDismiss dismisses a recommendation that waits for approval.
+func (h *Handler) OptimiseDismiss(w http.ResponseWriter, r *http.Request) { h.act(w, r, "dismiss") }
+
+// errNotNow is a change in a state the action does not fit.
+var errNotNow = errors.New("this change cannot do that now")
+
+func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	if !h.canManage(r.Context(), tid) {
+		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can change this", nil)
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid change id", nil)
+		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	row, err := h.DB.AuditLog.Query().Where(auditlog.IDEQ(id), auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise)).Only(ctx)
+	if ent.IsNotFound(err) {
+		httpapi.Error(w, http.StatusNotFound, "not_found", "change not found", nil)
+		return
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	a, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(*row.SubjectID), connectedaccount.TenantIDEQ(tid)).Only(ctx)
+	if err != nil {
+		httpapi.Error(w, http.StatusConflict, "reconnect", "the ad account is no longer connected", nil)
+		return
+	}
+	ads, err := h.googleAds(ctx, a)
+	if err != nil {
+		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
+		return
+	}
+	restore := func(m map[string]string) error {
+		clean, bad := googleads.CleanMapping(a.ExternalID, m)
+		if bad != "" {
+			return errors.New(bad)
+		}
+		return googleads.PatchMetadata(ctx, h.DB, a.ID, map[string]any{googleads.MetaConversionActions: clean})
+	}
+	c, err := ApplyAction(ctx, ads, a.ExternalID, changeOf(row), action, restore)
+	if errors.Is(err, errNotNow) {
+		httpapi.Error(w, http.StatusConflict, "not_now", err.Error(), nil)
+		return
+	}
+	if err != nil {
+		h.Logger.Warn("auto-optimiser action", zap.String("action", action), zap.Error(err))
+		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not accept it: "+safeErr(err), nil)
+		return
+	}
+	if who := userOf(r); who != "" {
+		c.By = who
+	}
+	if _, err := row.Update().SetPayload(c.payload()).Save(ctx); err != nil {
+		h.fail(w, err)
+		return
+	}
+	c.Undo = nil
+	httpapi.JSON(w, http.StatusOK, c)
+}
+
+// userOf names who acted, for the log (the signed-in person's email).
+func userOf(r *http.Request) string {
+	if c, ok := authclient.ClaimsFromContext(r.Context()); ok && c != nil && !c.IsService {
+		return c.Email
+	}
+	return ""
+}
+
+// ApplyAction runs undo, approve or dismiss on Google and returns the change as it now is.
+// restoreMapping puts back MarketFlow's own conversion mapping (the undo of KindConversions).
+func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Change, action string, restoreMapping func(map[string]string) error) (Change, error) {
+	switch action {
+	case "undo":
+		if c.Status != ChangeApplied || len(c.Undo) == 0 {
+			return c, errNotNow
+		}
+		var err error
+		switch c.Kind {
+		case KindGroupAssets:
+			err = ads.RemoveGroupAssets(ctx, customerID, strsOf(c.Undo["asset_group_assets"]))
+		case KindRecAssets:
+			err = ads.RemoveCampaignAssets(ctx, customerID, strsOf(c.Undo["campaign_assets"]))
+		case KindAutomation:
+			var prev []google.AutomationSetting
+			b, _ := json.Marshal(c.Undo["settings"])
+			if json.Unmarshal(b, &prev) != nil || len(prev) == 0 {
+				return c, errNotNow
+			}
+			err = ads.SetAutomation(ctx, customerID, c.CampaignID, prev)
+		case KindLeadPage:
+			gid, _ := c.Undo["group_id"].(string)
+			err = ads.SetGroupFinalURLs(ctx, customerID, gid, strsOf(c.Undo["urls"]))
+		case KindLeadForm:
+			err = ads.RemoveCampaignAssets(ctx, customerID, strsOf(c.Undo["campaign_assets"]))
+		case KindExclusions:
+			err = ads.RemoveAccountNegatives(ctx, customerID, strsOf(c.Undo["criteria"]))
+		case KindConversions:
+			prev := map[string]string{}
+			if m, ok := c.Undo["mapping"].(map[string]any); ok {
+				for k, v := range m {
+					if s, ok := v.(string); ok {
+						prev[k] = s
+					}
+				}
+			}
+			if restoreMapping == nil {
+				return c, errNotNow
+			}
+			err = restoreMapping(prev) // the conversion actions stay in Google Ads, unused
+		default:
+			return c, errNotNow
+		}
+		if err != nil {
+			return c, err
+		}
+		c.Status = ChangeUndone
+	case "approve", "dismiss":
+		if c.Kind == KindLeadPage && c.Status == ChangePending {
+			if action == "dismiss" {
+				c.Status = ChangeDismissed
+				break
+			}
+			gid, _ := c.Undo["group_id"].(string)
+			if err := ads.SetGroupFinalURLs(ctx, customerID, gid, strsOf(c.Undo["urls_new"])); err != nil {
+				return c, err
+			}
+			c.Status = ChangeApplied // now an applied change, with Undo back to the old page
+			break
+		}
+		rn, _ := c.Undo["recommendation"].(string)
+		if c.Kind != KindRecommendation || c.Status != ChangePending || rn == "" {
+			return c, errNotNow
+		}
+		if action == "approve" {
+			if err := ads.ApplyRecommendation(ctx, customerID, rn); err != nil {
+				return c, err
+			}
+			c.Status = ChangeApproved
+		} else {
+			if err := ads.DismissRecommendation(ctx, customerID, rn); err != nil {
+				return c, err
+			}
+			c.Status = ChangeDismissed
+		}
+	default:
+		return c, errNotNow
+	}
+	c.Points = append(c.Points, action+" on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC")
+	return c, nil
+}
+
+func strsOf(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, x := range list {
+		if s, ok := x.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	if s, ok := v.([]string); ok {
+		return s
+	}
+	return out
+}
+
+// OptimiseNow handles POST /api/v1/ads-setup/{id}/optimise-now: the free fixes for one Google Ads
+// account now (the approving roles; at most once every 10 minutes per account).
+// @Summary Run the free fixes on one Google Ads account now
+// @Tags Ads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Connected account id"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /ads-setup/{id}/optimise-now [post]
+func (h *Handler) OptimiseNow(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	if !h.canManage(r.Context(), tid) || h.Auto == nil {
+		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can run this", nil)
+		return
+	}
+	_, a, ok := h.load(w, r)
+	if !ok {
+		return
+	}
+	if a.AccountType != typeGoogle {
+		httpapi.Error(w, http.StatusBadRequest, "google_only", "automatic fixes run on Google Ads accounts", nil)
+		return
+	}
+	if !sharedcache.ClaimPeriod(r.Context(), "mf:ads-autoopt-now:"+a.ID.String(), 10*time.Minute) {
+		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "this account was checked a few minutes ago", nil)
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(accountBudget + 10*time.Second))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
+	defer cancel()
+	if err := h.Auto.RunAccount(ctx, a); err != nil {
+		h.Logger.Warn("auto-optimiser now", zap.String("account", a.ID.String()), zap.Error(err))
+		httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true, "error": safeErr(err)})
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true})
+}
