@@ -412,6 +412,7 @@ func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param id path string true "Version UUID"
+// @Param forever query bool false "also delete the version and its files now (owner or admin); the last version deletes the ad"
 // @Success 200 {object} map[string]interface{}
 // @Failure 409 {object} httpapi.ErrorResponse
 // @Security bearerAuth
@@ -425,12 +426,33 @@ func (h *Handler) Discard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	forever := r.URL.Query().Get("forever") == "true"
+	if forever && h.canApprove != nil && !h.canApprove(r.Context(), tid) {
+		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can delete a version permanently", nil)
+		return
+	}
 	v, err := h.svc.Discard(r.Context(), tid, id)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, v)
+	if !forever {
+		httpapi.JSON(w, http.StatusOK, v)
+		return
+	}
+	// Discard and delete forever (owner 2026-11-30, J5): the version and its files go now; the
+	// ad's last version takes the (now archived) ad with it.
+	briefGone := false
+	err = h.svc.DeleteVersion(r.Context(), tid, id)
+	if errors.Is(err, ErrLastVersion) {
+		err = h.svc.DeleteBrief(r.Context(), tid, v.BriefID)
+		briefGone = err == nil
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"status": "deleted", "brief_deleted": briefGone, "brief_id": v.BriefID.String()})
 }
 
 // Revise handles POST /api/v1/creative/versions/{id}/revise: a text-only
@@ -761,8 +783,8 @@ func (h *Handler) OpenReview(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteBrief handles DELETE /api/v1/creative/briefs/{id}: an admin deletes an archived ad for
-// good (owner 2026-11-19). It disappears at once; its files and rows go in the next hourly
-// purge. An ad with an approved version cannot be deleted this way (409).
+// good (owner 2026-11-19; 2026-11-30 approved versions too): every version, file and row goes at
+// once. 409 when it is not archived or a running campaign or post still uses it.
 // @Summary Delete an archived ad permanently
 // @Tags Creative
 // @Produce json

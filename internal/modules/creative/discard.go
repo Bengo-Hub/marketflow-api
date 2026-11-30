@@ -11,9 +11,11 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -204,12 +206,22 @@ func (s *Service) archiveIfDone(ctx context.Context, tenantID, briefID uuid.UUID
 // its files and rows, and no list shows it meanwhile.
 const BriefDeleted = "deleted"
 
-// ErrNotDeletable is a brief that cannot be deleted for good: not archived, or it has an approved
-// version (posted, boosted or kept videos stay until their own retention ends).
-var ErrNotDeletable = fmt.Errorf("%w: only an archived ad with no approved version can be deleted permanently", ErrConflict)
+// ErrNotDeletable is a brief that cannot be deleted for good because it is not archived.
+var ErrNotDeletable = fmt.Errorf("%w: archive the ad first; only an archived ad can be deleted permanently", ErrConflict)
 
-// DeleteBrief deletes an archived brief permanently: it is hidden at once and every version is
-// marked for the next hourly purge (files first, then the rows).
+// ErrBriefInUse is an archived ad that a running boost or Run ads campaign, or a post still on
+// its way, needs: its files must stay until that ends.
+var ErrBriefInUse = fmt.Errorf("%w: a boost, Run ads campaign or post still uses this ad; end or cancel it first", ErrConflict)
+
+// publishInFlight are the post states that still read the file.
+var publishInFlight = []string{"pending", "uploading", "processing"}
+
+// DeleteBrief deletes an archived ad for good, at once (owner 2026-11-30, J5): every version,
+// approved ones included, every stored file (R2 or the local store) and every asset row, then the
+// brief. Posts already on Facebook, Instagram, YouTube or TikTok stay there ("Delete from
+// platform" removes those). Refused while a campaign or post still needs the files. When a file
+// cannot be deleted nothing is removed and the call fails, so a retry finishes the job; a brief
+// left "deleted" by the older hourly path is finished the same way.
 func (s *Service) DeleteBrief(ctx context.Context, tenantID, briefID uuid.UUID) error {
 	b, err := s.brief(ctx, tenantID, briefID)
 	if err != nil {
@@ -218,25 +230,66 @@ func (s *Service) DeleteBrief(ctx context.Context, tenantID, briefID uuid.UUID) 
 	if b.Status != "archived" && b.Status != BriefDeleted {
 		return ErrNotDeletable
 	}
-	approved, err := s.db.CreativeVersion.Query().
-		Where(creativeversion.BriefID(briefID), creativeversion.TenantID(tenantID), creativeversion.ApprovedAtNotNil()).Exist(ctx)
-	if err != nil {
-		return err
-	}
-	if approved {
-		return ErrNotDeletable
-	}
 	ids, err := s.db.CreativeVersion.Query().
 		Where(creativeversion.BriefID(briefID), creativeversion.TenantID(tenantID)).IDs(ctx)
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if _, err := s.MarkDiscarded(ctx, tenantID, id, 0); err != nil {
+	assets, err := s.db.CreativeAsset.Query().
+		Where(creativeasset.TenantID(tenantID), creativeasset.VersionIDIn(ids...)).All(ctx)
+	if err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		busy, err := s.db.Campaign.Query().
+			Where(campaign.TenantID(tenantID), campaign.CreativeVersionIDIn(ids...), campaign.StatusIn(adBusyStatuses...)).Exist(ctx)
+		if err != nil {
 			return err
 		}
+		if !busy && len(assets) > 0 {
+			assetIDs := make([]uuid.UUID, len(assets))
+			for i, a := range assets {
+				assetIDs[i] = a.ID
+			}
+			busy, err = s.db.PublishJob.Query().
+				Where(publishjob.TenantID(tenantID), publishjob.StatusIn(publishInFlight...), publishjob.AssetIDIn(assetIDs...)).Exist(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if busy {
+			return ErrBriefInUse
+		}
 	}
-	return s.db.CreativeBrief.Update().
-		Where(creativebrief.ID(briefID), creativebrief.TenantID(tenantID)).
-		SetStatus(BriefDeleted).Exec(ctx)
+	if s.files == nil {
+		return ErrFilesUnavailable
+	}
+	for _, a := range assets {
+		if a.PurgedAt != nil || a.StorageKey == "" {
+			continue
+		}
+		if err := s.files.Delete(ctx, a.StorageKey); err != nil {
+			return fmt.Errorf("%w: %v", ErrFilesUnavailable, err)
+		}
+	}
+	tx, err := s.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error { _ = tx.Rollback(); return err }
+	if _, err := tx.CreativeAsset.Delete().Where(creativeasset.TenantID(tenantID), creativeasset.VersionIDIn(ids...)).Exec(ctx); err != nil {
+		return rollback(err)
+	}
+	if _, err := tx.CreativeVersion.Delete().Where(creativeversion.TenantID(tenantID), creativeversion.BriefID(briefID)).Exec(ctx); err != nil {
+		return rollback(err)
+	}
+	if _, err := tx.CreativeBrief.Delete().Where(creativebrief.ID(briefID), creativebrief.TenantID(tenantID)).Exec(ctx); err != nil {
+		return rollback(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	audit.Tenant(ctx, s.db, s.logger, tenantID, AuditBriefDeleted, "creative_brief", &briefID,
+		map[string]any{"versions": len(ids), "files": len(assets), "title": b.Title})
+	return nil
 }

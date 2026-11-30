@@ -122,6 +122,28 @@ func TestInboxListReplyHandledPromote(t *testing.T) {
 	if len(page.Data) != 2 {
 		t.Fatalf("open list: %s", rec.Body.String())
 	}
+	rec = serve(h.List, http.MethodGet, "/?handled=true", "", tid, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Data) != 1 || page.Data[0].ID != newest.ID.String() {
+		t.Fatalf("handled list: %s", rec.Body.String())
+	}
+	// Channel and date filters.
+	rec = serve(h.List, http.MethodGet, "/?platform=instagram", "", tid, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Data) != 0 {
+		t.Fatalf("instagram filter: %s", rec.Body.String())
+	}
+	day := now.Add(-30 * time.Hour).Format("2006-01-02")
+	rec = serve(h.List, http.MethodGet, "/?platform=facebook&from="+day+"&to="+day, "", tid, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page.Data) == 0 || page.Data[len(page.Data)-1].ID != old.ID.String() {
+		t.Fatalf("date filter: %s", rec.Body.String())
+	}
+	for _, it := range page.Data {
+		if it.At.UTC().Format("2006-01-02") != day {
+			t.Fatalf("date filter leaked %s: %s", it.At, rec.Body.String())
+		}
+	}
 	r1 := serve(h.Promote, http.MethodPost, "/", newest.ID.String(), tid, nil)
 	r2 := serve(h.Promote, http.MethodPost, "/", newest.ID.String(), tid, nil)
 	var l1, l2 map[string]string

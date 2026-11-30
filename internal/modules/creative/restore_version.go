@@ -25,6 +25,8 @@ const (
 	AuditVersionDiscarded = "creative.version_discarded"
 	AuditVersionRestored  = "creative.version_restored"
 	AuditVersionDeleted   = "creative.version_deleted"
+	// AuditBriefDeleted: an archived ad deleted for good, with every version and file.
+	AuditBriefDeleted = "creative.brief_deleted"
 )
 
 var (

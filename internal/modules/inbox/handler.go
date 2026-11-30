@@ -77,7 +77,7 @@ type Item struct {
 	PrivateRepliedAt   string `json:"private_replied_at,omitempty"`
 }
 
-// List handles GET /api/v1/inbox?kind=&intent=&open=true&cursor=&limit=: newest first, keyset
+// List handles GET /api/v1/inbox?kind=&intent=&platform=&handled=&from=&to=&cursor=&limit=: newest first, keyset
 // pagination on (performed_at, id) over the (tenant_id, activity_type, performed_at) index.
 // @Summary Social inbox
 // @Tags Inbox
@@ -85,7 +85,11 @@ type Item struct {
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param kind query string false "comment or dm"
 // @Param intent query string false "an intent tag, or buyer for every buyer_* tag"
-// @Param open query bool false "only items not yet handled"
+// @Param open query bool false "only items not yet handled (same as handled=false)"
+// @Param handled query bool false "true: only handled items; false: only items not yet handled"
+// @Param platform query string false "facebook or instagram"
+// @Param from query string false "arrived on or after this day (YYYY-MM-DD)"
+// @Param to query string false "arrived on or before this day (YYYY-MM-DD)"
 // @Param cursor query string false "next_cursor of the previous page"
 // @Success 200 {object} map[string]interface{}
 // @Security bearerAuth
@@ -112,10 +116,32 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			s.Where(entsql.P(func(b *entsql.Builder) { b.WriteString(col + " = ").Arg(intent) }))
 		})
 	}
+	// handled=false (or the older open=true) keeps the items not yet handled; handled=true the rest.
+	handled := q.Get("handled")
 	if q.Get("open") == "true" {
+		handled = "false"
+	}
+	if handled == "true" || handled == "false" {
+		not := "NOT "
+		if handled == "true" {
+			not = ""
+		}
 		query = query.Where(func(s *entsql.Selector) {
-			s.Where(entsql.ExprP("NOT jsonb_exists(COALESCE(" + s.C(activity.FieldMetadata) + ", '{}'::jsonb), 'handled_at')"))
+			s.Where(entsql.ExprP(not + "jsonb_exists(COALESCE(" + s.C(activity.FieldMetadata) + ", '{}'::jsonb), 'handled_at')"))
 		})
+	}
+	// The channel: facebook or instagram (metadata platform).
+	if p := q.Get("platform"); p == "facebook" || p == "instagram" {
+		query = query.Where(func(s *entsql.Selector) {
+			s.Where(entsql.P(func(b *entsql.Builder) { b.WriteString(s.C(activity.FieldMetadata) + "->>'platform' = ").Arg(p) }))
+		})
+	}
+	// A date range on when it arrived (YYYY-MM-DD, to is inclusive), on the performed_at index.
+	if t, err := time.Parse("2006-01-02", q.Get("from")); err == nil {
+		query = query.Where(activity.PerformedAtGTE(t))
+	}
+	if t, err := time.Parse("2006-01-02", q.Get("to")); err == nil {
+		query = query.Where(activity.PerformedAtLT(t.Add(24 * time.Hour)))
 	}
 	if cp.Cursor != "" {
 		cid, cat, err := pagination.DecodeCursor(cp.Cursor)

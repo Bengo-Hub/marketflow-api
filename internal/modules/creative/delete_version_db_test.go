@@ -8,6 +8,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 )
 
@@ -68,5 +69,50 @@ func TestDeleteVersionNow(t *testing.T) {
 	db.CreativeVersion.UpdateOneID(third.ID).SetApprovedAt(time.Now()).ExecX(ctx)
 	if err := s.DeleteVersion(ctx, tid, third.ID); !errors.Is(err, ErrVersionApproved) {
 		t.Fatalf("an approved version must stay, got %v", err)
+	}
+}
+
+// An admin deletes an archived ad for good (J5): every version, approved ones included, and every
+// file go at once, but not while a running campaign still uses it, and never a live ad.
+func TestDeleteArchivedBriefNow(t *testing.T) {
+	db := openDB(t)
+	files := &fakeFiles{}
+	s := NewService(db, zap.NewNop()).WithFiles(files)
+	tid := newTenant(t, db)
+	ctx := context.Background()
+	db.Tenant.Create().SetID(tid).SetName("Delete Co").SetSlug("delete-" + tid.String()).ExecX(ctx)
+	t.Cleanup(func() { _, _ = db.Campaign.Delete().Where(campaign.TenantID(tid)).Exec(context.Background()) })
+	b := newBrief(t, s, tid)
+	draft, _ := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "a"})
+	kept, _ := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "b"})
+	db.CreativeVersion.UpdateOneID(kept.ID).SetApprovedAt(time.Now()).SetStatus(StatusApproved).ExecX(ctx)
+	db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(draft.ID).SetKind("image").
+		SetStorageKey("k/draft.jpg").SetURL("https://media.example.com/draft.jpg").SaveX(ctx)
+	db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(kept.ID).SetKind("video").
+		SetStorageKey("k/kept.mp4").SetURL("https://media.example.com/kept.mp4").SaveX(ctx)
+
+	if err := s.DeleteBrief(ctx, tid, b.ID); !errors.Is(err, ErrNotDeletable) {
+		t.Fatalf("a live ad must stay, got %v", err)
+	}
+	db.CreativeBrief.UpdateOneID(b.ID).SetStatus("archived").ExecX(ctx)
+	c := db.Campaign.Create().SetTenantID(tid).SetName("boost").SetCampaignType("boost").SetPlatform("meta").SetStatus("active").
+		SetCreativeVersionID(kept.ID).SaveX(ctx)
+	if err := s.DeleteBrief(ctx, tid, b.ID); !errors.Is(err, ErrBriefInUse) {
+		t.Fatalf("a running boost keeps the ad, got %v", err)
+	}
+	db.Campaign.UpdateOneID(c.ID).SetStatus("completed").ExecX(ctx)
+	files.fail = true
+	if err := s.DeleteBrief(ctx, tid, b.ID); !errors.Is(err, ErrFilesUnavailable) {
+		t.Fatalf("a storage failure must keep the rows, got %v", err)
+	}
+	files.fail = false
+	if err := s.DeleteBrief(ctx, tid, b.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := db.CreativeBrief.Get(ctx, b.ID); err == nil {
+		t.Fatal("the ad is still there")
+	}
+	if n := db.CreativeAsset.Query().Where(creativeasset.TenantID(tid)).CountX(ctx); n != 0 || len(files.deleted) != 2 {
+		t.Fatalf("assets left %d, files deleted %v", n, files.deleted)
 	}
 }
