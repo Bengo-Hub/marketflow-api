@@ -29,6 +29,7 @@ func TestCompetitorScanWeekly(t *testing.T) {
 	defer srv.Close()
 	claimed := map[string]bool{}
 	c := NewCompetitorScan(db, srv.URL, "k", zap.NewNop())
+	c.feed = nil // the research feed has its own tests (marketingos)
 	c.claim = func(_ context.Context, key string, _ time.Duration) bool {
 		if claimed[key] {
 			return false
@@ -132,6 +133,7 @@ func TestCompetitorScanSendsBrand(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewCompetitorScan(db, srv.URL, "k", zap.NewNop())
+	c.feed = nil // the research feed has its own tests (marketingos)
 	if _, err := c.scan(ctx, db.Tenant.GetX(ctx, id)); err != nil {
 		t.Fatal(err)
 	}

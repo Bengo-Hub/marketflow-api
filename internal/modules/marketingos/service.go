@@ -17,11 +17,11 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/bengobox/marketflow-api/internal/ent"
-	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/knowledgebaseentry"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
+	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -109,10 +109,13 @@ const (
 
 // BrandContext is the owner-approved description every specialist reads first.
 type BrandContext struct {
-	Positioning   string   `json:"positioning"`
-	Audience      []string `json:"audience"`
-	Offers        []string `json:"offers"`
-	Proof         []string `json:"proof"`
+	Positioning string   `json:"positioning"`
+	Audience    []string `json:"audience"`
+	Offers      []string `json:"offers"`
+	Proof       []string `json:"proof"`
+	// Objections are buyer worries and how the business answers them (research suggestions,
+	// owner 2026-11-29).
+	Objections    []string `json:"objections"`
 	Voice         string   `json:"voice"`
 	VoiceExamples []string `json:"voice_examples"`
 	BannedClaims  []string `json:"banned_claims"`
@@ -132,7 +135,7 @@ type BrandContext struct {
 func (b BrandContext) MarshalJSON() ([]byte, error) {
 	type plain BrandContext
 	p := plain(b)
-	for _, l := range []*[]string{&p.Audience, &p.Offers, &p.Proof, &p.VoiceExamples, &p.BannedClaims, &p.Learnings} {
+	for _, l := range []*[]string{&p.Audience, &p.Offers, &p.Proof, &p.Objections, &p.VoiceExamples, &p.BannedClaims, &p.Learnings} {
 		if *l == nil {
 			*l = []string{}
 		}
@@ -155,7 +158,7 @@ func (b *BrandContext) Validate() error {
 	if len(b.Positioning) > maxTextLen || len(b.Voice) > maxTextLen {
 		return fmt.Errorf("positioning and voice are limited to %d characters", maxTextLen)
 	}
-	lists := []*[]string{&b.Audience, &b.Offers, &b.Proof, &b.VoiceExamples, &b.BannedClaims}
+	lists := []*[]string{&b.Audience, &b.Offers, &b.Proof, &b.Objections, &b.VoiceExamples, &b.BannedClaims}
 	for _, l := range lists {
 		clean, err := cleanList(*l, maxListLen)
 		if err != nil {
@@ -295,6 +298,13 @@ func (s *Service) SaveBrandContext(ctx context.Context, tenantID uuid.UUID, bc B
 	t, err := s.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
 		return bc, err
+	}
+	// A save that does not carry objections (a screen older than the field) keeps the stored ones;
+	// an explicit empty list clears them.
+	if bc.Objections == nil {
+		if stored, ok := t.Metadata[MetadataKey].(map[string]any); ok {
+			bc.Objections = readList(stored["objections"])
+		}
 	}
 	// The shared claims are inherited, so only the business's own are stored.
 	bc.SharedBannedClaims = nil

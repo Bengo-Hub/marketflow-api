@@ -555,6 +555,10 @@ type MarketingOSHandlers struct {
 	GetResearch http.HandlerFunc
 	// PutCompetitorDomain sets the website the scan searches for a competitor name.
 	PutCompetitorDomain http.HandlerFunc
+	// Brand context suggestions from the weekly research: list, approve, dismiss.
+	ListBrandSuggestions   http.HandlerFunc
+	ApproveBrandSuggestion http.HandlerFunc
+	DismissBrandSuggestion http.HandlerFunc
 }
 
 // LearningHandlers are the internal routes of what the Marketing OS learns (Sprint 25).
@@ -1314,6 +1318,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.MarketingOSHandlers.PutCompetitorDomain != nil {
 					r.Put("/tenant/market-research/domain", deps.MarketingOSHandlers.PutCompetitorDomain)
+				}
+				if deps.MarketingOSHandlers.ListBrandSuggestions != nil {
+					r.Get("/tenant/marketing-context/suggestions", deps.MarketingOSHandlers.ListBrandSuggestions)
+					r.Post("/tenant/marketing-context/suggestions/{id}/approve", deps.MarketingOSHandlers.ApproveBrandSuggestion)
+					r.Post("/tenant/marketing-context/suggestions/{id}/dismiss", deps.MarketingOSHandlers.DismissBrandSuggestion)
 				}
 			}
 

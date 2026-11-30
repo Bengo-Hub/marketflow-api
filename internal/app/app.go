@@ -1220,6 +1220,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			FindComplaints:      marketingOSHandler.FindComplaints,
 			GetResearch:         marketingOSHandler.GetResearch,
 			PutCompetitorDomain: marketingOSHandler.PutCompetitorDomain,
+
+			// Brand context suggestions from the weekly research feed.
+			ListBrandSuggestions:   marketingOSHandler.ListBrandSuggestions,
+			ApproveBrandSuggestion: marketingOSHandler.ApproveBrandSuggestion,
+			DismissBrandSuggestion: marketingOSHandler.DismissBrandSuggestion,
 		},
 		LearningHandlers: httpapi.LearningHandlers{
 			Phrases: learningHandler.Phrases,

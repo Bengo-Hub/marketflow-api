@@ -30,11 +30,18 @@ type CompetitorScan struct {
 	logger *zap.Logger
 	claim  func(ctx context.Context, key string, ttl time.Duration) bool
 	now    func() time.Time
+	// feed carries the week's findings into the complaint report, the "Market research"
+	// knowledge entry and the brand suggestions (marketingos/research_feed.go); nil skips it.
+	feed *marketingos.ResearchFeed
 }
+
+// feedBudget bounds the research feed after one tenant's scan.
+const feedBudget = 3 * time.Minute
 
 func NewCompetitorScan(db *ent.Client, aiURL, aiKey string, logger *zap.Logger) *CompetitorScan {
 	return &CompetitorScan{db: db, http: reqid.Client(3 * time.Minute), aiURL: strings.TrimSuffix(aiURL, "/"), aiKey: aiKey,
-		logger: logger.Named("competitor-scan"), claim: sharedcache.ClaimOnce, now: time.Now}
+		logger: logger.Named("competitor-scan"), claim: sharedcache.ClaimOnce, now: time.Now,
+		feed: marketingos.NewResearchFeed(db, marketingos.NewResearchAI(aiURL, aiKey), marketingos.NewComplaintFinder(aiURL, aiKey), logger)}
 }
 
 // Run checks every 6 hours; each tenant is scanned once per ISO week (the claim key), so a
@@ -92,7 +99,7 @@ func (c *CompetitorScan) tick(ctx context.Context) {
 
 type scanResult struct {
 	Results []struct {
-		Query string `json:"query"`
+		Query string   `json:"query"`
 		Ads   []scanAd `json:"ads"`
 		Error string   `json:"error"`
 		// Domain is the website searched for a plain name; Region where the ads were found
@@ -160,6 +167,12 @@ func (c *CompetitorScan) scan(ctx context.Context, t *ent.Tenant) (bool, error) 
 	})
 	_, err = c.db.Tenant.Update().Where(tenant.IDEQ(t.ID)).
 		Modify(func(u *entsql.UpdateBuilder) { u.Set(tenant.FieldMetadata, value) }).Save(ctx)
+	if err == nil && c.feed != nil {
+		// Never fails the scan: the feed logs its own trouble and falls back to text checks.
+		fctx, cancel := context.WithTimeout(ctx, feedBudget)
+		c.feed.Run(fctx, t.ID)
+		cancel()
+	}
 	return out.QuotaUsed, err
 }
 
