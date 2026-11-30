@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 )
@@ -133,9 +134,18 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 			// job's own time limit bounds the wait); a failed encode backs off like any error.
 			v, id, err := r.Reframer.Vertical(ctx, j.TenantID, j.AssetID)
 			if errors.Is(err, ErrReframePending) {
-				j.ScheduledAt = r.Now().Add(ReframePoll)
+				now := r.Now()
+				if j.State.ReframeSince == nil {
+					j.State.ReframeSince = &now
+				}
+				if now.Sub(*j.State.ReframeSince) > ReframeMaxWait {
+					return r.fail(ctx, j, "the 9:16 version was not ready after 45 minutes; post again")
+				}
+				j.State.ReframeWaits++
+				j.ScheduledAt = now.Add(reframeWait(j.State.ReframeWaits))
 				return r.Store.Save(ctx, j)
 			}
+			j.State.ReframeWaits, j.State.ReframeSince = 0, nil
 			if err != nil {
 				return r.retry(ctx, j, err)
 			}
@@ -205,6 +215,26 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 	}
 	j.ScheduledAt = r.Now().Add(ProcessingPoll)
 	return r.Store.Save(ctx, j)
+}
+
+// ReframeMaxWait bounds how long a post waits for its reshaped copy: marketflow-ai's job budget
+// (30 minutes) plus room for a busy pod (429) and a restarted job.
+const ReframeMaxWait = 45 * time.Minute
+
+// reframeWaitCap is the longest single wait between reads of the copy's job.
+const reframeWaitCap = 2 * time.Minute
+
+// reframeWait is the n-th wait for the copy: ReframePoll doubling to reframeWaitCap, plus up to
+// 20% jitter so posts waiting on one busy pod do not ask again in step.
+func reframeWait(n int) time.Duration {
+	d := ReframePoll
+	for i := 1; i < n && d < reframeWaitCap; i++ {
+		d *= 2
+	}
+	if d > reframeWaitCap {
+		d = reframeWaitCap
+	}
+	return d + time.Duration(rand.Int64N(int64(d/5)+1))
 }
 
 // keepCopy carries the reshaped copy's id into an adapter's new state: adapters only know their

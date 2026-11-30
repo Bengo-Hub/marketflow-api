@@ -13,6 +13,7 @@ package publishing
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // Platforms.
@@ -85,6 +86,10 @@ type UploadState struct {
 	// VideoAssetID is the reshaped copy being posted instead of the job's asset (a 9:16
 	// rendition of a landscape ad), so a resumed upload keeps sending the same file.
 	VideoAssetID string `json:"video_asset_id,omitempty"`
+	// ReframeWaits and ReframeSince bound the wait for that copy (runner.go reframeWait): each
+	// wait is longer, and the post fails once ReframeMaxWait has passed since the first.
+	ReframeWaits int        `json:"reframe_waits,omitempty"`
+	ReframeSince *time.Time `json:"reframe_since,omitempty"`
 	// YouTube playlists after the upload: the ones tried (never sent twice), the new playlist made
 	// (once), and what YouTube refused, for the post's detail.
 	Playlists        []string `json:"playlists,omitempty"`

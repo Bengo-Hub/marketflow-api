@@ -5,6 +5,7 @@ package svcconfig
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -93,4 +94,54 @@ func Duration(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key strin
 		return platform
 	}
 	return fallback
+}
+
+// Object is the platform's JSON object for key with the tenant's object laid over it field by
+// field (tenant uuid.Nil reads the platform's only), or nil when neither is set. A value that is
+// not a JSON object is treated as unset.
+func Object(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string) map[string]any {
+	q := db.ServiceConfig.Query().Where(serviceconfig.ConfigKey(key))
+	if tenantID == uuid.Nil {
+		q = q.Where(serviceconfig.TenantIDIsNil())
+	} else {
+		q = q.Where(serviceconfig.Or(serviceconfig.TenantID(tenantID), serviceconfig.TenantIDIsNil()))
+	}
+	rows, err := q.Limit(2).All(ctx)
+	if err != nil {
+		return nil
+	}
+	var platform, tenant map[string]any
+	for _, r := range rows {
+		var m map[string]any
+		if json.Unmarshal([]byte(strings.TrimSpace(r.ConfigValue)), &m) != nil || len(m) == 0 {
+			continue
+		}
+		if r.TenantID == nil {
+			platform = m
+		} else if *r.TenantID == tenantID {
+			tenant = m
+		}
+	}
+	if platform == nil && tenant == nil {
+		return nil
+	}
+	out := map[string]any{}
+	for k, v := range platform {
+		out[k] = v
+	}
+	for k, v := range tenant {
+		out[k] = v
+	}
+	return out
+}
+
+// MediaEncodeKey is how finished videos are encoded (marketflow-ai media/encodeprofile.go): a
+// JSON object with any of preset, crf, maxrate_kbps (at 1080p), audio_kbps, gop_seconds and
+// scene_crf. Tenant fields over the platform's; marketflow-ai keeps its measured default for a
+// missing or out-of-range field.
+const MediaEncodeKey = "media.encode"
+
+// MediaEncode is the encode profile sent with every render, motion poster and reframe, or nil.
+func MediaEncode(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[string]any {
+	return Object(ctx, db, tenantID, MediaEncodeKey)
 }

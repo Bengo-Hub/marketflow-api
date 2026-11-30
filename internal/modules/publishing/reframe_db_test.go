@@ -12,6 +12,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 )
 
@@ -26,8 +28,11 @@ func TestEntReframerMakesOnceThenReuses(t *testing.T) {
 		_, _ = db.CreativeAsset.Delete().Where(creativeasset.TenantID(tid)).Exec(ctx)
 		_, _ = db.CreativeVersion.Delete().Where(creativeversion.TenantID(tid)).Exec(ctx)
 		_, _ = db.CreativeBrief.Delete().Where(creativebrief.TenantID(tid)).Exec(ctx)
+		_, _ = db.ServiceConfig.Delete().Where(serviceconfig.TenantID(tid)).Exec(ctx)
 		_ = db.Tenant.DeleteOneID(tid).Exec(ctx)
 	})
+	// The tenant's encode profile goes with the request (service_config media.encode).
+	db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(svcconfig.MediaEncodeKey).SetConfigValue(`{"crf":24,"preset":"medium"}`).ExecX(ctx)
 	b := db.CreativeBrief.Create().SetTenantID(tid).SetTitle("t").SaveX(ctx)
 	v := db.CreativeVersion.Create().SetTenantID(tid).SetBriefID(b.ID).SetVersionNo(1).SetKind("video_ad").SetFormat("1920x1080").SetStatus("approved").SaveX(ctx)
 	src := db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(v.ID).SetKind("video").SetStorageKey("k/" + v.ID.String()).
@@ -37,7 +42,7 @@ func TestEntReframerMakesOnceThenReuses(t *testing.T) {
 	// marketflow-ai's job protocol: no job yet (404), then the first start answers running (202),
 	// the next read answers done (200) with the file.
 	var calls, starts atomic.Int32
-	var got map[string]string
+	var got map[string]any
 	result := map[string]any{"url": "https://media.example/" + v.ID.String() + "-1080x1920.mp4",
 		"key": "k/" + v.ID.String() + "-1080x1920.mp4", "bytes": 12 << 20, "width": 1080, "height": 1920, "sha256": "abc"}
 	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +80,9 @@ func TestEntReframerMakesOnceThenReuses(t *testing.T) {
 	if video.Width != 1080 || video.Height != 1920 || video.DurationMS != 30000 || video.FPS != 30 || video.Bytes != 12<<20 {
 		t.Fatalf("copy = %+v", video)
 	}
-	if got["format"] != VerticalFormat || got["version_id"] != v.ID.String() || got["source_url"] != src.URL {
+	enc, _ := got["encode"].(map[string]any)
+	if got["format"] != VerticalFormat || got["version_id"] != v.ID.String() || got["source_url"] != src.URL ||
+		enc["crf"] != 24.0 || enc["preset"] != "medium" {
 		t.Fatalf("request = %v", got)
 	}
 	before := calls.Load()

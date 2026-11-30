@@ -20,6 +20,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // VerticalFormat is the 9:16 shape YouTube Shorts, Facebook and Instagram Reels and TikTok play.
@@ -182,10 +183,14 @@ func (r *EntReframer) make(ctx context.Context, src *ent.CreativeAsset) (*refram
 	}
 	if status != http.StatusOK || job.Status == "failed" {
 		// No job yet, or a failed one to start again.
-		job, status, err = r.call(ctx, http.MethodPost, "/api/v1/internal/creative/reframe", map[string]string{
+		body := map[string]any{
 			"tenant_id": src.TenantID.String(), "version_id": src.VersionID.String(),
 			"source_url": src.URL, "format": VerticalFormat,
-		})
+		}
+		if enc := svcconfig.MediaEncode(ctx, r.DB, src.TenantID); enc != nil {
+			body["encode"] = enc
+		}
+		job, status, err = r.call(ctx, http.MethodPost, "/api/v1/internal/creative/reframe", body)
 		if err != nil {
 			return nil, err
 		}

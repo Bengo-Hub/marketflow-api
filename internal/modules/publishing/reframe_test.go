@@ -85,6 +85,36 @@ func TestRunnerWaitsForThePendingCopy(t *testing.T) {
 	}
 }
 
+// Each wait for the copy is longer up to the cap, and the post gives up after ReframeMaxWait.
+func TestRunnerBacksOffThenGivesUpOnThePendingCopy(t *testing.T) {
+	if d := reframeWait(1); d < ReframePoll || d > ReframePoll*6/5 {
+		t.Fatalf("first wait %v", d)
+	}
+	if d := reframeWait(2); d < 2*ReframePoll || d > 2*ReframePoll*6/5 {
+		t.Fatalf("second wait %v", d)
+	}
+	if d := reframeWait(50); d < reframeWaitCap || d > reframeWaitCap*6/5 {
+		t.Fatalf("capped wait %v", d)
+	}
+	ad := &fakeAdapter{platform: YouTube, chunk: 10}
+	j := landscapeJob()
+	r := NewRunner(&memStore{}, fixedAccounts{}, switches{YouTube: true}, ad).WithReframer(&fakeReframer{err: ErrReframePending})
+	if err := r.Step(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if j.State.ReframeWaits != 1 || j.State.ReframeSince == nil {
+		t.Fatalf("wait not recorded: %+v", j.State)
+	}
+	old := r.Now().Add(-ReframeMaxWait - time.Minute)
+	j.State.ReframeSince = &old
+	if err := r.Step(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if j.Status != StatusFailed || !strings.Contains(j.Error, "45 minutes") || ad.starts != 0 {
+		t.Fatalf("want a give-up after the longest wait: %+v", j)
+	}
+}
+
 // The checks before scheduling judge the copy a vertical platform will get.
 func TestAsPosted(t *testing.T) {
 	land := Video{Width: 1920, Height: 1080}

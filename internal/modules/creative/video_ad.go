@@ -17,6 +17,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/testimonial"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -788,6 +789,8 @@ type adCall struct {
 	LogoEveryScene bool      `json:"logo_every_scene"`
 	// VideoIntro opens the ad with the brand and theme (creative.video_intro); always sent.
 	VideoIntro bool `json:"video_intro"`
+	// Encode is service_config media.encode (svcconfig.MediaEncode); omitted when unset.
+	Encode map[string]any `json:"encode,omitempty"`
 	// PlainStills are the stills without the in-scene logo, by scene id: a clip whose logo smears
 	// is made again from these (marketflow-ai media/branding.go).
 	PlainStills map[string]string `json:"plain_stills,omitempty"`
@@ -844,6 +847,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
 	call.LogoPlate, call.LogoEveryScene = logoPlateFor(ctx, r.db, v.TenantID, b), logoEveryScene(ctx, r.db, v.TenantID)
 	call.VideoIntro = videoIntro(ctx, r.db, v.TenantID)
+	call.Encode = svcconfig.MediaEncode(ctx, r.db, v.TenantID)
 	// Every kind sends its generated stills: a scene with no matching picture starts from one
 	// (frames.go in marketflow-ai), a template ad's included.
 	if sb, ok := meta["storyboard"].(map[string]any); ok {

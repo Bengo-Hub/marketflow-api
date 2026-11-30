@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 )
 
@@ -97,6 +98,8 @@ type clipCall struct {
 	Charge    bool   `json:"charge"`
 	// LogoPlate is how the logo is backed (logo_plate.go).
 	LogoPlate logoPlate `json:"logo_plate"`
+	// Encode is service_config media.encode (svcconfig.MediaEncode); omitted when unset.
+	Encode map[string]any `json:"encode,omitempty"`
 }
 
 // startClip starts a claimed motion poster's job in marketflow-ai.
@@ -115,5 +118,6 @@ func (r *Renderer) startClip(ctx context.Context, v *ent.CreativeVersion) {
 	}
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
 	call.LogoPlate = logoPlateFor(ctx, r.db, v.TenantID, b)
+	call.Encode = svcconfig.MediaEncode(ctx, r.db, v.TenantID)
 	r.startJob(ctx, v, meta, "/api/v1/internal/creative/clip", call)
 }
