@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -144,5 +145,80 @@ func TestCustomAgentRunRecordsTraceOnceAndRespectsSwitchOff(t *testing.T) {
 	got, _ = db.AgentRun.Get(ctx, scheduled)
 	if got.Status != "failed" || got.ErrorMessage == nil || calls.Load() != 1 {
 		t.Fatalf("switched-off run = %+v calls=%d", got, calls.Load())
+	}
+}
+
+// marketflow-ai down (5xx) gives the run back for a later delivery; the retry runs it; our own bad
+// request fails at once; and the last delivery's failure is recorded on the run.
+func TestCustomAgentRunRetriesWhenTheAIIsDown(t *testing.T) {
+	db := openWorkerTestDB(t)
+	ctx := context.Background()
+	tid := seedTenant(t, db, "agentretry")
+
+	var status atomic.Int32
+	status.Store(http.StatusServiceUnavailable)
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s := int(status.Load()); s != http.StatusOK {
+			w.WriteHeader(s)
+			_, _ = w.Write([]byte(`{"error":"busy"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"completed","answer":"done"}`))
+	}))
+	defer ai.Close()
+
+	agent, err := db.CustomAgent.Create().SetTenantID(tid).SetName("Retrier").SetIsActive(true).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRun := func() uuid.UUID {
+		run, err := db.AgentRun.Create().SetTenantID(tid).SetCustomAgentID(agent.ID).SetTriggeredBy("manual").
+			SetStatus("pending").SetTrace(map[string]any{}).Save(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.ID
+	}
+	c := &CustomAgentExecutionConsumer{db: db, aiBaseURL: ai.URL, serviceKey: "svc", logger: zap.NewNop(), hc: ai.Client()}
+	msgFor := func(runID uuid.UUID) *syntheticMsg {
+		b, _ := json.Marshal(map[string]any{"run_id": runID.String(), "agent_id": agent.ID.String(), "tenant_id": tid.String()})
+		return &syntheticMsg{data: b}
+	}
+
+	run := newRun()
+	if err := c.Handle(ctx, msgFor(run)); err == nil {
+		t.Fatal("a 503 must return an error so the consumer redelivers later")
+	}
+	if got, _ := db.AgentRun.Get(ctx, run); got.Status != "pending" {
+		t.Fatalf("run not released for the retry: %s", got.Status)
+	}
+	status.Store(http.StatusOK)
+	if err := c.Handle(ctx, msgFor(run)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.AgentRun.Get(ctx, run); got.Status != "completed" {
+		t.Fatalf("retry did not run: %s", got.Status)
+	}
+
+	// Our own bad request is not retried.
+	status.Store(http.StatusBadRequest)
+	bad := newRun()
+	if err := c.Handle(ctx, msgFor(bad)); err != nil {
+		t.Fatalf("a 400 must not be retried: %v", err)
+	}
+	if got, _ := db.AgentRun.Get(ctx, bad); got.Status != "failed" {
+		t.Fatalf("bad request run = %s", got.Status)
+	}
+
+	// Still down on the last delivery: the give-up is recorded with a reason.
+	status.Store(http.StatusBadGateway)
+	last := newRun()
+	if err := c.Handle(ctx, msgFor(last)); err == nil {
+		t.Fatal("a 502 must be retried")
+	}
+	c.OnFinalFailure(ctx, msgFor(last))
+	got, _ := db.AgentRun.Get(ctx, last)
+	if got.Status != "failed" || got.ErrorMessage == nil || !strings.Contains(*got.ErrorMessage, "5 tries") || got.FinishedAt == nil {
+		t.Fatalf("final failure not recorded: %+v", got)
 	}
 }

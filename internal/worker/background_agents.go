@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
@@ -524,11 +525,23 @@ func (c *CustomAgentExecutionConsumer) Handle(ctx context.Context, msg jetstream
 		// charged by marketflow-ai; Run now stays free.
 		"billable": run.TriggeredBy != "manual",
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	callCtx, cancel := context.WithTimeout(ctx, agentCallTimeout)
 	defer cancel()
 
 	var out agentRunResponse
 	if err := agentS2SCall(callCtx, c.hc, c.aiBaseURL+"/api/v1/agent/run", c.serviceKey, payload, &out); err != nil {
+		if retryableS2S(err) && ctx.Err() == nil {
+			// marketflow-ai is down, busy or slow: give the run back and let the consumer redeliver
+			// it later (10 s, 1 min, 5 min, 10 min; consumers.go). The run is charged once per
+			// run id on the AI side, so a retry never charges twice. OnFinalFailure records the
+			// give-up.
+			c.logger.Warn("custom agent AI call failed; retrying later", zap.String("run_id", runID.String()), zap.Error(err))
+			if _, rerr := c.db.AgentRun.Update().Where(agentrun.ID(runID), agentrun.StatusEQ("running")).
+				SetStatus("pending").SetErrorMessage(truncateStr("retrying: "+err.Error(), 1000)).Save(ctx); rerr != nil {
+				c.logger.Error("custom agent run: release for retry", zap.String("run_id", runID.String()), zap.Error(rerr))
+			}
+			return fmt.Errorf("custom agent AI call: %w", err)
+		}
 		c.logger.Warn("custom agent AI call failed", zap.String("run_id", runID.String()), zap.Error(err))
 		c.finishRun(ctx, runID, "failed", err.Error(), nil)
 		_ = msg.Ack()
@@ -583,6 +596,50 @@ func (c *CustomAgentExecutionConsumer) finishRun(ctx context.Context, runID uuid
 	}
 }
 
+// agentCallTimeout bounds one call to marketflow-ai's agent loop. It stays under the consumer's
+// AckWait (2 minutes), so a slow call is never redelivered and run twice while it still runs.
+const agentCallTimeout = 100 * time.Second
+
+// s2sStatusError is a non-2xx reply from marketflow-ai.
+type s2sStatusError struct {
+	URL  string
+	Code int
+	Body string
+}
+
+func (e *s2sStatusError) Error() string {
+	return fmt.Sprintf("s2s %s: status %d: %s", e.URL, e.Code, e.Body)
+}
+
+// retryableS2S reports whether a failed call may work later: no answer at all (network, timeout)
+// or a 429 or 5xx. Our own bad request (another 4xx) and an unreadable reply are not retried.
+func retryableS2S(err error) bool {
+	var se *s2sStatusError
+	if errors.As(err, &se) {
+		return se.Code == http.StatusTooManyRequests || se.Code >= 500
+	}
+	return !strings.Contains(err.Error(), ": decode: ")
+}
+
+// OnFinalFailure records a run whose last delivery still could not reach marketflow-ai.
+func (c *CustomAgentExecutionConsumer) OnFinalFailure(ctx context.Context, msg jetstream.Msg) {
+	var ev struct {
+		RunID string `json:"run_id"`
+	}
+	if json.Unmarshal(eventBody(msg.Data()), &ev) != nil {
+		return
+	}
+	runID, err := uuid.Parse(ev.RunID)
+	if err != nil {
+		return
+	}
+	if _, err := c.db.AgentRun.Update().Where(agentrun.ID(runID), agentrun.StatusIn("pending", "running")).
+		SetStatus("failed").SetFinishedAt(time.Now()).
+		SetErrorMessage("the AI service did not answer after 5 tries; run the agent again").Save(ctx); err != nil {
+		c.logger.Error("custom agent run: record final failure", zap.String("run_id", runID.String()), zap.Error(err))
+	}
+}
+
 // agentS2SCall posts body and decodes the JSON reply into out.
 func agentS2SCall(ctx context.Context, hc *http.Client, url, serviceKey string, body map[string]any, out any) error {
 	b, err := json.Marshal(body)
@@ -602,7 +659,7 @@ func agentS2SCall(ctx context.Context, hc *http.Client, url, serviceKey string, 
 	defer resp.Body.Close()
 	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("s2s %s: status %d: %s", url, resp.StatusCode, truncateStr(string(rb), 200))
+		return &s2sStatusError{URL: url, Code: resp.StatusCode, Body: truncateStr(string(rb), 200)}
 	}
 	if err := json.Unmarshal(rb, out); err != nil {
 		return fmt.Errorf("s2s %s: decode: %w", url, err)
