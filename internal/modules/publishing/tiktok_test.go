@@ -18,9 +18,10 @@ func TestTikTokChunks(t *testing.T) {
 		count int
 	}{
 		{1000, 1000, 1},
-		{ChunkSize - 1, ChunkSize - 1, 1},
-		{ChunkSize, ChunkSize, 1},
-		{2*ChunkSize + 5, ChunkSize, 2}, // the 5 bytes ride on chunk 2
+		{9670475, 9670475, 1}, // the 2026-11-30 video: one chunk of the whole file, not 8 MiB
+		{tiktokMaxSingle, tiktokMaxSingle, 1},
+		{tiktokMaxSingle + 1, tiktokBigChunk, 6},
+		{105*1000*1000 + 5, tiktokBigChunk, 10}, // the remainder rides on the last chunk
 	}
 	for _, c := range cases {
 		chunk, count := tiktokChunks(c.size)
@@ -28,13 +29,14 @@ func TestTikTokChunks(t *testing.T) {
 			t.Errorf("size %d: got %d x %d", c.size, chunk, count)
 		}
 	}
-	if tiktokMinChunk > ChunkSize {
-		t.Fatal("ChunkSize is under TikTok's 5 MB minimum")
+	if tiktokMinChunk > tiktokBigChunk || tiktokMaxSingle > 64*1000*1000 {
+		t.Fatal("chunk sizes outside TikTok's 5 MB to 64 MB range")
 	}
 }
 
 func TestTikTokFileUploadFlow(t *testing.T) {
-	size := int64(2*ChunkSize + 5)
+	size := int64(tiktokMaxSingle + tiktokBigChunk + 5) // several chunks, the remainder on the last
+	_, chunks := tiktokChunks(size)
 	file := make([]byte, size)
 	for i := range file {
 		file[i] = byte(i % 241)
@@ -88,18 +90,18 @@ func TestTikTokFileUploadFlow(t *testing.T) {
 	}
 	pi, si := init["post_info"], init["source_info"]
 	if pi["privacy_level"] != "SELF_ONLY" || pi["is_aigc"] != true || pi["disable_duet"] != true ||
-		si["source"] != "FILE_UPLOAD" || si["total_chunk_count"] != float64(2) {
+		si["source"] != "FILE_UPLOAD" || si["total_chunk_count"] != float64(chunks) || si["chunk_size"] != float64(tiktokBigChunk) {
 		t.Fatalf("init body: %v", init)
 	}
 	for i := 0; st.Offset < size; i++ {
-		if i > 2 {
+		if i > chunks {
 			t.Fatal("too many chunks")
 		}
 		if st, err = tt.Upload(ctx, acct, v, st); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if string(got) != string(file) || st.ChunkIndex != 2 {
+	if string(got) != string(file) || st.ChunkIndex != chunks {
 		t.Fatalf("uploaded %d bytes, state %+v", len(got), st)
 	}
 	res, err := tt.Status(ctx, acct, st)

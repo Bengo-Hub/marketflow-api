@@ -77,12 +77,21 @@ func (*TikTokDirect) Platform() string { return TikTok }
 // remainder (up to 128 MB), and a file under 5 MB goes as one chunk.
 const tiktokMinChunk = 5 * 1000 * 1000
 
-// tiktokChunks gives the chunk size and count for a file.
+// tiktokMaxSingle is the largest file sent as one chunk (TikTok's chunk maximum).
+const tiktokMaxSingle = 64 * 1000 * 1000
+
+// tiktokBigChunk is the chunk size of a file over tiktokMaxSingle.
+const tiktokBigChunk = 10 * 1000 * 1000
+
+// tiktokChunks gives the chunk size and count for a file. A file up to 64 MB goes as one chunk
+// whose chunk_size is the whole file: a 9.7 MB video declared as one 8 MiB chunk was refused with
+// "The chunk size is invalid" (2026-11-30). A larger file goes in 10 MB chunks, the remainder
+// riding on the last one (at most 20 MB, under TikTok's 128 MB last-chunk limit).
 func tiktokChunks(size int64) (chunk int64, count int) {
-	if size < ChunkSize {
+	if size <= tiktokMaxSingle {
 		return size, 1
 	}
-	return ChunkSize, int(size / ChunkSize) // the remainder rides on the last chunk
+	return tiktokBigChunk, int(size / tiktokBigChunk)
 }
 
 type tiktokCreator struct {
