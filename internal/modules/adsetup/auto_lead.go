@@ -174,7 +174,7 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 	if explicit {
 		key += ":" + page
 	}
-	if o.settled(ctx, a, key) {
+	if o.settledExcept(ctx, a, key, explicit) {
 		return nil
 	}
 	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadPage, Key: key,
