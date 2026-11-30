@@ -35,7 +35,7 @@ func TestCardContactsCarryTheLeadPage(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
 	tid := uuid.New()
-	db.Tenant.Create().SetID(tid).SetName("Card").SetSlug("card-" + tid.String()).ExecX(ctx)
+	db.Tenant.Create().SetID(tid).SetName("Card").SetSlug("card-" + tid.String()).SetBusinessType("generic").ExecX(ctx)
 	mk := func(title string, offering map[string]any) (*Renderer, func() []contact) {
 		b := db.CreativeBrief.Create().SetTenantID(tid).SetTitle(title).SetOffering(offering).SaveX(ctx)
 		v := db.CreativeVersion.Create().SetTenantID(tid).SetBriefID(b.ID).SetVersionNo(1).SetKind("video_ad").SetFormat("9:16").

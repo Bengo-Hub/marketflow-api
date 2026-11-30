@@ -52,3 +52,27 @@ func TestLeadURL(t *testing.T) {
 		t.Fatal("no base or slug")
 	}
 }
+
+// A Forever distributor's page carries the same tags as a lead page (owner, 2026-11-29).
+func TestProfileURL(t *testing.T) {
+	got := ProfileURL("https://app.example/", "jane-fbo", "1234567890", "tiktok", "social")
+	if got != "https://app.example/p/jane-fbo?utm_campaign=ad-12345678&utm_medium=social&utm_source=tiktok" {
+		t.Fatalf("profile url %q", got)
+	}
+	if ProfileURL("https://app.example", "", "1", "a", "b") != "" {
+		t.Fatal("no slug")
+	}
+}
+
+func TestLinkLine(t *testing.T) {
+	for _, c := range []struct{ tpl, link, want string }{
+		{"Link in bio, or type {link}", "app.example/s/abc", "Link in bio, or type app.example/s/abc"},
+		{"Order now:", "app.example/s/abc", "Order now: app.example/s/abc"},
+		{"", "app.example/s/abc", "app.example/s/abc"},
+		{"Link in bio", "", ""},
+	} {
+		if got := LinkLine(c.tpl, c.link); got != c.want {
+			t.Errorf("LinkLine(%q, %q) = %q, want %q", c.tpl, c.link, got, c.want)
+		}
+	}
+}

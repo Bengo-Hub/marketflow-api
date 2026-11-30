@@ -89,8 +89,9 @@ func (h *PublicHandler) RecordProfileEvent(w http.ResponseWriter, r *http.Reques
 	if ref != "" {
 		builder = builder.SetReferrer(ref)
 	}
-	if req.Metadata != nil {
-		builder = builder.SetMetadata(req.Metadata)
+	// The page sends the visit's utm_* tags and click ids in metadata (visit_attribution.go).
+	if meta := cleanEventMetadata(req.Metadata); meta != nil {
+		builder = builder.SetMetadata(meta)
 	}
 	if _, err := builder.Save(r.Context()); err != nil {
 		h.logger.Warn("profile_event save failed", zap.Error(err))

@@ -580,6 +580,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Base: cfg.CrossService.PortalURL}
 	autopilotPipeline.Kit = postKit
+	// Each platform's post carries its own short link and CTA line (owner, 2026-11-29).
+	pubStore.PlatformCaption = postKit.PlatformCaption
 	creativeHandler := creative.NewHandler(creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).
 		// A version deleted permanently loses its stored files at once (delete_version.go).
 		WithFiles(creativeFiles(mediaStore)).
@@ -719,7 +721,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 	}
 	// Organic publishing: the same roles that approve an ad may post it or cancel a post.
-	publishingHandler := publishing.NewHandler(&publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}, logger)
+	publishingHandler := publishing.NewHandler(&publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe,
+		PlatformCaption: postKit.PlatformCaption}, logger)
 	publishingHandler.CanPost = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, reviewActionRoles...)
 	}

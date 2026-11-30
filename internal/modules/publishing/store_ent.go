@@ -47,6 +47,17 @@ type EntStore struct {
 	// CanReframe: the worker posts landscape and square ads to vertical platforms as their 9:16
 	// copy (Runner.Reframer), so the checks before scheduling judge the copy, not the source.
 	CanReframe bool
+	// PlatformCaption is the caption as posted to one platform (creative.PostKit.PlatformCaption:
+	// the ad's link becomes that platform's short link and CTA line); nil posts it as written.
+	PlatformCaption func(ctx context.Context, tenantID, versionID uuid.UUID, platform, caption string) string
+}
+
+// CaptionFor is caption as posted to platform for the video's version.
+func (s *EntStore) CaptionFor(ctx context.Context, tenantID, versionID uuid.UUID, platform, caption string) string {
+	if s == nil || s.PlatformCaption == nil || caption == "" {
+		return caption
+	}
+	return s.PlatformCaption(ctx, tenantID, versionID, platform, caption)
 }
 
 // Claim takes up to limit due jobs. Each is claimed by one conditional UPDATE (still running,

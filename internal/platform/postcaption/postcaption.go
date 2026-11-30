@@ -124,6 +124,10 @@ func PPBLine(meta map[string]any) string {
 // LeadURL is an ad's lead page with UTM tags, so each lead shows which ad and channel brought it.
 // marketflow-ui builds the same link (lib/urls adLeadUrl). "" without a base or a slug.
 func LeadURL(base, slug, briefID, source, medium string) string {
+	return tagged(base, "/f/", slug, briefID, source, medium)
+}
+
+func tagged(base, path, slug, briefID, source, medium string) string {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" || slug == "" {
 		return ""
@@ -133,5 +137,33 @@ func LeadURL(base, slug, briefID, source, medium string) string {
 		id = id[:8]
 	}
 	q := url.Values{"utm_source": {source}, "utm_medium": {medium}, "utm_campaign": {"ad-" + id}}
-	return base + "/f/" + url.PathEscape(slug) + "?" + q.Encode()
+	return base + path + url.PathEscape(slug) + "?" + q.Encode()
+}
+
+// ProfileURL is a Forever distributor's own page (/p/{tenant slug}, which carries the distributor
+// id) with the same UTM tags as LeadURL: Forever tenants get no extra ad funnels (owner,
+// 2026-11-29). marketflow-ui builds the same link (lib/urls adLandingUrl). "" without a base or a
+// slug.
+func ProfileURL(base, tenantSlug, briefID, source, medium string) string {
+	return tagged(base, "/p/", tenantSlug, briefID, source, medium)
+}
+
+// LinkPlaceholder is where a post link CTA template puts the link.
+const LinkPlaceholder = "{link}"
+
+// LinkLine is a platform's post link line: the template with the link in place of {link}, or the
+// template and the link on one line when the template has no placeholder. An empty template is the
+// link alone.
+func LinkLine(template, link string) string {
+	template = strings.TrimSpace(template)
+	link = strings.TrimSpace(link)
+	switch {
+	case link == "":
+		return ""
+	case template == "":
+		return link
+	case strings.Contains(template, LinkPlaceholder):
+		return strings.ReplaceAll(template, LinkPlaceholder, link)
+	}
+	return template + " " + link
 }

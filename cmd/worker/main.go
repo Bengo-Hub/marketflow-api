@@ -413,6 +413,8 @@ func main() {
 			Jobs: creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
 				WithFacts(placeFacts.BusinessFacts, crawlerReader),
 			Base: cfg.API.PortalURL}
+		// Each platform's post carries its own short link and CTA line (owner, 2026-11-29).
+		pubStore.PlatformCaption = postKit.PlatformCaption
 		autopilotPipeline := autopublish.New(autopublish.Deps{DB: entClient, Studio: autopilotStudio,
 			Quoter: creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).WithBrandImages(renderLinks).
 				WithFacts(placeFacts.BusinessFacts, crawlerReader),

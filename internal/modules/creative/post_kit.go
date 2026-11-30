@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
+	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 )
@@ -56,6 +57,9 @@ type PostPreset struct {
 	// PrivacyURL is the business's own privacy policy link; PrivacyPrompt says what to do without one.
 	PrivacyURL    string `json:"privacy_url"`
 	PrivacyPrompt string `json:"privacy_prompt,omitempty"`
+	// PlatformLinks say how each platform's post shows the link when posted (post_links.go):
+	// platform -> the line that takes the place of LeadURL in that platform's caption.
+	PlatformLinks map[string]string `json:"platform_links,omitempty"`
 }
 
 // PrivacyPrompt is shown while a business has no privacy policy link.
@@ -77,10 +81,9 @@ func (k *PostKit) Compose(ctx context.Context, v *ent.CreativeVersion, words str
 	title := ""
 	if b != nil {
 		title = b.Title
-		if slug := k.publishedSlug(ctx, b); slug != "" {
-			p.LeadURL = postcaption.LeadURL(k.Base, slug, b.ID.String(), "social", "social")
-			p.AdURL = postcaption.LeadURL(k.Base, slug, b.ID.String(), "facebook", "paid")
-		}
+		p.LeadURL = k.Landing(ctx, b, "social", "social")
+		p.AdURL = k.Landing(ctx, b, "facebook", "paid")
+		p.PlatformLinks = k.platformLinkPreview(ctx, b)
 	}
 	if k.Jobs != nil {
 		p.Contacts = k.Jobs.ContactLines(ctx, v)
@@ -126,7 +129,23 @@ func (k *PostKit) AdLink(ctx context.Context, v *ent.CreativeVersion, source str
 	if b == nil {
 		return ""
 	}
-	return postcaption.LeadURL(k.Base, k.publishedSlug(ctx, b), b.ID.String(), source, "paid")
+	return k.Landing(ctx, b, source, "paid")
+}
+
+// Landing is where an ad sends people, with UTM tags: a Forever distributor's own /p page (owner,
+// 2026-11-29: no extra funnels for them), else the ad's published lead page; "" without either.
+func (k *PostKit) Landing(ctx context.Context, b *ent.CreativeBrief, source, medium string) string {
+	if b == nil {
+		return ""
+	}
+	if flp.TenantIsFLP(ctx, k.Svc.db, b.TenantID) {
+		t, err := k.Svc.db.Tenant.Get(ctx, b.TenantID)
+		if err != nil {
+			return ""
+		}
+		return postcaption.ProfileURL(k.Base, t.Slug, b.ID.String(), source, medium)
+	}
+	return postcaption.LeadURL(k.Base, k.publishedSlug(ctx, b), b.ID.String(), source, medium)
 }
 
 // publishedSlug is the ad's lead page slug while the page is published: an owner who archived it

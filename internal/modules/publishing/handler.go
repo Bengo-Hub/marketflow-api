@@ -221,6 +221,7 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	type target struct {
 		acc      *ent.ConnectedAccount
 		platform string
+		caption  string
 	}
 	targets := make([]target, 0, len(in.AccountIDs))
 	seen := map[uuid.UUID]bool{}
@@ -252,11 +253,14 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusConflict, "platform_disabled", fmt.Sprintf("posting to %s is not switched on yet", title(platform)), nil)
 			return
 		}
-		if problems := Preflight(platform, AsPosted(platform, video, h.Store.CanReframe), post, acc.Scopes, 0); len(problems) > 0 {
+		// Each platform's caption carries its own short link and CTA line (owner, 2026-11-29).
+		pp := post
+		pp.Caption = h.Store.CaptionFor(ctx, tid, asset.VersionID, platform, post.Caption)
+		if problems := Preflight(platform, AsPosted(platform, video, h.Store.CanReframe), pp, acc.Scopes, 0); len(problems) > 0 {
 			httpapi.Error(w, http.StatusBadRequest, "preflight_failed", title(platform)+": "+strings.Join(problems, "; "), map[string]any{"platform": platform, "problems": problems})
 			return
 		}
-		targets = append(targets, target{acc, platform})
+		targets = append(targets, target{acc, platform, pp.Caption})
 	}
 	if len(targets) == 0 {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "no valid connected_account_ids", nil)
@@ -294,7 +298,7 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 			SetAssetID(asset.ID).
 			SetConnectedAccountID(t.acc.ID).
 			SetPlatform(t.platform).
-			SetCaption(post.Caption).
+			SetCaption(t.caption).
 			SetScheduledAt(at).
 			SetDedupeKey(key).
 			SetMetadata(md)

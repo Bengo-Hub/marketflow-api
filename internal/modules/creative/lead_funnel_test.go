@@ -23,7 +23,7 @@ func TestPostKitMakesTheLeadPageOnce(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
 	tid := uuid.New()
-	db.Tenant.Create().SetID(tid).SetName("Kit").SetSlug("kit-" + tid.String()).SetMetadata(map[string]any{PrivacyURLKey: "https://kit.example/privacy"}).ExecX(ctx)
+	db.Tenant.Create().SetID(tid).SetName("Kit").SetSlug("kit-" + tid.String()).SetBusinessType("generic").SetMetadata(map[string]any{PrivacyURLKey: "https://kit.example/privacy"}).ExecX(ctx)
 	b := db.CreativeBrief.Create().SetTenantID(tid).SetTitle("Soft soap").SaveX(ctx)
 	v := db.CreativeVersion.Create().SetTenantID(tid).SetBriefID(b.ID).SetVersionNo(1).SetKind("video_ad").SetFormat("9:16").
 		SetStatus("approved").SetCopy(map[string]any{"end_card": map[string]any{"headline": "Soft soap", "cta": "Order"}}).SaveX(ctx)

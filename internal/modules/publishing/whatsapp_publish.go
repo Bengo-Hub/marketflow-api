@@ -155,7 +155,7 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 		}
 		row, err := h.Store.DB.PublishJob.Create().
 			SetTenantID(tid).SetAssetID(plan.asset.ID).SetConnectedAccountID(t.acc.ID).SetPlatform(t.platform).
-			SetCaption(plan.Caption).SetScheduledAt(at).SetDedupeKey(key).SetMetadata(meta).SetCreatedBy(uid).
+			SetCaption(h.Store.CaptionFor(ctx, tid, plan.asset.VersionID, t.platform, plan.Caption)).SetScheduledAt(at).SetDedupeKey(key).SetMetadata(meta).SetCreatedBy(uid).
 			Save(ctx)
 		if ent.IsConstraintError(err) {
 			// Already scheduled from the Studio or an earlier tap: one post per account, never two.

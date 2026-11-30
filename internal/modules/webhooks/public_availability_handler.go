@@ -201,6 +201,18 @@ type publicBookingInput struct {
 	MeetingType string `json:"meeting_type"`
 	// Reason is the business's booking reason key (Settings > Booking); unknown keys get the first.
 	Reason string `json:"reason"`
+	// The page's utm_* tags and click ids, kept on the booking's lead like a funnel lead's.
+	bookingAttribution
+}
+
+// bookingLead is the lead a booking makes, with the visit's attribution.
+func bookingLead(tenantID uuid.UUID, in publicBookingInput, email, name string, meta map[string]any) leads.CreateInput {
+	src, medium, campaign, extra := in.leadFields()
+	for k, v := range extra {
+		meta[k] = v
+	}
+	return leads.CreateInput{TenantID: tenantID, Source: "booking", LeadType: "customer", Email: &email, FirstName: &name,
+		UTMSource: src, UTMMedium: medium, UTMCampaign: campaign, Metadata: meta}
 }
 
 // maxBookingNotes caps the notes kept on the booking's lead.
@@ -328,14 +340,7 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	if notes := strings.TrimSpace(in.Notes); notes != "" {
 		leadMeta["booking_notes"] = truncateRunes(notes, maxBookingNotes)
 	}
-	lead, err := h.leadService.Create(r.Context(), leads.CreateInput{
-		TenantID:  tenantID,
-		Source:    "booking",
-		LeadType:  "customer",
-		Email:     &email,
-		FirstName: &name,
-		Metadata:  leadMeta,
-	})
+	lead, err := h.leadService.Create(r.Context(), bookingLead(tenantID, in, email, name, leadMeta))
 	if err != nil {
 		h.logger.Error("lead create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create lead", nil)
@@ -427,8 +432,9 @@ func (h *PublicHandler) bookWithSettings(w http.ResponseWriter, r *http.Request,
 	if note != "" {
 		leadMeta["booking_notes"] = note
 	}
-	lead, err := h.leadService.Create(ctx, leads.CreateInput{TenantID: tenantID, Source: "booking", LeadType: "customer",
-		Email: &email, FirstName: &name, Interest: &reason.Label, Metadata: leadMeta})
+	leadIn := bookingLead(tenantID, in, email, name, leadMeta)
+	leadIn.Interest = &reason.Label
+	lead, err := h.leadService.Create(ctx, leadIn)
 	if err != nil {
 		h.logger.Error("lead create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create lead", nil)

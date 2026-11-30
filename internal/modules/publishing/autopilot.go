@@ -93,7 +93,9 @@ func (s *EntStore) ScheduleForVeto(ctx context.Context, req VetoRequest) (VetoSc
 			out.Skipped[acc.DisplayName] = fmt.Sprintf("posting to %s is not switched on yet", title(platform))
 			continue
 		}
-		if problems := Preflight(platform, AsPosted(platform, video, s.CanReframe), post, acc.Scopes, 0); len(problems) > 0 {
+		pp := post
+		pp.Caption = s.CaptionFor(ctx, req.TenantID, req.VersionID, platform, post.Caption)
+		if problems := Preflight(platform, AsPosted(platform, video, s.CanReframe), pp, acc.Scopes, 0); len(problems) > 0 {
 			out.Skipped[acc.DisplayName] = strings.Join(problems, "; ")
 			continue
 		}
@@ -107,7 +109,7 @@ func (s *EntStore) ScheduleForVeto(ctx context.Context, req VetoRequest) (VetoSc
 			SetAssetID(asset.ID).
 			SetConnectedAccountID(acc.ID).
 			SetPlatform(platform).
-			SetCaption(post.Caption).
+			SetCaption(pp.Caption).
 			SetScheduledAt(at).
 			SetDedupeKey(key).
 			SetMetadata(map[string]any{

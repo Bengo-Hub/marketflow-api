@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
+	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/modules/pipelines"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -55,6 +56,11 @@ func (s *Service) ensureLeadFunnel(ctx context.Context, b *ent.CreativeBrief) (*
 	// The pipeline the leads are sold through; a failure never stops the ad.
 	if _, err := pipelines.NewService(s.db, s.logger).EnsureDefault(ctx, b.TenantID); err != nil {
 		s.logger.Warn("default pipeline not made", zap.String("tenant_id", b.TenantID.String()), zap.Error(err))
+	}
+	// A Forever distributor's ads link their own /p page, which carries the distributor id: no
+	// extra funnel is made for them (owner, 2026-11-29; PostKit.Landing).
+	if flp.TenantIsFLP(ctx, s.db, b.TenantID) {
+		return b, nil
 	}
 	// A page the owner deleted is made again; an archived one is the owner's choice and stays.
 	if id, err := uuid.Parse(str(b.Metadata["funnel_id"])); err == nil {

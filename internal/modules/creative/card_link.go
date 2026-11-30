@@ -10,7 +10,6 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/shortlink"
 	"github.com/bengobox/marketflow-api/internal/modules/shortlinks"
-	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 )
 
 // The end card shows the ad's lead page in a short form a person can read and type (owner,
@@ -38,7 +37,7 @@ func (k *PostKit) CardLink(ctx context.Context, v *ent.CreativeVersion) (shown, 
 	if b == nil {
 		return "", ""
 	}
-	tagged := postcaption.LeadURL(k.Base, k.publishedSlug(ctx, b), b.ID.String(), "end_card", "video")
+	tagged := k.Landing(ctx, b, "end_card", "video")
 	if tagged == "" {
 		return "", ""
 	}
@@ -46,7 +45,7 @@ func (k *PostKit) CardLink(ctx context.Context, v *ent.CreativeVersion) (shown, 
 	if shown = bareURL(page); len(shown) <= cardLinkMax {
 		return shown, page
 	}
-	code, err := k.shortCode(ctx, b, tagged)
+	code, err := k.shortCode(ctx, b, tagged, "End card")
 	if err != nil {
 		k.Svc.logger.Warn("short link for an end card not made", zap.String("brief_id", b.ID.String()), zap.Error(err))
 		return "", ""
@@ -57,9 +56,10 @@ func (k *PostKit) CardLink(ctx context.Context, v *ent.CreativeVersion) (shown, 
 	return shown, page
 }
 
-// shortCode is the ad's one short link to its lead page. Short link targets never change, so a
-// second call finds the first.
-func (k *PostKit) shortCode(ctx context.Context, b *ent.CreativeBrief, target string) (string, error) {
+// shortCode is the ad's one short link to target (its lead page, tagged for the end card or one
+// platform). Short link targets never change, so a second call finds the first. purpose starts
+// the link's title in the short links list.
+func (k *PostKit) shortCode(ctx context.Context, b *ent.CreativeBrief, target, purpose string) (string, error) {
 	code := ""
 	err := withTx(ctx, k.Svc.db, func(tx *ent.Tx) error {
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "end-card-link:"+b.ID.String()); err != nil {
@@ -67,7 +67,7 @@ func (k *PostKit) shortCode(ctx context.Context, b *ent.CreativeBrief, target st
 		}
 		l, err := tx.ShortLink.Query().Where(shortlink.TenantID(b.TenantID), shortlink.TargetURL(target), shortlink.IsActive(true), shortlink.ExpiresAtIsNil()).First(ctx)
 		if ent.IsNotFound(err) {
-			title := "End card: " + excerpt(b.Title, 100)
+			title := purpose + ": " + excerpt(b.Title, 100)
 			l, err = shortlinks.NewService(tx.Client(), k.Svc.logger, k.Base).Create(ctx, shortlinks.CreateInput{
 				TenantID: b.TenantID, TargetURL: target, LinkType: "funnel", Title: &title})
 		}
