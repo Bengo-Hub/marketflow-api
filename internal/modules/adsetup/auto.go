@@ -64,6 +64,9 @@ const (
 	ChangeApproved  = "approved"
 	ChangeDismissed = "dismissed"
 	ChangeExpired   = "expired" // Google no longer proposes it
+	// ChangeManual is a change only the owner can make, in Google Ads; MarketFlow never tries the
+	// API write again for it (the asset group sends clicks to a linked Business Profile).
+	ChangeManual = "manual"
 )
 
 // Change kinds.
@@ -142,7 +145,49 @@ type Change struct {
 	CanUndo      bool           `json:"can_undo"`
 	By           string         `json:"by,omitempty"`
 	Undo         map[string]any `json:"undo,omitempty"`
+	// LastAt is when this change was last tried (At is when it was first logged).
+	LastAt *time.Time `json:"last_at,omitempty"`
+	// Attempts are the earlier tries of the same change, newest first: one record per key on the
+	// campaign page, with the failures that came before folded under it.
+	Attempts []Attempt `json:"attempts,omitempty"`
+	// AssetGroupID names the asset group a change is about, when it is about one.
+	AssetGroupID string `json:"asset_group_id,omitempty"`
+	// Steps and Links are what the owner does in Google Ads when MarketFlow cannot (status manual,
+	// or a refusal only the owner can clear); the links open the exact page in the right account.
+	Steps []string `json:"steps,omitempty"`
+	Links []Link   `json:"links,omitempty"`
 }
+
+// Attempt is one earlier try of a change.
+type Attempt struct {
+	At     time.Time `json:"at"`
+	Status string    `json:"status"`
+	Error  string    `json:"error,omitempty"`
+}
+
+// maxAttempts bounds the history kept on one record.
+const maxAttempts = 10
+
+// when is the time of the change's latest try.
+func (c Change) when() time.Time {
+	if c.LastAt != nil && !c.LastAt.IsZero() {
+		return *c.LastAt
+	}
+	return c.At
+}
+
+// foldAttempt puts an earlier try in front of the history, newest first, at most maxAttempts.
+func foldAttempt(list []Attempt, a Attempt) []Attempt {
+	out := append([]Attempt{a}, list...)
+	slices.SortStableFunc(out, func(x, y Attempt) int { return y.At.Compare(x.At) })
+	if len(out) > maxAttempts {
+		out = out[:maxAttempts]
+	}
+	return out
+}
+
+// retried reports a status whose next try updates the same record instead of adding one.
+func retried(status string) bool { return status == ChangeFailed || status == ChangeManual }
 
 func (c Change) payload() map[string]any {
 	b, _ := json.Marshal(c)
@@ -352,7 +397,7 @@ func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccou
 	for _, r := range rows {
 		c := changeOf(r)
 		switch c.Status {
-		case ChangeUndone, ChangeDismissed, ChangeApproved, ChangeApplied:
+		case ChangeUndone, ChangeDismissed, ChangeApproved, ChangeApplied, ChangeManual:
 			return true
 		case ChangeFailed:
 			if !retryFailed && o.now().Sub(r.OccurredAt) < 7*24*time.Hour {
@@ -369,6 +414,24 @@ func (o *AutoOptimiser) log(ctx context.Context, a *ent.ConnectedAccount, c Chan
 		c.By = "MarketFlow"
 	}
 	actor, subject := "marketflow-optimiser", "connected_account"
+	// A change tried again (it failed, or waits as a manual step) updates its own record: one
+	// record per key, the earlier tries kept as its attempts, so a later success supersedes them.
+	if c.Key != "" {
+		prev, err := o.H.DB.AuditLog.Query().
+			Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("key", c.Key)).
+			Order(ent.Desc(auditlog.FieldOccurredAt)).First(ctx)
+		if err == nil {
+			if old := changeOf(prev); retried(old.Status) {
+				now := o.now().UTC()
+				c.LastAt = &now
+				c.Attempts = foldAttempt(old.Attempts, Attempt{At: old.when(), Status: old.Status, Error: old.Error})
+				if _, err := prev.Update().SetPayload(c.payload()).Save(ctx); err != nil {
+					o.Logger.Warn("auto-optimiser: change not logged", zap.String("key", c.Key), zap.Error(err))
+				}
+				return
+			}
+		}
+	}
 	if _, err := o.H.DB.AuditLog.Create().SetTenantID(a.TenantID).SetScope("tenant").SetEvent(EventOptimise).
 		SetActor(actor).SetSubjectType(subject).SetSubjectID(a.ID).SetPayload(c.payload()).Save(ctx); err != nil {
 		o.Logger.Warn("auto-optimiser: change not logged", zap.String("key", c.Key), zap.Error(err))

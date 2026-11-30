@@ -1,0 +1,163 @@
+package adsetup
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
+)
+
+// How the campaign page shows the optimiser's log (owner, 2026-11-30): one record per change key
+// with its current status, the final failure reason when it failed and the earlier tries folded
+// under it; and, for anything the owner has to do in Google Ads, the steps with links that open
+// the exact page in the right account.
+
+// groupChanges folds the log (newest first) into one record per key. The newest row of a key is
+// the record (its id is what Undo, Approve and Dismiss act on); older rows that failed or waited
+// as a manual step become its attempts, and older rows in any other state are history the record
+// already supersedes. Records come back newest try first.
+func groupChanges(rows []Change) []Change {
+	var out []Change
+	at := map[string]int{}
+	for _, c := range rows {
+		k := c.Key
+		if k == "" {
+			k = "id:" + c.ID
+		}
+		i, seen := at[k]
+		if !seen {
+			at[k] = len(out)
+			out = append(out, c)
+			continue
+		}
+		if retried(c.Status) {
+			rec := &out[i]
+			rec.Attempts = foldAttempt(rec.Attempts, Attempt{At: c.when(), Status: c.Status, Error: c.Error})
+			for _, x := range c.Attempts {
+				rec.Attempts = foldAttempt(rec.Attempts, x)
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(x, y Change) int { return y.when().Compare(x.when()) })
+	return out
+}
+
+// businessProfileRefusal is Google's answer when an asset group sends its clicks to the linked
+// Business Profile: Final URL must stay empty there (asset_group.final_urls VALUE_MUST_BE_UNSET).
+func businessProfileRefusal(msg string) bool {
+	return strings.Contains(msg, "VALUE_MUST_BE_UNSET")
+}
+
+// leadFormTermsRefusal is Google's answer until the lead form terms are accepted in Google Ads.
+func leadFormTermsRefusal(msg string) bool {
+	return strings.Contains(msg, "LEAD_FORM_MISSING_AGREEMENT")
+}
+
+// keyPart is the n-th ":" part of a change key ("google_lead_page:6777:https..." part 1 is 6777).
+func keyPart(key string, n int) string {
+	parts := strings.SplitN(key, ":", n+2)
+	if len(parts) <= n {
+		return ""
+	}
+	return parts[n]
+}
+
+// groupOf is the asset group a change is about.
+func groupOf(c Change) string {
+	if c.AssetGroupID != "" {
+		return c.AssetGroupID
+	}
+	switch c.Kind {
+	case KindLeadPage, KindGroupAssets:
+		return keyPart(c.Key, 1)
+	}
+	return ""
+}
+
+// newPage is the lead page a lead page change sends clicks to.
+func newPage(c Change) string {
+	for _, p := range c.Points {
+		if s, ok := strings.CutPrefix(p, "Now: "); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// groupName is the asset group's name from the change's title (the part in quotes).
+func groupName(title string) string {
+	if _, rest, ok := strings.Cut(title, "\""); ok {
+		if name, _, ok := strings.Cut(rest, "\""); ok {
+			return name
+		}
+	}
+	return "the asset group"
+}
+
+// businessProfileSteps are the owner's steps when an asset group sends its clicks to the linked
+// Business Profile. Google shows no unlink control and no Final URL on such a group (checked by
+// the owner, 2026-11-30), so the way out is a new asset group with the lead page as Final URL.
+func businessProfileSteps(page, oldGroup string) []string {
+	target := "your lead page"
+	if page != "" {
+		target = page
+	}
+	return []string{
+		"Optional first check: open Campaign settings and look for a Business Profile or ad destination option. If you can choose your website there, choose it, then skip to the last step.",
+		"Open Asset groups and press the plus button, New asset group.",
+		"Set Final URL to " + target + ". When Google offers to copy the texts, pictures and videos from \"" + oldGroup + "\", accept. Do not link the business profile.",
+		"Publish the new asset group. Once it shows Eligible, pause \"" + oldGroup + "\".",
+		"Open Campaign settings, Additional settings, Final URL expansion, and choose to send traffic to the URLs you provided. MarketFlow also turns it off on its next check once the new group uses the lead page.",
+	}
+}
+
+// guide adds the steps and the exact Google Ads links to a change for the campaign page.
+// customerID is the Google Ads account; "" leaves the links out.
+func guide(c *Change, customerID string) {
+	if customerID == "" {
+		return
+	}
+	camp, gid := c.CampaignID, groupOf(*c)
+	switch c.Kind {
+	case KindLeadPage:
+		if c.Status == ChangeManual || (c.Status == ChangeFailed && businessProfileRefusal(c.Error)) {
+			name := groupName(c.Title)
+			c.Status, c.CanUndo = ChangeManual, false
+			c.Title = "Send the clicks of \"" + name + "\" to your lead page (a step in Google Ads)"
+			c.Error = "Google sends the clicks of \"" + name + "\" to your linked Business Profile, so its Final URL cannot be set, by MarketFlow or in Google Ads. MarketFlow will not try again."
+			c.Steps = businessProfileSteps(newPage(*c), name)
+			c.Links = []Link{
+				{Label: "Asset groups", URL: adlinks.GoogleAssetGroups(customerID, camp)},
+				{Label: "Old asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, gid)},
+				{Label: "Campaign settings", URL: adlinks.GoogleCampaignSettings(customerID, camp)},
+			}
+			return
+		}
+		if gid != "" && camp != "" {
+			c.Links = []Link{{Label: "Open the asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, gid)}}
+		}
+	case KindLeadForm:
+		if c.Status == ChangeFailed && leadFormTermsRefusal(c.Error) {
+			c.Steps = []string{
+				"Open the campaign's assets in Google Ads.",
+				"Press the plus button, Lead form. Google asks you to accept its lead form terms once for the account: accept them. You can leave the form without saving it.",
+				"MarketFlow adds the lead form on its next weekly check.",
+			}
+		}
+		if camp != "" {
+			c.Links = []Link{{Label: "Campaign assets", URL: adlinks.GoogleCampaignAssets(customerID, camp)}}
+		}
+	case KindGroupAssets:
+		if gid != "" && camp != "" {
+			c.Links = []Link{{Label: "Open the asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, gid)}}
+		}
+	case KindAutomation:
+		if camp != "" {
+			c.Links = []Link{{Label: "Campaign settings", URL: adlinks.GoogleCampaignSettings(customerID, camp)}}
+		}
+	case KindRecommendation, KindRecAssets:
+		c.Links = []Link{{Label: "Google's recommendations", URL: adlinks.GoogleRecommendations(customerID, camp)}}
+	case KindConversions:
+		c.Links = []Link{{Label: "Conversions", URL: adlinks.GoogleConversions(customerID)}}
+	}
+}

@@ -453,7 +453,7 @@ func main() {
 				os.Getenv("MF_PUBLISHING_YOUTUBE_PRIVACY")),
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
-				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")))
+				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient))
 		if pubStore.CanReframe {
 			// A landscape or square ad goes to Shorts, Reels and TikTok as its 9:16 copy, made once.
 			pubRunner.WithReframer(&publishing.EntReframer{DB: entClient, AIURL: cfg.API.MarketFlowAIURL, ServiceKey: cfg.API.InternalServiceKey})

@@ -56,7 +56,10 @@ type Handler struct {
 	// when there is none); PrivacyURL is the business's own privacy policy link. nil for none.
 	AdLink     func(ctx context.Context, v *ent.CreativeVersion, source string) string
 	PrivacyURL func(t *ent.Tenant) string
-	Logger *zap.Logger
+	// BookingLink is the business's booking page tagged for a paid ad ("" when off; Google adds it
+	// as a "Book a call" sitelink, ads.booking_sitelink). nil for none.
+	BookingLink func(ctx context.Context, v *ent.CreativeVersion, source string) string
+	Logger      *zap.Logger
 }
 
 // DefaultLaunchCredits is the fixed charge for a client without a plan (platform config).

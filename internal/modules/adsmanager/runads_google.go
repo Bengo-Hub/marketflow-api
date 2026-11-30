@@ -286,6 +286,26 @@ func (h *Handler) landingURL(ctx context.Context, pc *planCtx) string {
 	return ""
 }
 
+// bookingSitelinks is the "Book a call" sitelink to the business's booking page (owner,
+// 2026-11-30), unless the ad itself already goes there or the booking link is off.
+func (h *Handler) bookingSitelinks(ctx context.Context, pc *planCtx, finalURL string) []google.Sitelink {
+	if h.BookingLink == nil {
+		return nil
+	}
+	b := h.BookingLink(ctx, pc.version, "google")
+	if b == "" || samePage(b, finalURL) {
+		return nil
+	}
+	return []google.Sitelink{{Text: "Book a call", URL: b}}
+}
+
+// samePage compares two links without their query (the UTM tags differ by source).
+func samePage(a, b string) bool {
+	pa, ea := url.Parse(a)
+	pb, eb := url.Parse(b)
+	return ea == nil && eb == nil && strings.EqualFold(pa.Host, pb.Host) && strings.TrimRight(pa.Path, "/") == strings.TrimRight(pb.Path, "/")
+}
+
 func countryCodes(t *ent.Tenant) []string {
 	if t.Country != nil && *t.Country != "" {
 		return []string{strings.ToUpper(*t.Country)}
@@ -445,6 +465,7 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 	if g := google.CountryGeoTarget(countryCodes(pc.tenant)[0]); g > 0 {
 		spec.GeoTargets = []int64{g}
 	}
+	spec.Sitelinks = h.bookingSitelinks(ctx, pc, gt.finalURL)
 	if miss := spec.Check(); len(miss) > 0 {
 		return fail("Google needs " + strings.Join(miss, ", "))
 	}

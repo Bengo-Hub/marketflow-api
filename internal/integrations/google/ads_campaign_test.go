@@ -105,6 +105,51 @@ func TestCreatePMaxOneAtomicMutate(t *testing.T) {
 	if b := body.Ops[0]["campaignBudgetOperation"]["create"]; b["period"] != "DAILY" || b["amountMicros"] != "1500000000" || b["explicitlyShared"] != false {
 		t.Fatalf("budget = %v", b)
 	}
+	// Final URL expansion off: clicks reach the ad's own page.
+	if s, _ := campaign["assetAutomationSettings"].([]any); len(s) != 1 ||
+		s[0].(map[string]any)["assetAutomationType"] != "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION" || s[0].(map[string]any)["assetAutomationStatus"] != "OPTED_OUT" {
+		t.Fatalf("automation = %v", campaign["assetAutomationSettings"])
+	}
+}
+
+func TestCreatePMaxBookingSitelink(t *testing.T) {
+	var body struct {
+		Ops []map[string]map[string]map[string]any `json:"mutateOperations"`
+	}
+	ads := fakeAds(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"mutateOperationResponses":[{"campaignResult":{"resourceName":"customers/1/campaigns/7"}}]}`))
+	})
+	spec := PMaxSpec{Name: "MF run", DailyMicros: 1_000_000, Start: time.Now(), End: time.Now(), FinalURL: "https://mf.test/f/offer",
+		Headlines: []string{"a", "b", "c"}, LongHeadlines: []string{"long"}, Descriptions: []string{"d1", "d2"},
+		BusinessName: "Shop", Logo: []byte{1}, Landscape: []byte{2}, Square: []byte{3},
+		Sitelinks: []Sitelink{{Text: "Book a call", URL: "https://mf.test/book/shop?utm_source=google"}, {Text: "bad", URL: "http://x"}}}
+	if _, err := ads.CreatePMax(context.Background(), "1", spec); err != nil {
+		t.Fatal(err)
+	}
+	var asset, link map[string]any
+	var group map[string]any
+	for _, op := range body.Ops {
+		if a := op["assetOperation"]["create"]; a["sitelinkAsset"] != nil {
+			asset = a
+		}
+		if l := op["campaignAssetOperation"]["create"]; l != nil {
+			link = l
+		}
+		if g := op["assetGroupOperation"]["create"]; g != nil {
+			group = g
+		}
+	}
+	if asset == nil || asset["sitelinkAsset"].(map[string]any)["linkText"] != "Book a call" ||
+		asset["finalUrls"].([]any)[0] != "https://mf.test/book/shop?utm_source=google" {
+		t.Fatalf("sitelink asset = %v", asset)
+	}
+	if link == nil || link["fieldType"] != "SITELINK" || link["asset"] != asset["resourceName"] || link["campaign"] != "customers/1/campaigns/-2" {
+		t.Fatalf("sitelink link = %v", link)
+	}
+	if group["finalUrls"].([]any)[0] != "https://mf.test/f/offer" {
+		t.Fatalf("group = %v", group)
+	}
 }
 
 func TestCreatePMaxRefusesAnIncompleteSpec(t *testing.T) {

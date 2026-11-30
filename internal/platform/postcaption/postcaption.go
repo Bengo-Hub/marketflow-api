@@ -167,3 +167,28 @@ func LinkLine(template, link string) string {
 	}
 	return template + " " + link
 }
+
+// BookingURL is the business's booking page (/book/{tenant slug}) with the same UTM tags as
+// LeadURL. "" without a base or a slug.
+func BookingURL(base, tenantSlug, briefID, source, medium string) string {
+	return tagged(base, "/book/", tenantSlug, briefID, source, medium)
+}
+
+// Tag adds the ad's UTM tags to any https link (the business's own website), keeping its own
+// query; "" for a link that is not https.
+func Tag(link, briefID, source, medium string) string {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return ""
+	}
+	id := briefID
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	q := u.Query()
+	q.Set("utm_source", source)
+	q.Set("utm_medium", medium)
+	q.Set("utm_campaign", "ad-"+id)
+	u.RawQuery = q.Encode()
+	return u.String()
+}

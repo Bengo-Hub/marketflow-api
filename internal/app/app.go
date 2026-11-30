@@ -69,8 +69,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/testimonials"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
-	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -643,9 +643,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		},
 		// A non-KES boost is sized in KES with treasury's platform rate (shared cache, or its last
 		// rate); never the configured default. No rate means the code is required.
-		KESPer:     fxRates.KESPer,
-		AdLink:     postKit.AdLink,
-		PrivacyURL: creative.TenantPrivacyURL,
+		KESPer:      fxRates.KESPer,
+		AdLink:      postKit.AdLink,
+		PrivacyURL:  creative.TenantPrivacyURL,
+		BookingLink: postKit.BookingLink,
 	}
 	// Run ads (item 64): one plan for Meta, Google Ads and TikTok after a video is approved. Meta
 	// runs through the boost above; Google Ads is created with the platform Google Ads client;

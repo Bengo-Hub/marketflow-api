@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 )
 
 // Text limits of a Performance Max asset group, and how many rows the fix offers.
@@ -78,7 +79,7 @@ func (in googleInput) materialItems(groups []google.AssetGroup, p Profile, err e
 	}
 	var out []Item
 	for _, g := range groups {
-		it := Item{Key: "google.material:" + g.ID, Title: "Ad material in \"" + g.Name + "\"", Link: l}
+		it := Item{Key: "google.material:" + g.ID, Title: "Ad material in \"" + g.Name + "\"", Link: groupLink(in.CustomerID, g, l)}
 		low := map[string]int{}
 		for _, k := range materialKinds {
 			if n := g.Count[k.Field]; n < k.Want {
@@ -206,4 +207,13 @@ func materialTexts(k materialKind, p Profile, have map[string]bool) []string {
 		}
 	}
 	return out
+}
+
+// groupLink opens the asset group itself in the right account; without its campaign id it falls
+// back to the account's assets page.
+func groupLink(customerID string, g google.AssetGroup, fallback *Link) *Link {
+	if g.CampaignID == "" || g.ID == "" {
+		return fallback
+	}
+	return &Link{Label: "Open this asset group", URL: adlinks.GoogleAssetGroup(customerID, g.CampaignID, g.ID)}
 }

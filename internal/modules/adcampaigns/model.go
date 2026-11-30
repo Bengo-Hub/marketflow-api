@@ -51,16 +51,16 @@ type Row struct {
 	// words, what it means and what to do (the detail adds what the settings show).
 	StatusCodes []string `json:"status_codes,omitempty"`
 	Fixes       []Fix    `json:"fixes,omitempty"`
-	Objective     string   `json:"objective,omitempty"`
-	Currency      string   `json:"currency,omitempty"`
-	DailyBudget   float64  `json:"daily_budget,omitempty"`
-	Impressions   int64    `json:"impressions"`
-	Clicks        int64    `json:"clicks"`
-	Conversions   float64  `json:"conversions"`
-	Spend         float64  `json:"spend"`
-	Leads         int      `json:"leads"` // MarketFlow leads attributed to the campaign
-	StartDate     string   `json:"start_date,omitempty"`
-	EndDate       string   `json:"end_date,omitempty"`
+	Objective   string   `json:"objective,omitempty"`
+	Currency    string   `json:"currency,omitempty"`
+	DailyBudget float64  `json:"daily_budget,omitempty"`
+	Impressions int64    `json:"impressions"`
+	Clicks      int64    `json:"clicks"`
+	Conversions float64  `json:"conversions"`
+	Spend       float64  `json:"spend"`
+	Leads       int      `json:"leads"` // MarketFlow leads attributed to the campaign
+	StartDate   string   `json:"start_date,omitempty"`
+	EndDate     string   `json:"end_date,omitempty"`
 	// ManageURL opens the campaign in the platform's owner console; ViewURL is the public page
 	// people can see (ad library, transparency centre), safe to share.
 	ManageURL string `json:"manage_url,omitempty"`

@@ -189,8 +189,20 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 		o.log(ctx, a, c)
 		return nil
 	}
+	c.AssetGroupID = g.ID
+	if o.profileGroup(ctx, a, g.ID) {
+		return nil // the group sends clicks to the Business Profile: a manual step, never retried
+	}
 	if err := ads.SetGroupFinalURLs(ctx, a.ExternalID, g.ID, []string{page}); err != nil {
 		c.Status, c.Error = ChangeFailed, safeErr(err)
+		if businessProfileRefusal(c.Error) {
+			// Not a failure to retry: only a new asset group in Google Ads gets the lead page.
+			c.Status = ChangeManual
+			c.Title = "Send the clicks of \"" + g.Name + "\" to your lead page (a step in Google Ads)"
+			c.Steps = businessProfileSteps(page, g.Name)
+			o.log(ctx, a, c)
+			return nil
+		}
 		o.log(ctx, a, c)
 		return err
 	}
@@ -200,6 +212,33 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 	}
 	o.log(ctx, a, c)
 	return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName)
+}
+
+// profileGroup reports an asset group Google already refused a final URL for because it sends
+// its clicks to the linked Business Profile (a manual step now, or a refusal logged before the
+// manual status existed): MarketFlow never sends that write again.
+func (o *AutoOptimiser) profileGroup(ctx context.Context, a *ent.ConnectedAccount, groupID string) bool {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("kind", KindLeadPage)).
+		Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(100).All(ctx)
+	if err != nil {
+		return true // unsure: do not send a write Google may refuse again
+	}
+	for _, r := range rows {
+		c := changeOf(r)
+		if groupOf(c) != groupID {
+			continue
+		}
+		if c.Status == ChangeManual || businessProfileRefusal(c.Error) {
+			return true
+		}
+		for _, x := range c.Attempts {
+			if businessProfileRefusal(x.Error) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // expansionOff turns off final URL expansion, so Google sends clicks to the lead page only.

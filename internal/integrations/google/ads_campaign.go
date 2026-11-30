@@ -157,7 +157,12 @@ type PMaxSpec struct {
 	YouTubeIDs    []string
 	// GeoTargets are geo target constant ids (2404 is Kenya); none targets everywhere.
 	GeoTargets []int64
+	// Sitelinks are extra links under the ad (the booking page); text up to 25 characters.
+	Sitelinks []Sitelink
 }
+
+// Sitelink is a link under the ad.
+type Sitelink struct{ Text, URL string }
 
 // Check reports what the spec still lacks for Google, in plain words.
 func (s PMaxSpec) Check() []string {
@@ -221,6 +226,9 @@ func (a Ads) CreatePMax(ctx context.Context, customerID string, s PMaxSpec) (str
 			"containsEuPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
 			"startDateTime":                  s.Start.Format("2006-01-02") + " 00:00:00",
 			"endDateTime":                    s.End.Format("2006-01-02") + " 23:59:59",
+			// Clicks go to the ad's own page, not other pages Google picks from the site (owner,
+			// 2026-11-30); the group's Final URL is the page, never a linked Business Profile.
+			"assetAutomationSettings": []map[string]any{{"assetAutomationType": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION", "assetAutomationStatus": "OPTED_OUT"}},
 		}}},
 	}
 	if len(s.GeoTargets) > 0 {
@@ -270,6 +278,19 @@ func (a Ads) CreatePMax(ctx context.Context, customerID string, s PMaxSpec) (str
 	for _, l := range links {
 		ops = append(ops, map[string]any{"assetGroupAssetOperation": map[string]any{"create": map[string]any{
 			"assetGroup": groupRN, "asset": l.asset, "fieldType": l.field}}})
+	}
+	// Sitelinks (the booking page) are campaign assets.
+	for _, sl := range s.Sitelinks {
+		if sl.Text == "" || !strings.HasPrefix(sl.URL, "https://") {
+			continue
+		}
+		id := rn("assets", next)
+		next--
+		ops = append(ops,
+			map[string]any{"assetOperation": map[string]any{"create": map[string]any{"resourceName": id,
+				"finalUrls": []string{sl.URL}, "sitelinkAsset": map[string]any{"linkText": sl.Text}}}},
+			map[string]any{"campaignAssetOperation": map[string]any{"create": map[string]any{
+				"campaign": campaignRN, "asset": id, "fieldType": "SITELINK"}}})
 	}
 	var out struct {
 		Responses []map[string]map[string]any `json:"mutateOperationResponses"`

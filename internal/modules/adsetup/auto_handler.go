@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	sharedcache "github.com/Bengo-Hub/cache"
@@ -25,7 +26,8 @@ import (
 // and what waits for the owner's approval (Approve or Dismiss).
 
 // OptimiseLog handles GET /api/v1/ads-setup/optimise?account_id=&campaign_id=: the newest 50
-// changes of the business, of one ad account or one campaign.
+// changes of the business, of one ad account or one campaign, one record per change (its
+// earlier failed tries in attempts), with steps and exact Google Ads links where the owner acts.
 // @Summary Auto-optimiser changes and approvals
 // @Tags Ads
 // @Produce json
@@ -56,16 +58,42 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 		}
 		q = q.Where(payloadIs("campaign_id", c))
 	}
-	rows, err := q.Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(50).All(r.Context())
+	// Rows are read deeper than the records shown, so retries of one change fold into one record.
+	rows, err := q.Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(300).All(r.Context())
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	out := make([]Change, 0, len(rows))
+	list := make([]Change, 0, len(rows))
+	accounts := map[uuid.UUID]bool{}
 	for _, row := range rows {
-		c := changeOf(row)
-		c.Undo = nil // resource names stay on the server
-		out = append(out, c)
+		list = append(list, changeOf(row))
+		if row.SubjectID != nil {
+			accounts[*row.SubjectID] = true
+		}
+	}
+	customers := map[string]string{}
+	if len(accounts) > 0 {
+		ids := make([]uuid.UUID, 0, len(accounts))
+		for id := range accounts {
+			ids = append(ids, id)
+		}
+		if accs, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDIn(ids...), connectedaccount.TenantIDEQ(tid)).All(r.Context()); err == nil {
+			for _, a := range accs {
+				if a.AccountType == typeGoogle {
+					customers[a.ID.String()] = a.ExternalID
+				}
+			}
+		}
+	}
+	out := groupChanges(list)
+	if len(out) > 50 {
+		out = out[:50]
+	}
+	for i := range out {
+		guide(&out[i], customers[out[i].AccountID])
+		out[i].CanUndo = out[i].CanUndo && out[i].Status == ChangeApplied
+		out[i].Undo = nil // resource names stay on the server
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]any{"changes": out, "can_manage": h.canManage(r.Context(), tid)})
 }
@@ -219,6 +247,14 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 		}
 		c.Status = ChangeUndone
 	case "approve", "dismiss":
+		if c.Status == ChangeManual || (c.Status == ChangeFailed && action == "dismiss") {
+			// A step for the owner, or a refusal they read: it can be put away, not approved.
+			if action == "approve" {
+				return c, errNotNow
+			}
+			c.Status = ChangeDismissed
+			break
+		}
 		if c.Kind == KindLeadForm && c.Status == ChangePending {
 			// A note that needs the owner's privacy policy link: it can be dismissed, not approved.
 			if action == "approve" {
@@ -234,7 +270,13 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			}
 			gid, _ := c.Undo["group_id"].(string)
 			if err := ads.SetGroupFinalURLs(ctx, customerID, gid, strsOf(c.Undo["urls_new"])); err != nil {
-				return c, err
+				if !businessProfileRefusal(err.Error()) {
+					return c, err
+				}
+				// The group sends its clicks to the Business Profile: a step in Google Ads now.
+				c.Status, c.Error, c.AssetGroupID = ChangeManual, safeErr(err), gid
+				c.Steps = businessProfileSteps(strings.Join(strsOf(c.Undo["urls_new"]), ""), groupName(c.Title))
+				break
 			}
 			c.Status = ChangeApplied // now an applied change, with Undo back to the old page
 			break

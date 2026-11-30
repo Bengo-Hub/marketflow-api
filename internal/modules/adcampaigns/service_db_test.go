@@ -124,10 +124,10 @@ func TestListMergesAndSurvivesAFailingAccount(t *testing.T) {
 
 func TestStatusMaps(t *testing.T) {
 	cases := map[string]string{
-		googleStatus("ENABLED", "NOT_ELIGIBLE"): StatusNotDelivering,
-		googleStatus("PAUSED", ""):             StatusPaused,
-		googleStatus("REMOVED", ""):            StatusRemoved,
-		googleStatus("ENABLED", "ELIGIBLE"):    StatusActive,
+		googleStatus("ENABLED", "NOT_ELIGIBLE"):                         StatusNotDelivering,
+		googleStatus("PAUSED", ""):                                      StatusPaused,
+		googleStatus("REMOVED", ""):                                     StatusRemoved,
+		googleStatus("ENABLED", "ELIGIBLE"):                             StatusActive,
 		metaStatus(meta.AccountCampaign{EffectiveStatus: "IN_PROCESS"}): StatusInReview,
 		localStatus("launching"):                                        StatusInReview,
 	}

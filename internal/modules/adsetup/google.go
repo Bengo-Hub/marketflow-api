@@ -9,6 +9,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 )
 
 // Google Ads text limits (Google Ads help, sitelink and callout assets).
@@ -454,6 +455,7 @@ func (in googleInput) statusItem(camps []google.SetupCampaign, ads []google.Limi
 		return it
 	}
 	worst := StatusOK
+	var problem []string // campaign ids with a problem, for an exact link when there is one
 	raise := func(s string) {
 		if s == StatusAction || worst == StatusOK {
 			worst = s
@@ -476,6 +478,7 @@ func (in googleInput) statusItem(camps []google.SetupCampaign, ads []google.Limi
 			line += " (" + strings.Join(why, "; ") + ")"
 		}
 		it.Points = append(it.Points, line)
+		problem = append(problem, c.ID)
 		switch c.PrimaryStatus {
 		case "NOT_ELIGIBLE", "MISCONFIGURED":
 			raise(StatusAction)
@@ -507,6 +510,8 @@ func (in googleInput) statusItem(camps []google.SetupCampaign, ads []google.Limi
 		it.Detail = "Google reports these problems. Only you or Google can change them, so open the page to see what to do."
 		if len(ads) > 0 {
 			it.Link = in.Cfg.link("google_policy", "Open policy manager", in.CustomerID)
+		} else if len(problem) == 1 && problem[0] != "" {
+			it.Link = &Link{Label: "Open this campaign", URL: adlinks.GoogleCampaign(in.CustomerID, problem[0])}
 		}
 	}
 	return it

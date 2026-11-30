@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,6 +33,9 @@ type TikTokDirect struct {
 	// unverified prefix with url_ownership_unverified.
 	PullPrefix string
 	HTTP       *http.Client
+	// Audited says whether TikTok audited MarketFlow (publishing.tiktok.audited); false forces
+	// SELF_ONLY on every post. nil keeps the person's choice (tests and callers without config).
+	Audited func(ctx context.Context) bool
 }
 
 // DefaultTikTokPullPrefix is MarketFlow's public media prefix, the one to verify with TikTok.
@@ -117,6 +121,9 @@ type CreatorInfo struct {
 	DuetDisabled    bool     `json:"duet_disabled"`
 	StitchDisabled  bool     `json:"stitch_disabled"`
 	MaxVideoSeconds int      `json:"max_video_post_duration_sec"`
+	// Unaudited is set while TikTok has not audited MarketFlow: only Only me is offered, Note says why.
+	Unaudited bool   `json:"unaudited,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 // CreatorInfo calls creator_info/query for the account.
@@ -135,6 +142,12 @@ func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (U
 	if err := t.call(ctx, a, "/v2/post/publish/creator_info/query/", map[string]any{}, &ci); err != nil {
 		return UploadState{}, fmt.Errorf("tiktok creator info: %w", err)
 	}
+	if t.Audited != nil && !t.Audited(ctx) {
+		var uerr error
+		if p, uerr = unauditedPost(p); uerr != nil {
+			return UploadState{}, uerr
+		}
+	}
 	postInfo, err := tiktokPostInfo(ci, p, t.Privacy)
 	if err != nil {
 		return UploadState{}, err
@@ -150,6 +163,9 @@ func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (U
 		out, err = t.initPost(ctx, a, v, postInfo, false)
 	}
 	if err != nil {
+		if strings.Contains(err.Error(), TikTokUnauditedCode) {
+			return UploadState{}, errors.New(tiktokUnauditedReason)
+		}
 		return UploadState{}, fmt.Errorf("tiktok init: %w", err)
 	}
 	if out.PublishID == "" || (!pull && out.UploadURL == "") {
@@ -283,6 +299,9 @@ func (t *TikTokDirect) Status(ctx context.Context, a Account, st UploadState) (R
 		msg := out.FailReason
 		if msg == "" {
 			msg = "unknown reason"
+		}
+		if plain := tiktokPlain(msg); plain != msg {
+			return Result{Done: true, ExternalID: st.ExternalID, Error: plain}, nil
 		}
 		return Result{Done: true, ExternalID: st.ExternalID, Error: "TikTok could not post the video: " + msg}, nil
 	}

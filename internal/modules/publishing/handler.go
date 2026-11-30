@@ -256,6 +256,14 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if platform == TikTok {
+			if in.TikTok != nil && !TikTokAudited(ctx, h.Store.DB) {
+				// Until TikTok audits MarketFlow it takes Only me posts to private accounts only.
+				if in.TikTok.BrandContent {
+					httpapi.Error(w, http.StatusBadRequest, "tiktok_options_required", errBrandedNeedsAudit.Error(), nil)
+					return
+				}
+				in.TikTok.PrivacyLevel = "SELF_ONLY"
+			}
 			if msg := checkTikTokChoice(in.TikTok, in.TikTokConsent); msg != "" {
 				httpapi.Error(w, http.StatusBadRequest, "tiktok_options_required", msg, nil)
 				return

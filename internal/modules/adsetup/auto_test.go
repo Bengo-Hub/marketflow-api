@@ -41,7 +41,7 @@ func autoDB(t *testing.T) *ent.Client {
 // group on the website's home page, text automation opted out and two recommendations.
 func autoReads() map[string]string {
 	return map[string]string{
-		"asset_group": `{"results":[{"assetGroup":{"id":"44","name":"Main","adStrength":"POOR","finalUrls":["https://codevertex.example/"]},"campaign":{"id":"7","name":"Software"}}]}`,
+		"asset_group":       `{"results":[{"assetGroup":{"id":"44","name":"Main","adStrength":"POOR","finalUrls":["https://codevertex.example/"]},"campaign":{"id":"7","name":"Software"}}]}`,
 		"asset_group_asset": `{"results":[{"assetGroup":{"id":"44"},"assetGroupAsset":{"fieldType":"HEADLINE"},"asset":{"textAsset":{"text":"School fees system"}}}]}`,
 		"campaign": `{"results":[{"campaign":{"id":"7","name":"Software","status":"ENABLED","assetAutomationSettings":[` +
 			`{"assetAutomationType":"TEXT_ASSET_AUTOMATION","assetAutomationStatus":"OPTED_OUT"},` +
@@ -49,11 +49,11 @@ func autoReads() map[string]string {
 			`"metrics":{"clicks":"120","conversions":0}}]}`,
 		"recommendation": `{"results":[{"recommendation":{"resourceName":"customers/1/recommendations/9","type":"CAMPAIGN_BUDGET","campaign":"customers/1/campaigns/7"}},` +
 			`{"recommendation":{"resourceName":"customers/1/recommendations/10","type":"SITELINK_ASSET","campaign":"customers/1/campaigns/7"}}]}`,
-		"campaign_asset":              `{}`,
-		"customer_negative_criterion": `{"results":[{"customerNegativeCriterion":{"mobileAppCategory":{"mobileAppCategoryConstant":"mobileAppCategoryConstants/60001"}}}]}`,
+		"campaign_asset":               `{}`,
+		"customer_negative_criterion":  `{"results":[{"customerNegativeCriterion":{"mobileAppCategory":{"mobileAppCategoryConstant":"mobileAppCategoryConstants/60001"}}}]}`,
 		"mobile_app_category_constant": `{"results":[{"mobileAppCategoryConstant":{"id":"60001"}},{"mobileAppCategoryConstant":{"id":"60002"}}]}`,
-		"conversion_action":           `{"results":[{"conversionAction":{"resourceName":"customers/1/conversionActions/5","name":"MarketFlow lead","primaryForGoal":true}}]}`,
-		"customer":                    `{"results":[{"customer":{"currencyCode":"KES"}}]}`,
+		"conversion_action":            `{"results":[{"conversionAction":{"resourceName":"customers/1/conversionActions/5","name":"MarketFlow lead","primaryForGoal":true}}]}`,
+		"customer":                     `{"results":[{"customer":{"currencyCode":"KES"}}]}`,
 	}
 }
 
@@ -97,7 +97,7 @@ func TestAutoOptimiserFreeFixesUndoAndNoRepeat(t *testing.T) {
 	for _, want := range []string{
 		`"assetGroupAssetOperation"`, `"Fees paid on time"`, // headlines from the writer
 		`"assetAutomationStatus":"OPTED_IN","assetAutomationType":"TEXT_ASSET_AUTOMATION"`, // text automation on
-		`"finalUrls":["https://app.example/book/cvx"]`, // 120 clicks, no conversion: the lead page
+		`"finalUrls":["https://app.example/book/cvx"]`,                                     // 120 clicks, no conversion: the lead page
 		`"assetAutomationStatus":"OPTED_OUT","assetAutomationType":"FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"`,
 		`"leadFormAsset"`, `"privacyPolicyUrl":"https://codevertex.example/privacy"`, `"advertiserWebhookUrl":"https://api.example/api/v1/public/google-lead-form/`,
 		`"mobileAppCategoryConstant":"mobileAppCategoryConstants/60002"`, // every app category excluded

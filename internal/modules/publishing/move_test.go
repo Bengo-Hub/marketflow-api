@@ -14,8 +14,8 @@ import (
 // past or empty time counts from now, never earlier than now.
 func TestBestMoveTime(t *testing.T) {
 	plan := postingplan.Load(context.Background(), openTestDB(t), uuid.New()) // defaults, EAT
-	now := time.Date(2026, 11, 24, 6, 0, 0, 0, time.UTC)                         // 09:00 EAT, a Tuesday
-	asked := time.Date(2026, 11, 24, 13, 0, 0, 0, time.UTC)                      // 16:00 EAT
+	now := time.Date(2026, 11, 24, 6, 0, 0, 0, time.UTC)                      // 09:00 EAT, a Tuesday
+	asked := time.Date(2026, 11, 24, 13, 0, 0, 0, time.UTC)                   // 16:00 EAT
 	got := bestMoveTime(plan, "facebook", asked, now)
 	if want := plan.BestTime("facebook", asked).UTC().Truncate(time.Second); !got.Equal(want) || got.Before(asked) {
 		t.Fatalf("asked %v: got %v, want %v", asked, got, want)

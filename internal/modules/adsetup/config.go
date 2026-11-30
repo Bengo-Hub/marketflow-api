@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -53,8 +54,8 @@ type Config struct {
 }
 
 // DefaultLinks are the provider pages. {id} is the account id; providers do not document most
-// deep links, so an admin can correct them without a release. Google documents no parameter that
-// picks an account by customer id, so its pages open the account the person last used.
+// deep links, so an admin can correct them without a release. Google pages get the customer id
+// as __e (adlinks.WithAccount), which opens that account rather than the one used last.
 func DefaultLinks() map[string]string {
 	return map[string]string{
 		"google_account":   "https://ads.google.com/aw/overview",
@@ -147,5 +148,9 @@ func (c Config) link(key, label, id string) *Link {
 	if u == "" {
 		return nil
 	}
-	return &Link{Label: label, URL: strings.ReplaceAll(u, "{id}", url.QueryEscape(strings.TrimPrefix(id, "act_")))}
+	u = strings.ReplaceAll(u, "{id}", url.QueryEscape(strings.TrimPrefix(id, "act_")))
+	if strings.HasPrefix(key, "google_") {
+		u = adlinks.WithAccount(u, id) // __e opens this account, not the one used last
+	}
+	return &Link{Label: label, URL: u}
 }

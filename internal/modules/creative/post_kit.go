@@ -144,12 +144,21 @@ func (k *PostKit) AdLink(ctx context.Context, v *ent.CreativeVersion, source str
 	return k.Landing(ctx, b, source, "paid")
 }
 
-// Landing is where an ad sends people, with UTM tags: a Forever distributor's own /p page (owner,
-// 2026-11-29: no extra funnels for them), else the ad's published lead page; "" without either.
+// Landing is where an ad sends people, with UTM tags. A paid ad follows the tenant's ads.destination
+// (ad_destination.go); a post goes to the ad's lead page (funnelLanding).
 func (k *PostKit) Landing(ctx context.Context, b *ent.CreativeBrief, source, medium string) string {
 	if b == nil {
 		return ""
 	}
+	if medium == "paid" {
+		return k.paidLanding(ctx, b, source)
+	}
+	return k.funnelLanding(ctx, b, source, medium)
+}
+
+// funnelLanding is a Forever distributor's own /p page (owner, 2026-11-29: no extra funnels for
+// them), else the ad's published lead page; "" without either.
+func (k *PostKit) funnelLanding(ctx context.Context, b *ent.CreativeBrief, source, medium string) string {
 	if flp.TenantIsFLP(ctx, k.Svc.db, b.TenantID) {
 		t, err := k.Svc.db.Tenant.Get(ctx, b.TenantID)
 		if err != nil {

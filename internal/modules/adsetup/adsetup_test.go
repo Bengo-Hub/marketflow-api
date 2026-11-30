@@ -25,6 +25,7 @@ type fake struct {
 	reads  map[string]string // substring of the query or path to the body
 	writes []string          // path + " " + body
 	write  string
+	fail   map[string]string // substring of a write path to an error body answered with 400
 }
 
 func (f *fake) server(t *testing.T) *httptest.Server {
@@ -39,6 +40,14 @@ func (f *fake) server(t *testing.T) *httptest.Server {
 		} else if r.Method == http.MethodPost {
 			f.mu.Lock()
 			f.writes = append(f.writes, r.URL.Path+" "+string(b))
+			for sub, body := range f.fail {
+				if strings.Contains(r.URL.Path, sub) {
+					f.mu.Unlock()
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = io.WriteString(w, body)
+					return
+				}
+			}
 			f.mu.Unlock()
 			_, _ = io.WriteString(w, f.write)
 			return

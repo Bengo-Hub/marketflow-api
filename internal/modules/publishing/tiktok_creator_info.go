@@ -79,5 +79,8 @@ func (h *Handler) TikTokCreatorInfo(w http.ResponseWriter, r *http.Request) {
 			"TikTok did not answer just now. Try again in a minute.", nil)
 		return
 	}
+	if !TikTokAudited(ctx, h.Store.DB) {
+		info = unauditedOptions(info) // TikTok takes only Only me posts until it audits MarketFlow
+	}
 	httpapi.JSON(w, http.StatusOK, info)
 }

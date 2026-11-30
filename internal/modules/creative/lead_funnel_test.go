@@ -58,7 +58,8 @@ func TestPostKitMakesTheLeadPageOnce(t *testing.T) {
 		t.Fatalf("preset %+v", p)
 	}
 	f.Update().SetStatus("archived").ExecX(ctx)
-	if p, _ = k.Preset(ctx, tid, v.ID); p.LeadURL != "" || p.AdURL != "" || strings.Contains(p.Caption, "/f/") {
+	// No lead page: posts carry no link, a paid ad goes to the booking page (ads.destination).
+	if p, _ = k.Preset(ctx, tid, v.ID); p.LeadURL != "" || !strings.Contains(p.AdURL, "/book/") || strings.Contains(p.AdURL, "/f/") || strings.Contains(p.Caption, "/f/") {
 		t.Fatalf("a link to an archived page: %+v", p)
 	}
 	db.Tenant.UpdateOneID(tid).SetMetadata(map[string]any{}).ExecX(ctx)

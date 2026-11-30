@@ -64,7 +64,7 @@ func (s googleSource) List(ctx context.Context, acc *ent.ConnectedAccount, from,
 	for _, c := range res {
 		status := googleStatus(c.Status, c.PrimaryStatus)
 		out = append(out, Row{Platform: Google, ExternalID: c.ID, Name: c.Name, Status: status, PlatformStatus: firstNonEmpty(c.PrimaryStatus, c.Status),
-			StatusReasons: humanReasons(c.PrimaryReasons), StatusCodes: c.PrimaryReasons, Fixes: googleFixes(c.PrimaryReasons), Objective: humanWord(c.Channel), DailyBudget: c.DailyBudget,
+			StatusReasons: humanReasons(c.PrimaryReasons), StatusCodes: c.PrimaryReasons, Fixes: withGoogleLinks(googleFixes(c.PrimaryReasons), cid, c.ID), Objective: humanWord(c.Channel), DailyBudget: c.DailyBudget,
 			Impressions: c.Impressions, Clicks: c.Clicks, Conversions: c.Conversions, Spend: c.Cost,
 			ManageURL: "https://ads.google.com/aw/campaigns?__e=" + cid + "&campaignId=" + url.QueryEscape(c.ID),
 			CanToggle: status != StatusRemoved})

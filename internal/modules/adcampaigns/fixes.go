@@ -6,6 +6,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 )
 
 // Fix is one reason a campaign is stuck or limited, in plain words, with what to do.
@@ -15,6 +16,9 @@ type Fix struct {
 	Severity string `json:"severity"`
 	Title    string `json:"title"`
 	Fix      string `json:"fix"`
+	// Link opens the Google Ads page the fix is done on, in the right account (adlinks).
+	Link      string `json:"link,omitempty"`
+	LinkLabel string `json:"link_label,omitempty"`
 }
 
 const (
@@ -154,6 +158,43 @@ func (s googleSource) Diagnose(ctx context.Context, acc *ent.ConnectedAccount, e
 		fixes = append(fixes, Fix{Code: "GOAL_SETTINGS_UNREAD", Severity: sevInfo,
 			Title: "The campaign's customer settings could not be read",
 			Fix:   "Check Settings, Customer acquisition and Customer retention in Google Ads yourself. Google said: " + msg})
+	}
+	return withGoogleLinks(fixes, acc.ExternalID, externalID)
+}
+
+// googleFixPage is the Google Ads page each fix is done on: settings (bidding, budget, dates,
+// locations, goals), asset groups, ads or the campaign's assets. Unlisted codes open the campaign.
+var googleFixPage = map[string]string{
+	"CAMPAIGN_ENDED": "settings", "BIDDING_STRATEGY_MISCONFIGURED": "settings", "BIDDING_STRATEGY_LIMITED": "settings",
+	"BIDDING_STRATEGY_CONSTRAINED": "settings", "BUDGET_CONSTRAINED": "settings", "BUDGET_MISCONFIGURED": "settings",
+	"MISSING_LOCATION_TARGETING": "settings", "RETENTION_ONLY": "settings", "NEW_CUSTOMERS_ONLY": "settings",
+	"GOAL_SETTINGS_UNREAD":         "settings",
+	"HAS_ASSET_GROUPS_DISAPPROVED": "groups", "HAS_ASSET_GROUPS_LIMITED_BY_POLICY": "groups", "NO_ASSET_GROUPS": "groups",
+	"ASSET_GROUPS_PAUSED": "groups", "AD_STRENGTH_POOR": "groups", "AD_STRENGTH_AVERAGE": "groups",
+	"HAS_ADS_LIMITED_BY_POLICY": "ads", "HAS_ADS_DISAPPROVED": "ads", "AD_GROUP_ADS_PAUSED": "ads", "NO_AD_GROUP_ADS": "ads",
+	"MISSING_LEAD_FORM_EXTENSION": "assets", "MISSING_CALL_EXTENSION": "assets", "LEAD_FORM_EXTENSION_DISAPPROVED": "assets",
+	"CALL_EXTENSION_DISAPPROVED": "assets",
+}
+
+// withGoogleLinks gives each fix the exact Google Ads page for this account and campaign.
+func withGoogleLinks(fixes []Fix, customerID, campaignID string) []Fix {
+	for i := range fixes {
+		f := &fixes[i]
+		if f.Severity == sevInfo && f.Code != "GOAL_SETTINGS_UNREAD" && f.Code != "NO_IMPRESSIONS" {
+			continue // nothing to do there
+		}
+		switch googleFixPage[f.Code] {
+		case "settings":
+			f.Link, f.LinkLabel = adlinks.GoogleCampaignSettings(customerID, campaignID), "Open campaign settings"
+		case "groups":
+			f.Link, f.LinkLabel = adlinks.GoogleAssetGroups(customerID, campaignID), "Open asset groups"
+		case "ads":
+			f.Link, f.LinkLabel = adlinks.Google("ads", customerID, "campaignId", campaignID), "Open the ads"
+		case "assets":
+			f.Link, f.LinkLabel = adlinks.GoogleCampaignAssets(customerID, campaignID), "Open the campaign's assets"
+		default:
+			f.Link, f.LinkLabel = adlinks.GoogleCampaign(customerID, campaignID), "Open the campaign"
+		}
 	}
 	return fixes
 }
