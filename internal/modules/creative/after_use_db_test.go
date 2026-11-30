@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// An approved video starts its 48-hour countdown once its posts are done, the client is told
+// An approved video starts its after-use countdown once its posts are done, the client is told
 // once, a scheduled post or a download decides as the rules say, and nothing else is touched.
 func TestAfterUseStartsTheCountdownOnce(t *testing.T) {
 	db := openDB(t)
@@ -33,7 +33,7 @@ func TestAfterUseStartsTheCountdownOnce(t *testing.T) {
 	now := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	var told []uuid.UUID
 	u := &AfterUse{DB: db, Now: func() time.Time { return now }, Notify: func(_ context.Context, _, asset uuid.UUID, _ string, until time.Time) {
-		if !until.Equal(now.Add(48 * time.Hour)) {
+		if !until.Equal(now.Add(AfterUseTTL)) {
 			t.Errorf("until = %v", until)
 		}
 		told = append(told, asset)
@@ -55,7 +55,7 @@ func TestAfterUseStartsTheCountdownOnce(t *testing.T) {
 	if len(told) != 2 || told[0] != posted.ID || told[1] != downloaded.ID {
 		t.Fatalf("told %v", told)
 	}
-	if got := db.CreativeAsset.GetX(ctx, posted.ID); got.ExpiresAt == nil || !got.ExpiresAt.Equal(now.Add(48*time.Hour)) {
+	if got := db.CreativeAsset.GetX(ctx, posted.ID); got.ExpiresAt == nil || !got.ExpiresAt.Equal(now.Add(AfterUseTTL)) {
 		t.Fatalf("posted expires %v", got.ExpiresAt)
 	}
 	if got := db.CreativeAsset.GetX(ctx, waiting.ID); got.ExpiresAt != nil {

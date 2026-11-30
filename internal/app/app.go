@@ -563,7 +563,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	canReframe := cfg.CrossService.AIURL != ""
 	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
-		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate),
+		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithFiles(creativeFiles(mediaStore)),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Publish: pubStore,
@@ -734,7 +734,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Approve and post from WhatsApp (Sprint 17): marketflow-ai redeems the code, this route does
 	// the Studio's approve and organic post with the same checks; never paid ads.
-	waApprover := creative.NewService(entClient, logger)
+	waApprover := creative.NewService(entClient, logger).WithFiles(creativeFiles(mediaStore))
 	publishingHandler.WhatsApp = publishing.WhatsAppPublishDeps{
 		IsApprover: func(ctx context.Context, tenantID, authUserID uuid.UUID) bool {
 			return rbac.AuthUserHasAnyRole(ctx, entClient, tenantID, authUserID, creative.ApprovalRoles)

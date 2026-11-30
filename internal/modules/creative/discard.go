@@ -87,12 +87,17 @@ func (s *Service) MarkDiscarded(ctx context.Context, tenantID, id uuid.UUID, win
 	}
 	audit.Tenant(ctx, s.db, s.logger, tenantID, AuditVersionDiscarded, "creative_version", &id,
 		map[string]any{"brief_id": v.BriefID.String(), "purge_at": meta[metaDiscardPurgeAt]})
-	until := now.Add(window)
+	// Discarded media goes at once from every store (owner 2026-11-30); the version row stays for
+	// the window so it still shows under "Discarded and replaced". A file the store cannot delete
+	// now keeps expires_at now, so the hourly purge retries it.
 	_, err = s.db.CreativeAsset.Update().
-		Where(creativeasset.VersionID(id), creativeasset.PurgedAtIsNil(),
-			creativeasset.Or(creativeasset.ExpiresAtIsNil(), creativeasset.ExpiresAtGT(until))).
-		SetExpiresAt(until).Save(ctx)
-	return true, err
+		Where(creativeasset.VersionID(id), creativeasset.PurgedAtIsNil()).
+		SetExpiresAt(now).Save(ctx)
+	if err != nil {
+		return true, err
+	}
+	s.purgeVersionFiles(ctx, tenantID, id)
+	return true, nil
 }
 
 // discardedAt reads the discard time of a version ("" or unreadable: zero).

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
@@ -82,6 +83,34 @@ func (s *Service) DeleteVersion(ctx context.Context, tenantID, id uuid.UUID) err
 // FileDeleter deletes a stored file by key (httpware objectstore).
 type FileDeleter interface {
 	Delete(ctx context.Context, key string) error
+}
+
+// purgeVersionFiles deletes a version's stored files now and marks them purged (owner 2026-11-30:
+// discarded media goes at once from every store). Best effort: a file the store cannot delete
+// keeps its expires_at, so the hourly purge tries again.
+func (s *Service) purgeVersionFiles(ctx context.Context, tenantID, id uuid.UUID) int {
+	if s.files == nil {
+		return 0
+	}
+	assets, err := s.db.CreativeAsset.Query().
+		Where(creativeasset.VersionID(id), creativeasset.TenantID(tenantID), creativeasset.PurgedAtIsNil()).All(ctx)
+	if err != nil {
+		return 0
+	}
+	done := 0
+	for _, a := range assets {
+		if a.StorageKey != "" {
+			if err := s.files.Delete(ctx, a.StorageKey); err != nil {
+				s.logger.Warn("discarded file not deleted now; the hourly purge retries", zap.String("asset_id", a.ID.String()), zap.Error(err))
+				continue
+			}
+		}
+		if n, err := s.db.CreativeAsset.Update().Where(creativeasset.ID(a.ID), creativeasset.PurgedAtIsNil()).
+			SetPurgedAt(s.nowFn()).Save(ctx); err == nil {
+			done += n
+		}
+	}
+	return done
 }
 
 // WithFiles lets the service delete stored files at once (DeleteVersion); nil turns that off.

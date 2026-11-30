@@ -12,12 +12,27 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
-// AfterUseTTL is how long an approved video is kept once it has been used (owner, 2026-11-10).
-const AfterUseTTL = 48 * time.Hour
+// AfterUseTTL is how long an approved video is kept once it has been used. Owner 2026-11-30: the
+// file leaves R2 within about 2 hours of its last post (1 hour here plus the hourly purge); it was
+// 48 hours. A platform or tenant row of KeyAfterUseTTL changes it.
+const AfterUseTTL = time.Hour
+
+// KeyAfterUseTTL is the service_config key of AfterUseTTL, bounded by afterUseMin and afterUseMax.
+const KeyAfterUseTTL = "media.after_use_ttl"
+
+const (
+	afterUseMin = 15 * time.Minute
+	afterUseMax = 30 * 24 * time.Hour
+)
+
+// adBusyStatuses are campaign states whose ad may still need the video: a boost or Run ads still to
+// launch, launching, scheduled, running or paused (owner 2026-11-30: keep while ads use it).
+var adBusyStatuses = []string{"pending", "launching", "scheduled", "active", "paused"}
 
 // afterUseDue reports whether an approved video has been used and nothing still needs it: every
 // publish job it has is finished and at least one was posted, or the client downloaded it; and no
@@ -84,7 +99,7 @@ var nairobi = func() *time.Location {
 	return time.FixedZone("EAT", 3*60*60)
 }()
 
-// AfterUse starts the 48-hour countdown on an approved video once it has been used, and tells the
+// AfterUse starts the after-use countdown (AfterUseTTL) on an approved video once it has been used, and tells the
 // client so they can keep a copy. The purge job then deletes it like any expired draft.
 type AfterUse struct {
 	DB     *ent.Client
@@ -156,7 +171,7 @@ func (u *AfterUse) Check(ctx context.Context, assetID uuid.UUID) error {
 		return err
 	}
 	busy, err := u.DB.Campaign.Query().
-		Where(campaign.TenantID(a.TenantID), campaign.CreativeVersionID(a.VersionID), campaign.StatusIn("pending", "launching")).Exist(ctx)
+		Where(campaign.TenantID(a.TenantID), campaign.CreativeVersionID(a.VersionID), campaign.StatusIn(adBusyStatuses...)).Exist(ctx)
 	if err != nil {
 		return err
 	}
@@ -164,7 +179,7 @@ func (u *AfterUse) Check(ctx context.Context, assetID uuid.UUID) error {
 	if !afterUseDue(statuses, downloaded, busy) {
 		return nil
 	}
-	until := u.now().UTC().Add(AfterUseTTL)
+	until := u.now().UTC().Add(svcconfig.Duration(ctx, u.DB, a.TenantID, KeyAfterUseTTL, AfterUseTTL, afterUseMin, afterUseMax))
 	n, err := u.DB.CreativeAsset.Update().
 		Where(creativeasset.ID(a.ID), creativeasset.ExpiresAtIsNil(), creativeasset.PurgedAtIsNil()).
 		SetExpiresAt(until).Save(ctx)

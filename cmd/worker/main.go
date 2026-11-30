@@ -436,7 +436,8 @@ func main() {
 			WithAutopilot(autopilotPipeline).Run(ctx)
 		purger := creative.NewPurger(entClient, mediaStore, logger)
 		faces := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace)
-		go purger.WithFaceSweep(faces.SweepFaces).Run(ctx)
+		// Posted videos are re-checked hourly so their files go once the ads using them end.
+		go purger.WithFaceSweep(faces.SweepFaces).WithAfterUse(afterUse).Run(ctx)
 		// Archived funnels past their tenant's window are deleted for good; the check interval is
 		// the platform service-config funnels.purge_interval (hourly when unset).
 		go funnels.NewService(entClient, logger).RunPurge(ctx,
