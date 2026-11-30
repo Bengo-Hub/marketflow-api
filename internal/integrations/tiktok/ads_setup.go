@@ -55,6 +55,7 @@ func (c *Client) Advertiser(ctx context.Context, token, advertiserID string) (Ad
 
 // Pixel is a TikTok pixel.
 type Pixel struct {
+	ID       string `json:"pixel_id"`
 	Name     string `json:"pixel_name"`
 	Activity string `json:"activity_status"`
 	Events   []struct {

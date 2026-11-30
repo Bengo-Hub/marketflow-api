@@ -75,8 +75,30 @@ func tiktokPlain(msg string) string {
 	return msg
 }
 
-// WithAudited reads publishing.tiktok.audited at post time, so the switch needs no restart.
+// KeyTikTokDefaultPrivacy is the platform key for the privacy level of a TikTok post made without
+// the person's choices (the autopilot), used only once the app is audited: PUBLIC_TO_EVERYONE,
+// MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR or SELF_ONLY. Unset keeps MF_PUBLISHING_TIKTOK_PRIVACY
+// (SELF_ONLY when that is unset too).
+const KeyTikTokDefaultPrivacy = "publishing.tiktok.default_privacy"
+
+// TikTokDefaultPrivacy reads publishing.tiktok.default_privacy ("" when unset or not a level).
+func TikTokDefaultPrivacy(ctx context.Context, db *ent.Client) string {
+	if db == nil {
+		return ""
+	}
+	v := strings.ToUpper(strings.TrimSpace(svcconfig.Value(ctx, db, uuid.Nil, KeyTikTokDefaultPrivacy)))
+	for _, l := range tiktokPrivacyLevels {
+		if v == l {
+			return v
+		}
+	}
+	return ""
+}
+
+// WithAudited reads publishing.tiktok.audited and publishing.tiktok.default_privacy at post time,
+// so flipping either needs no restart.
 func (t *TikTokDirect) WithAudited(db *ent.Client) *TikTokDirect {
 	t.Audited = func(ctx context.Context) bool { return TikTokAudited(ctx, db) }
+	t.DefaultPrivacy = func(ctx context.Context) string { return TikTokDefaultPrivacy(ctx, db) }
 	return t
 }

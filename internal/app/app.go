@@ -650,7 +650,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Run ads (item 64): one plan for Meta, Google Ads and TikTok after a video is approved. Meta
 	// runs through the boost above; Google Ads is created with the platform Google Ads client;
-	// TikTok is guided until a TikTokLauncher is registered.
+	// TikTok is guided until run_ads.tiktok_mode is api (Marketing API approved).
 	adsHandler.RunAds = &adsmanager.RunAdsDeps{
 		GoogleTokens: google.NewTokensFor(entClient, keyProvider, google.ProviderGoogleAds, google.ProviderGoogleAdsName),
 		GoogleExtra: func(ctx context.Context) (map[string]string, error) {
@@ -670,6 +670,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			}
 			return base + "/p/" + url.PathEscape(slug)
 		},
+		// TikTok through the Marketing API, used only while run_ads.tiktok_mode is "api" (set it
+		// once TikTok approves the app; no restart needed). Uploads get a longer timeout.
+		TikTok: &adsmanager.TikTokAPI{Client: tiktok.NewClientTimeout(5 * time.Minute), Keys: keyProvider,
+			Download: publicweb.Client(5*time.Minute, 3)},
 	}
 	// Google Ads (owner 2026-11-19): the business's own account results and conversion mapping;
 	// an admin changes the mapping (the role gate too).

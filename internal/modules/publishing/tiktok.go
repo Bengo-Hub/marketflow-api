@@ -36,6 +36,9 @@ type TikTokDirect struct {
 	// Audited says whether TikTok audited MarketFlow (publishing.tiktok.audited); false forces
 	// SELF_ONLY on every post. nil keeps the person's choice (tests and callers without config).
 	Audited func(ctx context.Context) bool
+	// DefaultPrivacy is the privacy level for a post without the person's choices once audited
+	// (publishing.tiktok.default_privacy); "" or nil keeps Privacy.
+	DefaultPrivacy func(ctx context.Context) string
 }
 
 // DefaultTikTokPullPrefix is MarketFlow's public media prefix, the one to verify with TikTok.
@@ -142,13 +145,18 @@ func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (U
 	if err := t.call(ctx, a, "/v2/post/publish/creator_info/query/", map[string]any{}, &ci); err != nil {
 		return UploadState{}, fmt.Errorf("tiktok creator info: %w", err)
 	}
+	fallback := t.Privacy
 	if t.Audited != nil && !t.Audited(ctx) {
 		var uerr error
 		if p, uerr = unauditedPost(p); uerr != nil {
 			return UploadState{}, uerr
 		}
+	} else if t.DefaultPrivacy != nil {
+		if v := t.DefaultPrivacy(ctx); v != "" {
+			fallback = v
+		}
 	}
-	postInfo, err := tiktokPostInfo(ci, p, t.Privacy)
+	postInfo, err := tiktokPostInfo(ci, p, fallback)
 	if err != nil {
 		return UploadState{}, err
 	}

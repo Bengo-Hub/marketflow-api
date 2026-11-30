@@ -62,6 +62,8 @@ type checkIn struct {
 	pictures   int
 	leadMap    bool   // Google Ads: a Lead conversion action is mapped
 	objective  string // Meta boost objective
+	// tiktokPixel is true when the TikTok ad account has a pixel (api mode only).
+	tiktokPixel bool
 	// otherTotal is what the plan's other platforms total, so CapNeeded covers the whole plan.
 	otherTotal int64
 	cap        int64
@@ -222,6 +224,9 @@ func metaChecklist(in checkIn) []Optimisation {
 }
 
 func tiktokChecklist(in checkIn) []Optimisation {
+	if in.pp.Mode == "api" {
+		return tiktokAPIChecklist(in)
+	}
 	return []Optimisation{
 		{ID: "tiktok_adgroup_budget", Platform: runads.TikTok, Status: OptApplied, Source: srcTikTokLearning,
 			Title:  "Lifetime budget on the ad group",
@@ -231,6 +236,39 @@ func tiktokChecklist(in checkIn) []Optimisation {
 			Title:  "Automatic targeting and placements",
 			Detail: "For a new account choose automatic targeting (or Smart+) and leave the ad group unchanged for the first week, so TikTok can finish learning."},
 	}
+}
+
+const srcTikTokAPI = "TikTok API for Business v1.3, Create a manual ad group and Create Smart Creative ads (read 2026-12-01)"
+
+// tiktokAPIChecklist is what MarketFlow sets when it creates the TikTok campaign itself.
+func tiktokAPIChecklist(in checkIn) []Optimisation {
+	out := []Optimisation{
+		{ID: "tiktok_adgroup_budget", Platform: runads.TikTok, Status: OptApplied, Source: srcTikTokLearning,
+			Title:  "Lifetime budget on the ad group",
+			Detail: "MarketFlow puts the whole total on the ad group as a lifetime budget over the run (at least USD 20 a day), with no campaign budget, so TikTok's USD 50 campaign minimum does not apply and the total holds."},
+		{ID: "tiktok_placement", Platform: runads.TikTok, Status: OptApplied, Source: srcTikTokAPI,
+			Title:  "Automatic placement, no bid cap",
+			Detail: "TikTok chooses where the ad shows and bids for clicks to your page at the lowest cost; the ad group is left unchanged in its first week so TikTok can learn."},
+		learningItem(in, runads.TikTok, srcTikTokLearning),
+	}
+	smart := in.pp.SmartCreative != nil && *in.pp.SmartCreative
+	o := Optimisation{ID: "tiktok_smart_creative", Platform: runads.TikTok, Source: srcTikTokAPI, Title: "Smart Creative"}
+	if smart {
+		o.Status, o.Included = OptApplied, true
+		o.Detail = "TikTok mixes up to five of your ad's own texts and three calls to action with the video and shows the best mix. It is set when the ad is made and cannot be added later."
+	} else {
+		o.Status = OptInfo
+		o.Detail = "Off: one ad with your headline and one call to action. Switch Smart Creative on before you confirm to let TikTok test your texts; it cannot be added later."
+	}
+	out = append(out, o)
+	if in.tiktokPixel {
+		out = append(out, Optimisation{ID: "tiktok_pixel", Platform: runads.TikTok, Status: OptApplied, Source: srcTikTokAPI,
+			Title: "TikTok pixel", Detail: "The ad account's pixel tracks what people do on your page after the click."})
+	} else {
+		out = append(out, Optimisation{ID: "tiktok_pixel", Platform: runads.TikTok, Status: OptAction, Source: srcTikTokAPI, Path: "/settings/ads-setup",
+			Title: "Add a TikTok pixel", Detail: "Without a pixel TikTok counts clicks only. The Ads setup page can create one."})
+	}
+	return out
 }
 
 // googleLeadMapped reports whether the plan's Google account maps Lead to a conversion action.

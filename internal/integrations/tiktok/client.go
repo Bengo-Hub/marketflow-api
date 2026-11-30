@@ -95,11 +95,13 @@ func (c *Client) CreateCampaign(ctx context.Context, advertiserID, accessToken s
 	return data.CampaignID, nil
 }
 
-// UpdateCampaignStatus enables or disables a campaign.
+// UpdateCampaignStatus enables or disables a campaign. v1.3 changes a status only through
+// /campaign/status/update/ with campaign_ids (TikTok Business API SDK CampaignStatusUpdateBody,
+// read 2026-12-01); /campaign/update/ takes no operation_status.
 func (c *Client) UpdateCampaignStatus(ctx context.Context, advertiserID, accessToken, campaignID, status string) error {
 	payload := map[string]any{
 		"advertiser_id":    advertiserID,
-		"campaign_id":      campaignID,
+		"campaign_ids":     []string{campaignID},
 		"operation_status": status, // ENABLE or DISABLE
 	}
 	body, err := json.Marshal(payload)
@@ -107,7 +109,7 @@ func (c *Client) UpdateCampaignStatus(ctx context.Context, advertiserID, accessT
 		return fmt.Errorf("marshal update payload: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/campaign/update/", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/campaign/status/update/", bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}

@@ -97,3 +97,42 @@ func TestTikTokUnauditedRefusalHasAClearReason(t *testing.T) {
 		t.Fatal("no config must mean not audited")
 	}
 }
+
+// Flipping publishing.tiktok.audited to true is the whole switch-over: the person's audience and
+// branded content go through as chosen, and a post without choices (the autopilot) takes
+// publishing.tiktok.default_privacy, else the configured fallback.
+func TestTikTokAuditedSwitchOver(t *testing.T) {
+	var init map[string]map[string]any
+	srv := tiktokAuditServer(t, false, &init)
+	tt := NewTikTokDirect(srv.URL, "", false)
+	tt.Audited = func(context.Context) bool { return true }
+	ctx := context.Background()
+	v := Video{URL: srv.URL + "/v.mp4", Bytes: 1000, DurationMS: 20000}
+	start := func(p Post) map[string]any {
+		t.Helper()
+		init = nil
+		if _, err := tt.Start(ctx, Account{Token: "tok"}, v, p); err != nil && !strings.Contains(err.Error(), "upload_url") {
+			t.Fatal(err)
+		}
+		return init["post_info"]
+	}
+	pi := start(Post{TikTok: &TikTokOptions{PrivacyLevel: "FOLLOWER_OF_CREATOR", BrandContent: true, AllowComment: true}})
+	if pi["privacy_level"] != "FOLLOWER_OF_CREATOR" || pi["brand_content_toggle"] != true || pi["disable_comment"] != false {
+		t.Fatalf("audited choice: %v", pi)
+	}
+	if pi := start(Post{Caption: "auto"}); pi["privacy_level"] != "SELF_ONLY" {
+		t.Fatalf("no default privacy keeps the fallback: %v", pi)
+	}
+	tt.DefaultPrivacy = func(context.Context) string { return "PUBLIC_TO_EVERYONE" }
+	if pi := start(Post{Caption: "auto"}); pi["privacy_level"] != "PUBLIC_TO_EVERYONE" {
+		t.Fatalf("autopilot after audit: %v", pi)
+	}
+	// Before the audit the default privacy is ignored: still Only me.
+	tt.Audited = func(context.Context) bool { return false }
+	if pi := start(Post{Caption: "auto"}); pi["privacy_level"] != "SELF_ONLY" {
+		t.Fatalf("unaudited autopilot: %v", pi)
+	}
+	if TikTokDefaultPrivacy(ctx, nil) != "" {
+		t.Fatal("no config means no default privacy")
+	}
+}

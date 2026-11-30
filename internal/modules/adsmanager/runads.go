@@ -52,15 +52,10 @@ type RunAdsDeps struct {
 	Currency func(ctx context.Context, tenantID uuid.UUID) string
 	// PublicPage is the tenant's MarketFlow public page, the fallback landing link ("" for none).
 	PublicPage func(slug string) string
-	// TikTok creates TikTok campaigns through the Marketing API; nil means guided links.
-	TikTok TikTokLauncher
+	// TikTok creates TikTok campaigns through the Marketing API (runads_tiktok.go) while
+	// run_ads.tiktok_mode is "api"; nil keeps TikTok guided whatever the setting says.
+	TikTok *TikTokAPI
 	Now    func() time.Time
-}
-
-// TikTokLauncher creates a TikTok campaign through the Marketing API. It is registered only once
-// TikTok approves the app; run_ads.tiktok_mode "api" uses it, and without it TikTok stays guided.
-type TikTokLauncher interface {
-	Launch(ctx context.Context, tenantID uuid.UUID, p PlatformPlan, videoAssetID string) (PlatformResult, error)
 }
 
 func (d *RunAdsDeps) now() time.Time {
@@ -127,6 +122,9 @@ type PlatformPlan struct {
 	// Goal is what the ads are aimed at and Link where they lead ("" for WhatsApp messages).
 	Goal string `json:"goal,omitempty"`
 	Link string `json:"link,omitempty"`
+	// SmartCreative is set on TikTok in api mode: whether the new ad group's ad is a Smart Creative
+	// ad (TikTok mixes the texts and calls to action) or one manual ad.
+	SmartCreative *bool `json:"smart_creative,omitempty"`
 	// LaunchCredits is MarketFlow's charge for a Meta launch (0 on a plan that includes it).
 	LaunchCredits int `json:"launch_credits,omitempty"`
 	// Checklist is every optimisation applied by default, and the ones that need more budget
@@ -175,6 +173,9 @@ type PlatformChoice struct {
 	Enabled  *bool  `json:"enabled,omitempty"`
 	Daily    int64  `json:"daily,omitempty"`
 	Tier     string `json:"tier,omitempty"`
+	// SmartCreative switches TikTok's Smart Creative on or off for this plan's new ad group (TikTok
+	// in api mode only); nil keeps ads.tiktok.smart_creative.
+	SmartCreative *bool `json:"smart_creative,omitempty"`
 }
 
 // Choice is the owner's changes to the default plan.
@@ -207,6 +208,8 @@ type planCtx struct {
 	meta     *waBoostPlan
 	google   *googleTarget
 	tiktok   *ent.ConnectedAccount
+	// tiktokAPI is what the TikTok api mode found while planning (runads_tiktok.go).
+	tiktokAPI *tiktokTarget
 	// metaMin is the Meta ad account's live daily minimum, read by the quote (zero when unknown).
 	metaMin adbudget.Money
 }
@@ -329,7 +332,7 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		case runads.Google:
 			h.planGoogle(ctx, tid, pc, &pp, &in, own, cur)
 		case runads.TikTok:
-			h.planTikTok(ctx, tid, pc, &pp, &in, own, cur)
+			h.planTikTok(ctx, tid, pc, &pp, &in, own, cur, c)
 		}
 		// A platform still to be set up is left out unless the owner switches it on, so a business
 		// with one connected platform can confirm its plan; its to-dos stay in the plan.
@@ -393,6 +396,9 @@ func planFingerprint(p *RunPlan, ended int) string {
 			acc = pp.Account.ConnectedID
 		}
 		parts = append(parts, pp.Platform, pp.Mode, acc, pp.Goal, pp.Link, strconv.FormatInt(pp.Daily, 10), strconv.FormatInt(pp.AccountTotal, 10))
+		if pp.SmartCreative != nil {
+			parts = append(parts, "smart="+strconv.FormatBool(*pp.SmartCreative))
+		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:])[:32]
@@ -698,7 +704,7 @@ func firstNonEmpty(a, b string) string {
 
 // --- TikTok ---
 
-func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *PlatformPlan, in *runads.TierInput, own int64, cur string) {
+func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *PlatformPlan, in *runads.TierInput, own int64, cur string, c PlatformChoice) {
 	s := pc.settings
 	pp.Mode = "guided"
 	if s.TikTokMode == "api" {
@@ -708,6 +714,32 @@ func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 			pp.Notes = append(pp.Notes, "TikTok automation is switched on but not available yet, so TikTok stays guided.")
 		}
 	}
+	adv := h.planTikTokAccount(ctx, tid, pc, pp, in, own, cur)
+	if pp.Mode == "api" {
+		h.planTikTokAPI(ctx, tid, pc, pp, c)
+		return
+	}
+	start := h.RunAds.now()
+	end := start.AddDate(0, 0, pp.Days-1)
+	accCur := cur
+	if pp.Account != nil && pp.Account.Currency != "" {
+		accCur = pp.Account.Currency
+	}
+	if adv == "" {
+		pp.Steps = append(pp.Steps, PlanStep{Label: "Sign in to TikTok Ads Manager (or create an account)", URL: s.TikTokLinkOr("signup")})
+	}
+	pp.Steps = append(pp.Steps,
+		PlanStep{Label: "Download the approved video", Path: "/studio"},
+		PlanStep{Label: fmt.Sprintf("Create a campaign; in the ad group set a lifetime budget of %s %d (not a daily one, so the total holds), scheduled %s to %s, and upload the video",
+			accCur, pp.AccountTotal, start.Format("2 Jan"), end.Format("2 Jan 2006")), URL: s.TikTokLink("campaign", adv)},
+		PlanStep{Label: fmt.Sprintf("Add at least %s %d on TikTok's payment page", accCur, pp.AccountTotal), URL: s.TikTokLink("payment", adv)},
+	)
+}
+
+// planTikTokAccount picks the advertiser account and sizes the budget in its currency (both
+// modes); it returns the advertiser id ("" without an account).
+func (h *Handler) planTikTokAccount(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *PlatformPlan, in *runads.TierInput, own int64, cur string) string {
+	s := pc.settings
 	acc, _ := h.adPick(ctx, tid, adaccounts.TikTok, "")
 	adv := ""
 	if acc != nil {
@@ -728,21 +760,7 @@ func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 	}
 	pp.Funding = FundingView{Status: "unknown", Link: s.TikTokLink("payment", adv),
 		Detail: "TikTok does not let apps read the balance. Add funds on TikTok's payment page before the campaign starts."}
-	start := h.RunAds.now()
-	end := start.AddDate(0, 0, pp.Days-1)
-	accCur := cur
-	if pp.Account != nil && pp.Account.Currency != "" {
-		accCur = pp.Account.Currency
-	}
-	if adv == "" {
-		pp.Steps = append(pp.Steps, PlanStep{Label: "Sign in to TikTok Ads Manager (or create an account)", URL: s.TikTokLinkOr("signup")})
-	}
-	pp.Steps = append(pp.Steps,
-		PlanStep{Label: "Download the approved video", Path: "/studio"},
-		PlanStep{Label: fmt.Sprintf("Create a campaign; in the ad group set a lifetime budget of %s %d (not a daily one, so the total holds), scheduled %s to %s, and upload the video",
-			accCur, pp.AccountTotal, start.Format("2 Jan"), end.Format("2 Jan 2006")), URL: s.TikTokLink("campaign", adv)},
-		PlanStep{Label: fmt.Sprintf("Add at least %s %d on TikTok's payment page", accCur, pp.AccountTotal), URL: s.TikTokLink("payment", adv)},
-	)
+	return adv
 }
 
 // --- route helpers ---

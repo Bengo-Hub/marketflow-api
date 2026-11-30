@@ -51,7 +51,7 @@ func TestCreateAndUpdateCampaign(t *testing.T) {
 	if err := c.UpdateCampaignStatus(context.Background(), "adv1", "tok", "1800", "DISABLE"); err != nil {
 		t.Fatal(err)
 	}
-	if f.path != "/campaign/update/" || f.payload["operation_status"] != "DISABLE" || f.payload["campaign_id"] != "1800" {
+	if ids, _ := f.payload["campaign_ids"].([]any); f.path != "/campaign/status/update/" || f.payload["operation_status"] != "DISABLE" || len(ids) != 1 || ids[0] != "1800" {
 		t.Errorf("update: %s %v", f.path, f.payload)
 	}
 

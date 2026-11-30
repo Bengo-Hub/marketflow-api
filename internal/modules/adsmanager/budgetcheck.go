@@ -90,6 +90,8 @@ func planCheckIn(pc *planCtx, pp PlatformPlan, in runads.TierInput, cur string) 
 		if pc.meta != nil {
 			ci.objective = pc.meta.Objective
 		}
+	case runads.TikTok:
+		ci.tiktokPixel = pc.tiktokAPI != nil && pc.tiktokAPI.pixel != ""
 	}
 	return ci
 }

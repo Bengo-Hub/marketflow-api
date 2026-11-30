@@ -747,6 +747,14 @@ var runAdsDefaults = []configDefault{
 	{runads.KeyTikTokMode, "guided", "string", "TikTok in Run ads: guided (prefilled links) until TikTok approves the Marketing API app, then api."},
 	{runads.KeyTikTokLinks, `{"home":"https://ads.tiktok.com/i18n/home?aadvid={advertiser_id}","campaign":"https://ads.tiktok.com/i18n/perf/campaign?aadvid={advertiser_id}","payment":"https://ads.tiktok.com/i18n/account/payment?aadvid={advertiser_id}","signup":"https://ads.tiktok.com/"}`,
 		"json", "TikTok Ads Manager pages for the guided steps; {advertiser_id} is filled in."},
+	// TikTok before and after its approvals (owner 2026-12-01). Safe until TikTok approves: posts
+	// Only me, Run ads guided. Keys mirror publishing.KeyTikTokAudited, KeyTikTokDefaultPrivacy and
+	// adsmanager.KeyTikTokSmartCreative, KeyTikTokLocations (literals keep the seed light).
+	{"publishing.tiktok.audited", "false", "bool", "Set true once TikTok approves MarketFlow's Content Posting audit: posts then go to the audience the person picks (until then Only me, private accounts only)."},
+	{"publishing.tiktok.default_privacy", "SELF_ONLY", "string", "Privacy of a TikTok post made without the person's choices (the autopilot) once audited: PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR or SELF_ONLY."},
+	{"ads.tiktok.smart_creative", "on", "string", "TikTok Run ads in api mode: on makes the new ad group's ad a Smart Creative ad (TikTok mixes the ad's texts and calls to action), off one ad. Tenants may set their own; the plan can switch it."},
+	{"ads.tiktok.location_ids", `{"KE":"192950","UG":"226074","TZ":"149590","RW":"49518","ET":"337996","NG":"2328926","GH":"2300660","ZA":"953987","US":"6252001","GB":"2635167"}`,
+		"json", "TikTok location id per country for Run ads ad groups (GeoNames ids, as TikTok's /tool/region/ lists them)."},
 	{runads.KeyGoogleBillingURL, runads.DefaultGoogleBillingURL, "string", "Google Ads billing page; {customer_id} is filled in where the link holds it."},
 	{runads.KeyGoogleStatus, "ENABLED", "string", "Status a Google Ads campaign is created in after the owner confirms: ENABLED or PAUSED."},
 	{runads.KeyGoogleBudgetMode, "total", "string", "Google Ads budget: total (a campaign total over the run, keeps the confirmed total) or daily (Google may spend twice it on any day)."},

@@ -377,11 +377,8 @@ func (h *Handler) runMeta(ctx context.Context, r *http.Request, tid uuid.UUID, p
 // registered and run_ads.tiktok_mode is "api".
 func (h *Handler) runTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp PlatformPlan, runKey string) PlatformResult {
 	if pp.Mode == "api" && h.RunAds.TikTok != nil {
-		res, err := h.RunAds.TikTok.Launch(ctx, tid, pp, pc.asset.ID.String())
-		if err == nil {
-			return res
-		}
-		h.Logger.Warn("tiktok launch, falling back to guided", zap.Error(err))
+		// A failed step is kept with TikTok's words; confirming the same plan again resumes it.
+		return h.launchTikTok(ctx, tid, pc, pp, runKey)
 	}
 	res := PlatformResult{Platform: runads.TikTok, Steps: pp.Steps}
 	row, err := h.runRow(ctx, tid, pc, pp, runKey, "tiktok")

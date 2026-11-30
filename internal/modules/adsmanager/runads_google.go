@@ -275,7 +275,12 @@ func (h *Handler) youtubeIDs(ctx context.Context, tid, vid uuid.UUID) []string {
 // landingURL is the ad's link: the ad copy's own link, else the ad's lead page, else the business
 // website, else the tenant's MarketFlow public page.
 func (h *Handler) landingURL(ctx context.Context, pc *planCtx) string {
-	for _, u := range []string{str(pc.version.Copy["link"]), h.adLink(ctx, pc.version, "google"), str(pc.tenant.Metadata["website"]), str(pc.tenant.Metadata["website_url"])} {
+	return h.landingURLFor(ctx, pc, "google")
+}
+
+// landingURLFor is landingURL with the ad destination tagged for source (google, tiktok).
+func (h *Handler) landingURLFor(ctx context.Context, pc *planCtx, source string) string {
+	for _, u := range []string{str(pc.version.Copy["link"]), h.adLink(ctx, pc.version, source), str(pc.tenant.Metadata["website"]), str(pc.tenant.Metadata["website_url"])} {
 		if p, err := url.Parse(u); err == nil && (p.Scheme == "https" || p.Scheme == "http") && p.Host != "" {
 			return u
 		}
