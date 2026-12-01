@@ -754,10 +754,20 @@ definitions:
     - FundingUnknown
   adsmanager.FundingView:
     properties:
+      balance:
+        description: Balance is the prepaid balance the platform showed (account currency;
+          nil when unread).
+        type: number
       can_spend:
         type: boolean
       detail:
         type: string
+      guide:
+        description: 'Guide is how to pay where the platform takes no M-Pesa (TikTok:
+          M-PESA GlobalPay).'
+        items:
+          type: string
+        type: array
       link:
         type: string
       shortfall:
@@ -3014,6 +3024,15 @@ definitions:
           invite title come from the reason.
         type: string
       scheduled_at:
+        type: string
+    type: object
+  meetings.rescheduleRequest:
+    properties:
+      duration_minutes:
+        type: integer
+      reason:
+        type: string
+      start_at:
         type: string
     type: object
   meetings.updateMeetingRequest:
@@ -10822,6 +10841,48 @@ paths:
       security:
       - bearerAuth: []
       summary: Update a scheduled meeting
+      tags:
+      - Meetings
+  /meetings/{id}/reschedule:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Meeting UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New start time (RFC3339), optional length, reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/meetings.rescheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Reschedule a meeting
       tags:
       - Meetings
   /meetings/availability:

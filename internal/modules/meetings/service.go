@@ -26,6 +26,9 @@ type CalendarSyncer interface {
 	// Remove deletes the meeting's calendar event; notify emails the guest a cancellation.
 	// An event that is already gone is not an error.
 	Remove(ctx context.Context, m *ent.ScheduledMeeting, notify bool) error
+	// Move moves the meeting's calendar event to the row's time and emails the guest the updated
+	// invite with the reason. ErrEventGone: the event no longer exists.
+	Move(ctx context.Context, m *ent.ScheduledMeeting, reason string) error
 }
 
 // ErrEventGone: the meeting's calendar event was deleted outside MarketFlow.

@@ -26,6 +26,8 @@ type fakeCalendar struct {
 	synced    int
 	setErr    error
 	removeErr error
+	moved     []string // each Move call: new start | reason
+	moveErr   error
 }
 
 func (f *fakeCalendar) Sync(context.Context, *ent.ScheduledMeeting) (*SyncResult, error) {
@@ -41,6 +43,11 @@ func (f *fakeCalendar) SetCancelled(_ context.Context, _ *ent.ScheduledMeeting, 
 func (f *fakeCalendar) Remove(_ context.Context, _ *ent.ScheduledMeeting, notify bool) error {
 	f.removed = append(f.removed, notify)
 	return f.removeErr
+}
+
+func (f *fakeCalendar) Move(_ context.Context, m *ent.ScheduledMeeting, reason string) error {
+	f.moved = append(f.moved, m.ScheduledAt.UTC().Format(time.RFC3339)+"|"+reason)
+	return f.moveErr
 }
 
 // Cancel, restore and delete follow through to the meeting's Google Calendar event.

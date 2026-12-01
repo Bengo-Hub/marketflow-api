@@ -10988,6 +10988,71 @@ const docTemplate = `{
                 }
             }
         },
+        "/meetings/{id}/reschedule": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Meetings"
+                ],
+                "summary": "Reschedule a meeting",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Meeting UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New start time (RFC3339), optional length, reason",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/meetings.rescheduleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/pipelines": {
             "get": {
                 "security": [
@@ -16742,11 +16807,22 @@ const docTemplate = `{
         "adsmanager.FundingView": {
             "type": "object",
             "properties": {
+                "balance": {
+                    "description": "Balance is the prepaid balance the platform showed (account currency; nil when unread).",
+                    "type": "number"
+                },
                 "can_spend": {
                     "type": "boolean"
                 },
                 "detail": {
                     "type": "string"
+                },
+                "guide": {
+                    "description": "Guide is how to pay where the platform takes no M-Pesa (TikTok: M-PESA GlobalPay).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "link": {
                     "type": "string"
@@ -19934,6 +20010,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scheduled_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "meetings.rescheduleRequest": {
+            "type": "object",
+            "properties": {
+                "duration_minutes": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "start_at": {
                     "type": "string"
                 }
             }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -125,6 +126,27 @@ func (s *Syncer) SetCancelled(ctx context.Context, m *ent.ScheduledMeeting, canc
 		status = "cancelled"
 	}
 	if err := cli.SetEventStatus(ctx, calID, eventID, status); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return meetings.ErrEventGone
+		}
+		return err
+	}
+	return nil
+}
+
+// Move moves the meeting's event to its new time (the row already holds it) and emails the guest
+// the updated invite, with the reason at the top of the description.
+func (s *Syncer) Move(ctx context.Context, m *ent.ScheduledMeeting, reason string) error {
+	cli, calID, eventID, err := s.eventClient(ctx, m)
+	if err != nil || cli == nil {
+		return err
+	}
+	end := m.ScheduledAt.Add(time.Duration(max(m.DurationMinutes, 1)) * time.Minute)
+	note := ""
+	if reason != "" {
+		note = "Moved: " + reason
+	}
+	if err := cli.MoveEvent(ctx, calID, eventID, m.ScheduledAt, end, note); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return meetings.ErrEventGone
 		}

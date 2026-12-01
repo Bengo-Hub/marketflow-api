@@ -407,6 +407,72 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, result)
 }
 
+type rescheduleRequest struct {
+	StartAt         time.Time `json:"start_at"`
+	DurationMinutes int       `json:"duration_minutes,omitempty"`
+	Reason          string    `json:"reason"`
+}
+
+// Reschedule handles POST /api/v1/meetings/{id}/reschedule (owner, 2026-12-01): a scheduled
+// meeting moves to a new time with a reason; its Google Calendar invite moves too and Google emails
+// the guest the new time with the reason.
+// @Summary Reschedule a meeting
+// @Tags Meetings
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Meeting UUID"
+// @Param request body rescheduleRequest true "New start time (RFC3339), optional length, reason"
+// @Success 200 {object} map[string]interface{}
+// @Failure 400 {object} httpapi.ErrorResponse
+// @Failure 409 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /meetings/{id}/reschedule [post]
+func (h *Handler) Reschedule(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	meetingID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid meeting ID", nil)
+		return
+	}
+	var req rescheduleRequest
+	if err := httpapi.DecodeJSON(r, &req); err != nil || req.StartAt.IsZero() {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "start_at (RFC3339) and reason are required", nil)
+		return
+	}
+	if req.DurationMinutes < 0 || req.DurationMinutes > 480 {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "duration_minutes must be between 1 and 480", nil)
+		return
+	}
+	by := ""
+	if c, ok := authclient.ClaimsFromContext(r.Context()); ok && c != nil {
+		by = c.Email
+	}
+	result, err := h.service.Reschedule(r.Context(), tenantID, meetingID, RescheduleInput{
+		StartAt: req.StartAt, DurationMinutes: req.DurationMinutes, Reason: req.Reason, By: by})
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrReasonRequired), errors.Is(err, ErrPastTime):
+			httpapi.Error(w, http.StatusBadRequest, "invalid_body", err.Error(), nil)
+		case errors.Is(err, ErrNotReschedulable):
+			httpapi.Error(w, http.StatusConflict, "not_scheduled", err.Error(), nil)
+		case errors.Is(err, ErrSlotTaken):
+			httpapi.Error(w, http.StatusConflict, "slot_taken", "another meeting holds that time; pick another", nil)
+		case ent.IsNotFound(err):
+			httpapi.Error(w, http.StatusNotFound, "not_found", "meeting not found", nil)
+		default:
+			h.logger.Error("failed to reschedule meeting", zap.Error(err))
+			httpapi.Error(w, http.StatusInternalServerError, "reschedule_failed", "failed to reschedule the meeting", nil)
+		}
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, result)
+}
+
 // Delete handles DELETE /api/v1/meetings/{id} (admins only, see rbac write_gate recordDelete).
 // @Summary Delete a meeting for good
 // @Description Removes the meeting and its Google Calendar event. A meeting still on is cancelled to the guest by Google first.

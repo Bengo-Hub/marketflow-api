@@ -1040,6 +1040,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Get:    meetingHandler.Get,
 			Update: meetingHandler.Update,
 			Delete: meetingHandler.Delete,
+			// Reschedule with a reason (owner, 2026-12-01).
+			Reschedule: meetingHandler.Reschedule,
 			// Settings > Booking (owner 2026-11-29).
 			Availability:       meetingHandler.Availability,
 			GetBookingSettings: meetingHandler.GetBookingSettings,

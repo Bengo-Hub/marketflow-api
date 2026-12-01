@@ -343,6 +343,8 @@ type MeetingHandlers struct {
 	Get    http.HandlerFunc
 	Update http.HandlerFunc
 	Delete http.HandlerFunc
+	// Reschedule moves a scheduled meeting with a reason; its calendar invite follows.
+	Reschedule http.HandlerFunc
 	// Availability: the business's reasons and free slots on a date (the AI's check_availability).
 	Availability http.HandlerFunc
 	// Booking settings (Settings > Booking): GET for members, PUT for admins (rbac settings).
@@ -1087,6 +1089,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				r.Get("/{id}", deps.MeetingHandlers.Get)
 				r.Put("/{id}", deps.MeetingHandlers.Update)
+				if deps.MeetingHandlers.Reschedule != nil {
+					r.Post("/{id}/reschedule", deps.MeetingHandlers.Reschedule)
+				}
 				if deps.MeetingHandlers.Delete != nil {
 					r.Delete("/{id}", deps.MeetingHandlers.Delete)
 				}

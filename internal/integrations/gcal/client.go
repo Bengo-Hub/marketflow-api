@@ -229,6 +229,34 @@ func (c *Client) SetEventStatus(ctx context.Context, calendarID, eventID, status
 	return nil
 }
 
+// MoveEvent moves an event to a new start and end and emails the guests the updated invite
+// (sendUpdates=all). note, when set, goes at the top of the event description ("Moved: ..."), so
+// the guest sees why in the invite.
+func (c *Client) MoveEvent(ctx context.Context, calendarID, eventID string, start, end time.Time, note string) error {
+	svc, err := c.service(ctx)
+	if err != nil {
+		return err
+	}
+	if calendarID == "" {
+		calendarID = c.tenant.CalendarID
+	}
+	patch := &calendar.Event{
+		Start: &calendar.EventDateTime{DateTime: start.Format(time.RFC3339)},
+		End:   &calendar.EventDateTime{DateTime: end.Format(time.RFC3339)},
+	}
+	if note != "" {
+		cur, gerr := svc.Events.Get(calendarID, eventID).Context(ctx).Do()
+		if gerr != nil {
+			return eventErr("get", gerr)
+		}
+		patch.Description = note + "\n\n" + cur.Description
+	}
+	if _, err := svc.Events.Patch(calendarID, eventID, patch).SendUpdates("all").Context(ctx).Do(); err != nil {
+		return eventErr("patch", err)
+	}
+	return nil
+}
+
 // DeleteEvent removes an event; notify emails the guests a cancellation. An event that is
 // already gone counts as deleted.
 func (c *Client) DeleteEvent(ctx context.Context, calendarID, eventID string, notify bool) error {
