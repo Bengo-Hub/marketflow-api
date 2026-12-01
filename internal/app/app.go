@@ -810,6 +810,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	publishingHandler.OnJobDone = afterUse.CheckJob
 	publishingHandler.OnAssetCheck = afterUse.Check
+	// Post now is now (owner 2026-12-02): the 9:16 copy a vertical platform needs starts when the
+	// publish dialog opens, through the worker's own reframer.
+	if canReframe {
+		publishingHandler.Reframer = &publishing.EntReframer{DB: entClient, AIURL: cfg.CrossService.AIURL, ServiceKey: cfg.CrossService.InternalServiceKey}
+	}
 	publishingHandler.LeadPage = postKit.LeadPageOf
 	publishingHandler.Caption = func(ctx context.Context, tenantID, versionID uuid.UUID) (string, error) {
 		p, err := postKit.Preset(ctx, tenantID, versionID)
@@ -1430,6 +1435,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		PublishingHandlers: httpapi.PublishingHandlers{
 			Accounts:           publishingHandler.Accounts,
 			Schedule:           publishingHandler.Schedule,
+			Prepare:            publishingHandler.Prepare,
 			List:               publishingHandler.List,
 			Cancel:             publishingHandler.Cancel,
 			Retry:              publishingHandler.Retry,

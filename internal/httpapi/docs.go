@@ -12476,6 +12476,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/publishing/assets/{assetId}/prepare": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Publishing"
+                ],
+                "summary": "Start the 9:16 copy of a video before it is posted",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video asset id",
+                        "name": "assetId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/publishing/best-times": {
             "get": {
                 "security": [
@@ -16269,6 +16316,10 @@ const docTemplate = `{
                 "cap_reached_at": {
                     "description": "CapReachedAt is when MarketFlow paused the campaign at its limit.",
                     "type": "string"
+                },
+                "chosen_daily": {
+                    "description": "ChosenDaily is the owner's daily budget while MarketFlow keeps the lower Daily on the platform\nnear a total limit it holds (throttle.go); 0 when Daily is the owner's own.",
+                    "type": "number"
                 },
                 "currency": {
                     "type": "string"
@@ -22833,6 +22884,10 @@ const docTemplate = `{
                 "phone": {
                     "type": "string"
                 },
+                "require_contact": {
+                    "description": "RequireContact is set by a caller relaying a sign-up a person filled in (the assistant's\nbook_meeting): email AND phone are then required (400 missing_phone, invalid_email...).",
+                    "type": "boolean"
+                },
                 "service_origin": {
                     "description": "e.g. \"codevertex-website\", \"maskani-api\"",
                     "type": "string"
@@ -23659,6 +23714,10 @@ const docTemplate = `{
                 },
                 "platform": {
                     "type": "string"
+                },
+                "preparing": {
+                    "description": "Preparing: the post is waiting for its 9:16 copy to finish encoding (no try used yet).",
+                    "type": "boolean"
                 },
                 "published_at": {
                     "type": "string"

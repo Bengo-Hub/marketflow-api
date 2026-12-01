@@ -233,8 +233,9 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 // (30 minutes) plus room for a busy pod (429) and a restarted job.
 const ReframeMaxWait = 45 * time.Minute
 
-// reframeWaitCap is the longest single wait between reads of the copy's job.
-const reframeWaitCap = 2 * time.Minute
+// reframeWaitCap is the longest single wait between reads of the copy's job: 30 s, so a post
+// waiting on a finished copy goes out within half a minute (owner 2026-12-02: post now is now).
+const reframeWaitCap = 30 * time.Second
 
 // reframeWait is the n-th wait for the copy: ReframePoll doubling to reframeWaitCap, plus up to
 // 20% jitter so posts waiting on one busy pod do not ask again in step.

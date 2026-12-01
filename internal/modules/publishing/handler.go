@@ -44,6 +44,9 @@ type Handler struct {
 	// CanDelete gates deleting a published post from the platform (owner 2026-11-14: the
 	// approving roles, owner and admin); nil falls back to CanPost.
 	CanDelete func(ctx context.Context, tenantID uuid.UUID) bool
+	// Reframer starts a vertical platform's 9:16 copy early (prewarm.go); nil leaves it to the
+	// worker's first try.
+	Reframer Reframer
 	// Deleters are the platform adapters that can delete a post, by platform. A platform with
 	// none answers delete_unsupported with its manual steps.
 	Deleters map[string]Deleter
@@ -150,6 +153,8 @@ type JobView struct {
 	DeletedBy           string     `json:"deleted_by,omitempty"`
 	// MadeForKids is a YouTube post's audience as sent (or last changed from the calendar).
 	MadeForKids *bool `json:"made_for_kids,omitempty"`
+	// Preparing: the post is waiting for its 9:16 copy to finish encoding (no try used yet).
+	Preparing bool `json:"preparing,omitempty"`
 }
 
 const maxAccountsPerPost = 10
@@ -369,6 +374,8 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, view(row))
 	}
+	// A vertical platform's 9:16 copy starts now rather than at the worker's first try.
+	h.prewarm(owner, asset.ID, video)
 	httpapi.JSON(w, http.StatusCreated, map[string]any{"data": out})
 }
 
@@ -617,6 +624,9 @@ func view(row *ent.PublishJob) JobView {
 	v.DeletedBy, _ = row.Metadata["deleted_by"].(string)
 	if k, ok := row.Metadata["made_for_kids"].(bool); ok && row.Platform == YouTube {
 		v.MadeForKids = &k
+	}
+	if up, ok := row.Metadata["upload"].(map[string]any); ok && row.Status == StatusPending {
+		_, v.Preparing = up["reframe_since"].(string)
 	}
 	return v
 }

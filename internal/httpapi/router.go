@@ -766,10 +766,12 @@ type InboxHandlers struct {
 type PublishingHandlers struct {
 	Accounts http.HandlerFunc
 	Schedule http.HandlerFunc
-	List     http.HandlerFunc
-	Cancel   http.HandlerFunc
-	Retry    http.HandlerFunc
-	Move     http.HandlerFunc
+	// Prepare starts a video's 9:16 copy when the publish dialog opens.
+	Prepare http.HandlerFunc
+	List    http.HandlerFunc
+	Cancel  http.HandlerFunc
+	Retry   http.HandlerFunc
+	Move    http.HandlerFunc
 	// Update edits a post that has not started (caption); Delete removes a post record for good.
 	Update http.HandlerFunc
 	Delete http.HandlerFunc
@@ -1602,6 +1604,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/accounts/{id}/youtube-playlists", deps.PublishingHandlers.YouTubePlaylists)
 					}
 					r.Post("/jobs", deps.PublishingHandlers.Schedule)
+					if deps.PublishingHandlers.Prepare != nil {
+						r.Post("/assets/{assetId}/prepare", deps.PublishingHandlers.Prepare)
+					}
 					r.Get("/jobs", deps.PublishingHandlers.List)
 					r.Post("/jobs/{id}/cancel", deps.PublishingHandlers.Cancel)
 					r.Post("/jobs/{id}/retry", deps.PublishingHandlers.Retry)
