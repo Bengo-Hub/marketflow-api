@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -43,12 +44,15 @@ type TenantCreds struct {
 
 // EventInput describes a calendar event to create.
 type EventInput struct {
-	Title          string
-	Description    string
-	StartsAt       time.Time
-	DurationMins   int
-	AttendeeEmail  string
-	AttendeeName   string
+	Title         string
+	Description   string
+	StartsAt      time.Time
+	DurationMins  int
+	AttendeeEmail string
+	AttendeeName  string
+	// TeamEmails are the business's own people, invited too so each gets the event on their
+	// calendar (owner, 2026-12-01).
+	TeamEmails     []string
 	OrganizerEmail string
 	Location       string
 	CreateMeetLink bool // attach a Google Meet conference
@@ -163,11 +167,7 @@ func (c *Client) CreateEvent(ctx context.Context, in EventInput) (*EventResult, 
 		Start:       &calendar.EventDateTime{DateTime: in.StartsAt.Format(time.RFC3339)},
 		End:         &calendar.EventDateTime{DateTime: end.Format(time.RFC3339)},
 	}
-	if in.AttendeeEmail != "" {
-		ev.Attendees = []*calendar.EventAttendee{
-			{Email: in.AttendeeEmail, DisplayName: in.AttendeeName},
-		}
-	}
+	ev.Attendees = eventAttendees(in, c.tenant.CalendarID)
 	call := svc.Events.Insert(c.tenant.CalendarID, ev).SendUpdates("all")
 	if in.CreateMeetLink {
 		ev.ConferenceData = &calendar.ConferenceData{
@@ -282,4 +282,29 @@ func (c *Client) DeleteEvent(ctx context.Context, calendarID, eventID string, no
 func (r *EventResult) MarshalResult() json.RawMessage {
 	b, _ := json.Marshal(r)
 	return b
+}
+
+// maxTeamGuests bounds the business's own people added to one event.
+const maxTeamGuests = 10
+
+// eventAttendees is the visitor, then the business's team, each address once. The calendar's
+// own address is left out (it owns the event already).
+func eventAttendees(in EventInput, calendarID string) []*calendar.EventAttendee {
+	seen := map[string]bool{strings.ToLower(strings.TrimSpace(calendarID)): true}
+	var out []*calendar.EventAttendee
+	if e := strings.ToLower(strings.TrimSpace(in.AttendeeEmail)); e != "" {
+		seen[e] = true
+		out = append(out, &calendar.EventAttendee{Email: in.AttendeeEmail, DisplayName: in.AttendeeName})
+	}
+	team := 0
+	for _, raw := range in.TeamEmails {
+		e := strings.ToLower(strings.TrimSpace(raw))
+		if e == "" || seen[e] || team >= maxTeamGuests {
+			continue
+		}
+		seen[e] = true
+		team++
+		out = append(out, &calendar.EventAttendee{Email: e})
+	}
+	return out
 }

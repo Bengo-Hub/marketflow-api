@@ -1,6 +1,7 @@
 package meetings
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,19 @@ type Handler struct {
 	// availability checks a booking made for one of the business's reasons against its hours,
 	// meetings, calendar and gap (the AI's book_meeting, owner 2026-11-29); nil skips the check.
 	availability *Availability
+	// qualify moves a visitor's lead to qualified once they book (the booking page does the same);
+	// nil skips it.
+	qualify LeadQualifier
+}
+
+// LeadQualifier marks a lead qualified after its visitor booked a meeting.
+type LeadQualifier func(ctx context.Context, tenantID, leadID uuid.UUID) error
+
+// WithLeadQualifier qualifies the lead of a meeting a service key books for a visitor (the AI's
+// book_meeting), so an assistant booking matches a booking made on the booking page.
+func (h *Handler) WithLeadQualifier(q LeadQualifier) *Handler {
+	h.qualify = q
+	return h
 }
 
 // WithAvailability makes bookings with a reason, and GET /meetings/availability, use the
@@ -163,7 +177,9 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	// A service key books for a visitor (the AI's book_meeting tool): the invite goes to an
 	// outside address, so the address is checked, the daily caps apply, and the notes (written
 	// from the visitor's words) stay on the meeting record, out of the calendar invite.
-	if c, ok := authclient.ClaimsFromContext(r.Context()); ok && c != nil && c.IsService && req.AttendeeEmail != nil {
+	c, _ := authclient.ClaimsFromContext(r.Context())
+	visitor := c != nil && c.IsService && req.AttendeeEmail != nil
+	if visitor {
 		email, valid := NormalizeAttendeeEmail(*req.AttendeeEmail)
 		if !valid {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_email", "attendee_email is not a valid email address", nil)
@@ -184,6 +200,12 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			}
 			req.Metadata["booking_notes"] = *req.Notes
 			req.Notes = nil
+		}
+		// A visitor's booking is always checked against the business's hours, meetings, blocks
+		// and calendar; with no reason named it is the business's first reason.
+		if req.Reason == nil {
+			first := ""
+			req.Reason = &first
 		}
 	}
 
@@ -238,6 +260,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("failed to create meeting", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "failed to create meeting", nil)
 		return
+	}
+	if visitor && req.LeadID != nil && h.qualify != nil {
+		if err := h.qualify(r.Context(), tenantID, *req.LeadID); err != nil {
+			h.logger.Warn("qualify lead from booking", zap.String("lead_id", req.LeadID.String()), zap.Error(err))
+		}
 	}
 
 	httpapi.JSON(w, http.StatusCreated, result)
@@ -566,6 +593,111 @@ func (h *Handler) PutBookingSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // extractTenantID extracts tenant ID from X-Tenant-ID header.
+// ListBlocks handles GET /api/v1/meetings/blocks: the business's upcoming time blocks (busy times
+// booking never offers), optionally only those overlapping [from, to).
+// @Summary List time blocks
+// @Tags Meetings
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param from query string false "RFC3339; blocks ending after this"
+// @Param to query string false "RFC3339; blocks starting before this"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /meetings/blocks [get]
+func (h *Handler) ListBlocks(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	from, to := time.Now(), time.Time{}
+	if v := r.URL.Query().Get("from"); v != "" {
+		if from, err = time.Parse(time.RFC3339, v); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_from", "from must be RFC3339", nil)
+			return
+		}
+	}
+	if v := r.URL.Query().Get("to"); v != "" {
+		if to, err = time.Parse(time.RFC3339, v); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_to", "to must be RFC3339", nil)
+			return
+		}
+	}
+	out := []TimeBlock{}
+	for _, b := range LoadTimeBlocks(r.Context(), h.service.client, tenantID) {
+		if b.EndAt.After(from) && (to.IsZero() || b.StartAt.Before(to)) {
+			out = append(out, b)
+		}
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"data": out, "total": len(out)})
+}
+
+// CreateBlock handles POST /api/v1/meetings/blocks: marks a stretch of time busy so booking never
+// offers it. Meetings already booked in it stay booked and come back as overlaps to reschedule.
+// @Summary Add a time block
+// @Tags Meetings
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param request body TimeBlockInput true "Block"
+// @Success 201 {object} AddBlockResult
+// @Failure 400 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /meetings/blocks [post]
+func (h *Handler) CreateBlock(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	var in TimeBlockInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
+		return
+	}
+	by := ""
+	if c, ok := authclient.ClaimsFromContext(r.Context()); ok && c != nil {
+		by = c.Email
+	}
+	res, err := AddTimeBlock(r.Context(), h.service.client, tenantID, in, by, time.Now())
+	if err != nil {
+		if errors.Is(err, ErrInvalidBlock) {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_block", err.Error(), nil)
+			return
+		}
+		h.logger.Error("add time block", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "block_failed", "could not save the block", nil)
+		return
+	}
+	httpapi.JSON(w, http.StatusCreated, res)
+}
+
+// DeleteBlock handles DELETE /api/v1/meetings/blocks/{blockId}: the time is bookable again.
+// @Summary Remove a time block
+// @Tags Meetings
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param blockId path string true "Block id"
+// @Success 204
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /meetings/blocks/{blockId} [delete]
+func (h *Handler) DeleteBlock(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	switch err := DeleteTimeBlock(r.Context(), h.service.client, tenantID, chi.URLParam(r, "blockId"), time.Now()); {
+	case errors.Is(err, ErrBlockNotFound):
+		httpapi.Error(w, http.StatusNotFound, "not_found", "time block not found", nil)
+	case err != nil:
+		h.logger.Error("delete time block", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "block_failed", "could not remove the block", nil)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func extractTenantID(r *http.Request) (uuid.UUID, error) {
 	header := r.Header.Get("X-Tenant-ID")
 	if header == "" {

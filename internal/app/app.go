@@ -365,6 +365,17 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		PerIPDay:     cfg.Security.BookingsPerIPDay,
 	}, logger)
 	meetingHandler := meetings.NewHandler(meetingService, logger).WithBookingGuard(bookingGuard)
+	// A visitor the assistant books is qualified, as on the booking page; a lead already past
+	// contacted (qualified, won, lost) keeps its status.
+	meetingHandler.WithLeadQualifier(func(ctx context.Context, tenantID, leadID uuid.UUID) error {
+		l, err := leadService.Get(ctx, tenantID, leadID)
+		if err != nil || (l.Status != "new" && l.Status != "contacted") {
+			return err
+		}
+		q := "qualified"
+		_, err = leadService.Update(ctx, tenantID, leadID, leads.UpdateInput{Status: &q})
+		return err
+	})
 	// A lead deleted for good takes its meetings' Google Calendar events with it.
 	leadService.WithMeetingRemover(meetingService.Delete)
 	availabilitySvc := gcal.NewAvailabilityService(entClient, keyProvider, logger)
@@ -1042,6 +1053,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Delete: meetingHandler.Delete,
 			// Reschedule with a reason (owner, 2026-12-01).
 			Reschedule: meetingHandler.Reschedule,
+			ListBlocks: meetingHandler.ListBlocks, CreateBlock: meetingHandler.CreateBlock, DeleteBlock: meetingHandler.DeleteBlock,
 			// Settings > Booking (owner 2026-11-29).
 			Availability:       meetingHandler.Availability,
 			GetBookingSettings: meetingHandler.GetBookingSettings,

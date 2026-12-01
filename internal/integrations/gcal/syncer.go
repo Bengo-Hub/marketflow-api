@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
+	"github.com/bengobox/marketflow-api/internal/modules/rbac"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"go.uber.org/zap"
 )
 
@@ -68,6 +71,7 @@ func (s *Syncer) Sync(ctx context.Context, m *ent.ScheduledMeeting) (*meetings.S
 	if m.OrganizerEmail != nil {
 		in.OrganizerEmail = *m.OrganizerEmail
 	}
+	in.TeamEmails = s.teamGuests(ctx, m)
 	if m.Notes != nil {
 		in.Description = *m.Notes
 	}
@@ -180,4 +184,19 @@ func humanMeetingType(t string) string {
 		}
 		return t
 	}
+}
+
+// teamGuests are the business's admins and owners to invite to a booked meeting, so each gets it
+// on their own calendar. Service config booking.invite_team (platform, tenant override) set to
+// "off" invites only the visitor.
+func (s *Syncer) teamGuests(ctx context.Context, m *ent.ScheduledMeeting) []string {
+	if strings.EqualFold(svcconfig.Value(ctx, s.db, m.TenantID, "booking.invite_team"), "off") {
+		return nil
+	}
+	emails, err := rbac.TenantAdminEmails(ctx, s.db, m.TenantID, rbac.NoticeRoles)
+	if err != nil {
+		s.logger.Warn("team guests", zap.String("tenant", m.TenantID.String()), zap.Error(err))
+		return nil
+	}
+	return emails
 }

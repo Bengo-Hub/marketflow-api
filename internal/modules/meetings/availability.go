@@ -164,7 +164,8 @@ func overlaps(start, end time.Time, busy []Interval) bool {
 	return false
 }
 
-// busyBetween is MarketFlow's own scheduled meetings plus the external calendar's busy times.
+// busyBetween is MarketFlow's own scheduled meetings and time blocks plus the external calendar's
+// busy times.
 func (a *Availability) busyBetween(ctx context.Context, tenantID uuid.UUID, from, to time.Time) ([]Interval, bool, error) {
 	rows, err := a.db.ScheduledMeeting.Query().
 		Where(scheduledmeeting.TenantID(tenantID), scheduledmeeting.StatusEQ(StatusScheduled),
@@ -178,6 +179,7 @@ func (a *Availability) busyBetween(ctx context.Context, tenantID uuid.UUID, from
 	for _, m := range rows {
 		busy = append(busy, Interval{Start: m.ScheduledAt, End: m.ScheduledAt.Add(time.Duration(max(m.DurationMinutes, 1)) * time.Minute)})
 	}
+	busy = append(busy, blocksBetween(ctx, a.db, tenantID, from, to)...)
 	if a.busy == nil {
 		return busy, false, nil
 	}
