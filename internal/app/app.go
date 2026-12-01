@@ -78,6 +78,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
+	"github.com/bengobox/marketflow-api/internal/platform/planroom"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/bengobox/marketflow-api/internal/providers"
 	"github.com/bengobox/marketflow-api/internal/worker"
@@ -896,9 +897,16 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 
 	segmentHandler := segments.NewHandler(segmentService, logger)
 
-	// ── Subscription usage + feature gate ─────────────────────────────
+	// ── Subscription usage + plan gate ────────────────────────────────
 	usagePub := mfmiddleware.NewUsagePublisher(cfg.Subscriptions.URL, cfg.Subscriptions.APIKey, logger)
-	featureGate := mfmiddleware.NewFeatureGate(cfg.Subscriptions.URL, cfg.Subscriptions.APIKey, logger)
+	// Creates follow the tenant's plan, read from subscriptions-api (the platform owner's exempt
+	// snapshot carries every feature and no limits).
+	planGate := &mfmiddleware.PlanGate{
+		HasFeature: subsClient.ConsumerHasFeature,
+		Limit:      subsClient.StrictLimit,
+		Count:      planroom.Counters(entClient),
+		Logger:     logger.Named("plan_gate"),
+	}
 
 	// Integrations OAuth flow handler. Uses the env encryption key as the HMAC
 	// key for signing `state`; no separate secret needed. This is the OAuth
@@ -1502,8 +1510,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WriteGate:            rbacService.WriteGate,
 		MyAccess:             rbacService.MyAccess,
 		RequirePlatformOwner: requirePlatformOwner(authMiddleware),
-		RequireAICredits:     featureGate.RequireFeature("ai_chat_messages", "AI credits exhausted — purchase more at /settings/billing"),
-		RequireCampaignSlot:  featureGate.RequireFeature("campaigns_active", "Campaign limit reached — upgrade your plan at /settings/billing"),
+		PlanFeature:          planGate.Feature,
+		PlanRoom:             planGate.Room,
 		TrackLeadCreated:     usagePub.TrackUsage("leads_captured"),
 		TrackCampaignCreated: usagePub.TrackUsage("campaigns_active"),
 		TrackMeetingBooked:   usagePub.TrackUsage("meetings_booked"),

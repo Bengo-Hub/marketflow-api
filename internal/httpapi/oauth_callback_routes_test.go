@@ -19,7 +19,7 @@ func TestOAuthCallbacksArePublic(t *testing.T) {
 	h := NewRouter(RouterDeps{
 		Log:                  zap.NewNop(),
 		RequireAuthHandler:   deny,
-		RequirePlatformOwner: pass, RequireAICredits: pass, RequireCampaignSlot: pass,
+		RequirePlatformOwner: pass,
 		TrackLeadCreated: pass, TrackCampaignCreated: pass, TrackMeetingBooked: pass,
 		IntegrationsHandlers: IntegrationsHandlers{
 			GoogleCallback: stub, MetaCallback: stub, TikTokCallback: stub,

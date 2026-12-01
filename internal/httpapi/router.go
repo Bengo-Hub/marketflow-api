@@ -109,9 +109,10 @@ type RouterDeps struct {
 	MyAccess             http.HandlerFunc
 	RequirePlatformOwner func(http.Handler) http.Handler
 
-	// Feature gate middleware (subscription tier enforcement)
-	RequireAICredits    func(http.Handler) http.Handler
-	RequireCampaignSlot func(http.Handler) http.Handler
+	// Plan gates (middleware.PlanGate): PlanFeature passes when the tenant's plan includes any of
+	// the codes, PlanRoom while the tenant is under a plan limit. Nil lets everything through.
+	PlanFeature func(codes ...string) func(http.Handler) http.Handler
+	PlanRoom    func(limitKey string) func(http.Handler) http.Handler
 
 	// Usage tracking middleware (fire-and-forget to subscriptions-api)
 	TrackLeadCreated     func(http.Handler) http.Handler
@@ -870,8 +871,24 @@ func perIP(l *ratelimit.Limiter, name string, n int) func(http.Handler) http.Han
 	return l.MiddlewareWith(ratelimit.IPKey, ratelimit.Options{Name: name, Limit: n, Window: time.Minute})
 }
 
+// passThrough is a middleware that does nothing.
+func passThrough(next http.Handler) http.Handler { return next }
+
 // NewRouter wires HTTP routes.
 func NewRouter(deps RouterDeps) http.Handler {
+	// planFeature and planRoom are the plan gates, or pass-throughs when they are not wired.
+	planFeature := func(codes ...string) func(http.Handler) http.Handler {
+		if deps.PlanFeature == nil {
+			return passThrough
+		}
+		return deps.PlanFeature(codes...)
+	}
+	planRoom := func(limitKey string) func(http.Handler) http.Handler {
+		if deps.PlanRoom == nil {
+			return passThrough
+		}
+		return deps.PlanRoom(limitKey)
+	}
 	r := chi.NewRouter()
 	r.Use(httpware.RequestID)
 	// Never chi RealIP: it trusts client-sent True-Client-IP/X-Forwarded-For.
@@ -1033,10 +1050,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			// Contact management
 			r.Route("/contacts", func(r chi.Router) {
-				r.Post("/", deps.ContactHandlers.Create)
+				r.With(planRoom("max_contacts")).Post("/", deps.ContactHandlers.Create)
 				r.Get("/", deps.ContactHandlers.List)
 				if deps.ContactHandlers.BulkImport != nil {
-					r.Post("/bulk-import", deps.ContactHandlers.BulkImport)
+					r.With(planRoom("max_contacts")).Post("/bulk-import", deps.ContactHandlers.BulkImport)
 				}
 				if deps.ContactHandlers.Merge != nil {
 					r.Post("/merge", deps.ContactHandlers.Merge)
@@ -1055,9 +1072,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			// Knowledge base management
 			r.Route("/knowledge", func(r chi.Router) {
-				r.Post("/entries", deps.KnowledgeHandlers.CreateEntry)
+				r.With(planFeature("knowledge_base")).Post("/entries", deps.KnowledgeHandlers.CreateEntry)
 				r.Get("/entries", deps.KnowledgeHandlers.ListEntries)
-				r.Post("/entries/import", deps.KnowledgeHandlers.ImportCSV)
+				r.With(planFeature("knowledge_base")).Post("/entries/import", deps.KnowledgeHandlers.ImportCSV)
 				r.Get("/entries/{id}", deps.KnowledgeHandlers.GetEntry)
 				r.Put("/entries/{id}", deps.KnowledgeHandlers.UpdateEntry)
 				r.Delete("/entries/{id}", deps.KnowledgeHandlers.DeleteEntry)
@@ -1067,9 +1084,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 			})
 
-			// Campaign management — create gated by subscription tier.
+			// Campaign management: a create needs a campaigns feature and room under max_campaigns.
 			r.Route("/campaigns", func(r chi.Router) {
-				r.With(deps.RequireCampaignSlot, deps.TrackCampaignCreated).Post("/", deps.CampaignHandlers.Create)
+				r.With(planFeature("basic_campaigns", "unlimited_campaigns"), planRoom("max_campaigns"), deps.TrackCampaignCreated).Post("/", deps.CampaignHandlers.Create)
 				r.Get("/", deps.CampaignHandlers.List)
 				r.Get("/{id}", deps.CampaignHandlers.Get)
 				r.Put("/{id}", deps.CampaignHandlers.Update)
@@ -1089,7 +1106,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			// Funnel management
 			r.Route("/funnels", func(r chi.Router) {
-				r.Post("/", deps.FunnelHandlers.Create)
+				r.With(planFeature("funnel_builder"), planRoom("max_funnels")).Post("/", deps.FunnelHandlers.Create)
 				r.Get("/", deps.FunnelHandlers.List)
 				r.Get("/{id}", deps.FunnelHandlers.Get)
 				r.Put("/{id}", deps.FunnelHandlers.Update)
@@ -1103,7 +1120,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			// Nurture sequence management
 			r.Route("/sequences", func(r chi.Router) {
-				r.Post("/", deps.SequenceHandlers.Create)
+				r.With(planFeature("email_sequences"), planRoom("max_sequences")).Post("/", deps.SequenceHandlers.Create)
 				r.Get("/", deps.SequenceHandlers.List)
 				r.Get("/{id}", deps.SequenceHandlers.Get)
 				r.Put("/{id}", deps.SequenceHandlers.Update)
@@ -1234,14 +1251,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			// Short link management (authenticated)
 			r.Route("/short-links", func(r chi.Router) {
-				r.Post("/", deps.ShortLinkHandlers.Create)
+				r.With(planFeature("shortlinks")).Post("/", deps.ShortLinkHandlers.Create)
 				r.Get("/", deps.ShortLinkHandlers.List)
 			})
 
 			// CRM: Deal management
 			if deps.DealHandlers.Create != nil {
 				r.Route("/deals", func(r chi.Router) {
-					r.Post("/", deps.DealHandlers.Create)
+					r.With(planFeature("deal_pipeline")).Post("/", deps.DealHandlers.Create)
 					r.Get("/", deps.DealHandlers.List)
 					if deps.DealHandlers.PriceOptions != nil {
 						r.Get("/price-options", deps.DealHandlers.PriceOptions)

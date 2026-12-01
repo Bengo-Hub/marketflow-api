@@ -246,7 +246,7 @@ type OSContext struct {
 	Members          []MemberOverride `json:"members"`
 	Features         map[string]bool  `json:"features,omitempty"`
 	// ChatTurnsDaily is the plan's free chat turns a day (subscriptions limit chat_turns_daily);
-	// 0 when the plan sets none, and marketflow-ai keeps its default.
+	// -1 when it is unlimited, 0 when the plan sets none and marketflow-ai keeps its default.
 	ChatTurnsDaily int  `json:"chat_turns_daily,omitempty"`
 	HasPlan        bool `json:"has_plan"`
 	// Exempt is the platform owner's own tenant only (owner, 2026-11-12): marketflow-ai gives it
@@ -627,9 +627,7 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 			for _, f := range ent.Features {
 				out.Features[f] = true
 			}
-			if n := ent.Limits["chat_turns_daily"]; n > 0 {
-				out.ChatTurnsDaily = n
-			}
+			out.ChatTurnsDaily = planChatTurns(ent.Limits)
 			// A demo tenant has no plan of its own; its password is public, so in the AI work it
 			// gets exactly the free plan's features and limits (owner, 2026-11-12). The platform
 			// owner's own tenant is Exempt instead and keeps every level.
@@ -639,14 +637,18 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 					for _, f := range p.Features {
 						out.Features[f] = true
 					}
-					if n := p.Limits["chat_turns_daily"]; n > 0 {
-						out.ChatTurnsDaily = n
-					}
+					out.ChatTurnsDaily = planChatTurns(p.Limits)
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// planChatTurns is the plan's chat_turns_daily as subscriptions-api sets it: a number of free
+// turns a day, -1 for unlimited, 0 when the plan sets none.
+func planChatTurns(limits map[string]int) int {
+	return limits["chat_turns_daily"]
 }
 
 func brandOffers(meta map[string]any) []string {

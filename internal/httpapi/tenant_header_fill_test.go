@@ -33,7 +33,7 @@ func TestTenantHeaderFilledFromSlugOrToken(t *testing.T) {
 	var seen string
 	h := NewRouter(RouterDeps{
 		Log: zap.NewNop(), RequireAuthHandler: auth, TenantSyncer: stubSyncer{"acme": acme, "rival": rival},
-		RequirePlatformOwner: pass, RequireAICredits: pass, RequireCampaignSlot: pass,
+		RequirePlatformOwner: pass,
 		TrackLeadCreated: pass, TrackCampaignCreated: pass, TrackMeetingBooked: pass,
 		AnalyticsHandlers: AnalyticsHandlers{Dashboard: func(w http.ResponseWriter, r *http.Request) {
 			seen = r.Header.Get("X-Tenant-ID")
