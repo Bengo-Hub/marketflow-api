@@ -31,6 +31,8 @@ type Handler struct {
 	store *objectstore.Store
 	// guard caps public submissions; nil means only the router's per-IP limit.
 	guard *SubmitGuard
+	// uploads finds an uploaded video for a testimonial (upload_video.go); nil turns it off.
+	uploads UploadedFile
 }
 
 // WithStore sets the media store for customers' photos and videos.

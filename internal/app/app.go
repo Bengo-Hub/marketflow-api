@@ -848,7 +848,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// media store, and the daily caps sit beside the booking guard's.
 	testimonialHandler := testimonials.NewHandler(entClient, logger).
 		WithStore(mediaStore).
-		WithGuard(testimonials.NewSubmitGuard(ratelimit.NewQuota(redisClient), testimonials.DefaultSubmitCaps))
+		WithGuard(testimonials.NewSubmitGuard(ratelimit.NewQuota(redisClient), testimonials.DefaultSubmitCaps)).
+		// An uploaded (compressed) video can be a testimonial's video (owner 2026-12-01).
+		WithUploads(mediaStore, creative.NewService(entClient, logger).UploadedVideoFile)
 	tenantProfileHandler := tenant.NewHandler(entClient, logger)
 	// One cache for the public profile reads and the profile saves that drop them (Sprint 7 #58).
 	publicProfileCache := sharedcache.New(redisClient, logger)
@@ -1052,6 +1054,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Delete:  testimonialHandler.Delete,
 			Approve: testimonialHandler.Approve,
 			Reject:  testimonialHandler.Reject,
+			Video:   testimonialHandler.AttachUpload,
 			Submit:  testimonialHandler.PublicSubmit,
 		},
 		ShortLinkHandlers: httpapi.ShortLinkHandlers{
@@ -1282,6 +1285,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			AdTemplates:       creativeHandler.AdTemplates,
 			CreateBrief:       creativeHandler.CreateBrief,
 			StartUpload:       creativeHandler.StartUpload,
+			ListUploads:       creativeHandler.ListUploads,
 			CompleteUpload:    creativeHandler.CompleteUpload,
 			GetBrief:          creativeHandler.GetBrief,
 			UpdateBrief:       creativeHandler.UpdateBrief,

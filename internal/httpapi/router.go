@@ -449,6 +449,8 @@ type TestimonialHandlers struct {
 	// Review of customers' and website testimonials (tenant admin or platform admin).
 	Approve http.HandlerFunc
 	Reject  http.HandlerFunc
+	// Video sets an uploaded video as the testimonial's: POST /testimonials/{id}/video.
+	Video http.HandlerFunc
 	// Submit is the public link: POST /public/testimonials/{slug}.
 	Submit http.HandlerFunc
 }
@@ -606,6 +608,7 @@ type CreativeHandlers struct {
 	AdTemplates       http.HandlerFunc // GET /creative/ad-templates (the Studio's template picker)
 	CreateBrief       http.HandlerFunc
 	StartUpload       http.HandlerFunc // POST /creative/uploads (an owner's own video)
+	ListUploads       http.HandlerFunc // GET /creative/uploads?use= (finished uploads)
 	CompleteUpload    http.HandlerFunc // POST /creative/uploads/{id}/complete
 	GetBrief          http.HandlerFunc
 	UpdateBrief       http.HandlerFunc
@@ -1122,6 +1125,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/{id}/approve", deps.TestimonialHandlers.Approve)
 					r.Post("/{id}/reject", deps.TestimonialHandlers.Reject)
 				}
+				if deps.TestimonialHandlers.Video != nil {
+					r.Post("/{id}/video", deps.TestimonialHandlers.Video)
+				}
 			})
 
 			// Dashboard aggregates for the tenant dashboard UI.
@@ -1365,6 +1371,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/briefs", deps.CreativeHandlers.CreateBrief)
 					if deps.CreativeHandlers.StartUpload != nil {
 						r.Post("/uploads", deps.CreativeHandlers.StartUpload)
+						r.Get("/uploads", deps.CreativeHandlers.ListUploads)
 						r.Post("/uploads/{id}/complete", deps.CreativeHandlers.CompleteUpload)
 					}
 					if deps.CreativeHandlers.TeaserSeries != nil {

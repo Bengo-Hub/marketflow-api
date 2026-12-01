@@ -10,11 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -60,12 +63,15 @@ type UploadInput struct {
 // UploadTicket is where the browser sends the file: one PUT (URL), or the parts of a multipart
 // upload (UploadID, PartURLs, each PartSize bytes but the last).
 type UploadTicket struct {
-	VersionID string   `json:"version_id"`
-	BriefID   string   `json:"brief_id"`
-	URL       string   `json:"url,omitempty"`
-	UploadID  string   `json:"upload_id,omitempty"`
-	PartURLs  []string `json:"part_urls,omitempty"`
-	PartSize  int64    `json:"part_size,omitempty"`
+	VersionID string `json:"version_id"`
+	BriefID   string `json:"brief_id"`
+	URL       string `json:"url,omitempty"`
+	// Headers go with the single PUT exactly as given: they are part of its signature (the
+	// content type and the cache rule), and the bucket refuses the PUT without them.
+	Headers  map[string]string `json:"headers,omitempty"`
+	UploadID string            `json:"upload_id,omitempty"`
+	PartURLs []string          `json:"part_urls,omitempty"`
+	PartSize int64             `json:"part_size,omitempty"`
 }
 
 // UploadPart is one uploaded part and the ETag its PUT answered.
@@ -139,7 +145,7 @@ func (s *Service) StartUpload(ctx context.Context, tenantID uuid.UUID, createdBy
 		if err != nil {
 			return nil, err
 		}
-		ticket.URL = up.URL
+		ticket.URL, ticket.Headers = up.URL, up.Headers
 	} else {
 		id, err := s.uploads.CreateMultipart(ctx, key, in.ContentType)
 		if err != nil {
@@ -228,6 +234,100 @@ func (r *Renderer) expireUploads(ctx context.Context) {
 	} else if n > 0 {
 		r.logger.Info("abandoned uploads expired", zap.Int("versions", n))
 	}
+}
+
+// UploadedVideo is a finished upload: the compressed video a person can add to an ad's scenes or
+// a testimonial.
+type UploadedVideo struct {
+	VersionID  string    `json:"version_id"`
+	BriefID    string    `json:"brief_id"`
+	Title      string    `json:"title"`
+	Use        string    `json:"use"`
+	URL        string    `json:"url"`
+	Width      int       `json:"width"`
+	Height     int       `json:"height"`
+	DurationMs int       `json:"duration_ms"`
+	Bytes      int64     `json:"bytes"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// uploadsListMax bounds the list (newest first).
+const uploadsListMax = 50
+
+// ListUploads is the business's finished uploads, newest first; use filters by what each was
+// uploaded for ("" for all). One query on the tenant's video versions with their video file.
+func (s *Service) ListUploads(ctx context.Context, tenantID uuid.UUID, use string) ([]UploadedVideo, error) {
+	q := s.db.CreativeVersion.Query().
+		Where(creativeversion.TenantID(tenantID), creativeversion.KindEQ(KindVideo),
+			creativeversion.StatusIn(StatusReady, "approved"),
+			func(sel *sql.Selector) {
+				sel.Where(sqljson.ValueEQ(creativeversion.FieldMetadata, SourceUpload, sqljson.Path("source")))
+				if use != "" {
+					sel.Where(sqljson.ValueEQ(creativeversion.FieldMetadata, use, sqljson.Path("use")))
+				}
+			}).
+		WithBrief().
+		WithAssets(func(aq *ent.CreativeAssetQuery) {
+			aq.Where(creativeasset.KindEQ(AssetVideo), creativeasset.PurgedAtIsNil())
+		}).
+		Order(ent.Desc(creativeversion.FieldCreatedAt)).
+		Limit(uploadsListMax)
+	vs, err := q.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]UploadedVideo, 0, len(vs))
+	for _, v := range vs {
+		if len(v.Edges.Assets) == 0 {
+			continue // its file is gone
+		}
+		a := v.Edges.Assets[0]
+		u := UploadedVideo{VersionID: v.ID.String(), BriefID: v.BriefID.String(), Use: str(v.Metadata["use"]),
+			URL: a.URL, Width: a.Width, Height: a.Height, DurationMs: a.DurationMs, Bytes: a.Bytes, CreatedAt: v.CreatedAt}
+		if v.Edges.Brief != nil {
+			u.Title = v.Edges.Brief.Title
+		}
+		out = append(out, u)
+	}
+	return out, nil
+}
+
+// UploadedVideoFile is the stored key of a finished upload of this tenant, or not found.
+func (s *Service) UploadedVideoFile(ctx context.Context, tenantID, versionID uuid.UUID) (key string, bytes int64, err error) {
+	a, err := s.db.CreativeAsset.Query().
+		Where(creativeasset.TenantID(tenantID), creativeasset.VersionID(versionID), creativeasset.KindEQ(AssetVideo), creativeasset.PurgedAtIsNil()).
+		Order(ent.Desc(creativeasset.FieldCreatedAt)).First(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	return a.StorageKey, a.Bytes, nil
+}
+
+// ListUploads handles GET /api/v1/creative/uploads?use=scene: the finished uploads to pick from.
+// @Summary List your uploaded videos (compressed and ready)
+// @Tags Creative
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param use query string false "post, scene or testimonial"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /creative/uploads [get]
+func (h *Handler) ListUploads(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	use := r.URL.Query().Get("use")
+	if use != "" && !UploadUses[use] {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "use must be post, scene or testimonial", nil)
+		return
+	}
+	list, err := h.svc.ListUploads(r.Context(), tid, use)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"uploads": list})
 }
 
 // isUpload reports a version made from an uploaded video.
