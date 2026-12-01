@@ -581,23 +581,21 @@ func (h *Handler) googleAutomation(ctx context.Context, tid uuid.UUID, pc *planC
 	}
 }
 
-// googleThemes adds search themes to the new campaign's asset group from the business's own words
-// (plan with the automatic improvements only) and returns how many Google took.
+// googleThemes adds search themes to the new campaign's asset group in the words buyers search
+// (searchthemes.Build: the vocabulary and Keyword Planner's volumes; the auto-optimiser adds the
+// field writer's themes on its next run), on a plan with the automatic improvements only, and
+// returns how many Google took.
 func (h *Handler) googleThemes(ctx context.Context, tid uuid.UUID, pc *planCtx, gt *googleTarget, campaignRN string) (int, error) {
 	if !h.Gate.Has(ctx, tid, adtier.AutoOptimise) {
 		return 0, nil
 	}
-	in := searchthemes.Input{Name: pc.tenant.Name, CountryCode: countryCodes(pc.tenant)[0], City: shareddefaults.Str(pc.tenant, "city")}
-	offers, _ := shareddefaults.Meta(pc.tenant)["offerings"].([]any)
-	for _, o := range offers {
-		if m, ok := o.(map[string]any); ok {
-			if n, _ := m["name"].(string); strings.TrimSpace(n) != "" {
-				in.Services = append(in.Services, n)
-			}
-		}
+	country := countryCodes(pc.tenant)[0]
+	b := searchthemes.Business{Name: pc.tenant.Name, Country: country, City: shareddefaults.Str(pc.tenant, "city"),
+		Offers: searchthemes.OffersOf(shareddefaults.Meta(pc.tenant))}
+	ideas := func(ctx context.Context, seeds []string, page string) ([]google.KeywordIdea, error) {
+		return gt.ads.KeywordIdeas(ctx, gt.customer, country, seeds, page)
 	}
-	in.Extra = append(in.Extra, str(pc.version.Copy["headline"]))
-	themes := searchthemes.Pick(searchthemes.Candidates(in), map[string]bool{}, google.MaxSearchThemes)
+	themes := searchthemes.Pick(searchthemes.Candidates(searchthemes.Build(ctx, h.DB, tid, b, nil, ideas)), map[string]bool{}, google.MaxSearchThemes)
 	if len(themes) == 0 {
 		return 0, nil
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
-	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // Search themes per offering, in the words buyers search (owner, 2026-12-01: "use the kb info and
@@ -28,90 +26,23 @@ import (
 // KindThemesPruned is the change that took out search themes the optimiser had added.
 const KindThemesPruned = "google_search_themes_pruned"
 
-// KeyThemeVocab is the search theme vocabulary: a JSON object with one entry per offering, keyed by
-// the offering page's host ("truload.codevertexafrica.com") or the offering's name in lower case,
-// and "*" for the whole tenant. Each entry may hold terms (phrases to use first), avoid (words its
-// themes never carry), near_me (true or false) and, under "*", min_monthly (the fewest monthly
-// searches a Keyword Planner idea needs, default 10). Platform row, tenant fields over it.
-const KeyThemeVocab = "ads.search_themes.vocab"
-
-// defaultMinMonthly is the documented fallback for "*".min_monthly.
-const defaultMinMonthly = 10
-
-// vocabEntry is one entry of KeyThemeVocab.
-type vocabEntry struct {
-	Terms, Avoid []string
-	NearMe       *bool
-	MinMonthly   int64
-}
-
-func readVocab(m map[string]any) map[string]vocabEntry {
-	out := map[string]vocabEntry{}
-	for k, v := range m {
-		e, ok := v.(map[string]any)
-		if !ok {
-			continue
-		}
-		ve := vocabEntry{Terms: strsOf(e["terms"]), Avoid: strsOf(e["avoid"])}
-		if b, ok := e["near_me"].(bool); ok {
-			ve.NearMe = &b
-		}
-		if n, ok := e["min_monthly"].(float64); ok && n >= 0 {
-			ve.MinMonthly = int64(n)
-		}
-		out[strings.ToLower(strings.TrimSpace(k))] = ve
-	}
-	return out
-}
-
-// vocabFor is the entry of an offering: by its page's host first, then by its name.
-func vocabFor(v map[string]vocabEntry, o ProfileOffer) (vocabEntry, bool) {
-	if u, err := url.Parse(strings.TrimSpace(o.URL)); err == nil && u.Host != "" {
-		if e, ok := v[strings.ToLower(u.Hostname())]; ok {
-			return e, true
-		}
-	}
-	e, ok := v[strings.ToLower(strings.TrimSpace(o.Name))]
-	return e, ok
-}
-
-// themeInput is what the themes are written from: the vocabulary, the field writer's themes per
-// offering and Keyword Planner's ideas around them. Keyword Planner failing (an account without
-// Basic API access, a quota) leaves the ideas out; the themes still come from the vocabulary and
-// the field writer.
+// themeInput is what the themes are written from (searchthemes.Build): the vocabulary, the field
+// writer's themes per offering and Keyword Planner's ideas around them, the same builder Run ads
+// uses for a new campaign.
 func (o *AutoOptimiser) themeInput(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, p Profile) searchthemes.Input {
-	vocab := readVocab(svcconfig.Object(ctx, o.H.DB, a.TenantID, KeyThemeVocab))
-	all := vocab["*"]
-	in := searchthemes.Input{Name: p.Name, City: p.City, CountryCode: p.Country, Avoid: all.Avoid, MinMonthly: defaultMinMonthly}
-	if all.MinMonthly > 0 {
-		in.MinMonthly = all.MinMonthly
-	}
+	b := searchthemes.Business{Name: p.Name, City: p.City, Country: p.Country}
 	for _, po := range p.Offers {
-		off := searchthemes.Offer{Name: po.Name, Description: po.Description, URL: po.URL, NearMe: true}
-		if all.NearMe != nil {
-			off.NearMe = *all.NearMe
-		}
-		if e, ok := vocabFor(vocab, po); ok {
-			off.Terms, off.Avoid = e.Terms, e.Avoid
-			if e.NearMe != nil {
-				off.NearMe = *e.NearMe
-			}
-		}
-		off.AI = o.suggestForm(ctx, a.TenantID, "search_theme", map[string]string{"offer": clip(po.Name, 120),
-			"description": clip(po.Description, 500), "ad_name": p.Name, "goal": "leads",
-			"search_terms": clip(strings.Join(off.Terms, "; "), 400), "avoid_words": clip(strings.Join(append(off.Avoid, in.Avoid...), "; "), 200)})
-		page := ""
-		if u, err := url.Parse(po.URL); err == nil && u.Scheme == "https" {
-			page = po.URL
-		}
-		if ideas, err := ads.KeywordIdeas(ctx, a.ExternalID, p.Country, searchthemes.Seeds(off), page); err == nil {
-			off.Ideas = ideas
-		} else if o.Logger != nil {
-			o.Logger.Info("auto-optimiser: keyword ideas not read; themes go without search volumes")
-		}
-		in.Offers = append(in.Offers, off)
+		b.Offers = append(b.Offers, searchthemes.Offer{Name: po.Name, Description: po.Description, URL: po.URL})
 	}
-	return in
+	write := func(ctx context.Context, off searchthemes.Offer, avoid []string) []string {
+		return o.suggestForm(ctx, a.TenantID, "search_theme", map[string]string{"offer": clip(off.Name, 120),
+			"description": clip(off.Description, 500), "ad_name": p.Name, "goal": "leads",
+			"search_terms": clip(strings.Join(off.Terms, "; "), 400), "avoid_words": clip(strings.Join(avoid, "; "), 200)})
+	}
+	ideas := func(ctx context.Context, seeds []string, page string) ([]google.KeywordIdea, error) {
+		return ads.KeywordIdeas(ctx, a.ExternalID, p.Country, seeds, page)
+	}
+	return searchthemes.Build(ctx, o.H.DB, a.TenantID, b, write, ideas)
 }
 
 // searchThemes takes out the themes the optimiser added that its rules no longer write, then fills

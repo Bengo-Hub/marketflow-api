@@ -758,7 +758,7 @@ var runAdsDefaults = []configDefault{
 	// adsmanager store.go and runads_google.go, platform/library). Tenants may set their own rows.
 	{"ads.google_images.share", "approve", "string", "Pictures Google makes for a business's campaigns: approve (the owner taps Approve before they go into Brand images) or auto (copied on their own). Tenants choose in Settings, Ads setup."},
 	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes in the words buyers search (vocabulary, the field writer per offering, Keyword Planner volumes) and takes out ones it added that no longer fit (on or off)."},
-	// Search theme vocabulary (adsetup.KeyThemeVocab, owner 2026-12-01): Codevertex's own services
+	// Search theme vocabulary (searchthemes.KeyVocab, owner 2026-12-01): Codevertex's own services
 	// by their page host, so their themes speak their market's words. Any tenant's offering on
 	// another host or name is untouched; a tenant row adds or replaces entries.
 	{"ads.search_themes.vocab", `{"*":{"min_monthly":10},` +

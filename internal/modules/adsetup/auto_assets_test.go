@@ -19,6 +19,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 )
 
@@ -320,5 +322,33 @@ func TestOptimiserPrunesItsOwnUnwantedThemes(t *testing.T) {
 	c, err := ApplyAction(ctx, ads, a.ExternalID, changeOf(rows[0]), "undo", nil)
 	if err != nil || c.Status != ChangeUndone || !strings.Contains(f.writes[len(f.writes)-1], `"text":"student login"`) {
 		t.Fatalf("undo %v %+v %s", err, c, f.writes[len(f.writes)-1])
+	}
+}
+
+// The tenant's vocabulary (ads.search_themes.vocab) gives an offering its terms, avoid words and
+// near me, by the offering's name; "*" covers the whole business.
+func TestThemeInputReadsTheVocabulary(t *testing.T) {
+	db := autoDB(t)
+	ctx := context.Background()
+	tid, a := m2Tenant(t, db, ctx)
+	if err := svcconfig.SetTenant(ctx, db, tid, searchthemes.KeyVocab,
+		`{"*":{"avoid":["cheap"],"min_monthly":25},"school erp":{"terms":["school management software"],"avoid":["university"],"near_me":false}}`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop()}
+	p := Profile{Name: "Shule", Country: "KE", Offers: []ProfileOffer{{Name: "School ERP"}, {Name: "Fees Management"}}}
+	in := o.themeInput(ctx, google.Ads{Base: "http://127.0.0.1:1", Version: "v26"}, a, p) // Keyword Planner unreachable: no volumes
+	if in.MinMonthly != 25 || len(in.Avoid) != 1 || in.Avoid[0] != "cheap" || len(in.Offers) != 2 {
+		t.Fatalf("input %+v", in)
+	}
+	erp, fees := in.Offers[0], in.Offers[1]
+	if len(erp.Terms) != 1 || erp.Terms[0] != "school management software" || erp.NearMe || len(erp.Avoid) != 1 {
+		t.Fatalf("school erp %+v", erp)
+	}
+	if len(fees.Terms) != 0 || !fees.NearMe {
+		t.Fatalf("fees management takes the defaults: %+v", fees)
+	}
+	if c := searchthemes.Candidates(in); len(c) == 0 || c[0] != "school management software" {
+		t.Fatalf("candidates %v", c)
 	}
 }
