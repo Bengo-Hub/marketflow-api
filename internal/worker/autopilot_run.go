@@ -418,8 +418,8 @@ func (r *AutopilotRunner) checkAdCeiling(ctx context.Context, a *ent.CustomAgent
 	return spent, fmt.Errorf("%w: %s; it runs again on its next schedule", errAutopilotAdCeiling, why)
 }
 
-// tellPaidSkip emails the tenant's admins why a paid run was skipped; idem (plus the address)
-// keeps it to one email per period.
+// tellPaidSkip emails the tenant's admins a notice about an agent (a skipped paid run, or a
+// content calendar waiting for approval); idem (plus the address) keeps it to one email per period.
 func (r *AutopilotRunner) tellPaidSkip(ctx context.Context, a *ent.CustomAgent, subject, body, kind, idem string) {
 	if r.notif == nil {
 		return
@@ -448,10 +448,45 @@ func AdFunds(db *ent.Client, keys *encryption.KeyProvider) AdFundsCheck {
 	}
 }
 
-// runAutopilot makes a scheduled or button run and records its outcome.
-func (c *CustomAgentExecutionConsumer) runAutopilot(ctx context.Context, a *ent.CustomAgent, runID uuid.UUID) {
-	res, err := c.autopilot.RunWithID(ctx, a, runID)
-	c.autopilot.record(ctx, a, runID, res, err)
+// runAutopilot makes a scheduled or button run and records its outcome. A run handed over by an
+// approved content calendar (triggered by "planner") drafts the calendar's offering when the agent
+// has it, with the calendar's hook on the brief; otherwise the next rotated offering.
+func (c *CustomAgentExecutionConsumer) runAutopilot(ctx context.Context, a *ent.CustomAgent, run *ent.AgentRun) {
+	if only := plannerOffering(a, run); only != nil {
+		res, err := c.autopilot.RunForItem(ctx, a, only, run.ID)
+		c.autopilot.record(ctx, a, run.ID, res, err)
+		return
+	}
+	res, err := c.autopilot.RunWithID(ctx, a, run.ID)
+	c.autopilot.record(ctx, a, run.ID, res, err)
+}
+
+// plannerOffering is the offering snapshot a planner hand-off names, with the calendar's hook and
+// day added for the script, or nil.
+func plannerOffering(a *ent.CustomAgent, run *ent.AgentRun) map[string]any {
+	if run.TriggeredBy != "planner" {
+		return nil
+	}
+	name, _ := run.TriggerPayload["offering_name"].(string)
+	_, offerings, err := custom_agents.ReadAutopilot(a)
+	if err != nil {
+		return nil
+	}
+	o := custom_agents.OfferingByName(offerings, name)
+	if o == nil {
+		return nil
+	}
+	only := make(map[string]any, len(o)+2)
+	for k, v := range o {
+		only[k] = v
+	}
+	if hook, _ := run.TriggerPayload["hook"].(string); hook != "" {
+		only["calendar_hook"] = hook
+	}
+	if pid, _ := run.TriggerPayload["proposal_id"].(string); pid != "" {
+		only["calendar_proposal_id"] = pid
+	}
+	return only
 }
 
 // record stores a run's outcome. A reached ceiling or a short balance is "skipped", not a failure:

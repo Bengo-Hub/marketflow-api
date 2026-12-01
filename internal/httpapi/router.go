@@ -817,6 +817,14 @@ type CustomAgentHandlers struct {
 	DryRunAutopilot http.HandlerFunc
 	// AutopilotDashboard reads an ad autopilot's drafts waiting for the owner and its last 7 days.
 	AutopilotDashboard http.HandlerFunc
+	// Agent proposals (Sprint 20 #83, #84): the list, Approve and Dismiss, the content planner's
+	// settings, and the internal routes marketflow-ai's tools call.
+	ListProposals            http.HandlerFunc
+	ApproveProposal          http.HandlerFunc
+	DismissProposal          http.HandlerFunc
+	PutPlanner               http.HandlerFunc
+	InternalCreateProposal   http.HandlerFunc
+	InternalCampaignInsights http.HandlerFunc
 	// The veto-window mode (Sprint 20, owner 2026-11-14): whether the tenant may use it and its
 	// terms, the agents' posts in their window, the signed-in veto, and the public cancel link.
 	GetAutoPublish http.HandlerFunc
@@ -1328,8 +1336,16 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Post("/agents/autopilot/posts/{id}/jobs/{job_id}/veto", deps.CustomAgentHandlers.AutopilotVetoJob)
 					}
 				}
+				if deps.CustomAgentHandlers.ListProposals != nil {
+					r.Get("/agents/proposals", deps.CustomAgentHandlers.ListProposals)
+					r.Post("/agents/proposals/{id}/approve", deps.CustomAgentHandlers.ApproveProposal)
+					r.Post("/agents/proposals/{id}/dismiss", deps.CustomAgentHandlers.DismissProposal)
+				}
 				r.Route("/agents/custom", func(r chi.Router) {
 					r.Post("/", deps.CustomAgentHandlers.Create)
+					if deps.CustomAgentHandlers.PutPlanner != nil {
+						r.Put("/{id}/planner", deps.CustomAgentHandlers.PutPlanner)
+					}
 					r.Get("/", deps.CustomAgentHandlers.List)
 					r.Get("/{id}", deps.CustomAgentHandlers.Get)
 					r.Put("/{id}", deps.CustomAgentHandlers.Update)
@@ -1772,6 +1788,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.MarketingOSHandlers.InternalSetupTeam != nil {
 						r.Post("/os/team/setup", deps.MarketingOSHandlers.InternalSetupTeam)
+					}
+					// Proposal tools and campaign figures for custom agents (Sprint 20 #83).
+					if deps.CustomAgentHandlers.InternalCreateProposal != nil {
+						r.Post("/agents/proposals", deps.CustomAgentHandlers.InternalCreateProposal)
+						r.Get("/agents/campaign-insights", deps.CustomAgentHandlers.InternalCampaignInsights)
 					}
 					// What the Marketing OS learns from use (Sprint 25): phrasings per intent.
 					if deps.LearningHandlers.Phrases != nil {

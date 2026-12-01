@@ -445,6 +445,33 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	customAgentHandler.CanApprove = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 	}
+	// What an approved agent proposal runs (Sprint 20 #83): the Studio's own brief and script
+	// steps, with their quota, plan and credit checks, and a campaign pause that leaves a campaign
+	// on an ad platform to its boost. Render, post and launch are finished on their own screens.
+	proposalStudio := creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate)
+	customAgentService.SetProposalActions(custom_agents.ProposalActions{
+		Brief: func(ctx context.Context, tenantID uuid.UUID, by *uuid.UUID, args map[string]any) (uuid.UUID, error) {
+			b, err := proposalStudio.CreateBrief(ctx, tenantID, by, custom_agents.BriefInputOf(args))
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return b.ID, nil
+		},
+		Script: func(ctx context.Context, tenantID, briefID uuid.UUID, videoKind string) (uuid.UUID, error) {
+			v, err := proposalStudio.CreateVideoAd(ctx, tenantID, briefID, creative.VideoAdInput{Kind: videoKind})
+			if err != nil {
+				return uuid.Nil, err
+			}
+			return v.ID, nil
+		},
+		Pause: func(ctx context.Context, tenantID, campaignID uuid.UUID) error {
+			_, err := campaignService.Pause(ctx, tenantID, campaignID)
+			if errors.Is(err, campaigns.ErrPlatformManaged) {
+				return custom_agents.ErrHandOff
+			}
+			return err
+		},
+	})
 	crawlerReader := marketingos.NewCrawlerReader(cfg.CrossService.CrawlerURL, cfg.CrossService.InternalServiceKey)
 	marketingOSService := marketingos.NewService(entClient, subsClient, logger).
 		// Team setup reads the website and online store from auth-api, their owner, read only.
@@ -1301,6 +1328,14 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 
 			// The autopilot dashboard: drafts waiting for the owner and the last 7 days (Sprint 20).
 			AutopilotDashboard: customAgentHandler.GetAutopilotDashboard,
+
+			// Agent proposals and the content planner (Sprint 20 #83, #84).
+			ListProposals:            customAgentHandler.ListProposals,
+			ApproveProposal:          customAgentHandler.ApproveProposal,
+			DismissProposal:          customAgentHandler.DismissProposal,
+			PutPlanner:               customAgentHandler.PutPlanner,
+			InternalCreateProposal:   customAgentHandler.InternalCreateProposal,
+			InternalCampaignInsights: customAgentHandler.InternalCampaignInsights,
 		},
 		OnboardingHandlers: httpapi.OnboardingHandlers{
 			Checklist: onboardingHandler.Checklist,

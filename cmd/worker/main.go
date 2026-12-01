@@ -243,6 +243,11 @@ func main() {
 		// click_view, so the campaign page counts them (owner report 2026-12-01).
 		go worker.RunLeadAttribution(ctx, entClient, worker.GoogleClickResolver(budgetSvc), logger)
 	}
+	// The learning loop (Sprint 20 #78): which hooks, video types and offerings convert, for the
+	// content planner and the team; one replica a period, daily by default.
+	if entClient != nil {
+		go (&worker.LearningLoop{DB: entClient, Claim: sharedcache.ClaimOnce, Logger: logger.Named("learning-loop")}).Run(ctx)
+	}
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.
 	var agentSvc *custom_agents.Service
 	var leadAlerts *worker.NewLeadAlertHandler

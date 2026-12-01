@@ -509,7 +509,16 @@ func (c *CustomAgentExecutionConsumer) Handle(ctx context.Context, msg jetstream
 	// An ad autopilot runs in deterministic code and ends at a draft for review; it never goes
 	// through the LLM tool loop below.
 	if kind, _ := agent.Metadata["kind"].(string); kind == custom_agents.KindAdAutopilot && c.autopilot != nil {
-		c.runAutopilot(ctx, agent, runID)
+		c.runAutopilot(ctx, agent, run)
+		_ = msg.Ack()
+		return nil
+	}
+	// A content planner asks the strategist for next week's calendar and saves it as a proposal;
+	// nothing is made before a person approves it (content_planner.go).
+	if custom_agents.IsContentPlanner(agent) {
+		if err := c.runPlanner(ctx, agent, run); err != nil {
+			return err // released for a retry with the consumer's backoff
+		}
 		_ = msg.Ack()
 		return nil
 	}

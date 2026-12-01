@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -36,6 +37,8 @@ type Service struct {
 	// (autopilot_plan.go, WithAutopilotPlan); nil planFeature allows no Autopilot agent.
 	planFeature func(ctx context.Context, tenantID, feature string) (has, known bool)
 	planLimit   func(ctx context.Context, tenantID, key string) (n int, has, known bool)
+	// actions are what an approved proposal runs (proposals.go, WithProposalActions).
+	actions ProposalActions
 }
 
 // NewService creates a new custom agents service.
@@ -97,6 +100,9 @@ func ClampMaxIterations(n int) int {
 func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.CustomAgent, error) {
 	if err := ValidateTrigger(in.TriggerType, in.TriggerConfig); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if err := s.checkProposalTools(ctx, in.TenantID, in.AllowedTools); err != nil {
+		return nil, err
 	}
 	maxIter := in.MaxIterations
 	if maxIter <= 0 {
@@ -185,6 +191,18 @@ func (s *Service) Update(ctx context.Context, tenantID, agentID uuid.UUID, in Up
 		}
 		if err := ValidateTrigger(tt, cfg); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+	}
+	// Proposal tools need a plan with Autopilot; a list that only drops tools is always allowed.
+	if in.AllowedTools != nil {
+		var added []string
+		for _, t := range in.AllowedTools {
+			if !slices.Contains(existing.AllowedTools, t) {
+				added = append(added, t)
+			}
+		}
+		if err := s.checkProposalTools(ctx, tenantID, added); err != nil {
+			return nil, err
 		}
 	}
 	// Switching an ad autopilot on needs the plan feature and a free slot (autopilot_plan.go).

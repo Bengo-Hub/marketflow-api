@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/knowledgebaseentry"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
@@ -579,7 +580,17 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 	out.BusinessTypeChosen = BusinessTypeChosen(t.Metadata)
 	out.Exempt = s.platformSlug != "" && t.Slug == s.platformSlug
 	// Always present, since the shared banned claims apply before a brand context is saved.
-	if b, err := json.Marshal(EffectiveContext(t)); err == nil {
+	effective := EffectiveContext(t)
+	// The learning loop's results (Sprint 20 #78) follow the owner's own learnings, marked as from
+	// the business's results; the stored brand context is never changed.
+	if res := learning.ResultLines(t.Metadata); len(res) > 0 {
+		own := readList(effective["learnings"])
+		for _, l := range res {
+			own = append(own, "From your own results: "+l)
+		}
+		effective["learnings"] = own
+	}
+	if b, err := json.Marshal(effective); err == nil {
 		out.MarketingContext = string(b)
 	}
 	if sig := marketSignals(t.Metadata); !sig.Empty() {

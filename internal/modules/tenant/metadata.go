@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
@@ -67,6 +68,8 @@ var ReservedMetadataKeys = []string{
 	"meta_page_id",
 	// The account's logo and colour, mirrored by the tenant syncer only.
 	shareddefaults.AccountKey,
+	// The learning loop's results (Sprint 20 #78), written only by the worker.
+	learning.ResultsKey,
 }
 
 // PPBApprovalsMetadataKey mirrors creative.PPBApprovalsMetadataKey (this package may not import
