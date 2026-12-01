@@ -135,6 +135,12 @@ type CaptureResult struct {
 // filled from it, a lost lead reopened, and lead.resubmitted. Everything commits in one
 // transaction with its event.
 func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, error) {
+	trimContact(&in)
+	if in.RequireContact {
+		if cerr := CheckContact(in.Email, in.Phone); cerr != nil {
+			return CaptureResult{}, cerr
+		}
+	}
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return CaptureResult{}, fmt.Errorf("capture lead: begin tx: %w", err)
@@ -237,8 +243,12 @@ func (s *Service) insert(ctx context.Context, tx *ent.Tx, in CreateInput) (*ent.
 	if in.QualificationAnswers != nil {
 		builder.SetQualificationAnswers(in.QualificationAnswers)
 	}
-	if in.Metadata != nil {
-		builder.SetMetadata(in.Metadata)
+	meta := in.Metadata
+	if miss := missingContact(in.Email, in.Phone); miss != nil {
+		meta = mergeMetadata(in.Metadata, map[string]any{MetaMissingContact: miss})
+	}
+	if meta != nil {
+		builder.SetMetadata(meta)
 	}
 	l, err := builder.Save(ctx)
 	if err != nil {
@@ -287,6 +297,18 @@ func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now 
 		n = 1
 	}
 	meta["submission_count"] = n + 1
+	email, phone := l.Email, l.Phone
+	if empty(email) {
+		email = in.Email
+	}
+	if empty(phone) {
+		phone = in.Phone
+	}
+	if miss := missingContact(email, phone); miss != nil {
+		meta[MetaMissingContact] = miss
+	} else {
+		delete(meta, MetaMissingContact)
+	}
 	meta["last_submitted_at"] = now.Format(time.RFC3339)
 	if c, _ := in.Metadata["whatsapp_consent"].(bool); c {
 		meta["whatsapp_consent"] = true

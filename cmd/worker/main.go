@@ -239,6 +239,9 @@ func main() {
 		go (&consentreconfirm.Job{Claim: sharedcache.ClaimOnce, Svc: &consentreconfirm.Service{DB: entClient, Notif: budgetNotif,
 			Links:  consentreconfirm.NewLinks(encryption.KeyFromEnv(os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))),
 			AppURL: cfg.API.PortalURL, Logger: logger.Named("consent-reconfirm")}}).Run(ctx)
+		// Leads from a Google ad click (gclid) without a campaign are matched to it through
+		// click_view, so the campaign page counts them (owner report 2026-12-01).
+		go worker.RunLeadAttribution(ctx, entClient, worker.GoogleClickResolver(budgetSvc), logger)
 	}
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.
 	var agentSvc *custom_agents.Service

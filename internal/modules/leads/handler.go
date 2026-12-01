@@ -456,6 +456,9 @@ type ingestFromServiceRequest struct {
 	UTMMedium   *string        `json:"utm_medium"`
 	UTMCampaign *string        `json:"utm_campaign"`
 	Metadata    map[string]any `json:"metadata"`
+	// RequireContact is set by a caller relaying a sign-up a person filled in (the assistant's
+	// book_meeting): email AND phone are then required (400 missing_phone, invalid_email...).
+	RequireContact bool `json:"require_contact"`
 }
 
 // IngestFromService handles POST /api/v1/internal/leads.
@@ -484,7 +487,12 @@ func (h *Handler) IngestFromService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if blank(req.Email) && blank(req.Phone) {
+	if req.RequireContact {
+		if cerr := CheckContact(req.Email, req.Phone); cerr != nil {
+			httpapi.Error(w, http.StatusBadRequest, cerr.Code, cerr.Message, nil)
+			return
+		}
+	} else if blank(req.Email) && blank(req.Phone) {
 		httpapi.Error(w, http.StatusBadRequest, "missing_contact", "at least one of email or phone is required", nil)
 		return
 	}
@@ -512,6 +520,8 @@ func (h *Handler) IngestFromService(w http.ResponseWriter, r *http.Request) {
 		LeadType:    orDefault(req.LeadType, "customer"),
 		Interest:    trimPtr(req.Interest),
 		Metadata:    meta,
+
+		RequireContact: req.RequireContact,
 	}
 	// Attachment, job and service-pitch enquiries are not leads (owner, 2026-11-24).
 	filter := PlatformLeadFilter()

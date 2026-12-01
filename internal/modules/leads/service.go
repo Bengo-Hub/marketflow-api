@@ -56,6 +56,10 @@ type CreateInput struct {
 	// Status and CreatedAt are set only by Import, which keeps a migrated lead's state and age.
 	Status    string
 	CreatedAt *time.Time
+	// RequireContact marks a sign-up a person filled in (booking, assistant booking, funnel,
+	// profile page, chat widget forms): Capture refuses it without a valid email AND phone
+	// (*ContactError). Other paths are saved and flagged metadata.missing_contact (contact.go).
+	RequireContact bool
 }
 
 // UpdateInput contains the data to update a lead.

@@ -211,8 +211,10 @@ func bookingLead(tenantID uuid.UUID, in publicBookingInput, email, name string, 
 	for k, v := range extra {
 		meta[k] = v
 	}
-	return leads.CreateInput{TenantID: tenantID, Source: "booking", LeadType: "customer", Email: &email, FirstName: &name,
-		UTMSource: src, UTMMedium: medium, UTMCampaign: campaign, Metadata: meta}
+	// The phone was accepted but never saved before 2026-12-01 (Martin's booking had none).
+	phone := strings.TrimSpace(in.Phone)
+	return leads.CreateInput{TenantID: tenantID, Source: "booking", LeadType: "customer", Email: &email, Phone: &phone,
+		FirstName: &name, UTMSource: src, UTMMedium: medium, UTMCampaign: campaign, Metadata: meta, RequireContact: true}
 }
 
 // maxBookingNotes caps the notes kept on the booking's lead.
@@ -253,8 +255,14 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid JSON body", nil)
 		return
 	}
-	if in.Name == "" || in.Email == "" {
-		httpapi.Error(w, http.StatusBadRequest, "missing_contact", "name and email are required", nil)
+	if strings.TrimSpace(in.Name) == "" {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_name", "Enter your name.", nil)
+		return
+	}
+	// Email AND phone on every booking (owner, 2026-12-01); the phone reaches the lead.
+	in.Phone = strings.TrimSpace(in.Phone)
+	if cerr := leads.CheckContact(&in.Email, &in.Phone); cerr != nil {
+		httpapi.Error(w, http.StatusBadRequest, cerr.Code, cerr.Message, nil)
 		return
 	}
 	// The invite goes from the tenant's calendar to this address (OWASP M2): only a plain, valid one.

@@ -126,6 +126,17 @@ func (h *NewLeadAlertHandler) alert(ctx context.Context, t *ent.Tenant, include 
 	now := h.nowFn().UTC()
 	var claimed []*ent.Lead
 	for _, l := range rows {
+		switch h.bookingCovers(ctx, l, now) {
+		case bookingWait:
+			continue // its meeting is still being saved; the next flush looks again
+		case bookingCovered:
+			// The booking alert (booking_alert.go) names this person with the call's time and
+			// link; mark the lead alerted so the team gets one email, not two.
+			if _, err := claimLeadMeta(ctx, h.db, l.ID, alertSentKey, "booking_alert"); err != nil {
+				h.logger.Warn("lead alert claim", zap.String("lead", l.ID.String()), zap.Error(err))
+			}
+			continue
+		}
 		ok, err := claimLeadMeta(ctx, h.db, l.ID, alertSentKey, now.Format(time.RFC3339))
 		if err != nil {
 			h.logger.Warn("lead alert claim", zap.String("lead", l.ID.String()), zap.Error(err))
@@ -303,7 +314,7 @@ func sourceLabel(source string) string {
 	from := map[string]string{
 		"meta_ad": "a Meta ad", "tiktok_ad": "a TikTok ad", "funnel": "your funnel page",
 		"website": "your website", "website_contact": "your website contact form", "widget": "the chat on your site",
-		"whatsapp": "WhatsApp", "booking": "your booking page",
+		"whatsapp": "WhatsApp", "booking": "your booking page", "assistant_booking": "the assistant on your site",
 	}[source]
 	if from == "" {
 		from = strings.ReplaceAll(source, "_", " ")

@@ -48,7 +48,7 @@ func TestPublicBookingRefusesBadContact(t *testing.T) {
 	slot := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Hour).Format(time.RFC3339)
 
 	booking := func(name, email string) string {
-		return `{"slot_start":"` + slot + `","name":"` + name + `","email":"` + email + `"}`
+		return `{"slot_start":"` + slot + `","name":"` + name + `","email":"` + email + `","phone":"0712 345 678"}`
 	}
 	cases := []struct{ body, code string }{
 		{booking("Jane", "jane@example.com, boss@example.com"), "invalid_email"},
@@ -56,6 +56,10 @@ func TestPublicBookingRefusesBadContact(t *testing.T) {
 		{booking("Jane", "jane@localhost"), "invalid_email"},
 		{booking("   ", "jane@example.com"), "invalid_name"},
 		{booking(strings.Repeat("J", 121), "jane@example.com"), "invalid_name"},
+		// Phone AND email on every booking (owner, 2026-12-01).
+		{`{"slot_start":"` + slot + `","name":"Jane","email":"jane@example.com"}`, "missing_phone"},
+		{`{"slot_start":"` + slot + `","name":"Jane","email":"jane@example.com","phone":"12ab"}`, "invalid_phone"},
+		{`{"slot_start":"` + slot + `","name":"Jane","phone":"0712345678"}`, "missing_email"},
 	}
 	for _, c := range cases {
 		body, code := c.body, c.code
@@ -69,7 +73,7 @@ func TestPublicBookingRefusesBadContact(t *testing.T) {
 	}
 	// An old page's lead_id still decodes (it is ignored, not refused as an unknown field).
 	req := httptest.NewRequest(http.MethodPost, "/public/book/"+slug,
-		strings.NewReader(`{"slot_start":"`+slot+`","name":"Jane","email":"bad","lead_id":"`+uuid.NewString()+`"}`))
+		strings.NewReader(`{"slot_start":"`+slot+`","name":"Jane","email":"bad","phone":"+254712345678","lead_id":"`+uuid.NewString()+`"}`))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if !strings.Contains(rec.Body.String(), "invalid_email") {

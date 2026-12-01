@@ -140,6 +140,9 @@ func (j *LeadResponse) tick(ctx context.Context) error {
 		if _, err := j.alerts.Flush(ctx, t); err != nil {
 			j.logger.Warn("lead alert flush", zap.String("tenant", t.ID.String()), zap.Error(err))
 		}
+		if _, err := j.alerts.FlushBookings(ctx, t); err != nil {
+			j.logger.Warn("booking alert flush", zap.String("tenant", t.ID.String()), zap.Error(err))
+		}
 		_, err := j.remind(ctx, t, platform, started)
 		return err
 	})

@@ -228,12 +228,15 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 		}
 	}
 	leads := s.leadCounts(ctx, tid, ids)
+	// Leads whose ad click was resolved to a platform campaign with no record (click.go).
+	clicks := s.clickLeadCounts(ctx, tid)
 	used := map[uuid.UUID]bool{}
 	for i := range res.Data {
 		r := &res.Data[i]
+		r.Leads = clicks[r.Platform+":"+r.ExternalID]
 		if c, ok := byExt[r.Platform+":"+r.ExternalID]; ok {
 			id := c.ID
-			r.CampaignID, r.MadeInMF, r.Leads = &id, true, leads[c.ID]
+			r.CampaignID, r.MadeInMF, r.Leads = &id, true, leads[c.ID]+r.Leads
 			used[c.ID] = true
 		}
 	}

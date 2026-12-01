@@ -486,8 +486,10 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid JSON body", nil)
 		return
 	}
-	if in.Email == "" && in.Phone == "" {
-		httpapi.Error(w, http.StatusBadRequest, "missing_contact", "email or phone is required", nil)
+	// Every form posting here is one a person fills in (funnel /f, profile page /p, the chat
+	// widget's lead, call and message forms): email AND phone are required (owner, 2026-12-01).
+	if cerr := leads.CheckContact(&in.Email, &in.Phone); cerr != nil {
+		httpapi.Error(w, http.StatusBadRequest, cerr.Code, cerr.Message, nil)
 		return
 	}
 
@@ -502,6 +504,7 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 
 	input := leads.CreateInput{
 		TenantID:             t.ID,
+		RequireContact:       true,
 		Source:               source,
 		LeadType:             leadType,
 		QualificationAnswers: in.Answers,
