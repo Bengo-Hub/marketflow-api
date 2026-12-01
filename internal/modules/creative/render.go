@@ -60,6 +60,8 @@ type Renderer struct {
 	cardKit *PostKit
 	// uploads signs an uploaded original for its encode (upload.go); nil fails such a version.
 	uploads *objectstore.Store
+	// storage holds new video work while the bucket is over the hold level (storage_hold.go).
+	storage storageGauge
 }
 
 // WithBrandImages lets renders use the tenant's brand images next to an offering's photos.
@@ -126,8 +128,14 @@ func (r *Renderer) Tick(ctx context.Context) {
 	r.recoverStale(ctx)
 	r.expireUploads(ctx)
 	r.pollJobs(ctx)
-	queued, err := r.db.CreativeVersion.Query().
-		Where(creativeversion.StatusEQ(StatusQueued)).
+	q := r.db.CreativeVersion.Query().Where(creativeversion.StatusEQ(StatusQueued))
+	// Over the storage hold level, video work waits unclaimed for the purge while posters keep
+	// going; leaving the videos out of the batch keeps them from crowding the posters out
+	// (storage_hold.go).
+	if r.storageFull(ctx) {
+		q = q.Where(creativeversion.KindNotIn(KindVideo, KindVideoAd))
+	}
+	queued, err := q.
 		Order(ent.Asc(creativeversion.FieldCreatedAt)).
 		Limit(renderBatch).
 		All(ctx)
