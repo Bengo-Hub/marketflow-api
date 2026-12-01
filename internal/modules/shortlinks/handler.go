@@ -151,7 +151,8 @@ func (h *Handler) Redirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetURL, err := h.service.Resolve(r.Context(), code)
+	// ?tenant= is set by marketflow-ui when the link is opened on a business's own domain.
+	targetURL, err := h.service.Resolve(r.Context(), code, strings.TrimSpace(r.URL.Query().Get("tenant")))
 	if err != nil {
 		h.logger.Warn("short link resolve failed", zap.String("code", code), zap.Error(err))
 		http.NotFound(w, r)

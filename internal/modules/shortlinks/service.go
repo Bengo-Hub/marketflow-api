@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/shortlink"
+	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -89,8 +91,14 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.ShortLink, e
 	return result, nil
 }
 
-// Resolve finds the target URL for a short code and increments click count.
-func (s *Service) Resolve(ctx context.Context, code string) (string, error) {
+// ErrOtherTenant is a short code that belongs to another tenant than the custom domain it was
+// opened on.
+var ErrOtherTenant = fmt.Errorf("short link belongs to another business")
+
+// Resolve finds the target URL for a short code and increments click count. A non-empty
+// tenantSlug (the tenant whose own domain the link was opened on) must own the link, so a
+// business's domain never forwards another business's links.
+func (s *Service) Resolve(ctx context.Context, code, tenantSlug string) (string, error) {
 	link, err := s.client.ShortLink.Query().
 		Where(
 			shortlink.CodeEQ(code),
@@ -99,6 +107,12 @@ func (s *Service) Resolve(ctx context.Context, code string) (string, error) {
 		Only(ctx)
 	if err != nil {
 		return "", fmt.Errorf("short link not found: %w", err)
+	}
+	if tenantSlug != "" {
+		owner, err := s.client.Tenant.Query().Where(tenant.ID(link.TenantID)).Only(ctx)
+		if err != nil || !strings.EqualFold(owner.Slug, tenantSlug) {
+			return "", ErrOtherTenant
+		}
 	}
 
 	// Check expiration
