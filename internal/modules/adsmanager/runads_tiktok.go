@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -44,6 +45,9 @@ import (
 const (
 	// KeyTikTokSmartCreative: "on" (default) makes the ad a Smart Creative ad, "off" one ad.
 	KeyTikTokSmartCreative = "ads.tiktok.smart_creative"
+	// KeyTikTokTargeting: "on" (default) keeps the ad group broad so TikTok's automatic targeting
+	// picks the audience; the plan says so. MarketFlow sets no interest or age limits either way.
+	KeyTikTokTargeting = "ads.tiktok.smart_targeting"
 	// KeyTikTokLocations: JSON {"KE": "192950", ...}, the TikTok location id of each country the
 	// ad group targets (TikTok's ids are GeoNames ids; /tool/region/ lists them).
 	KeyTikTokLocations = "ads.tiktok.location_ids"
@@ -139,11 +143,18 @@ func (h *Handler) planTikTokAPI(ctx context.Context, tid uuid.UUID, pc *planCtx,
 	if tt.landing == "" {
 		pp.Setup = append(pp.Setup, PlanStep{Label: "Add your website link to your business profile", Path: "/settings/profile"})
 	}
-	tt.smart = TikTokSmartCreativeOn(ctx, h.DB, tid)
-	if c.SmartCreative != nil {
+	auto := h.Gate.Has(ctx, tid, adtier.AutoOptimise)
+	tt.smart = auto && TikTokSmartCreativeOn(ctx, h.DB, tid)
+	if c.SmartCreative != nil && auto {
 		tt.smart = *c.SmartCreative
 	}
 	pp.SmartCreative = &tt.smart
+	if !auto {
+		pp.Notes = append(pp.Notes, "Smart Creative comes with the "+adtier.LockOf(adtier.AutoOptimise).Plan+" plan.")
+	} else if !strings.EqualFold(svcconfig.Value(ctx, h.DB, tid, KeyTikTokTargeting), "off") {
+		// No interests or ages are set, so TikTok finds the audience itself (its automatic targeting).
+		pp.Notes = append(pp.Notes, "TikTok finds the people most likely to click; no interests or ages limit who sees the ad.")
+	}
 	country := countryCodes(pc.tenant)[0]
 	if tt.location = TikTokLocation(ctx, h.DB, tid, country); tt.location == "" {
 		pp.Blockers = append(pp.Blockers, "TikTok's location id for "+country+" is not set (platform setting "+KeyTikTokLocations+")")

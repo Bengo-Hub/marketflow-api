@@ -159,6 +159,44 @@ type PMaxSpec struct {
 	GeoTargets []int64
 	// Sitelinks are extra links under the ad (the booking page); text up to 25 characters.
 	Sitelinks []Sitelink
+	// More pictures beyond Landscape and Square (each up to 20 per shape with them), portrait 4:5
+	// pictures (960x1200, at least 480x600) and a 4:1 landscape logo (at least 512x128).
+	Landscapes, Squares, Portraits [][]byte
+	LandscapeLogo                  []byte
+	// Automation is the campaign's asset automation; nil is CreateAutomation (everything Google
+	// generates on, Final URL expansion off).
+	Automation []AutomationSetting
+	// BrandGuidelines puts the business name and logos on the campaign (Google's default for new
+	// Performance Max campaigns) with the brand colours when both are set (#RRGGBB).
+	BrandGuidelines         bool
+	MainColor, AccentColor string
+}
+
+// CreateAutomation is what MarketFlow asks of Google on every Performance Max campaign it makes
+// (owner, 2026-12-01): text from the landing page, enhanced and vertical videos, image
+// enhancement, images from the landing page (Google's default from 4 December 2026) and videos
+// from the site and channel, while clicks stay on the ad's own page (Final URL expansion off,
+// owner 2026-11-30). The list is sent whole: Google replaces it on every write.
+var CreateAutomation = []AutomationSetting{
+	{"TEXT_ASSET_AUTOMATION", "OPTED_IN"},
+	{"FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION", "OPTED_OUT"},
+	{"GENERATE_ENHANCED_YOUTUBE_VIDEOS", "OPTED_IN"},
+	{"GENERATE_IMAGE_ENHANCEMENT", "OPTED_IN"},
+	{"GENERATE_IMAGE_EXTRACTION", "OPTED_IN"},
+	{"AUTOMATED_VIDEO_CRAWL", "OPTED_IN"},
+}
+
+// hexColour matches #RRGGBB.
+func hexColour(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, r := range s[1:] {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return false
+		}
+	}
+	return true
 }
 
 // Sitelink is a link under the ad.
@@ -216,20 +254,32 @@ func (a Ads) CreatePMax(ctx context.Context, customerID string, s PMaxSpec) (str
 	if status != "PAUSED" {
 		status = "ENABLED"
 	}
+	auto := s.Automation
+	if auto == nil {
+		auto = CreateAutomation
+	}
+	autoList := make([]map[string]any, 0, len(auto))
+	for _, x := range auto {
+		autoList = append(autoList, map[string]any{"assetAutomationType": x.Type, "assetAutomationStatus": x.Status})
+	}
+	camp := map[string]any{
+		"resourceName": campaignRN, "name": s.Name, "status": status,
+		"advertisingChannelType": "PERFORMANCE_MAX", "campaignBudget": budgetRN,
+		"maximizeConversions":            map[string]any{},
+		"brandGuidelinesEnabled":         s.BrandGuidelines,
+		"containsEuPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+		"startDateTime":                  s.Start.Format("2006-01-02") + " 00:00:00",
+		"endDateTime":                    s.End.Format("2006-01-02") + " 23:59:59",
+		// Clicks go to the ad's own page, not other pages Google picks from the site (owner,
+		// 2026-11-30); the group's Final URL is the page, never a linked Business Profile.
+		"assetAutomationSettings": autoList,
+	}
+	if s.BrandGuidelines && hexColour(s.MainColor) && hexColour(s.AccentColor) {
+		camp["brandGuidelines"] = map[string]any{"mainColor": strings.ToUpper(s.MainColor), "accentColor": strings.ToUpper(s.AccentColor)}
+	}
 	ops := []map[string]any{
 		{"campaignBudgetOperation": map[string]any{"create": budget}},
-		{"campaignOperation": map[string]any{"create": map[string]any{
-			"resourceName": campaignRN, "name": s.Name, "status": status,
-			"advertisingChannelType": "PERFORMANCE_MAX", "campaignBudget": budgetRN,
-			"maximizeConversions":            map[string]any{},
-			"brandGuidelinesEnabled":         false,
-			"containsEuPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
-			"startDateTime":                  s.Start.Format("2006-01-02") + " 00:00:00",
-			"endDateTime":                    s.End.Format("2006-01-02") + " 23:59:59",
-			// Clicks go to the ad's own page, not other pages Google picks from the site (owner,
-			// 2026-11-30); the group's Final URL is the page, never a linked Business Profile.
-			"assetAutomationSettings": []map[string]any{{"assetAutomationType": "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION", "assetAutomationStatus": "OPTED_OUT"}},
-		}}},
+		{"campaignOperation": map[string]any{"create": camp}},
 	}
 	if len(s.GeoTargets) > 0 {
 		// People in or regularly in the places, not people elsewhere only interested in them
@@ -265,14 +315,46 @@ func (a Ads) CreatePMax(ctx context.Context, customerID string, s PMaxSpec) (str
 	for _, t := range s.Descriptions {
 		add("DESCRIPTION", map[string]any{"textAsset": map[string]any{"text": t}})
 	}
-	add("BUSINESS_NAME", map[string]any{"textAsset": map[string]any{"text": s.BusinessName}})
-	add("LOGO", map[string]any{"name": s.Name + " logo", "type": "IMAGE", "imageAsset": map[string]any{"data": s.Logo}})
-	add("MARKETING_IMAGE", map[string]any{"name": s.Name + " landscape", "type": "IMAGE", "imageAsset": map[string]any{"data": s.Landscape}})
-	add("SQUARE_MARKETING_IMAGE", map[string]any{"name": s.Name + " square", "type": "IMAGE", "imageAsset": map[string]any{"data": s.Square}})
-	for _, v := range s.YouTubeIDs {
+	// With brand guidelines the business name and logos belong to the campaign, not the group:
+	// Google refuses a create without them there (performance-max/create-campaign, 2026-12-01).
+	var brandAssets []link
+	brand := func(field string, create map[string]any) {
+		if !s.BrandGuidelines {
+			add(field, create)
+			return
+		}
+		id := rn("assets", next)
+		next--
+		create["resourceName"] = id
+		assets = append(assets, map[string]any{"assetOperation": map[string]any{"create": create}})
+		brandAssets = append(brandAssets, link{id, field})
+	}
+	brand("BUSINESS_NAME", map[string]any{"textAsset": map[string]any{"text": s.BusinessName}})
+	brand("LOGO", map[string]any{"name": s.Name + " logo", "type": "IMAGE", "imageAsset": map[string]any{"data": s.Logo}})
+	if len(s.LandscapeLogo) > 0 {
+		brand("LANDSCAPE_LOGO", map[string]any{"name": s.Name + " landscape logo", "type": "IMAGE", "imageAsset": map[string]any{"data": s.LandscapeLogo}})
+	}
+	pictures := func(field, label string, list [][]byte) {
+		for i, b := range list {
+			if len(b) > 0 && i < 20 {
+				add(field, map[string]any{"name": fmt.Sprintf("%s %s %d", s.Name, label, i+1), "type": "IMAGE", "imageAsset": map[string]any{"data": b}})
+			}
+		}
+	}
+	pictures("MARKETING_IMAGE", "landscape", append([][]byte{s.Landscape}, s.Landscapes...))
+	pictures("SQUARE_MARKETING_IMAGE", "square", append([][]byte{s.Square}, s.Squares...))
+	pictures("PORTRAIT_MARKETING_IMAGE", "portrait", s.Portraits)
+	for i, v := range s.YouTubeIDs {
+		if i >= 15 {
+			break // Google's limit per asset group
+		}
 		add("YOUTUBE_VIDEO", map[string]any{"name": s.Name + " video " + v, "youtubeVideoAsset": map[string]any{"youtubeVideoId": v}})
 	}
 	ops = append(ops, assets...)
+	for _, l := range brandAssets {
+		ops = append(ops, map[string]any{"campaignAssetOperation": map[string]any{"create": map[string]any{
+			"campaign": campaignRN, "asset": l.asset, "fieldType": l.field}}})
+	}
 	ops = append(ops, map[string]any{"assetGroupOperation": map[string]any{"create": map[string]any{
 		"resourceName": groupRN, "campaign": campaignRN, "name": s.Name, "finalUrls": []string{s.FinalURL}, "status": "ENABLED"}}})
 	for _, l := range links {

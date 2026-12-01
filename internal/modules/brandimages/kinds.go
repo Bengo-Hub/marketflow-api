@@ -26,6 +26,10 @@ import (
 const (
 	KindPhoto      = ""
 	KindScreenshot = "screenshot"
+	// KindGoogle is a picture Google made for one of the tenant's campaigns, copied in with the
+	// owner's approval or automatically (google.go). It has its own limit and is used outside
+	// Google only on a plan with cross-sharing (KeysWithGoogle).
+	KindGoogle = "google"
 )
 
 // Devices are the devices a screenshot can be shown on; "" goes by the picture's shape.
@@ -89,15 +93,21 @@ func (u KindUpdate) apply(img *Image, now time.Time) {
 
 // maxOf and minSideOf are the limits of a kind.
 func (c Config) maxOf(kind string) int {
-	if kind == KindScreenshot {
+	switch kind {
+	case KindScreenshot:
 		return c.MaxScreens
+	case KindGoogle:
+		return c.MaxGoogle
 	}
 	return c.Max
 }
 
 func (c Config) minSideOf(kind string) int {
-	if kind == KindScreenshot {
+	switch kind {
+	case KindScreenshot:
 		return c.MinScreenSide
+	case KindGoogle:
+		return c.MinGoogleSide
 	}
 	return c.MinShortSide
 }

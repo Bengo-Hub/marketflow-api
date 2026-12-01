@@ -11,6 +11,7 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -137,7 +138,10 @@ func userOf(r *http.Request) *uuid.UUID {
 }
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {
+	var le *library.LimitError
 	switch {
+	case errors.As(err, &le):
+		httpapi.Error(w, http.StatusConflict, "limit_reached", le.Error(), le.Details())
 	case ent.IsNotFound(err):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "not found", nil)
 	case errors.Is(err, ErrPPBApprovalRequired):

@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
 )
 
 // Handler serves the brand image routes under the authenticated tenant API.
@@ -191,7 +192,12 @@ func (h *Handler) ImportSite(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	cfg := h.svc.Config()
+	var le *library.LimitError
 	switch {
+	case errors.As(err, &le):
+		httpapi.Error(w, http.StatusConflict, "limit_reached", le.Error(), le.Details())
+	case errors.Is(err, library.ErrPlatformCap):
+		httpapi.Error(w, http.StatusServiceUnavailable, "storage_cap", err.Error(), nil)
 	case errors.Is(err, ErrNotFound) || ent.IsNotFound(err):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "brand image not found", nil)
 	case errors.Is(err, ErrCustomerData):

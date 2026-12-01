@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -59,7 +60,10 @@ type Handler struct {
 	// BookingLink is the business's booking page tagged for a paid ad ("" when off; Google adds it
 	// as a "Book a call" sitelink, ads.booking_sitelink). nil for none.
 	BookingLink func(ctx context.Context, v *ent.CreativeVersion, source string) string
-	Logger      *zap.Logger
+	// Gate reads the plan's ad optimisations (adtier): each platform's creative automation, search
+	// themes, Google's brand guidelines. nil allows all.
+	Gate   *adtier.Gate
+	Logger *zap.Logger
 }
 
 // DefaultLaunchCredits is the fixed charge for a client without a plan (platform config).

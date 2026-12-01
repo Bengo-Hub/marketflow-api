@@ -20,6 +20,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
 )
 
 // The auto-optimiser's log on the campaign page: what MarketFlow changed on its own (with Undo)
@@ -96,6 +98,9 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 		out[i].Undo = nil // resource names stay on the server
 	}
 	resp := map[string]any{"changes": out, "can_manage": h.canManage(r.Context(), tid)}
+	if locked := h.Gate.Locked(r.Context(), tid); len(locked) > 0 {
+		resp["locked"] = locked // what the plan does not include, with the plan that adds it
+	}
 	if s := r.URL.Query().Get("account_id"); s != "" {
 		// When the account was last checked: the owner's Check now, else the scheduled run.
 		if id, err := uuid.Parse(s); err == nil {
@@ -193,11 +198,24 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 		if err == nil {
 			c.Points = append(c.Points, "approve on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC")
 		}
+	} else if handles(cur.Kind) && h.Auto != nil {
+		// Video uploads and Google-made pictures: MarketFlow does these itself (auto_assets.go).
+		c, err = h.Auto.Act(ctx, a, cur, action)
 	} else {
 		c, err = ApplyAction(ctx, ads, a.ExternalID, cur, action, restore)
 	}
 	if errors.Is(err, errNotNow) {
 		httpapi.Error(w, http.StatusConflict, "not_now", err.Error(), nil)
+		return
+	}
+	var pe *PlanError
+	if errors.As(err, &pe) {
+		httpapi.Error(w, http.StatusPaymentRequired, "plan_required", pe.Error(), map[string]any{"feature": pe.Lock.Feature, "plan": pe.Lock.Plan})
+		return
+	}
+	var le *library.LimitError
+	if errors.As(err, &le) {
+		httpapi.Error(w, http.StatusConflict, "limit_reached", le.Error(), le.Details())
 		return
 	}
 	if err != nil {
@@ -256,6 +274,8 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			err = ads.RemoveCampaignAssets(ctx, customerID, strsOf(c.Undo["campaign_assets"]))
 		case KindExclusions:
 			err = ads.RemoveAccountNegatives(ctx, customerID, strsOf(c.Undo["criteria"]))
+		case KindSearchThemes, KindAudience:
+			err = ads.RemoveSignals(ctx, customerID, strsOf(c.Undo["signals"]))
 		case KindConversions:
 			prev := map[string]string{}
 			if m, ok := c.Undo["mapping"].(map[string]any); ok {
@@ -372,6 +392,12 @@ func (h *Handler) OptimiseNow(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.AccountType != typeGoogle {
 		httpapi.Error(w, http.StatusBadRequest, "google_only", "automatic fixes run on Google Ads accounts", nil)
+		return
+	}
+	if !h.Gate.Has(r.Context(), tid, adtier.CheckNow) {
+		l := adtier.LockOf(adtier.CheckNow)
+		httpapi.Error(w, http.StatusPaymentRequired, "plan_required", "Check now comes with the "+l.Plan+" plan; the daily check still runs",
+			map[string]any{"feature": l.Feature, "plan": l.Plan})
 		return
 	}
 	if !sharedcache.ClaimPeriod(r.Context(), "mf:ads-autoopt-now:"+a.ID.String(), time.Minute) {

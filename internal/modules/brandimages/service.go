@@ -21,6 +21,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
 )
 
 // service is the first key segment of every MarketFlow object (objectstore.New("marketflow", ...)).
@@ -73,6 +74,12 @@ type Image struct {
 	Device           string `json:"device,omitempty"`
 	NoCustomerDataBy string `json:"no_customer_data_by,omitempty"`
 	NoCustomerDataAt string `json:"no_customer_data_at,omitempty"`
+	// MadeBy is "google" on a picture Google made for a campaign (KindGoogle), with the campaign
+	// and Google's asset id it was copied from.
+	MadeBy        string `json:"made_by,omitempty"`
+	CampaignID    string `json:"campaign_id,omitempty"`
+	CampaignName  string `json:"campaign_name,omitempty"`
+	GoogleAssetID string `json:"google_asset_id,omitempty"`
 }
 
 // logoHint matches names and addresses of logo pictures and client strips.
@@ -112,11 +119,22 @@ type View struct {
 	// Kind and Device mark a screenshot of the business's app.
 	Kind   string `json:"kind,omitempty"`
 	Device string `json:"device,omitempty"`
+	// MadeBy, CampaignID and CampaignName mark a picture Google made for a campaign.
+	MadeBy       string `json:"made_by,omitempty"`
+	CampaignID   string `json:"campaign_id,omitempty"`
+	CampaignName string `json:"campaign_name,omitempty"`
 }
 
 // origin is where a stored picture came from; empty for an upload.
 type origin struct {
 	Source, Page, Section string
+	// Google is set for a picture Google made (AddFromGoogle).
+	Google *GoogleOrigin
+}
+
+// GoogleOrigin is the campaign and asset a Google-made picture comes from.
+type GoogleOrigin struct {
+	CampaignID, CampaignName, AssetID string
 }
 
 // Prefix is the key prefix of a tenant's brand images. A key outside it is never linked.
@@ -170,6 +188,14 @@ type Service struct {
 	web        *http.Client
 	// faceEnded purges what was made from a face whose consent ended (faces.go).
 	faceEnded func(ctx context.Context, tenantID uuid.UUID, faceID string) error
+	// guard keeps adds within the plan's kept-file limits and the platform's daily cap; nil none.
+	guard *library.Guard
+}
+
+// WithGuard sets the kept-file limits checked on every add.
+func (s *Service) WithGuard(g *library.Guard) *Service {
+	s.guard = g
+	return s
 }
 
 // NewService builds the service and registers the media type with the configured size limit. A nil
@@ -207,7 +233,8 @@ func (s *Service) view(img Image) View {
 	}
 	return View{ID: img.ID, URL: link, ContentType: img.ContentType, Width: img.Width, Height: img.Height,
 		Bytes: img.Bytes, Name: img.Name, UploadedAt: img.UploadedAt, Source: img.Source,
-		From: FromLabel(img.Page, img.Section), Kind: img.Kind, Device: img.Device}
+		From: FromLabel(img.Page, img.Section), Kind: img.Kind, Device: img.Device,
+		MadeBy: img.MadeBy, CampaignID: img.CampaignID, CampaignName: img.CampaignName}
 }
 
 // CheckSize refuses a picture whose short side is below the minimum.
@@ -260,6 +287,15 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 	if len(OfKind(t.Metadata, tenantID, kind.Kind)) >= s.cfg.maxOf(kind.Kind) {
 		return View{}, ErrFull
 	}
+	// The plan's kept-file limits, then the platform's daily storage cap (library.Guard).
+	if s.guard != nil {
+		if err := s.guard.Check(ctx, tenantID, 1, int64(len(up.Data)), true); err != nil {
+			return View{}, err
+		}
+		if err := s.guard.Reserve(ctx, 1); err != nil {
+			return View{}, err
+		}
+	}
 	key, err := s.store.NewKey(objectstore.Owner{TenantID: tenantID.String()}, MediaType, up.Ext)
 	if err != nil {
 		return View{}, err
@@ -274,6 +310,10 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 	img := Image{ID: uuid.NewString(), Key: key, ContentType: up.ContentType, Width: w, Height: h,
 		Bytes: len(up.Data), Name: name, UploadedAt: s.nowFn().UTC().Format(time.RFC3339), Source: source,
 		Page: from.Page, Section: from.Section}
+	if g := from.Google; g != nil {
+		img.MadeBy, img.CampaignID, img.CampaignName, img.GoogleAssetID = "google", g.CampaignID, g.CampaignName, g.AssetID
+		img.Tags = []string{"made_by_google"}
+	}
 	if h, ok := dHash(up.Data); ok {
 		img.Hash = formatHash(h)
 	}

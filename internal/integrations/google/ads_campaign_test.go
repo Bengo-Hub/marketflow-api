@@ -105,10 +105,75 @@ func TestCreatePMaxOneAtomicMutate(t *testing.T) {
 	if b := body.Ops[0]["campaignBudgetOperation"]["create"]; b["period"] != "DAILY" || b["amountMicros"] != "1500000000" || b["explicitlyShared"] != false {
 		t.Fatalf("budget = %v", b)
 	}
-	// Final URL expansion off: clicks reach the ad's own page.
-	if s, _ := campaign["assetAutomationSettings"].([]any); len(s) != 1 ||
-		s[0].(map[string]any)["assetAutomationType"] != "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION" || s[0].(map[string]any)["assetAutomationStatus"] != "OPTED_OUT" {
-		t.Fatalf("automation = %v", campaign["assetAutomationSettings"])
+	// Every Google generation on, Final URL expansion off: clicks reach the ad's own page.
+	want := map[string]string{"TEXT_ASSET_AUTOMATION": "OPTED_IN", "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION": "OPTED_OUT",
+		"GENERATE_ENHANCED_YOUTUBE_VIDEOS": "OPTED_IN", "GENERATE_IMAGE_ENHANCEMENT": "OPTED_IN",
+		"GENERATE_IMAGE_EXTRACTION": "OPTED_IN", "AUTOMATED_VIDEO_CRAWL": "OPTED_IN"}
+	s, _ := campaign["assetAutomationSettings"].([]any)
+	if len(s) != len(want) {
+		t.Fatalf("automation = %v", s)
+	}
+	for _, x := range s {
+		m := x.(map[string]any)
+		if want[m["assetAutomationType"].(string)] != m["assetAutomationStatus"] {
+			t.Fatalf("automation %v", m)
+		}
+	}
+	if campaign["brandGuidelinesEnabled"] != false {
+		t.Fatalf("brand guidelines = %v", campaign["brandGuidelinesEnabled"])
+	}
+}
+
+// With brand guidelines the business name and logos are campaign assets, the colours go on the
+// campaign, extra pictures in every shape and up to 15 videos go in the group.
+func TestCreatePMaxBrandGuidelinesAndMoreAssets(t *testing.T) {
+	var body struct {
+		Ops []map[string]map[string]map[string]any `json:"mutateOperations"`
+	}
+	ads := fakeAds(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"mutateOperationResponses":[{"campaignResult":{"resourceName":"customers/1/campaigns/7"}}]}`))
+	})
+	var vids []string
+	for i := 0; i < 17; i++ {
+		vids = append(vids, "v"+string(rune('a'+i)))
+	}
+	spec := PMaxSpec{Name: "MF run", DailyMicros: 1_000_000, Start: time.Now(), End: time.Now(), FinalURL: "https://mf.test/f/offer",
+		Headlines: []string{"a", "b", "c"}, LongHeadlines: []string{"long"}, Descriptions: []string{"d1", "d2"},
+		BusinessName: "Shop", Logo: []byte{1}, LandscapeLogo: []byte{9}, Landscape: []byte{2}, Square: []byte{3},
+		Landscapes: [][]byte{{4}}, Squares: [][]byte{{5}}, Portraits: [][]byte{{6}, {7}}, YouTubeIDs: vids,
+		BrandGuidelines: true, MainColor: "#112233", AccentColor: "#ffeedd"}
+	if _, err := ads.CreatePMax(context.Background(), "1", spec); err != nil {
+		t.Fatal(err)
+	}
+	campaignFields := map[string]int{}
+	groupFields := map[string]int{}
+	var campaign map[string]any
+	for _, op := range body.Ops {
+		if c, ok := op["campaignOperation"]; ok {
+			campaign = c["create"]
+		}
+		if c, ok := op["campaignAssetOperation"]; ok {
+			campaignFields[c["create"]["fieldType"].(string)]++
+		}
+		if c, ok := op["assetGroupAssetOperation"]; ok {
+			groupFields[c["create"]["fieldType"].(string)]++
+		}
+	}
+	if campaign["brandGuidelinesEnabled"] != true {
+		t.Fatalf("brand guidelines = %v", campaign["brandGuidelinesEnabled"])
+	}
+	if bg, _ := campaign["brandGuidelines"].(map[string]any); bg["mainColor"] != "#112233" || bg["accentColor"] != "#FFEEDD" {
+		t.Fatalf("brand colours = %v", campaign["brandGuidelines"])
+	}
+	if campaignFields["BUSINESS_NAME"] != 1 || campaignFields["LOGO"] != 1 || campaignFields["LANDSCAPE_LOGO"] != 1 {
+		t.Fatalf("campaign assets = %v", campaignFields)
+	}
+	if groupFields["BUSINESS_NAME"] != 0 || groupFields["LOGO"] != 0 {
+		t.Fatalf("brand assets also in the group: %v", groupFields)
+	}
+	if groupFields["MARKETING_IMAGE"] != 2 || groupFields["SQUARE_MARKETING_IMAGE"] != 2 || groupFields["PORTRAIT_MARKETING_IMAGE"] != 2 || groupFields["YOUTUBE_VIDEO"] != 15 {
+		t.Fatalf("group assets = %v", groupFields)
 	}
 }
 

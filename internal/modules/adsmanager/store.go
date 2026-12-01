@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -15,6 +16,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -68,6 +71,27 @@ type Worker struct {
 	Every  time.Duration
 	Batch  int
 	Now    func() time.Time
+	// Gate reads the plan's ad optimisations (adtier); nil allows all.
+	Gate *adtier.Gate
+}
+
+// Meta automation switches (tenant row over the platform row, on unless "off").
+const (
+	KeyMetaCreative = "ads.meta.advantage_creative"
+	KeyMetaAudience = "ads.meta.advantage_audience"
+)
+
+// metaAutomation is the Advantage+ creative features and audience of a tenant's new Meta ads: on
+// by default on a plan with the automatic improvements, off when the business turned them off or
+// the plan lacks them (owner, 2026-12-01: Starter posts organically only).
+func metaAutomation(ctx context.Context, db *ent.Client, g *adtier.Gate, tid uuid.UUID) (features []string, audience *bool) {
+	plan := g.Has(ctx, tid, adtier.AutoOptimise)
+	off := func(k string) bool { return strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, db, tid, k)), "off") }
+	if !plan || off(KeyMetaCreative) {
+		features = []string{}
+	}
+	aud := plan && !off(KeyMetaAudience)
+	return features, &aud
 }
 
 func NewWorker(db *ent.Client, keys *encryption.KeyProvider, m *meta.Client, logger *zap.Logger) *Worker {
@@ -171,11 +195,13 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 	if err := brandimages.CheckUse(ctx, w.DB, c.TenantID, asset.VersionID); errors.Is(err, brandimages.ErrFaceUse) {
 		return Plan{}, err
 	}
+	features, audience := metaAutomation(ctx, w.DB, w.Gate, c.TenantID)
 	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget,
 		Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
 		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
 		VideoURL: asset.URL, Message: sp.Message, Headline: sp.Headline, Link: sp.Link, Welcome: sp.Welcome,
-		PageToken: pageTok, PrivacyURL: sp.PrivacyURL, Extras: w.extraVariants(ctx, c.TenantID, sp.ExtraAssetIDs)}, nil
+		PageToken: pageTok, PrivacyURL: sp.PrivacyURL, Extras: w.extraVariants(ctx, c.TenantID, sp.ExtraAssetIDs),
+		CreativeFeatures: features, AdvantageAudience: audience}, nil
 }
 
 func (w *Worker) token(ctx context.Context, tid uuid.UUID, connID, accountType string) (token, externalID string, err error) {

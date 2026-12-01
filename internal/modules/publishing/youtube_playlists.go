@@ -35,6 +35,11 @@ import (
 type YouTubeOptions struct {
 	PlaylistIDs []string `json:"playlist_ids,omitempty"`
 	NewPlaylist string   `json:"new_playlist,omitempty"`
+	// Privacy overrides the uploader's privacy for this post (public, unlisted or private) and
+	// KeepShape sends the video in its own shape, not as a 9:16 copy: an approved upload for Google
+	// Ads goes unlisted in landscape, square or vertical (adsetup auto_assets.go, plan M2).
+	Privacy   string `json:"privacy,omitempty"`
+	KeepShape bool   `json:"keep_shape,omitempty"`
 }
 
 // Playlist is one of the channel's playlists.
@@ -80,7 +85,12 @@ func (o *YouTubeOptions) clean() (*YouTubeOptions, error) {
 	if n := len(out.PlaylistIDs); n > maxPostPlaylists || (n == maxPostPlaylists && out.NewPlaylist != "") {
 		return nil, fmt.Errorf("add the video to at most %d playlists", maxPostPlaylists)
 	}
-	if len(out.PlaylistIDs) == 0 && out.NewPlaylist == "" {
+	switch o.Privacy {
+	case "public", "unlisted", "private":
+		out.Privacy = o.Privacy
+	}
+	out.KeepShape = o.KeepShape
+	if len(out.PlaylistIDs) == 0 && out.NewPlaylist == "" && out.Privacy == "" && !out.KeepShape {
 		return nil, nil
 	}
 	return out, nil

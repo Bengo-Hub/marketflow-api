@@ -29,6 +29,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -71,6 +72,10 @@ type Handler struct {
 	Auto *AutoOptimiser
 	// CreateLead saves a Google lead form lead (auto_routes.go); nil drops them.
 	CreateLead func(ctx context.Context, l GoogleLead) error
+	// Gate reads which ad optimisations the tenant's plan includes (adtier); nil allows all.
+	Gate *adtier.Gate
+	// Images keeps Google-made pictures in Brand images (auto_assets.go); nil copies none.
+	Images GoogleImageStore
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]cached
@@ -368,7 +373,7 @@ func (h *Handler) google(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAcc
 func (h *Handler) videos(ctx context.Context, tid uuid.UUID) []string {
 	ids, err := h.DB.PublishJob.Query().
 		Where(publishjob.TenantIDEQ(tid), publishjob.PlatformEQ("youtube"), publishjob.StatusEQ("published"), publishjob.ExternalIDNEQ("")).
-		Order(ent.Desc(publishjob.FieldCreatedAt)).Limit(5).Select(publishjob.FieldExternalID).Strings(ctx)
+		Order(ent.Desc(publishjob.FieldCreatedAt)).Limit(30).Select(publishjob.FieldExternalID).Strings(ctx)
 	if err != nil {
 		return nil
 	}

@@ -129,7 +129,8 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		if j.Video.Bytes <= 0 || j.Video.URL == "" {
 			return r.fail(ctx, j, "the video file is missing or its size is unknown; render it again")
 		}
-		if r.Reframer != nil && j.AssetID != "" && needsReframe(j.Platform, j.Video) {
+		keepShape := j.Post.YouTube != nil && j.Post.YouTube.KeepShape
+		if r.Reframer != nil && j.AssetID != "" && !keepShape && needsReframe(j.Platform, j.Video) {
 			// The copy is made as an async job: while it runs the post waits (no try used, the
 			// job's own time limit bounds the wait); a failed encode backs off like any error.
 			v, id, err := r.Reframer.Vertical(ctx, j.TenantID, j.AssetID)

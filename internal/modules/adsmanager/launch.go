@@ -65,6 +65,11 @@ type Plan struct {
 	// Extras are more approved creatives run as more ads in the same ad set, sharing its lifetime
 	// budget (the approved total), so the optimiser can pause losers (away decision 23).
 	Extras []Variant
+	// CreativeFeatures are the Advantage+ creative features of the ads (nil: the defaults, empty:
+	// opted out) and AdvantageAudience the ad set's Advantage+ audience (nil: Meta's default);
+	// both follow the plan and the business's choice (owner, 2026-12-01, plan M2).
+	CreativeFeatures  []string
+	AdvantageAudience *bool
 }
 
 // Variant is one extra creative of a boost.
@@ -184,7 +189,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 		case StageAdSet:
 			in := meta.AdSetInput{Name: p.Name, CampaignID: st.CampaignID, LifetimeBudget: budget, Start: p.Start, End: p.End,
-				PageID: p.PageID, Countries: p.Countries, AgeMin: p.AgeMin, AgeMax: p.AgeMax}
+				PageID: p.PageID, Countries: p.Countries, AgeMin: p.AgeMin, AgeMax: p.AgeMax, AdvantageAudience: p.AdvantageAudience}
 			switch p.Objective {
 			case "OUTCOME_ENGAGEMENT":
 				in.OptimizationGoal, in.DestinationType, in.WhatsAppNumber = "CONVERSATIONS", "WHATSAPP", p.WhatsAppNumber
@@ -233,7 +238,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			id, err := g.CreateAdCreative(ctx, p.Token, p.AdAccountID, meta.CreativeInput{Name: p.Name, PageID: p.PageID,
 				InstagramUserID: p.InstagramID, VideoID: st.VideoID, ThumbnailURL: p.ThumbnailURL, Message: p.Message,
-				Title: p.Headline, CTA: cta, Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID})
+				Title: p.Headline, CTA: cta, Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures})
 			if err != nil {
 				// A video Meta is still processing fails the creative; the retry waits for it.
 				return retry(err)
@@ -408,5 +413,5 @@ func extraCreativeInput(p Plan, st State, v Variant, videoID string) meta.Creati
 	}
 	return meta.CreativeInput{Name: p.Name, PageID: p.PageID, InstagramUserID: p.InstagramID, VideoID: videoID,
 		ThumbnailURL: v.ThumbnailURL, Message: msg, Title: title, CTA: creativeCTA(p.Objective), Link: p.Link,
-		WelcomeMessage: p.Welcome, LeadFormID: st.FormID}
+		WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures}
 }

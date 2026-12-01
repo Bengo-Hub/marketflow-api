@@ -27,6 +27,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -94,10 +95,13 @@ var autoTargets = map[string]int{"HEADLINE": 11, "LONG_HEADLINE": 3, "DESCRIPTIO
 // aiField is marketflow-ai's field for each text kind (team/field_suggest.go).
 var aiField = map[string]string{"HEADLINE": "ad_headline", "LONG_HEADLINE": "ad_long_headline", "DESCRIPTION": "ad_description"}
 
-// automationTypes are the asset automation types the optimiser opts a campaign in to. Final URL
-// expansion is left out on purpose: it sends clicks to other pages of the site, and the owner
-// turned it off so clicks reach the lead page (2026-11-30, auto_lead.go).
-var automationTypes = []string{"TEXT_ASSET_AUTOMATION", "GENERATE_ENHANCED_YOUTUBE_VIDEOS", "GENERATE_IMAGE_ENHANCEMENT"}
+// automationTypes are the asset automation types the optimiser opts a campaign in to (owner,
+// 2026-12-01: everything Google can generate, on every campaign). A type the campaign does not
+// list yet is added as opted in. Final URL expansion is left out on purpose: it sends clicks to
+// other pages of the site, and the owner turned it off so clicks reach the lead page (2026-11-30,
+// auto_lead.go).
+var automationTypes = []string{"TEXT_ASSET_AUTOMATION", "GENERATE_ENHANCED_YOUTUBE_VIDEOS", "GENERATE_IMAGE_ENHANCEMENT",
+	"GENERATE_IMAGE_EXTRACTION", "AUTOMATED_VIDEO_CRAWL"}
 
 // freeRecs are recommendations applied on their own: they add assets to one campaign, which the
 // optimiser can find and remove again.
@@ -161,6 +165,14 @@ type Change struct {
 	ApproveLabel string `json:"approve_label,omitempty"`
 	// Group is the issue the record stands for on the campaign page (issueKey), set by the log.
 	Group string `json:"group,omitempty"`
+	// Media are pictures (URL) or videos (Label) the change is about, shown as a strip on the card.
+	Media []Media `json:"media,omitempty"`
+}
+
+// Media is one picture or video on a change's card.
+type Media struct {
+	URL   string `json:"url,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 // Attempt is one earlier try of a change.
@@ -354,19 +366,29 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 	if err != nil {
 		return err
 	}
+	// Starter posts organically only: the automatic improvements start at Lite (adtier, owner
+	// 2026-12-01). An unread plan skips this run; the next one tries again.
+	if !o.has(ctx, a, adtier.AutoOptimise) {
+		return nil
+	}
 	var errs []error
 	if on(ctx, db, a.TenantID, KeyAutoAssets) {
 		groups, err := ads.AssetGroups(ctx, a.ExternalID)
 		if err != nil {
 			errs = append(errs, err)
 		}
+		p := loadProfile(ctx, t, o.H.facts(t.ID), o.H.Web)
 		if len(groups) > 0 {
-			p := loadProfile(ctx, t, o.H.facts(t.ID), o.H.Web)
 			p.Videos = o.H.videos(ctx, t.ID)
+			videos := 1
+			if o.has(ctx, a, adtier.AssetUploads) {
+				videos = maxVideos
+			}
 			for _, g := range groups {
-				o.fillGroup(ctx, ads, a, g, p)
+				o.fillGroup(ctx, ads, a, g, p, videos)
 			}
 		}
+		errs = append(errs, o.runAssets(ctx, ads, a, groups, p)...)
 	}
 	if on(ctx, db, a.TenantID, KeyAutoAutomation) {
 		if err := o.automation(ctx, ads, a); err != nil {
@@ -451,10 +473,17 @@ func (o *AutoOptimiser) log(ctx context.Context, a *ent.ConnectedAccount, c Chan
 
 // fillGroup adds texts and a video to one asset group, one change (and one Undo) per kind, so a
 // headline Google refuses never holds back the descriptions.
-func (o *AutoOptimiser) fillGroup(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, p Profile) {
+// videos is how many videos the group should hold (15 on a plan with video uploads, else 1).
+func (o *AutoOptimiser) fillGroup(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, p Profile, videos int) {
 	for _, k := range materialKinds {
-		need := autoTargets[k.Field] - g.Count[k.Field]
+		target := autoTargets[k.Field]
 		key := KindGroupAssets + ":" + g.ID + ":" + k.Field
+		if k.Field == "YOUTUBE_VIDEO" {
+			target = videos
+			// One change per batch: the key carries the count, so more videos can follow later.
+			key += ":" + strconv.Itoa(g.Count[k.Field])
+		}
+		need := target - g.Count[k.Field]
 		if need <= 0 || (k.Limit == 0 && k.Field != "YOUTUBE_VIDEO") || o.settled(ctx, a, key) {
 			continue // pictures stay the owner's choice (people in them, rights)
 		}
@@ -462,9 +491,8 @@ func (o *AutoOptimiser) fillGroup(ctx context.Context, ads google.Ads, a *ent.Co
 		var points []string
 		if k.Field == "YOUTUBE_VIDEO" {
 			for _, id := range p.Videos {
-				if !g.Videos[id] {
+				if !g.Videos[id] && len(add) < need {
 					add, points = append(add, google.GroupAsset{FieldType: k.Field, YouTubeID: id}), append(points, "https://youtu.be/"+id)
-					break
 				}
 			}
 		} else {
@@ -564,10 +592,18 @@ func (o *AutoOptimiser) automation(ctx context.Context, ads google.Ads, a *ent.C
 		key := KindAutomation + ":" + c.ID
 		next := slices.Clone(c.Settings)
 		var flipped []string
+		listed := map[string]bool{}
 		for i, s := range next {
+			listed[s.Type] = true
 			if slices.Contains(automationTypes, s.Type) && s.Status == "OPTED_OUT" {
 				next[i].Status = "OPTED_IN"
 				flipped = append(flipped, words(s.Type))
+			}
+		}
+		for _, t := range automationTypes {
+			if !listed[t] && len(c.Settings) > 0 {
+				next = append(next, google.AutomationSetting{Type: t, Status: "OPTED_IN"})
+				flipped = append(flipped, words(t))
 			}
 		}
 		if len(flipped) == 0 || o.settled(ctx, a, key) {

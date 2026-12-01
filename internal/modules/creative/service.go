@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -104,8 +105,13 @@ const (
 
 // Service is the Creative Studio data layer.
 type Service struct {
-	db    *ent.Client
-	quota *ratelimit.Quota // daily paid-render cap; nil turns it off
+	// library keeps approvals within the plan's kept files; nil checks nothing (WithLibrary).
+	library *library.Guard
+	// crossShare reports a plan that shares Google-made pictures with the Studio's ads and posts
+	// for Meta and TikTok (adtier.CrossShare); nil shares none (WithCrossShare).
+	crossShare func(ctx context.Context, tenantID uuid.UUID) bool
+	db         *ent.Client
+	quota      *ratelimit.Quota // daily paid-render cap; nil turns it off
 	// leadFunnels publishes each new ad's lead page; nil leaves ads without one (tests).
 	leadFunnels LeadFunnelMaker
 	logger      *zap.Logger
@@ -664,10 +670,25 @@ func (s *Service) decideVia(ctx context.Context, tenantID, id uuid.UUID, status 
 		from = append(from, StatusFailed, StatusScriptReady)
 	}
 	if status == StatusApproved {
-		if v, err := s.version(ctx, tenantID, id); err != nil {
+		v, err := s.version(ctx, tenantID, id)
+		if err != nil {
 			return nil, err
-		} else if err := checkFace(ctx, s.db, v, s.nowFn); err != nil {
+		}
+		if err := checkFace(ctx, s.db, v, s.nowFn); err != nil {
 			return nil, err
+		}
+		// An approved version's files are kept: they count toward the plan's kept files (plan M3).
+		if s.library != nil && v.Status != StatusApproved {
+			var files int
+			var bytes int64
+			for _, a := range v.Edges.Assets {
+				if a.Kind == "image" || a.Kind == "video" {
+					files, bytes = files+1, bytes+a.Bytes
+				}
+			}
+			if err := s.library.Check(ctx, tenantID, files, bytes, false); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// A pharmacy's medicine ad stays a draft until its PPB approval reference is entered (ppb_approval.go).
@@ -774,4 +795,17 @@ func supersedeSiblings(ctx context.Context, tx *ent.Tx, approvedID uuid.UUID, un
 			creativeasset.Or(creativeasset.ExpiresAtIsNil(), creativeasset.ExpiresAtGT(until))).
 		SetExpiresAt(until).
 		Exec(ctx)
+}
+
+// WithLibrary checks each approval against the plan's kept-file limits (plan M3).
+func (s *Service) WithLibrary(g *library.Guard) *Service {
+	s.library = g
+	return s
+}
+
+// WithCrossShare lets the Studio use Google-made pictures in the next ads and posts on a plan that
+// shares them with Meta and TikTok (plan M2, adtier.CrossShare).
+func (s *Service) WithCrossShare(has func(ctx context.Context, tenantID uuid.UUID) bool) *Service {
+	s.crossShare = has
+	return s
 }

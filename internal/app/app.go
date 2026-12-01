@@ -70,8 +70,10 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
@@ -503,8 +505,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	if err != nil {
 		logger.Warn("object storage unavailable; brand image uploads off", zap.Error(err))
 	}
+	// Kept-file limits by plan and the platform's daily storage cap (owner, 2026-12-01, plan M3).
+	adsGate := adtier.FromClient(subsClient)
+	libraryGuard := &library.Guard{DB: entClient, Ents: library.EntsOf(subsClient), Incr: library.RedisIncr(redisClient),
+		BrandImages: brandimages.Usage}
 	brandImagesSvc := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).
-		WithFaceEnded(creative.NewPurger(entClient, mediaStore, logger).EndFace)
+		WithFaceEnded(creative.NewPurger(entClient, mediaStore, logger).EndFace).WithGuard(libraryGuard)
 	// Website pictures first (owner, 2026-11-14): a business that already shows itself on its own
 	// site (auth-api website and storefront) gets those pictures linked; it uploads only the rest.
 	if tenantSyncer != nil {
@@ -585,6 +591,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	creativeHandler := creative.NewHandler(creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).
 		// A version deleted permanently loses its stored files at once (delete_version.go).
 		WithFiles(creativeFiles(mediaStore)).
+		// Approvals keep files within the plan; Google-made pictures join the Studio on plans that share them (M2, M3).
+		WithLibrary(libraryGuard).WithCrossShare(func(ctx context.Context, tid uuid.UUID) bool { return adsGate.Has(ctx, tid, adtier.CrossShare) }).
 		WithLeadFunnels(funnelService.ForAds()).WithBrandImagesMin(brandImagesCfg.Min).
 		// Gate G0: a video is made only when the plan includes that kind of video (plan_gate.go).
 		WithFeatureCheck(consumerFeatureGate),
@@ -706,6 +714,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// The auto-optimiser (owner, 2026-11-30): free fixes with Undo, approvals for anything else.
 	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)
 	adsSetupHandler.CreateLead = adsetup.LeadCreator(leadService)
+	// Ad optimisations by plan and Google-made pictures into Brand images (plan M2, M3).
+	adsSetupHandler.Gate, adsSetupHandler.Images = adsGate, brandImagesSvc
+	adsHandler.Gate = adsSetupHandler.Gate
 	// Social inbox (Sprint 22): the approving roles may reply for the business.
 	inboxHandler := inbox.NewHandler(entClient, keyProvider, leadService, inbox.NewGraph(meta.GraphURL).WithProof(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), logger)
 	inboxHandler.CanReply = func(ctx context.Context, tenantID uuid.UUID) bool {
@@ -754,7 +765,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Approve and post from WhatsApp (Sprint 17): marketflow-ai redeems the code, this route does
 	// the Studio's approve and organic post with the same checks; never paid ads.
-	waApprover := creative.NewService(entClient, logger).WithFiles(creativeFiles(mediaStore))
+	waApprover := creative.NewService(entClient, logger).WithFiles(creativeFiles(mediaStore)).WithLibrary(libraryGuard)
 	publishingHandler.WhatsApp = publishing.WhatsAppPublishDeps{
 		IsApprover: func(ctx context.Context, tenantID, authUserID uuid.UUID) bool {
 			return rbac.AuthUserHasAnyRole(ctx, entClient, tenantID, authUserID, creative.ApprovalRoles)
@@ -1317,7 +1328,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			OptimiseLog: adsSetupHandler.OptimiseLog, OptimiseUndo: adsSetupHandler.OptimiseUndo, OptimiseApprove: adsSetupHandler.OptimiseApprove,
 			OptimiseDismiss: adsSetupHandler.OptimiseDismiss, OptimiseNow: adsSetupHandler.OptimiseNow,
 			OptimiseRetry: adsSetupHandler.OptimiseRetry, OptimiseDelete: adsSetupHandler.OptimiseDelete,
-			InternalLeadReady: adsSetupHandler.InternalLeadReady, GoogleLeadForm: adsSetupHandler.GoogleLeadForm},
+			InternalLeadReady: adsSetupHandler.InternalLeadReady, GoogleLeadForm: adsSetupHandler.GoogleLeadForm,
+			GoogleAssets: adsSetupHandler.GoogleAssets, GetPreferences: adsSetupHandler.GetPreferences,
+			PutPreferences: adsSetupHandler.PutPreferences, LibraryUsage: adsetup.LibraryUsage(libraryGuard)},
 		InboxHandlers: httpapi.InboxHandlers{
 			List:    inboxHandler.List,
 			Reply:   inboxHandler.Reply,

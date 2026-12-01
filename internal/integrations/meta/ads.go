@@ -120,6 +120,9 @@ type AdSetInput struct {
 	WhatsAppNumber   string
 	Countries        []string
 	AgeMin, AgeMax   int
+	// AdvantageAudience sends targeting_automation.advantage_audience (1 on, 0 off); nil sends
+	// nothing (Meta's own default).
+	AdvantageAudience *bool
 }
 
 // CreateAdSet creates a PAUSED ad set. lifetime_budget always travels with end_time.
@@ -134,6 +137,20 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 	}
 	if in.AgeMax > 0 {
 		targeting["age_max"] = in.AgeMax
+	}
+	// Advantage+ audience (read 2026-12-01, marketing-api targeting-expansion/advantage-audience):
+	// the flag is sent either way, since a set age without it is refused from v23. With it on, the
+	// ages are suggestions: age_min 18 to 25 and age_max fixed at 65.
+	if in.AdvantageAudience != nil {
+		flag := 0
+		if *in.AdvantageAudience {
+			flag = 1
+			if in.AgeMin > 25 {
+				targeting["age_min"] = 25
+			}
+			delete(targeting, "age_max")
+		}
+		targeting["targeting_automation"] = map[string]any{"advantage_audience": flag}
 	}
 	promoted := map[string]any{"page_id": in.PageID}
 	if in.WhatsAppNumber != "" {
@@ -197,12 +214,21 @@ type CreativeInput struct {
 // the owner's reviewed words. The worker sets it from service_config ads.meta.creative_features.
 var CreativeFeatures = []string{"video_auto_crop", "inline_comment"}
 
-// featureSpec is the degrees_of_freedom_spec for features, "" for none.
+// featureSpec is the degrees_of_freedom_spec for features, "" for none. An empty, non-nil list
+// opts out of the default features explicitly (a business that turned Advantage+ creative off, or
+// a plan without it): Meta may otherwise apply some on its own.
 func featureSpec(features []string) string {
+	spec := map[string]any{}
+	if features != nil && len(features) == 0 {
+		for _, f := range CreativeFeatures {
+			if f = strings.TrimSpace(f); f != "" {
+				spec[f] = map[string]any{"enroll_status": "OPT_OUT"}
+			}
+		}
+	}
 	if features == nil {
 		features = CreativeFeatures
 	}
-	spec := map[string]any{}
 	for _, f := range features {
 		if f = strings.TrimSpace(f); f != "" {
 			spec[f] = map[string]any{"enroll_status": "OPT_IN"}

@@ -239,6 +239,10 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	}
 	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
 		in.brandKeys = brandimages.Keys(t.Metadata, tenantID, 0)
+		if s.crossShare != nil && s.crossShare(ctx, tenantID) {
+			// Google-made pictures join the Studio's pool for the next ads and posts on every platform.
+			in.brandKeys = brandimages.KeysWithGoogle(t.Metadata, tenantID, 0)
+		}
 	}
 	series := SeriesOf(brief.Metadata)
 	seriesVideoDefaults(&in, series)

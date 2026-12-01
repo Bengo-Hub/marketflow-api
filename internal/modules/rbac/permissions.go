@@ -46,7 +46,7 @@ var modules = []module{
 	{code: "ads", label: "Ad", paths: []string{"/ads"}},
 	{code: "ads_setup", label: "Ads Setup", paths: []string{"/ads-setup"}, adminWrites: true},
 	{code: "testimonials", label: "Testimonial", paths: []string{"/testimonials"}},
-	{code: "brand_images", label: "Brand Image and Screenshot", paths: []string{"/tenant/brand-images"}},
+	{code: "brand_images", label: "Brand Image and Screenshot", paths: []string{"/tenant/brand-images", "/library"}},
 	{code: "brand_faces", label: "Brand Face", paths: []string{"/tenant/brand-faces"}, adminWrites: true},
 	{code: "market_research", label: "Market Research", paths: []string{"/tenant/market-research"}},
 	{code: "agents", label: "Agent", paths: []string{"/agents", "/suggestions"}},

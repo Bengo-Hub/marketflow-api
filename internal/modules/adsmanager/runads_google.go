@@ -3,6 +3,7 @@ package adsmanager
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -23,8 +24,11 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adimage"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
+	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // Google Ads in Run ads: a Performance Max campaign on the business's own Google Ads account,
@@ -441,18 +445,24 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 	if err != nil {
 		return fail("the logo could not be used for Google (" + err.Error() + ")")
 	}
-	var landscape, square []byte
+	// Every brand picture in each shape Google takes (landscape 1.91:1, square, portrait 4:5), so
+	// the group starts with as many pictures as the business has (owner, 2026-12-01, plan M2).
+	var landscapes, squares, portraits [][]byte
 	for _, u := range gt.pictures {
-		if landscape == nil {
-			landscape, _ = h.fetchImage(ctx, u, 1.91, 600, 314)
+		if b, err := h.fetchImage(ctx, u, 1.91, 600, 314); err == nil {
+			landscapes = append(landscapes, b)
 		}
-		if square == nil {
-			square, _ = h.fetchImage(ctx, u, 1, 300, 300)
+		if b, err := h.fetchImage(ctx, u, 1, 300, 300); err == nil {
+			squares = append(squares, b)
+		}
+		if b, err := h.fetchImage(ctx, u, 0.8, 480, 600); err == nil {
+			portraits = append(portraits, b)
 		}
 	}
-	if landscape == nil || square == nil {
+	if len(landscapes) == 0 || len(squares) == 0 {
 		return fail("no brand picture is large enough for Google (at least 600 by 314 pixels); add a bigger one")
 	}
+	landscape, square := landscapes[0], squares[0]
 	head, long, desc := googleTexts(pc, gt.finalURL)
 	loc := time.UTC
 	if l, err := time.LoadLocation(firstNonEmpty(gt.timeZone, "Africa/Nairobi")); err == nil {
@@ -461,7 +471,9 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 	start := h.RunAds.now().In(loc)
 	spec := google.PMaxSpec{Name: name, Start: start, End: start.AddDate(0, 0, pp.Days-1), Status: pc.settings.GoogleStatus,
 		FinalURL: gt.finalURL, Headlines: head, LongHeadlines: long, Descriptions: desc, BusinessName: clip(pc.tenant.Name, 25),
-		Logo: logo, Landscape: landscape, Square: square, YouTubeIDs: gt.youtubeIDs}
+		Logo: logo, Landscape: landscape, Square: square, YouTubeIDs: gt.youtubeIDs,
+		Landscapes: landscapes[1:], Squares: squares[1:], Portraits: portraits}
+	h.googleAutomation(ctx, tid, pc, &spec)
 	if pc.settings.GoogleTotal {
 		spec.TotalMicros = pp.AccountTotal * 1_000_000
 	} else {
@@ -483,11 +495,86 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 		h.Logger.Warn("google ads campaign create", zap.Error(err))
 		return fail("Google Ads did not answer; try again shortly")
 	}
-	h.saveRunRow(ctx, row.ID, CampaignActive, map[string]any{"campaign_resource": rn, "customer_id": gt.customer, "name": name,
-		"created_at": h.RunAds.now().UTC().Format(time.RFC3339)})
+	detail := map[string]any{"campaign_resource": rn, "customer_id": gt.customer, "name": name,
+		"created_at": h.RunAds.now().UTC().Format(time.RFC3339), "brand_guidelines": spec.BrandGuidelines}
+	// Search themes right after the create, with partial failure: one theme Google refuses must
+	// not undo the campaign (the create itself is all or nothing).
+	if n, err := h.googleThemes(ctx, tid, pc, gt, rn); err != nil {
+		h.Logger.Info("google search themes at creation", zap.Error(err))
+	} else if n > 0 {
+		detail["search_themes"] = n
+	}
+	h.saveRunRow(ctx, row.ID, CampaignActive, detail)
 	res.Status, res.External = "created", rn
 	res.Message = "Google Ads campaign created. Google reviews the ads, usually within a day, and they run once billing is set up."
 	return res
+}
+
+// KeyGoogleBrandGuidelines: "on" (default) creates Performance Max campaigns with Google's brand
+// guidelines (business name, logo and brand colours on the campaign), "off" without.
+const KeyGoogleBrandGuidelines = "ads.google.brand_guidelines"
+
+// noAutomation is the asset automation of a campaign made on a plan without the automatic
+// improvements: Google generates nothing (image extraction is opted out explicitly, since Google
+// turns it on for new campaigns from 4 December 2026).
+var noAutomation = []google.AutomationSetting{
+	{Type: "TEXT_ASSET_AUTOMATION", Status: "OPTED_OUT"},
+	{Type: "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION", Status: "OPTED_OUT"},
+	{Type: "GENERATE_ENHANCED_YOUTUBE_VIDEOS", Status: "OPTED_OUT"},
+	{Type: "GENERATE_IMAGE_ENHANCEMENT", Status: "OPTED_OUT"},
+	{Type: "GENERATE_IMAGE_EXTRACTION", Status: "OPTED_OUT"},
+	{Type: "AUTOMATED_VIDEO_CRAWL", Status: "OPTED_OUT"},
+}
+
+// googleAutomation sets what Google generates and the brand guidelines on a new campaign: every
+// generation on a plan with the automatic improvements (google.CreateAutomation), none otherwise;
+// brand guidelines unless ads.google.brand_guidelines is off, with the brand colours when the
+// profile has both a primary and an accent colour.
+func (h *Handler) googleAutomation(ctx context.Context, tid uuid.UUID, pc *planCtx, spec *google.PMaxSpec) {
+	if !h.Gate.Has(ctx, tid, adtier.AutoOptimise) {
+		spec.Automation = noAutomation
+	}
+	spec.BrandGuidelines = !strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, h.DB, tid, KeyGoogleBrandGuidelines)), "off")
+	spec.MainColor = shareddefaults.Str(pc.tenant, "brand_primary_color")
+	spec.AccentColor = shareddefaults.Str(pc.tenant, "brand_accent_color")
+	if spec.AccentColor == "" && spec.MainColor != "" {
+		spec.AccentColor = "#FFFFFF" // Google takes the colours only as a pair; the profile keeps one
+	}
+}
+
+// googleThemes adds search themes to the new campaign's asset group from the business's own words
+// (plan with the automatic improvements only) and returns how many Google took.
+func (h *Handler) googleThemes(ctx context.Context, tid uuid.UUID, pc *planCtx, gt *googleTarget, campaignRN string) (int, error) {
+	if !h.Gate.Has(ctx, tid, adtier.AutoOptimise) {
+		return 0, nil
+	}
+	in := searchthemes.Input{Name: pc.tenant.Name, CountryCode: countryCodes(pc.tenant)[0], City: shareddefaults.Str(pc.tenant, "city")}
+	offers, _ := shareddefaults.Meta(pc.tenant)["offerings"].([]any)
+	for _, o := range offers {
+		if m, ok := o.(map[string]any); ok {
+			if n, _ := m["name"].(string); strings.TrimSpace(n) != "" {
+				in.Services = append(in.Services, n)
+			}
+		}
+	}
+	in.Extra = append(in.Extra, str(pc.version.Copy["headline"]))
+	themes := searchthemes.Pick(searchthemes.Candidates(in), map[string]bool{}, google.MaxSearchThemes)
+	if len(themes) == 0 {
+		return 0, nil
+	}
+	groups, err := gt.ads.CampaignGroups(ctx, gt.customer, campaignRN[strings.LastIndex(campaignRN, "/")+1:])
+	if err != nil || len(groups) == 0 {
+		return 0, fmt.Errorf("asset group not read: %w", errOr(err))
+	}
+	made, _, err := gt.ads.AddSearchThemes(ctx, gt.customer, groups[0].ID, themes)
+	return len(made), err
+}
+
+func errOr(err error) error {
+	if err != nil {
+		return err
+	}
+	return errors.New("none found")
 }
 
 func nested(m map[string]any, k string) map[string]any {

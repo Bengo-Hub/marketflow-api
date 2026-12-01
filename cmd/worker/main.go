@@ -48,6 +48,9 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/funnels"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
+	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/google/uuid"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
@@ -467,7 +470,10 @@ func main() {
 				meta.CreativeFeatures = strings.Split(v, ",")
 			}
 		}
-		go adsmanager.NewWorker(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))), logger).Run(ctx)
+		adsLauncher := adsmanager.NewWorker(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))), logger)
+		// Advantage+ creative and audience follow the plan and the business's choice (plan M2).
+		adsLauncher.Gate = adtier.FromClient(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))
+		go adsLauncher.Run(ctx)
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
 		go worker.NewAutopilotWeekly(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)
@@ -485,7 +491,14 @@ func main() {
 		// ads.auto_optimise.interval (cross-replica claim, backoff, logged with Undo).
 		autoSetup := &adsetup.Handler{DB: entClient, Keys: keys,
 			Tokens: google.NewTokensFor(entClient, keys, google.ProviderGoogleAds, google.ProviderGoogleAdsName),
-			HTTP:   &http.Client{Timeout: 30 * time.Second}, Web: publicweb.Client(8*time.Second, 3), Logger: logger.Named("ads-setup")}
+			HTTP:   &http.Client{Timeout: 30 * time.Second}, Web: publicweb.Client(8*time.Second, 3), Logger: logger.Named("ads-setup"),
+			Fetch: publicweb.Client(30*time.Second, 3)}
+		// Ad optimisations by plan; Google-made pictures go into Brand images within the plan's
+		// kept-file limits (plan M2, M3).
+		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
+		autoSetup.Gate = adtier.FromClient(adSubs)
+		autoSetup.Images = brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace).
+			WithGuard(&library.Guard{DB: entClient, Ents: library.EntsOf(adSubs), Incr: library.RedisIncr(rdb), BrandImages: brandimages.Usage})
 		go adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL).Run(ctx)
 
 		// Meta Graph API: a weekly check that emails the platform owner when a newer version than

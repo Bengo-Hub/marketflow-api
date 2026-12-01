@@ -1331,6 +1331,54 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads-setup/google/assets": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "A Google campaign's assets: ours and Google-made, search themes and signals",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected Google Ads account id",
+                        "name": "account_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Google campaign id",
+                        "name": "campaign_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/ads-setup/optimise": {
             "get": {
                 "security": [
@@ -1493,6 +1541,89 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/adsetup.Change"
+                        }
+                    }
+                }
+            }
+        },
+        "/ads-setup/preferences": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "The business's ad automation choices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.Preferences"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Change the business's ad automation choices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "google_images_share, meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.Preferences"
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
                     }
                 }
@@ -9694,6 +9825,39 @@ const docTemplate = `{
                 }
             }
         },
+        "/library/usage": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Media"
+                ],
+                "summary": "Kept files, space and uploads today against the plan",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/library.Usage"
+                        }
+                    }
+                }
+            }
+        },
         "/me/access": {
             "get": {
                 "security": [
@@ -15128,6 +15292,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/adsetup.Link"
                     }
                 },
+                "media": {
+                    "description": "Media are pictures (URL) or videos (Label) the change is about, shown as a strip on the card.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adsetup.Media"
+                    }
+                },
                 "platform": {
                     "type": "string"
                 },
@@ -15280,6 +15451,17 @@ const docTemplate = `{
                 }
             }
         },
+        "adsetup.Media": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "adsetup.PictureChoice": {
             "type": "object",
             "properties": {
@@ -15292,6 +15474,32 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "adsetup.Preferences": {
+            "type": "object",
+            "properties": {
+                "google_images_share": {
+                    "type": "string"
+                },
+                "locked": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adtier.Lock"
+                    }
+                },
+                "meta_advantage_audience": {
+                    "type": "boolean"
+                },
+                "meta_advantage_creative": {
+                    "type": "boolean"
+                },
+                "tiktok_smart_creative": {
+                    "type": "boolean"
+                },
+                "tiktok_smart_targeting": {
+                    "type": "boolean"
                 }
             }
         },
@@ -15843,6 +16051,20 @@ const docTemplate = `{
                 }
             }
         },
+        "adtier.Lock": {
+            "type": "object",
+            "properties": {
+                "feature": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "plan": {
+                    "type": "string"
+                }
+            }
+        },
         "analytics.CampaignROI": {
             "type": "object",
             "properties": {
@@ -16214,6 +16436,12 @@ const docTemplate = `{
                 "bytes": {
                     "type": "integer"
                 },
+                "campaign_id": {
+                    "type": "string"
+                },
+                "campaign_name": {
+                    "type": "string"
+                },
                 "content_type": {
                     "type": "string"
                 },
@@ -16232,6 +16460,10 @@ const docTemplate = `{
                 },
                 "kind": {
                     "description": "Kind and Device mark a screenshot of the business's app.",
+                    "type": "string"
+                },
+                "made_by": {
+                    "description": "MadeBy, CampaignID and CampaignName mark a picture Google made for a campaign.",
                     "type": "string"
                 },
                 "name": {
@@ -18226,6 +18458,37 @@ const docTemplate = `{
                 }
             }
         },
+        "library.Meter": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "used": {
+                    "type": "integer"
+                }
+            }
+        },
+        "library.Usage": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "$ref": "#/definitions/library.Meter"
+                },
+                "megabytes": {
+                    "$ref": "#/definitions/library.Meter"
+                },
+                "plan": {
+                    "type": "string"
+                },
+                "upgrade_hint": {
+                    "type": "string"
+                },
+                "uploads_today": {
+                    "$ref": "#/definitions/library.Meter"
+                }
+            }
+        },
         "marketingos.BrandContext": {
             "type": "object",
             "properties": {
@@ -19042,6 +19305,9 @@ const docTemplate = `{
         "publishing.YouTubeOptions": {
             "type": "object",
             "properties": {
+                "keep_shape": {
+                    "type": "boolean"
+                },
                 "new_playlist": {
                     "type": "string"
                 },
@@ -19050,6 +19316,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "privacy": {
+                    "description": "Privacy overrides the uploader's privacy for this post (public, unlisted or private) and\nKeepShape sends the video in its own shape, not as a 9:16 copy: an approved upload for Google\nAds goes unlisted in landscape, square or vertical (adsetup auto_assets.go, plan M2).",
+                    "type": "string"
                 }
             }
         },

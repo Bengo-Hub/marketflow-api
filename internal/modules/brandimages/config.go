@@ -34,6 +34,10 @@ type Config struct {
 	// MaxScreens and MinScreenSide are the same limits for screenshots (kinds.go).
 	MaxScreens    int
 	MinScreenSide int
+	// MaxGoogle and MinGoogleSide are the limits for pictures Google made for the tenant's
+	// campaigns (google.go); Google's square and landscape images are 1200 px at most.
+	MaxGoogle     int
+	MinGoogleSide int
 	// ListLinkTTL is the lifetime of the links the portal shows.
 	ListLinkTTL time.Duration
 	// RenderLinkTTL is the lifetime of the links sent to marketflow-ai with a render, long enough
@@ -94,7 +98,7 @@ func DefaultSiteRules() SiteRules {
 // sweep runs daily, reads a site at most weekly and 50 tenants per run.
 func DefaultConfig() Config {
 	return Config{Min: 3, Max: 5, MaxBytes: 2 << 20, MinShortSide: 1024,
-		MaxScreens: 6, MinScreenSide: 600, ListLinkTTL: 15 * time.Minute, RenderLinkTTL: time.Hour,
+		MaxScreens: 6, MinScreenSide: 600, MaxGoogle: 40, MinGoogleSide: 300, ListLinkTTL: 15 * time.Minute, RenderLinkTTL: time.Hour,
 		SiteSweepEvery: 24 * time.Hour, SiteRetryAfter: 7 * 24 * time.Hour, SiteSweepLimit: 50,
 		Site: DefaultSiteRules()}
 }

@@ -54,6 +54,7 @@ func autoReads() map[string]string {
 		"mobile_app_category_constant": `{"results":[{"mobileAppCategoryConstant":{"id":"60001"}},{"mobileAppCategoryConstant":{"id":"60002"}}]}`,
 		"conversion_action":            `{"results":[{"conversionAction":{"resourceName":"customers/1/conversionActions/5","name":"MarketFlow lead","primaryForGoal":true}}]}`,
 		"customer":                     `{"results":[{"customer":{"currencyCode":"KES"}}]}`,
+		"asset_group_signal":           `{}`,
 	}
 }
 

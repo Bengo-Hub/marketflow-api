@@ -60,13 +60,17 @@ func NewYouTubeShorts(uploadBase, apiBase, privacy string) *YouTubeShorts {
 func (*YouTubeShorts) Platform() string { return YouTube }
 
 func (y *YouTubeShorts) Start(ctx context.Context, a Account, v Video, p Post) (UploadState, error) {
+	privacy := y.Privacy
+	if p.YouTube != nil && p.YouTube.Privacy != "" {
+		privacy = p.YouTube.Privacy // an approved upload for Google Ads goes unlisted
+	}
 	meta := map[string]any{
 		"snippet": map[string]any{
 			"title":       youtubeTitle(p.Caption),
 			"description": p.Caption,
 		},
 		"status": map[string]any{
-			"privacyStatus":           y.Privacy,
+			"privacyStatus":           privacy,
 			"selfDeclaredMadeForKids": p.MadeForKids,
 			"containsSyntheticMedia":  p.AIGenerated,
 		},

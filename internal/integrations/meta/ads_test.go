@@ -81,8 +81,9 @@ func TestAdsLaunchShapes(t *testing.T) {
 		`{"creative_features_spec":{"inline_comment":{"enroll_status":"OPT_IN"},"video_auto_crop":{"enroll_status":"OPT_IN"}}}` {
 		t.Fatalf("degrees of freedom: %s", dof)
 	}
-	if featureSpec([]string{}) != "" {
-		t.Fatal("an empty feature list opts in nothing")
+	// An empty list opts in nothing and opts out of the defaults explicitly (owner, 2026-12-01).
+	if s := featureSpec([]string{}); strings.Contains(s, "OPT_IN") || !strings.Contains(s, "OPT_OUT") {
+		t.Fatalf("an empty feature list: %s", s)
 	}
 	if _, err := c.CreateAd(ctx, "t", "77", "Holiday", "as1", "cr1"); err != nil || forms["/v27.0/act_77/ads"].Get("status") != "PAUSED" {
 		t.Fatalf("ad: %v %v", err, forms["/v27.0/act_77/ads"])
@@ -209,5 +210,51 @@ func TestGetAdLifetimeInsights(t *testing.T) {
 	}
 	if leads, _ := rows[0].Results(); leads != 3 {
 		t.Fatalf("leads %d", leads)
+	}
+}
+
+// Advantage+ audience is sent explicitly (on: ages become suggestions; off: 0); a creative opted
+// out sends OPT_OUT for the default features (plan M2, read 2026-12-01).
+func TestAdvantageAudienceAndCreativeOptOut(t *testing.T) {
+	forms := map[string]url.Values{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f, _ := url.ParseQuery(string(b))
+		forms[r.URL.Path] = f
+		_, _ = w.Write([]byte(`{"id":"x1"}`))
+	}))
+	defer srv.Close()
+	c := NewClient("")
+	c.baseURL = srv.URL
+	ctx := context.Background()
+	start := time.Date(2026, 12, 5, 6, 0, 0, 0, time.UTC)
+	on, off := true, false
+	in := AdSetInput{Name: "A", CampaignID: "c1", LifetimeBudget: 500000, Start: start, End: start.AddDate(0, 0, 7),
+		OptimizationGoal: "LINK_CLICKS", PageID: "pg1", Countries: []string{"KE"}, AgeMin: 30, AgeMax: 50, AdvantageAudience: &on}
+	if _, err := c.CreateAdSet(ctx, "t", "act_77", in); err != nil {
+		t.Fatal(err)
+	}
+	var tg map[string]any
+	_ = json.Unmarshal([]byte(forms["/v27.0/act_77/adsets"].Get("targeting")), &tg)
+	if ta, _ := tg["targeting_automation"].(map[string]any); ta["advantage_audience"] != float64(1) || tg["age_min"] != float64(25) || tg["age_max"] != nil {
+		t.Fatalf("advantage on: %v", tg)
+	}
+	in.AdvantageAudience = &off
+	_, _ = c.CreateAdSet(ctx, "t", "act_77", in)
+	tg = nil
+	_ = json.Unmarshal([]byte(forms["/v27.0/act_77/adsets"].Get("targeting")), &tg)
+	if ta, _ := tg["targeting_automation"].(map[string]any); ta["advantage_audience"] != float64(0) || tg["age_min"] != float64(30) || tg["age_max"] != float64(50) {
+		t.Fatalf("advantage off: %v", tg)
+	}
+	if _, err := c.CreateAdCreative(ctx, "t", "act_77", CreativeInput{Name: "A", PageID: "pg1", VideoID: "v1", CTA: "LEARN_MORE", Link: "https://x.test", Features: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	dof := forms["/v27.0/act_77/adcreatives"].Get("degrees_of_freedom_spec")
+	if !strings.Contains(dof, `"video_auto_crop":{"enroll_status":"OPT_OUT"}`) || strings.Contains(dof, "OPT_IN") {
+		t.Fatalf("opt out: %s", dof)
+	}
+	_, _ = c.CreateAdCreative(ctx, "t", "act_77", CreativeInput{Name: "A", PageID: "pg1", VideoID: "v1", CTA: "LEARN_MORE", Link: "https://x.test"})
+	if dof := forms["/v27.0/act_77/adcreatives"].Get("degrees_of_freedom_spec"); !strings.Contains(dof, `"video_auto_crop":{"enroll_status":"OPT_IN"}`) {
+		t.Fatalf("default: %s", dof)
 	}
 }
