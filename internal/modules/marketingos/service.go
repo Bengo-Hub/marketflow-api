@@ -128,6 +128,9 @@ type BrandContext struct {
 	// likes; when there are any, the script writer uses only these (actor_names.go).
 	ActorNameStyle string   `json:"actor_name_style,omitempty"`
 	ActorNames     []string `json:"actor_names,omitempty"`
+	// AdLanguage is the default language of the business's ads, en or sw; empty is English.
+	// The new ad form starts from it and a brief made without a language takes it.
+	AdLanguage string `json:"ad_language,omitempty"`
 }
 
 // MarshalJSON writes every list as a JSON list, never null: a business with no brief yet has no
@@ -171,7 +174,25 @@ func (b *BrandContext) Validate() error {
 		return err
 	}
 	b.Learnings = clean
+	b.AdLanguage = strings.ToLower(strings.TrimSpace(b.AdLanguage))
+	if b.AdLanguage != "" && b.AdLanguage != "en" && b.AdLanguage != "sw" {
+		return fmt.Errorf("ad_language must be en or sw")
+	}
 	return b.validateActorNaming()
+}
+
+// AdLanguage is the business's default ad language from its brand context ("" when unset): a
+// new ad without a language of its own uses it (Sprint 15, brand kit).
+func AdLanguage(meta map[string]any) string {
+	raw, ok := meta[MetadataKey].(map[string]any)
+	if !ok {
+		return ""
+	}
+	l, _ := raw["ad_language"].(string)
+	if l == "en" || l == "sw" {
+		return l
+	}
+	return ""
 }
 
 func cleanList(in []string, max int) ([]string, error) {

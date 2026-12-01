@@ -15,10 +15,12 @@ import (
 
 	"github.com/Bengo-Hub/httpware/objectstore"
 	ratelimit "github.com/Bengo-Hub/shared-ratelimit"
+
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/google/uuid"
@@ -231,6 +233,15 @@ func (in *BriefInput) joinAudiences() error {
 func (s *Service) CreateBrief(ctx context.Context, tenantID uuid.UUID, createdBy *uuid.UUID, in BriefInput) (*ent.CreativeBrief, error) {
 	if err := in.validate(true); err != nil {
 		return nil, err
+	}
+	// A brief without a language of its own takes the business's default ad language (brand
+	// context ad_language); none leaves the schema's default.
+	if in.Language == nil {
+		if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
+			if l := marketingos.AdLanguage(t.Metadata); l != "" {
+				in.Language = &l
+			}
+		}
 	}
 	c := s.db.CreativeBrief.Create().
 		SetTenantID(tenantID).
