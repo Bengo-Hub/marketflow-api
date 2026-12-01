@@ -2,10 +2,10 @@
 //
 // Responsibilities:
 //   - Consume NATS JetStream subjects:
-//       nurture.step.due    → dispatch via notifications-api, advance enrollment
-//       embedding.requested → KB embedding pipeline (Ollama)
-//       chat.completed      → audit sink
-//       lead.created        → auto-enrol the lead in the tenant's default nurture sequence
+//     nurture.step.due    → dispatch via notifications-api, advance enrollment
+//     embedding.requested → KB embedding pipeline (Ollama)
+//     chat.completed      → audit sink
+//     lead.created        → auto-enrol the lead in the tenant's default nurture sequence
 //   - Run a periodic scheduler that publishes `nurture.step.due` for enrollments
 //     whose next_step_at has elapsed.
 //   - Expose /healthz for k8s liveness probes.
@@ -24,44 +24,44 @@ import (
 	ratelimit "github.com/Bengo-Hub/shared-ratelimit"
 	"log"
 	"net/http"
-	"strings"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
-	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
-	"github.com/bengobox/marketflow-api/internal/integrations/meta"
-	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
-	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
-	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
-	"github.com/bengobox/marketflow-api/internal/modules/funnels"
-	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
-	"github.com/bengobox/marketflow-api/internal/platform/adtier"
-	"github.com/bengobox/marketflow-api/internal/platform/library"
-	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
-	"github.com/google/uuid"
-	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/modules/endpoints"
+	"github.com/bengobox/marketflow-api/internal/modules/funnels"
 	"github.com/bengobox/marketflow-api/internal/modules/inbox"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
 	"github.com/bengobox/marketflow-api/internal/modules/onboarding"
+	"github.com/bengobox/marketflow-api/internal/modules/publishing"
+	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/library"
+	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
+	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
+	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/bengobox/marketflow-api/internal/worker"
+	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/zap"
@@ -475,6 +475,9 @@ func main() {
 		adsLauncher := adsmanager.NewWorker(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))), logger)
 		// Advantage+ creative and audience follow the plan and the business's choice (plan M2).
 		adsLauncher.Gate = adtier.FromClient(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))
+		if adsLauncher.Gate != nil {
+			adsLauncher.Gate.Exempt = adtier.ExemptTenants(entClient, cfg.PlatformTenant)
+		}
 		go adsLauncher.Run(ctx)
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
@@ -499,6 +502,9 @@ func main() {
 		// kept-file limits (plan M2, M3).
 		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
 		autoSetup.Gate = adtier.FromClient(adSubs)
+		if autoSetup.Gate != nil {
+			autoSetup.Gate.Exempt = adtier.ExemptTenants(entClient, cfg.PlatformTenant)
+		}
 		autoSetup.Images = brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace).
 			WithGuard(&library.Guard{DB: entClient, Ents: library.EntsOf(adSubs), Incr: library.RedisIncr(rdb), BrandImages: brandimages.Usage})
 		go adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL).Run(ctx)

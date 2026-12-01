@@ -25,20 +25,24 @@ const (
 
 // AssetRow is one asset in an asset group.
 type AssetRow struct {
-	GroupID          string `json:"-"`
-	CampaignID       string `json:"-"`
-	CampaignName     string `json:"-"`
-	ID               string `json:"id"`
-	FieldType        string `json:"field_type"`
-	Source           string `json:"source"`
-	Type             string `json:"type"`
-	Text             string `json:"text,omitempty"`
-	ImageURL         string `json:"image_url,omitempty"`
-	Width            int64  `json:"width,omitempty"`
-	Height           int64  `json:"height,omitempty"`
-	YouTubeID        string `json:"youtube_id,omitempty"`
-	PerformanceLabel string `json:"performance_label,omitempty"`
-	Status           string `json:"status"`
+	GroupID      string `json:"-"`
+	CampaignID   string `json:"-"`
+	CampaignName string `json:"-"`
+	ID           string `json:"id"`
+	FieldType    string `json:"field_type"`
+	Source       string `json:"source"`
+	Type         string `json:"type"`
+	Text         string `json:"text,omitempty"`
+	ImageURL     string `json:"image_url,omitempty"`
+	Width        int64  `json:"width,omitempty"`
+	Height       int64  `json:"height,omitempty"`
+	YouTubeID    string `json:"youtube_id,omitempty"`
+	// PrimaryStatus is Google's serving verdict on the asset in its group (ELIGIBLE, LIMITED,
+	// NOT_ELIGIBLE, PAUSED, PENDING, REMOVED). It replaces performance_label, which the
+	// asset_group_asset resource no longer has (v22 to v26 field reference, read 2026-12-01): asking
+	// for it made the whole read fail with UNRECOGNIZED_FIELD.
+	PrimaryStatus string `json:"primary_status,omitempty"`
+	Status        string `json:"status"`
 }
 
 // GroupDetail is one asset group with every asset in it.
@@ -52,7 +56,7 @@ type GroupDetail struct {
 
 // assetRowsQuery reads asset group assets with their source; where narrows it.
 const assetRowsQuery = "SELECT asset_group.id, campaign.id, campaign.name, asset_group_asset.field_type, asset_group_asset.source, " +
-	"asset_group_asset.status, asset_group_asset.performance_label, asset.id, asset.type, asset.text_asset.text, " +
+	"asset_group_asset.status, asset_group_asset.primary_status, asset.id, asset.type, asset.text_asset.text, " +
 	"asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels, " +
 	"asset.youtube_video_asset.youtube_video_id FROM asset_group_asset WHERE "
 
@@ -63,7 +67,7 @@ func assetRowOf(r map[string]any) AssetRow {
 		ID: idText(as["id"]), FieldType: text(l, "fieldType"), Source: SourceOurs, Type: text(as, "type"),
 		Text: text(obj(as, "textAsset"), "text"), ImageURL: text(full, "url"), Width: int64Of(full["widthPixels"]),
 		Height: int64Of(full["heightPixels"]), YouTubeID: text(obj(as, "youtubeVideoAsset"), "youtubeVideoId"),
-		PerformanceLabel: text(l, "performanceLabel"), Status: text(l, "status")}
+		PrimaryStatus: text(l, "primaryStatus"), Status: text(l, "status")}
 	if text(l, "source") == "AUTOMATICALLY_CREATED" {
 		row.Source = SourceGoogle
 	}

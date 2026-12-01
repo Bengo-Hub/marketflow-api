@@ -35,6 +35,9 @@ var (
 	ErrFull = errors.New("brand image limit reached")
 	// ErrTooSmall is a picture below the minimum short side.
 	ErrTooSmall = errors.New("brand image too small")
+	// ErrDuplicate is a Google-made picture the tenant already has: the same Google asset, or a
+	// picture that looks the same as one already in Brand images. Nothing is stored.
+	ErrDuplicate = errors.New("this picture is already in Brand images")
 	// ErrUnavailable is a server without object storage.
 	ErrUnavailable = errors.New("file storage is not configured")
 	// errStore is the object store refusing a write.
@@ -323,6 +326,10 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 	n, err := s.appendImage(ctx, tenantID, img)
 	if err == nil && n == 0 {
 		err = ErrFull
+		// The UPDATE also refuses a Google asset already listed (a run racing this one added it).
+		if img.GoogleAssetID != "" && s.hasGoogleAsset(ctx, tenantID, img.GoogleAssetID) {
+			err = ErrDuplicate
+		}
 	}
 	if err != nil {
 		if derr := s.store.Delete(ctx, key); derr != nil {
@@ -333,11 +340,17 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 	return s.view(img), nil
 }
 
-// appendImage adds img to the list only while its kind is below the maximum.
+// appendImage adds img to the list only while its kind is below the maximum and, for a Google-made
+// picture, only while no entry has its Google asset id. Both are conditions of the one UPDATE, so
+// Postgres re-checks them on the locked row and two saves at once cannot both pass.
 func (s *Service) appendImage(ctx context.Context, tenantID uuid.UUID, img Image) (int, error) {
 	patch, err := json.Marshal([]Image{img})
 	if err != nil {
 		return 0, err
+	}
+	var sameAsset []byte
+	if img.GoogleAssetID != "" {
+		sameAsset, _ = json.Marshal([]map[string]string{{"google_asset_id": img.GoogleAssetID}})
 	}
 	col := enttenant.FieldMetadata
 	list := "COALESCE(" + col + "->'" + MetadataKey + "', '[]'::jsonb)"
@@ -348,6 +361,13 @@ func (s *Service) appendImage(ctx context.Context, tenantID uuid.UUID, img Image
 				b.WriteString(" < ")
 				b.Arg(s.cfg.maxOf(img.Kind))
 			}))
+			if sameAsset != nil {
+				sel.Where(sql.P(func(b *sql.Builder) {
+					b.WriteString("NOT (COALESCE(" + sel.C(col) + "->'" + MetadataKey + "', '[]'::jsonb) @> ")
+					b.Arg(string(sameAsset))
+					b.WriteString("::jsonb)")
+				}))
+			}
 		}).
 		Modify(func(u *sql.UpdateBuilder) {
 			u.Set(col, sql.ExprFunc(func(b *sql.Builder) {

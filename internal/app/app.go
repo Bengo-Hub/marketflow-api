@@ -507,6 +507,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Kept-file limits by plan and the platform's daily storage cap (owner, 2026-12-01, plan M3).
 	adsGate := adtier.FromClient(subsClient)
+	if adsGate != nil {
+		adsGate.Exempt = adtier.ExemptTenants(entClient, cfg.Security.PlatformTenant)
+	}
 	libraryGuard := &library.Guard{DB: entClient, Ents: library.EntsOf(subsClient), Incr: library.RedisIncr(redisClient),
 		BrandImages: brandimages.Usage}
 	brandImagesSvc := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).

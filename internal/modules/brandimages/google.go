@@ -16,16 +16,28 @@ import (
 // owner's Approve, or on its own when the tenant chose automatic (adsetup auto_google_images.go).
 
 // AddFromGoogle stores one Google-made picture (JPEG or PNG bytes) as a KindGoogle image. A picture
-// already copied (the same Google asset id) is returned as it is.
+// the tenant already has is never stored again (owner, 2026-12-01: no duplicates ever synced) and
+// answers ErrDuplicate:
+//   - the same Google asset id, checked here and again inside the saving UPDATE, so two runs at
+//     once (the daily run and an Approve) cannot both add it;
+//   - a picture that looks the same as any picture in Brand images (difference hash within
+//     dupDistance), since Google's image extraction and enhancement reuse the business's own
+//     website and library pictures under new asset ids.
 func (s *Service) AddFromGoogle(ctx context.Context, tenantID uuid.UUID, data []byte, g GoogleOrigin) (View, error) {
 	t, err := s.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
 		return View{}, err
 	}
-	for _, img := range OfKind(t.Metadata, tenantID, KindGoogle) {
+	have := ByKey(t.Metadata, tenantID)
+	all := make([]Image, 0, len(have))
+	for _, img := range have {
 		if g.AssetID != "" && img.GoogleAssetID == g.AssetID {
-			return s.view(img), nil
+			return View{}, ErrDuplicate
 		}
+		all = append(all, img)
+	}
+	if h, ok := dHash(data); ok && nearAny(h, s.existingHashes(ctx, all)) {
+		return View{}, ErrDuplicate
 	}
 	up, err := objectstore.Prepare(data, MediaType)
 	if err != nil {
@@ -74,4 +86,18 @@ func Usage(meta map[string]any, tenantID uuid.UUID, day string) (files int, byte
 		}
 	}
 	return
+}
+
+// hasGoogleAsset reports whether the tenant's Brand images already list this Google asset id.
+func (s *Service) hasGoogleAsset(ctx context.Context, tenantID uuid.UUID, assetID string) bool {
+	t, err := s.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return false
+	}
+	for _, img := range ByKey(t.Metadata, tenantID) {
+		if img.GoogleAssetID == assetID {
+			return true
+		}
+	}
+	return false
 }

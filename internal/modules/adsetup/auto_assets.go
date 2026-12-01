@@ -480,6 +480,7 @@ func (o *AutoOptimiser) copyImages(ctx context.Context, a *ent.ConnectedAccount,
 		}
 	}
 	var made, assetIDs []string
+	dup := 0
 	var lastErr error
 	for _, x := range list {
 		m, _ := x.(map[string]any)
@@ -492,6 +493,10 @@ func (o *AutoOptimiser) copyImages(ctx context.Context, a *ent.ConnectedAccount,
 		}
 		v, err := o.H.Images.AddFromGoogle(ctx, a.TenantID, data, brandimages.GoogleOrigin{CampaignID: fmt.Sprint(m["campaign_id"]),
 			CampaignName: fmt.Sprint(m["campaign_name"]), AssetID: id})
+		if errors.Is(err, brandimages.ErrDuplicate) {
+			dup++ // already in Brand images: never copied twice, and never undone with this change
+			continue
+		}
 		if err != nil {
 			lastErr = err
 			if !errors.Is(err, brandimages.ErrTooSmall) {
@@ -503,6 +508,12 @@ func (o *AutoOptimiser) copyImages(ctx context.Context, a *ent.ConnectedAccount,
 	}
 	o.markImages(ctx, a, assetIDs, "copied")
 	keep := c.Undo["assets"]
+	if len(made) == 0 && dup > 0 && lastErr == nil {
+		c.Status, c.Undo = ChangeResolved, map[string]any{"assets": keep}
+		c.Title = "Google's pictures are already in Brand images"
+		c.Points = []string{fmt.Sprintf("%d were the same as pictures you already have, so nothing was copied.", dup)}
+		return c
+	}
 	if len(made) == 0 {
 		c.Status, c.Error = ChangeFailed, "no picture was copied"
 		if lastErr != nil {
@@ -513,8 +524,11 @@ func (o *AutoOptimiser) copyImages(ctx context.Context, a *ent.ConnectedAccount,
 	}
 	c.Status, c.Undo = ChangeApplied, map[string]any{"brand_images": made, "assets": keep}
 	c.Title = fmt.Sprintf("Added %d Google-made pictures to Brand images", len(made))
+	if dup > 0 {
+		c.Points = append(c.Points, fmt.Sprintf("%d were already in Brand images and were not copied again.", dup))
+	}
 	if lastErr != nil {
-		c.Points = append(c.Points, fmt.Sprintf("%d were not copied: %s", len(list)-len(made), safeErr(lastErr)))
+		c.Points = append(c.Points, fmt.Sprintf("%d were not copied: %s", len(list)-len(made)-dup, safeErr(lastErr)))
 	}
 	return c
 }

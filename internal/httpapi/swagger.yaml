@@ -1627,6 +1627,40 @@ definitions:
       waitlist_url:
         type: string
     type: object
+  creative.UploadInput:
+    properties:
+      content_type:
+        type: string
+      filename:
+        type: string
+      height:
+        type: integer
+      size:
+        type: integer
+      title:
+        type: string
+      use:
+        type: string
+      width:
+        type: integer
+    type: object
+  creative.UploadTicket:
+    properties:
+      brief_id:
+        type: string
+      part_size:
+        type: integer
+      part_urls:
+        items:
+          type: string
+        type: array
+      upload_id:
+        type: string
+      url:
+        type: string
+      version_id:
+        type: string
+    type: object
   creative.VersionInput:
     properties:
       cta:
@@ -7017,6 +7051,70 @@ paths:
       security:
       - bearerAuth: []
       summary: Create a teaser series (3 to 5 linked ads)
+      tags:
+      - Creative
+  /creative/uploads:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: The file's name, type, size and shown size
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/creative.UploadInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/creative.UploadTicket'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Start uploading your own video (compressed for posting, free)
+      tags:
+      - Creative
+  /creative/uploads/{id}/complete:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Finish an upload and start compressing the video
       tags:
       - Creative
   /creative/versions/{id}:

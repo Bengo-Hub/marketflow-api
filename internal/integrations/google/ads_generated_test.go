@@ -15,12 +15,14 @@ func TestCampaignAssetsSource(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		switch {
 		case strings.Contains(body.Query, "FROM asset_group_asset"):
-			if !strings.Contains(body.Query, "asset_group_asset.source") || !strings.Contains(body.Query, "campaign.id = 24538030746") {
+			// performance_label is gone from asset_group_asset: asking for it fails the whole read.
+			if !strings.Contains(body.Query, "asset_group_asset.source") || !strings.Contains(body.Query, "campaign.id = 24538030746") ||
+				strings.Contains(body.Query, "performance_label") || !strings.Contains(body.Query, "asset_group_asset.primary_status") {
 				t.Errorf("query %s", body.Query)
 			}
 			_, _ = w.Write([]byte(`{"results":[
 			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"YOUTUBE_VIDEO","source":"ADVERTISER","status":"ENABLED"},"asset":{"id":"1","type":"YOUTUBE_VIDEO","youtubeVideoAsset":{"youtubeVideoId":"abc"}}},
-			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"MARKETING_IMAGE","source":"AUTOMATICALLY_CREATED","status":"ENABLED","performanceLabel":"GOOD"},"asset":{"id":"2","type":"IMAGE","imageAsset":{"fullSize":{"url":"https://tpc.googlesyndication.com/x.jpg","widthPixels":"1200","heightPixels":"628"}}}}]}`))
+			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"MARKETING_IMAGE","source":"AUTOMATICALLY_CREATED","status":"ENABLED","primaryStatus":"ELIGIBLE"},"asset":{"id":"2","type":"IMAGE","imageAsset":{"fullSize":{"url":"https://tpc.googlesyndication.com/x.jpg","widthPixels":"1200","heightPixels":"628"}}}}]}`))
 		case strings.Contains(body.Query, "FROM asset_group "):
 			_, _ = w.Write([]byte(`{"results":[{"assetGroup":{"id":"6779714290","name":"Asset Group 1 (lead page)","adStrength":"AVERAGE","status":"ENABLED"}}]}`))
 		default:
@@ -35,7 +37,7 @@ func TestCampaignAssetsSource(t *testing.T) {
 	if g.AdStrength != "AVERAGE" || g.Assets[0].Source != SourceOurs || g.Assets[0].YouTubeID != "abc" {
 		t.Fatalf("first asset %+v", g.Assets[0])
 	}
-	if a := g.Assets[1]; a.Source != SourceGoogle || a.ImageURL == "" || a.Width != 1200 || a.PerformanceLabel != "GOOD" {
+	if a := g.Assets[1]; a.Source != SourceGoogle || a.ImageURL == "" || a.Width != 1200 || a.PrimaryStatus != "ELIGIBLE" {
 		t.Fatalf("google asset %+v", a)
 	}
 	if _, err := ads.CampaignAssets(context.Background(), "1", "1 OR 1=1"); err == nil {
