@@ -63,7 +63,10 @@ func Preflight(platform string, v Video, p Post, scopes []string, maxSecOverride
 	if sp.MaxBytes > 0 && v.Bytes > sp.MaxBytes {
 		out = append(out, fmt.Sprintf("the file is %d MB; %s allows at most %d MB", v.Bytes>>20, title(platform), sp.MaxBytes>>20))
 	}
-	if sp.verticalRequired && v.Width > 0 && v.Height > 0 && v.Width >= v.Height {
+	// A Google Ads upload keeps its own shape (landscape, square or vertical): YouTube takes any
+	// shape; the 9:16 rule is for Shorts only.
+	keepShape := platform == YouTube && p.YouTube != nil && p.YouTube.KeepShape
+	if sp.verticalRequired && !keepShape && v.Width > 0 && v.Height > 0 && v.Width >= v.Height {
 		out = append(out, fmt.Sprintf("%s needs a vertical video (9:16)", title(platform)))
 	}
 	if sp.MaxCaption > 0 {

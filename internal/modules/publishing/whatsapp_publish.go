@@ -140,6 +140,17 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 	ref := in.RunID + ":" + vid.String()
 	posted := make([]PostedAccount, 0, len(plan.targets))
 	for i, t := range plan.targets {
+		if t.platform == YouTube {
+			existing, err := OnYouTube(ctx, h.Store.DB, tid, t.acc.ID, plan.asset.ID)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			if existing != nil { // already on the channel (any shape): that post stands
+				posted = append(posted, PostedAccount{Platform: t.platform, DisplayName: t.acc.DisplayName, JobID: existing.ID.String()})
+				continue
+			}
+		}
 		key := plan.asset.ID.String() + ":" + t.acc.ID.String()
 		at := now
 		if x := plan.Posts[i].At; x != nil {

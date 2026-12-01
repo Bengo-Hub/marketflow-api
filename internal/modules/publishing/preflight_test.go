@@ -40,6 +40,12 @@ func TestPreflight(t *testing.T) {
 		})
 	}
 
+	// The Google Ads batch of 1 Dec 2026 failed this way: an unlisted ad upload keeps its shape.
+	keep := Post{YouTube: &YouTubeOptions{Privacy: "unlisted", KeepShape: true}}
+	if got := Preflight(YouTube, Video{DurationMS: 30_000, Width: 1920, Height: 1080}, keep, []string{"https://www.googleapis.com/auth/youtube.upload"}, 0); len(got) > 0 {
+		t.Fatalf("a landscape Google Ads upload must pass, got %v", got)
+	}
+
 	// TikTok counts the caption in UTF-16 units: an emoji is two.
 	emoji := strings.Repeat("😀", 1101) // 2,202 UTF-16 units, 1,101 runes
 	if got := Preflight(TikTok, Video{DurationMS: 10_000, FPS: 30}, Post{Caption: emoji}, []string{"video.publish"}, 0); len(got) == 0 {

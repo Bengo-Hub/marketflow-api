@@ -307,6 +307,18 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]JobView, 0, len(targets))
 	for _, t := range targets {
+		if t.platform == YouTube {
+			// The channel has this video already (any shape): that post stands, never a second.
+			existing, err := OnYouTube(ctx, h.Store.DB, tid, t.acc.ID, asset.ID)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			if existing != nil {
+				out = append(out, view(existing))
+				continue
+			}
+		}
 		key := asset.ID.String() + ":" + t.acc.ID.String()
 		at := when
 		if plan != nil {

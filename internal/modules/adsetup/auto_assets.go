@@ -29,6 +29,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -204,21 +205,20 @@ func (o *AutoOptimiser) uploadCandidates(ctx context.Context, tid uuid.UUID, n i
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		ids = append(ids, r.ID)
-	}
-	sent, err := o.H.DB.PublishJob.Query().Where(publishjob.TenantIDEQ(tid), publishjob.PlatformEQ("youtube"), publishjob.AssetIDIn(ids...)).
-		Select(publishjob.FieldAssetID).Strings(ctx)
+	// One video once: a version already on YouTube in any shape is skipped (the fill step links
+	// every published YouTube video already), and one file per version goes in a batch.
+	onYouTube, err := publishing.VersionsOnYouTube(ctx, o.H.DB, tid)
 	if err != nil {
 		return nil, err
 	}
 	byShape := map[string][]uploadCandidate{}
 	var order []string
+	picked := map[uuid.UUID]bool{}
 	for _, r := range rows {
-		if slices.Contains(sent, r.ID.String()) {
+		if onYouTube[r.VersionID] || picked[r.VersionID] {
 			continue
 		}
+		picked[r.VersionID] = true
 		s := videoShape(r.Width, r.Height)
 		if s == "" {
 			continue
@@ -361,6 +361,12 @@ func (o *AutoOptimiser) approveUploads(ctx context.Context, a *ent.ConnectedAcco
 		}
 		if caption == "" {
 			caption = "Video"
+		}
+		// Approved earlier, then posted from the Studio meanwhile: the channel has it already.
+		if on, err := publishing.OnYouTube(ctx, o.H.DB, a.TenantID, yt.ID, asset.ID); err != nil {
+			return c, err
+		} else if on != nil {
+			continue
 		}
 		_, err = o.H.DB.PublishJob.Create().SetTenantID(a.TenantID).SetAssetID(asset.ID).SetConnectedAccountID(yt.ID).
 			SetPlatform("youtube").SetCaption(caption).SetScheduledAt(now).

@@ -99,6 +99,14 @@ func (s *EntStore) ScheduleForVeto(ctx context.Context, req VetoRequest) (VetoSc
 			out.Skipped[acc.DisplayName] = strings.Join(problems, "; ")
 			continue
 		}
+		if platform == YouTube {
+			if existing, err := OnYouTube(ctx, s.DB, req.TenantID, acc.ID, asset.ID); err != nil {
+				return out, err
+			} else if existing != nil {
+				out.Skipped[acc.DisplayName] = "this video is already on the YouTube channel"
+				continue
+			}
+		}
 		key := asset.ID.String() + ":" + acc.ID.String()
 		at := at
 		if t, ok := req.PlatformAt[platform]; ok && !t.IsZero() {
