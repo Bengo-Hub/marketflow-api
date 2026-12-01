@@ -36,6 +36,37 @@ func TestSpendStatus(t *testing.T) {
 	}
 }
 
+// An invoicing account's approved account budget: the adjusted limit wins, an ended budget is
+// skipped, FOREVER has no end, and an account without one reads nil.
+func TestActiveAccountBudget(t *testing.T) {
+	var query string
+	answer := `{"results":[
+		{"accountBudget":{"status":"APPROVED","approvedSpendingLimitMicros":"900000000","approvedSpendingLimitType":"","amountServedMicros":"100","approvedEndDateTime":"2026-11-01 00:00:00"}},
+		{"accountBudget":{"status":"APPROVED","approvedSpendingLimitMicros":"50000000000","adjustedSpendingLimitMicros":"45000000000","amountServedMicros":"20000000000","approvedEndTimeType":"FOREVER"}}]}`
+	ads := fakeAds(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Query string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		query = body.Query
+		_, _ = w.Write([]byte(answer))
+	})
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	b, err := ads.ActiveAccountBudget(context.Background(), "123-456-7890", now)
+	if err != nil || b == nil || b.LimitMicros != 45000000000 || b.Unlimited || b.End != "" || b.LeftMicros() != 25000000000 {
+		t.Fatalf("budget %+v err %v", b, err)
+	}
+	if !strings.Contains(query, "FROM account_budget WHERE account_budget.status = 'APPROVED'") || !strings.Contains(query, "amount_served_micros") {
+		t.Fatalf("query %q", query)
+	}
+	answer = `{"results":[{"accountBudget":{"status":"APPROVED","approvedSpendingLimitType":"INFINITE","approvedEndDateTime":"2027-01-31 23:59:59"}}]}`
+	if b, _ := ads.ActiveAccountBudget(context.Background(), "1", now); b == nil || !b.Unlimited || b.LeftMicros() != -1 || b.End != "2027-01-31 23:59:59" {
+		t.Fatalf("unlimited %+v", b)
+	}
+	answer = `{"results":[]}`
+	if b, err := ads.ActiveAccountBudget(context.Background(), "1", now); b != nil || err != nil {
+		t.Fatalf("no budget %+v %v", b, err)
+	}
+}
+
 func TestBudgetOptions(t *testing.T) {
 	var path string
 	ads := fakeAds(t, func(w http.ResponseWriter, r *http.Request) {

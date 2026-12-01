@@ -275,6 +275,10 @@ type BudgetDeps struct {
 	// window); Reached tells them MarketFlow paused a campaign at its limit or end.
 	Notify  func(ctx context.Context, tid uuid.UUID, rec BudgetRec)
 	Reached func(ctx context.Context, tid uuid.UUID, rec BudgetRec)
+	// Moved tells the approving users MarketFlow moved budget between a run's platforms
+	// (rebalance.go); AutoOK says whether the tenant's plan has the automatic optimiser (nil: yes).
+	Moved  func(ctx context.Context, tid uuid.UUID, m Move)
+	AutoOK func(ctx context.Context, tid uuid.UUID) bool
 }
 
 // WithBudget sets the budget dependencies.

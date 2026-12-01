@@ -141,6 +141,38 @@ func (n *Notifier) Reached(ctx context.Context, tid uuid.UUID, rec BudgetRec) {
 	}
 }
 
+// Moved tells the approving users MarketFlow moved budget between two platforms of one Run ads
+// plan, with the reason and where to undo it (email, and WhatsApp in their window).
+func (n *Notifier) Moved(ctx context.Context, tid uuid.UUID, m Move) {
+	text := fmt.Sprintf("MarketFlow moved budget from your %s campaign %s to your %s campaign %s, so more of it goes where results cost less. The plan's total stays the same.\n\n%s\n%s",
+		platformName(m.From.Platform), campaignLabel(m.From), platformName(m.To.Platform), campaignLabel(m.To),
+		m.From.Title+". "+strings.Join(m.From.Points, ". ")+".", m.To.Title+". "+strings.Join(m.To.Points[min(1, len(m.To.Points)):], ". ")+".")
+	if link := n.link(ctx, tid, m.To); link != "" {
+		text += "\n\nUndo either change on the campaign page: " + link
+	}
+	if n.Notif != nil && n.DB != nil {
+		if emails, err := rbac.TenantAdminEmails(ctx, n.DB, tid, ApproverRoles); err == nil {
+			for _, email := range emails {
+				if err := n.Notif.Send(ctx, tid.String(), notifications.Message{
+					Channel: "email", Recipient: email, Subject: "We moved budget to your better campaign", Body: text,
+					Metadata:       map[string]string{"source": "marketflow-worker", "kind": "campaign_budget_moved"},
+					IdempotencyKey: "budget-moved-" + m.To.ID + "-" + email,
+				}); err != nil && n.Logger != nil {
+					n.Logger.Warn("budget move notice not sent", zap.String("record", m.To.ID), zap.Error(err))
+				}
+			}
+		}
+	}
+	if n.WA == nil {
+		return
+	}
+	for _, to := range n.numbers(ctx, tid) {
+		if n.WA.InWindow(ctx, to) {
+			_ = n.WA.Send(ctx, to, text, "budget-moved-"+m.To.ID+"-"+to)
+		}
+	}
+}
+
 func platformName(p string) string {
 	switch p {
 	case Google:

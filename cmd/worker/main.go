@@ -59,6 +59,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -210,16 +211,24 @@ func main() {
 	reg := worker.NewRegistry(cfg, entClient, rawDB, keys, logger)
 	// Running campaigns' budgets (plan section O): the budget guard pauses a campaign at the limit
 	// or end MarketFlow holds for it, and the assistant's Approve and Not now buttons act on raises
-	// waiting for approval. The worker reads no exchange rate: an approval in another currency uses
-	// the Run ads cap as converted when the change was asked for.
+	// waiting for approval. An approval whose rate cannot be read uses the Run ads cap as converted
+	// when the change was asked for.
 	var budgetSvc *adcampaigns.Service
 	if entClient != nil {
 		budgetNotif := notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token})
 		notices := &adcampaigns.Notifier{DB: entClient, RDB: rdb, Notif: budgetNotif, AppURL: cfg.API.PortalURL, Logger: logger.Named("budget-notice"),
 			WA: creative.NewPlatformWhatsApp(entClient, budgetNotif, cfg.PlatformTenant, "marketflow-worker").WithRich(rdb, waRichCfg)}
+		// Budget moves between a Run ads plan's Google and TikTok parts (Sprint 19, rebalance.go)
+		// need treasury's rates and the plan's automatic optimiser feature.
+		budgetGate := adtier.FromClient(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))
+		if budgetGate != nil {
+			budgetGate.Exempt = adtier.ExemptTenants(entClient, cfg.PlatformTenant)
+		}
+		budgetFX := fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, sharedcache.New(rdb, logger))
 		budgetSvc = adcampaigns.New(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))),
 			tiktok.NewClient(), sharedcache.New(rdb, logger), logger).
-			WithBudget(adcampaigns.BudgetDeps{Notify: notices.Pending, Reached: notices.Reached})
+			WithBudget(adcampaigns.BudgetDeps{KESPer: budgetFX.KESPer, Notify: notices.Pending, Reached: notices.Reached, Moved: notices.Moved,
+				AutoOK: func(ctx context.Context, tid uuid.UUID) bool { return budgetGate.Has(ctx, tid, adtier.AutoOptimise) }})
 		go (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run(ctx)
 	}
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.

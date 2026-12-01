@@ -54,6 +54,69 @@ func (a Ads) SpendStatus(ctx context.Context, customerID string) (SpendStatus, e
 	return st, nil
 }
 
+// AccountBudget is the approved account-level budget of a Google Ads account on monthly
+// invoicing (Sprint 19). Only invoicing accounts have one; an account paying by card has none.
+// The limit is the adjusted one when Google adjusted it (credits), else the approved one.
+type AccountBudget struct {
+	// LimitMicros is the spending limit; Unlimited means INFINITE (no limit, only the dates).
+	LimitMicros  int64  `json:"limit_micros"`
+	Unlimited    bool   `json:"unlimited"`
+	ServedMicros int64  `json:"served_micros"`
+	// End is the approved end ("yyyy-MM-dd HH:mm:ss", account time zone); "" runs on (FOREVER).
+	End string `json:"end,omitempty"`
+}
+
+// LeftMicros is what the account budget still allows (0 when spent; -1 when unlimited).
+func (b AccountBudget) LeftMicros() int64 {
+	if b.Unlimited {
+		return -1
+	}
+	if left := b.LimitMicros - b.ServedMicros; left > 0 {
+		return left
+	}
+	return 0
+}
+
+// ActiveAccountBudget reads the account's approved account budget (account_budget, status
+// APPROVED) that has not ended; nil without one. When several are approved (one running, one
+// scheduled), the one ending last wins, since only one runs at a time and a scheduled one follows.
+// https://developers.google.com/google-ads/api/docs/billing/account-budgets
+func (a Ads) ActiveAccountBudget(ctx context.Context, customerID string, now time.Time) (*AccountBudget, error) {
+	rows, err := a.search(ctx, customerID, "SELECT account_budget.status, account_budget.approved_spending_limit_micros, "+
+		"account_budget.approved_spending_limit_type, account_budget.adjusted_spending_limit_micros, "+
+		"account_budget.adjusted_spending_limit_type, account_budget.amount_served_micros, "+
+		"account_budget.approved_end_date_time, account_budget.approved_end_time_type "+
+		"FROM account_budget WHERE account_budget.status = 'APPROVED'")
+	if err != nil {
+		return nil, err
+	}
+	var best *AccountBudget
+	today := now.Format("2006-01-02 15:04:05")
+	for _, r := range rows {
+		m, _ := r["accountBudget"].(map[string]any)
+		if m == nil {
+			continue
+		}
+		b := AccountBudget{ServedMicros: int64Of(m["amountServedMicros"]), End: text(m, "approvedEndDateTime")}
+		if text(m, "approvedEndTimeType") == "FOREVER" {
+			b.End = ""
+		}
+		if b.End != "" && b.End < today {
+			continue // ended
+		}
+		limType, lim := text(m, "approvedSpendingLimitType"), int64Of(m["approvedSpendingLimitMicros"])
+		if t := text(m, "adjustedSpendingLimitType"); t != "" || m["adjustedSpendingLimitMicros"] != nil {
+			limType, lim = t, int64Of(m["adjustedSpendingLimitMicros"])
+		}
+		b.Unlimited, b.LimitMicros = limType == "INFINITE", lim
+		if best == nil || best.End != "" && (b.End == "" || b.End > best.End) {
+			c := b
+			best = &c
+		}
+	}
+	return best, nil
+}
+
 // BudgetOption is one of Google's budget options for a new campaign: the daily amount and the
 // weekly results Google estimates for it.
 type BudgetOption struct {

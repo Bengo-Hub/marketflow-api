@@ -771,6 +771,10 @@ var runAdsDefaults = []configDefault{
 	{"ads.budget_guard", "on", "string", "The budget guard pauses a campaign when the total limit or end date MarketFlow holds for it is reached, with a notice (on or off; a tenant row may turn it off for that business)."},
 	{"ads.budget_guard.interval", "30m", "string", "How often the budget guard checks the spend of campaigns with a limit MarketFlow holds (10m to 6h)."},
 	{"ads.budget_guard.max_campaigns", "100", "int", "Most campaigns the budget guard checks in one run (1 to 1000)."},
+	// Budget moves between a Run ads plan's Google and TikTok parts (Sprint 19; adcampaigns
+	// rebalance.go). Keys mirror adcampaigns.KeyRebalance and KeyRebalanceEvery.
+	{"ads.rebalance", "on", "string", "Moves part of the budget from a Run ads plan's costlier platform to the one whose results cost less (Google Ads and TikTok, after 48 hours and the minimum spend, the plan's total unchanged, with a notice and Undo); on or off, a tenant row may turn it off."},
+	{"ads.rebalance.every", "48h", "string", "Shortest time between two budget moves of one Run ads plan (24h to 14 days)."},
 	{"storage.daily_write_cap", "20000", "int", "Platform-wide cap on files MarketFlow adds to storage in one UTC day (Brand images, Google-made pictures), a backstop over the plans' limits; 0 or off turns it off."},
 	{runads.KeyGoogleBillingURL, runads.DefaultGoogleBillingURL, "string", "Google Ads billing page; {customer_id} is filled in where the link holds it."},
 	{runads.KeyGoogleStatus, "ENABLED", "string", "Status a Google Ads campaign is created in after the owner confirms: ENABLED or PAUSED."},

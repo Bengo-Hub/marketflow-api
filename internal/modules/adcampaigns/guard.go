@@ -71,6 +71,18 @@ func (g *Guard) Tick(ctx context.Context) {
 	if g.Claim != nil && !g.Claim(ctx, fmt.Sprintf("marketflow:ads-budget-guard:%d", period), every) {
 		return
 	}
+	g.checkHolds(ctx, every)
+	// Budget moves between a Run ads plan's Google and TikTok parts read every part live, so they
+	// run at most every rebalanceTick, under their own claim (rebalance.go).
+	slot := g.Svc.now().UTC().Unix() / int64(rebalanceTick.Seconds())
+	if g.Claim == nil || g.Claim(ctx, fmt.Sprintf("marketflow:ads-rebalance:%d", slot), rebalanceTick) {
+		g.rebalanceRuns(ctx)
+	}
+}
+
+// checkHolds checks the campaigns MarketFlow holds a limit or end for.
+func (g *Guard) checkHolds(ctx context.Context, every time.Duration) {
+	db := g.Svc.db
 	limit := 100
 	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, db, uuid.Nil, KeyGuardMax))); err == nil && n >= 1 && n <= 1000 {
 		limit = n

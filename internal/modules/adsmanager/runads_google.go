@@ -253,6 +253,45 @@ func (h *Handler) googleFunding(ctx context.Context, pc *planCtx, pp *PlatformPl
 		pp.Funding = FundingView{CanSpend: &no, Status: status, Link: link,
 			Detail: "Add a payment method on Google Ads (sign in and pick account " + gt.customer + "); the campaign waits until billing is approved."}
 	}
+	if err == nil && st.CanSpend {
+		h.googleAccountBudget(ctx, gt, pp)
+	}
+}
+
+// googleAccountBudget adds what an account on monthly invoicing allows (Sprint 19): its approved
+// account budget caps every campaign in the account, so a plan bigger than what is left stops
+// early. MarketFlow only reads it; a new or larger account budget is the owner's step on Google
+// Ads (Billing, Account budget), because it caps the whole account, not only MarketFlow's
+// campaign, and the campaign's own limit is already held (adcampaigns budget guard).
+func (h *Handler) googleAccountBudget(ctx context.Context, gt *googleTarget, pp *PlatformPlan) {
+	b, err := gt.ads.ActiveAccountBudget(ctx, gt.customer, h.RunAds.now())
+	if err != nil || b == nil {
+		return // no account budget: card billing, or the read failed (nothing to add)
+	}
+	cur := ""
+	if pp.Account != nil {
+		cur = pp.Account.Currency + " "
+	}
+	end := ""
+	if len(b.End) >= 10 {
+		end = " until " + b.End[:10]
+	}
+	left := b.LeftMicros()
+	switch {
+	case left < 0:
+		pp.Notes = append(pp.Notes, "This Google Ads account is on monthly invoicing; its account budget has no amount limit"+end+".")
+	case left/1_000_000 < pp.AccountTotal:
+		pp.Notes = append(pp.Notes, fmt.Sprintf("This Google Ads account is on monthly invoicing and its account budget has %s%d left%s, less than this plan's %s%d. The ads stop when it runs out: raise the account budget on Google Ads (Billing, Account budget) before you confirm.",
+			cur, left/1_000_000, end, cur, pp.AccountTotal))
+	default:
+		pp.Notes = append(pp.Notes, fmt.Sprintf("This Google Ads account is on monthly invoicing; its account budget has %s%d left%s.", cur, left/1_000_000, end))
+	}
+	if b.End != "" && pp.Days > 0 {
+		last := h.RunAds.now().AddDate(0, 0, pp.Days-1).Format("2006-01-02")
+		if b.End[:min(10, len(b.End))] < last {
+			pp.Notes = append(pp.Notes, "The account budget ends before this plan does; extend it on Google Ads or the ads stop on "+b.End[:min(10, len(b.End))]+".")
+		}
+	}
 }
 
 // youtubeIDs are the YouTube ids of the version's videos posted to YouTube.

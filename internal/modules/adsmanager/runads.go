@@ -81,6 +81,10 @@ type FundingView struct {
 	Detail    string `json:"detail"`
 	Shortfall int64  `json:"shortfall,omitempty"` // account currency
 	Link      string `json:"link,omitempty"`
+	// Balance is the prepaid balance the platform showed (account currency; nil when unread).
+	Balance *float64 `json:"balance,omitempty"`
+	// Guide is how to pay where the platform takes no M-Pesa (TikTok: M-PESA GlobalPay).
+	Guide []string `json:"guide,omitempty"`
 }
 
 // PlanAccount is the account a platform runs on.
@@ -717,6 +721,7 @@ func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 	adv := h.planTikTokAccount(ctx, tid, pc, pp, in, own, cur)
 	if pp.Mode == "api" {
 		h.planTikTokAPI(ctx, tid, pc, pp, c)
+		h.tiktokFunding(ctx, pc, pp)
 		return
 	}
 	start := h.RunAds.now()
@@ -758,9 +763,69 @@ func (h *Handler) planTikTokAccount(ctx context.Context, tid uuid.UUID, pc *plan
 			pp.AccountDaily, pp.AccountTotal = d, d*int64(pp.Days)
 		}
 	}
-	pp.Funding = FundingView{Status: "unknown", Link: s.TikTokLink("payment", adv),
-		Detail: "TikTok does not let apps read the balance. Add funds on TikTok's payment page before the campaign starts."}
+	pp.Funding = FundingView{Status: "unknown", Link: s.TikTokLink("payment", adv), Guide: TikTokPayGuide,
+		Detail: "MarketFlow reads the TikTok balance once TikTok automation is on. If this account is prepaid, add funds on TikTok's payment page before the campaign starts."}
 	return adv
+}
+
+// TikTokPayGuide is the short M-PESA GlobalPay guide beside TikTok's Add balance (Sprint 19):
+// TikTok takes Visa or Mastercard in Kenya and no M-Pesa, and GlobalPay is Safaricom's virtual
+// Visa in the M-Pesa app (docs/integrations/tiktok-business-api.md, ads-payment-flow.md).
+var TikTokPayGuide = []string{
+	"TikTok takes a Visa or Mastercard card. To pay from M-Pesa, open the M-PESA app, go to M-PESA GlobalPay and create the free virtual Visa card.",
+	"On TikTok's payment page choose Add balance (prepaid) or a card for automatic payment, and enter the GlobalPay card number and expiry.",
+	"Enter the CVV straight after you unlock it with your M-PESA PIN: it works for 30 minutes.",
+	"The amount comes from your M-PESA balance, with about 3.5% added for the currency exchange. Unspent balance stays on your TikTok account.",
+}
+
+// tiktokFunding reads the advertiser's balance on TikTok (api mode, Sprint 19) and says whether it
+// covers the plan. An account TikTok charges by card automatically can show a low balance and
+// still run, so a short balance is shown with what to add, not a refusal; the plan stays as read
+// before when the balance cannot be read.
+func (h *Handler) tiktokFunding(ctx context.Context, pc *planCtx, pp *PlatformPlan) {
+	acc := pc.tiktok
+	if acc == nil || h.RunAds.TikTok == nil || h.RunAds.TikTok.Client == nil {
+		return
+	}
+	tok, err := h.RunAds.TikTok.token(ctx, acc)
+	if err != nil {
+		return
+	}
+	bal, cur, ok, err := h.RunAds.TikTok.Client.AdvertiserBalance(ctx, tok, acc.ExternalID)
+	if err != nil || !ok {
+		if err != nil {
+			h.Logger.Info("tiktok balance not read", zap.Error(err))
+		}
+		return
+	}
+	if cur == "" && pp.Account != nil {
+		cur = pp.Account.Currency
+	}
+	pp.Funding = tiktokBalanceView(bal, cur, pp.AccountTotal, pp.Funding.Link)
+}
+
+// tiktokBalanceView is the funding line for a balance TikTok showed against the plan's total.
+func tiktokBalanceView(balance float64, cur string, need int64, link string) FundingView {
+	b := balance
+	v := FundingView{Link: link, Balance: &b, Guide: TikTokPayGuide}
+	shown := strings.TrimSpace(cur + " " + trimAmount(balance))
+	if balance >= float64(need) {
+		yes := true
+		v.CanSpend, v.Status = &yes, "prepaid"
+		v.Detail = "TikTok shows a balance of " + shown + ", which covers this budget."
+		v.Guide = nil
+		return v
+	}
+	v.Status = "low_balance"
+	v.Shortfall = int64(math.Ceil(float64(need) - balance))
+	v.Detail = fmt.Sprintf("TikTok shows a balance of %s. If this account is prepaid, add at least %s %d with Add balance before the campaign starts; if TikTok charges your card automatically, there is nothing to add.",
+		shown, cur, v.Shortfall)
+	return v
+}
+
+// trimAmount writes an amount without trailing zeros (12.5, 300).
+func trimAmount(v float64) string {
+	return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
 }
 
 // --- route helpers ---

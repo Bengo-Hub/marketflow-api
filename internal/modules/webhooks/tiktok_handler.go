@@ -199,6 +199,17 @@ func (h *TikTokHandler) HandleLeads(w http.ResponseWriter, r *http.Request) {
 			"tiktok_advertiser_id": payload.Lead.AdvertiserID,
 		},
 	}
+	if payload.Lead.CreativeID != "" {
+		input.Metadata["tiktok_creative_id"] = payload.Lead.CreativeID
+	}
+	// Link our Campaign (a Run ads TikTok campaign keeps TikTok's campaign and ad group ids on
+	// its row) and the creative version it ran, as the Meta webhook does.
+	if cid, ver, ok := h.campaignForLead(ctx, tenantID, payload.Lead.CampaignID, payload.Lead.AdGroupID); ok {
+		input.CampaignID = &cid
+		if ver != nil {
+			input.Metadata["creative_version_id"] = ver.String()
+		}
+	}
 	if email != "" {
 		input.Email = &email
 	}
@@ -264,6 +275,26 @@ func (h *TikTokHandler) resolveTenantByAdvertiserID(ctx context.Context, adverti
 	default:
 		return uuid.Nil, fmt.Errorf("advertiser %s is connected by more than one tenant", advertiserID)
 	}
+}
+
+// campaignForLead finds the tenant's TikTok Campaign a lead came from, with the creative version
+// it ran: by TikTok's campaign id on the row (metadata.tiktok.campaign_id, saved by Run ads), else
+// by the ad group id. A tenant has few TikTok campaigns, so the jsonb match is cheap.
+func (h *TikTokHandler) campaignForLead(ctx context.Context, tenantID uuid.UUID, campaignID, adGroupID string) (uuid.UUID, *uuid.UUID, bool) {
+	if h.db == nil || (campaignID == "" && adGroupID == "") {
+		return uuid.Nil, nil, false
+	}
+	var id uuid.UUID
+	var ver *uuid.UUID
+	err := h.db.QueryRowContext(ctx,
+		`SELECT id, creative_version_id FROM campaigns
+		  WHERE tenant_id = $1 AND platform = 'tiktok'
+		    AND ((metadata->'tiktok'->>'campaign_id' = $2 AND $2 <> '')
+		      OR (metadata->'tiktok'->>'adgroup_id' = $3 AND $3 <> ''))
+		  ORDER BY COALESCE(metadata->'tiktok'->>'campaign_id' = $2, false) DESC, created_at DESC
+		  LIMIT 1`, tenantID, campaignID, adGroupID,
+	).Scan(&id, &ver)
+	return id, ver, err == nil
 }
 
 // leadExists reports whether this tenant already has the lead for a TikTok lead id, so a

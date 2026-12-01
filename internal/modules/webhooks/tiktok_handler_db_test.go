@@ -90,4 +90,22 @@ func TestTikTokTenantLookupAndDedupe(t *testing.T) {
 	if h.leadExists(ctx, other, "TL-1") {
 		t.Fatal("dedupe must stay inside the tenant")
 	}
+
+	// A lead links the Run ads TikTok campaign by TikTok's campaign id, else its ad group id, with
+	// the creative version it ran; another tenant's campaign never matches.
+	c := db.Campaign.Create().SetTenantID(tid).SetName("Run ads tiktok").SetPlatform("tiktok").SetStatus("active").
+		SetMetadata(map[string]any{"tiktok": map[string]any{"campaign_id": "TC-1", "adgroup_id": "TG-1"}}).SaveX(ctx)
+	t.Cleanup(func() { _ = db.Campaign.DeleteOneID(c.ID).Exec(ctx) })
+	if id, _, ok := h.campaignForLead(ctx, tid, "TC-1", ""); !ok || id != c.ID {
+		t.Fatalf("by campaign id: %v %v", id, ok)
+	}
+	if id, _, ok := h.campaignForLead(ctx, tid, "", "TG-1"); !ok || id != c.ID {
+		t.Fatalf("by ad group id: %v %v", id, ok)
+	}
+	if _, _, ok := h.campaignForLead(ctx, other, "TC-1", "TG-1"); ok {
+		t.Fatal("another tenant's campaign must not match")
+	}
+	if _, _, ok := h.campaignForLead(ctx, tid, "TC-unknown", ""); ok {
+		t.Fatal("an unknown campaign must not match")
+	}
 }

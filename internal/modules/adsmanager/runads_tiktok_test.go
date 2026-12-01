@@ -58,6 +58,8 @@ func newFakeTikTokAds(t *testing.T) *fakeTikTokAds {
 			_, _ = w.Write([]byte("video-bytes"))
 		case "/media/logo.jpg":
 			_, _ = w.Write(logo.Bytes())
+		case "/advertiser/info/":
+			_, _ = io.WriteString(w, `{"code":0,"data":{"list":[{"balance":100,"currency":"KES"}]}}`)
 		case "/pixel/list/":
 			_, _ = io.WriteString(w, `{"code":0,"data":{"pixels":[{"pixel_id":"px1","pixel_name":"Site"}]}}`)
 		case "/campaign/get/":
@@ -135,6 +137,12 @@ func TestPlanTikTokAPIMode(t *testing.T) {
 	if pc.tiktokAPI.pixel != "px1" || pc.tiktokAPI.location != "192950" {
 		t.Fatalf("target: %+v", pc.tiktokAPI)
 	}
+	// The balance TikTok shows (KES 100) is short of the KES 20,000 total: what to add, the
+	// GlobalPay guide, and no refusal (a card on automatic payment still runs).
+	if fu := pp.Funding; fu.Status != "low_balance" || fu.Shortfall != 19900 || fu.CanSpend != nil || fu.Balance == nil || *fu.Balance != 100 ||
+		len(fu.Guide) == 0 || f.n("/advertiser/info/") != 1 || len(pp.Blockers) != 0 {
+		t.Fatalf("funding: %+v blockers %v", fu, pp.Blockers)
+	}
 	// No saved identity: the identity needs a logo, a setup step only when the profile has none.
 	if hasLogo := strings.HasPrefix(pc.tiktokAPI.logoURL, "http"); hasLogo != (len(pp.Setup) == 0) ||
 		(!hasLogo && !strings.Contains(pp.Setup[0].Label, "logo")) {
@@ -157,6 +165,19 @@ func TestPlanTikTokAPIMode(t *testing.T) {
 	}
 	if fp1, fp2 := planFingerprint(&RunPlan{Platforms: []PlatformPlan{pp}}, 0), planFingerprint(&RunPlan{Platforms: []PlatformPlan{withSmart(pp, true)}}, 0); fp1 == fp2 {
 		t.Fatal("switching Smart Creative must change the plan's fingerprint")
+	}
+}
+
+// A balance that covers the total can spend and needs no guide.
+func TestTikTokBalanceView(t *testing.T) {
+	v := tiktokBalanceView(250.5, "USD", 140, "https://ads.tiktok.com/pay")
+	if v.CanSpend == nil || !*v.CanSpend || v.Status != "prepaid" || v.Shortfall != 0 || v.Guide != nil ||
+		!strings.Contains(v.Detail, "USD 250.5") || v.Link != "https://ads.tiktok.com/pay" {
+		t.Fatalf("covered: %+v", v)
+	}
+	v = tiktokBalanceView(139.2, "USD", 140, "")
+	if v.CanSpend != nil || v.Status != "low_balance" || v.Shortfall != 1 || !strings.Contains(v.Detail, "add at least USD 1") {
+		t.Fatalf("short: %+v", v)
 	}
 }
 

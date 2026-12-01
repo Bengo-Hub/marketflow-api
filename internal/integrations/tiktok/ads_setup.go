@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 )
 
 // TikTok Business API calls of the ads setup assistant (plan item 65). TikTok answers HTTP 200
@@ -51,6 +54,42 @@ func (c *Client) Advertiser(ctx context.Context, token, advertiserID string) (Ad
 		return AdvertiserInfo{}, fmt.Errorf("tiktok returned no ad account")
 	}
 	return out.List[0], nil
+}
+
+// AdvertiserBalance reads an ad account's balance and currency (Sprint 19). It asks
+// /advertiser/info/ for the fields "balance" and "currency" by name, since the default field set
+// may leave the balance out. ok is false when TikTok answers without a readable balance; a
+// Business Center balance (/advertiser/balance/get/) needs a bc_id MarketFlow does not hold.
+func (c *Client) AdvertiserBalance(ctx context.Context, token, advertiserID string) (balance float64, currency string, ok bool, err error) {
+	ids, _ := json.Marshal([]string{advertiserID})
+	var out struct {
+		List []struct {
+			Balance  json.RawMessage `json:"balance"`
+			Currency string          `json:"currency"`
+		} `json:"list"`
+	}
+	q := url.Values{"advertiser_ids": {string(ids)}, "fields": {`["balance","currency"]`}}
+	if err := c.call(ctx, http.MethodGet, "/advertiser/info/", token, q, nil, &out); err != nil {
+		return 0, "", false, err
+	}
+	if len(out.List) == 0 {
+		return 0, "", false, fmt.Errorf("tiktok returned no ad account")
+	}
+	b, ok := numberOf(out.List[0].Balance)
+	return b, out.List[0].Currency, ok, nil
+}
+
+// numberOf reads a JSON number or a number in a string ("12.5"); null or anything else is not one.
+func numberOf(raw json.RawMessage) (float64, bool) {
+	s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	if s == "" || s == "null" {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
 }
 
 // Pixel is a TikTok pixel.
