@@ -2380,6 +2380,131 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads/campaigns/{platform}/{account}/{external}/budget": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "A running campaign's budget, total limit and end date",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "google, meta or tiktok",
+                        "name": "platform",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id",
+                        "name": "account",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform campaign id",
+                        "name": "external",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adcampaigns.BudgetView"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Change a running campaign's daily budget, total limit or end date",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "google, meta or tiktok",
+                        "name": "platform",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id",
+                        "name": "account",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform campaign id",
+                        "name": "external",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/adcampaigns.BudgetRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adcampaigns.ChangeResult"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/ads/campaigns/{platform}/{account}/{external}/pause": {
             "post": {
                 "security": [
@@ -15653,6 +15778,271 @@ const docTemplate = `{
                 },
                 "total_cap": {
                     "type": "number"
+                }
+            }
+        },
+        "adcampaigns.Abilities": {
+            "type": "object",
+            "properties": {
+                "cap": {
+                    "type": "boolean"
+                },
+                "daily": {
+                    "type": "boolean"
+                },
+                "end": {
+                    "type": "boolean"
+                },
+                "remove_cap": {
+                    "description": "RemoveCap is false when the limit is the platform's lifetime budget (it cannot be removed).",
+                    "type": "boolean"
+                }
+            }
+        },
+        "adcampaigns.Budget": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "can": {
+                    "$ref": "#/definitions/adcampaigns.Abilities"
+                },
+                "cap": {
+                    "description": "Cap is the total spend limit in force (0 for none) and CapBy who holds it.",
+                    "type": "number"
+                },
+                "cap_by": {
+                    "type": "string"
+                },
+                "cap_reached_at": {
+                    "description": "CapReachedAt is when MarketFlow paused the campaign at its limit.",
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "daily": {
+                    "type": "number"
+                },
+                "end_by": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "guided": {
+                    "description": "Guided is true when the platform's budget is changed by the owner in its console (TikTok\nbefore the app approval); Steps say how, ManageURL opens the exact page.",
+                    "type": "boolean"
+                },
+                "level": {
+                    "description": "Level is where the platform keeps the budget: campaign, ad_set or ad_group.",
+                    "type": "string"
+                },
+                "manage_url": {
+                    "type": "string"
+                },
+                "min_daily": {
+                    "description": "MinDaily is the platform's lowest daily budget in Currency (adbudget, 0 when unknown).",
+                    "type": "number"
+                },
+                "min_platform_cap": {
+                    "description": "MinPlatformCap is the platform's lowest spending limit (Meta, in the account currency).",
+                    "type": "number"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "platform_cap": {
+                    "description": "PlatformCap is a spending limit the platform holds besides the budget (Meta spend_cap).",
+                    "type": "number"
+                },
+                "platform_end": {
+                    "type": "string"
+                },
+                "spend_floor": {
+                    "description": "SpendFloor is how far above the spend a new budget or limit must be (1.1 is 10% above).",
+                    "type": "number"
+                },
+                "spend_known": {
+                    "description": "SpendKnown is false when the platform's spend could not be read (the guard then waits).",
+                    "type": "boolean"
+                },
+                "spent": {
+                    "type": "number"
+                },
+                "start_date": {
+                    "description": "StartDate and EndDate are days (YYYY-MM-DD); EndBy says who holds the end; PlatformEnd is the\nplatform's own last day when MarketFlow holds an earlier one.",
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "time_zone": {
+                    "type": "string"
+                },
+                "today": {
+                    "description": "Today is the first day an end date may be, in TimeZone.",
+                    "type": "string"
+                },
+                "total": {
+                    "description": "Total is a lifetime budget the platform holds (Google total budget, Meta or TikTok lifetime).",
+                    "type": "number"
+                }
+            }
+        },
+        "adcampaigns.BudgetChange": {
+            "type": "object",
+            "properties": {
+                "cap": {
+                    "description": "Cap is the total spend limit; 0 removes it.",
+                    "type": "number"
+                },
+                "daily": {
+                    "type": "number"
+                },
+                "end_date": {
+                    "description": "EndDate is the last day (YYYY-MM-DD); \"\" removes the end date.",
+                    "type": "string"
+                }
+            }
+        },
+        "adcampaigns.BudgetRec": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "campaign_id": {
+                    "type": "string"
+                },
+                "campaign_name": {
+                    "type": "string"
+                },
+                "can_undo": {
+                    "type": "boolean"
+                },
+                "change": {
+                    "description": "Change is what the record applies (pending) or applied; Prev what it replaced.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/adcampaigns.BudgetChange"
+                        }
+                    ]
+                },
+                "changes_spend": {
+                    "type": "boolean"
+                },
+                "connected_account_id": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "prev": {
+                    "$ref": "#/definitions/adcampaigns.BudgetChange"
+                },
+                "run_ads_cap": {
+                    "description": "RunAdsCap is the Run ads cap in the account currency when the change was asked for, used\nwhen the exchange rate cannot be read at approval time.",
+                    "type": "number"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "undo": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "adcampaigns.BudgetRequest": {
+            "type": "object",
+            "properties": {
+                "campaign_name": {
+                    "description": "CampaignName is the name the page shows, kept on the change's record.",
+                    "type": "string"
+                },
+                "cap": {
+                    "description": "Cap is the total spend limit; 0 removes it.",
+                    "type": "number"
+                },
+                "daily": {
+                    "type": "number"
+                },
+                "end_date": {
+                    "description": "EndDate is the last day (YYYY-MM-DD); \"\" removes the end date.",
+                    "type": "string"
+                }
+            }
+        },
+        "adcampaigns.BudgetView": {
+            "type": "object",
+            "properties": {
+                "budget": {
+                    "$ref": "#/definitions/adcampaigns.Budget"
+                },
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adcampaigns.BudgetRec"
+                    }
+                },
+                "run_ads_cap": {
+                    "description": "RunAdsCap is the tenant's Run ads cap in the account currency (0 for none); a raise never\ngoes over it.",
+                    "type": "number"
+                }
+            }
+        },
+        "adcampaigns.ChangeResult": {
+            "type": "object",
+            "properties": {
+                "applied": {
+                    "$ref": "#/definitions/adcampaigns.BudgetRec"
+                },
+                "budget": {
+                    "$ref": "#/definitions/adcampaigns.Budget"
+                },
+                "pending": {
+                    "$ref": "#/definitions/adcampaigns.BudgetRec"
                 }
             }
         },

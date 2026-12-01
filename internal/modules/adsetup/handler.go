@@ -76,6 +76,10 @@ type Handler struct {
 	Gate *adtier.Gate
 	// Images keeps Google-made pictures in Brand images (auto_assets.go); nil copies none.
 	Images GoogleImageStore
+	// Budget approves, dismisses or undoes a campaign budget change (kind budget, recorded by
+	// adcampaigns on any platform) and BudgetFail writes its errors; nil leaves them unhandled.
+	Budget     func(ctx context.Context, tenantID, id uuid.UUID, action, by string) (any, error)
+	BudgetFail func(w http.ResponseWriter, err error)
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]cached

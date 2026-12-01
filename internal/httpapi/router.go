@@ -711,6 +711,10 @@ type AdsHandlers struct {
 	CampaignDetail http.HandlerFunc
 	CampaignPause  http.HandlerFunc
 	CampaignResume http.HandlerFunc
+	// CampaignBudget reads a running campaign's budget, total limit and end date;
+	// CampaignBudgetChange changes them (admins; raises wait for approval, plan section O).
+	CampaignBudget       http.HandlerFunc
+	CampaignBudgetChange http.HandlerFunc
 	// OSTurnBoostQuote, OSTurnBoost and OSTurnBoostOTP are S2S POST
 	// /internal/ads/os-turn/boost-quote, /boost and /boost-otp: boost from WhatsApp (marketflow-ai).
 	OSTurnBoostQuote http.HandlerFunc
@@ -1496,6 +1500,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/campaigns/{platform}/{account}/{external}", deps.AdsHandlers.CampaignDetail)
 						r.Post("/campaigns/{platform}/{account}/{external}/pause", deps.AdsHandlers.CampaignPause)
 						r.Post("/campaigns/{platform}/{account}/{external}/resume", deps.AdsHandlers.CampaignResume)
+						if deps.AdsHandlers.CampaignBudget != nil {
+							r.Get("/campaigns/{platform}/{account}/{external}/budget", deps.AdsHandlers.CampaignBudget)
+							r.Post("/campaigns/{platform}/{account}/{external}/budget", deps.AdsHandlers.CampaignBudgetChange)
+						}
 					}
 				})
 			}

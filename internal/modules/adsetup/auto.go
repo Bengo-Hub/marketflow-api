@@ -76,6 +76,11 @@ const (
 	KindAutomation     = "google_automation"
 	KindRecAssets      = "google_recommendation_assets"
 	KindRecommendation = "google_recommendation"
+	// KindBudget and KindBudgetReached are campaign budget changes and limit pauses on any
+	// platform (adcampaigns budget.go); the campaign page's budget card shows them, so the
+	// optimiser's list leaves them out.
+	KindBudget        = "budget"
+	KindBudgetReached = "budget_reached"
 )
 
 // Service config keys (platform row, tenant row over it).

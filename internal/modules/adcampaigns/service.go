@@ -45,6 +45,8 @@ type Service struct {
 	// website reads the business's website from its account profile (auth-api), for the Google
 	// public page when tenant metadata has none (owner 2026-11-30: no public link showed).
 	website func(ctx context.Context, slug string) string
+	// budget is what budget changes need (budget.go).
+	budget BudgetDeps
 }
 
 // WithWebsite sets the account profile website lookup.
@@ -59,7 +61,7 @@ func New(db *ent.Client, keys *encryption.KeyProvider, metaClient *meta.Client, 
 	return NewWithSources(db, cache, logger,
 		googleSource{db: db, keys: keys, tokens: google.NewTokensFor(db, keys, google.ProviderGoogleAds, google.ProviderGoogleAdsName), hc: hc},
 		metaSource{keys: keys, client: metaClient},
-		tiktokSource{keys: keys, client: tiktokClient})
+		tiktokSource{db: db, keys: keys, client: tiktokClient})
 }
 
 // NewWithSources is New with explicit sources (tests).

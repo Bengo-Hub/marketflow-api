@@ -38,6 +38,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
@@ -205,6 +207,20 @@ func main() {
 	// This worker runs in the API pod, so MF_SECURITY_ENCRYPTION_KEY is the API's own value.
 	keys := encryption.NewKeyProvider(entClient, os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))
 	reg := worker.NewRegistry(cfg, entClient, rawDB, keys, logger)
+	// Running campaigns' budgets (plan section O): the budget guard pauses a campaign at the limit
+	// or end MarketFlow holds for it, and the assistant's Approve and Not now buttons act on raises
+	// waiting for approval. The worker reads no exchange rate: an approval in another currency uses
+	// the Run ads cap as converted when the change was asked for.
+	var budgetSvc *adcampaigns.Service
+	if entClient != nil {
+		budgetNotif := notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token})
+		notices := &adcampaigns.Notifier{DB: entClient, RDB: rdb, Notif: budgetNotif, AppURL: cfg.API.PortalURL, Logger: logger.Named("budget-notice"),
+			WA: creative.NewPlatformWhatsApp(entClient, budgetNotif, cfg.PlatformTenant, "marketflow-worker").WithRich(rdb, waRichCfg)}
+		budgetSvc = adcampaigns.New(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))),
+			tiktok.NewClient(), sharedcache.New(rdb, logger), logger).
+			WithBudget(adcampaigns.BudgetDeps{Notify: notices.Pending, Reached: notices.Reached})
+		go (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run(ctx)
+	}
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.
 	var agentSvc *custom_agents.Service
 	var leadAlerts *worker.NewLeadAlertHandler
@@ -253,7 +269,11 @@ func main() {
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
 			cfg.AuthServiceURL, cfg.CrossServiceKey,
 			cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL, cfg.PlatformTenant, logger).
-			WithRich(waRichCfg, cfg.API.SignupURL, cfg.API.SignupReplyEvery)
+			WithRich(waRichCfg, cfg.API.SignupURL, cfg.API.SignupReplyEvery).
+			WithBudgetApprovals(func(ctx context.Context, tenantID, id uuid.UUID, action, by string) error {
+				_, err := budgetSvc.BudgetAction(ctx, tenantID, id, action, by)
+				return err
+			})
 		reg.Add(waAssistant)
 		// Leads writing to a tenant's own number: timeline, new to contacted, assistant answer.
 		reg.Add(worker.NewWhatsAppTenantInboundHandler(waAssistant))

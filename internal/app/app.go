@@ -694,6 +694,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	googleAdsHandler := googleads.New(entClient, keyProvider, logger.Named("google-ads"))
 	// The unified Campaigns list over every connected Google Ads, Meta and TikTok ad account, read
 	// live and cached (service config ads.campaigns_cache, 30 minutes), owner 2026-11-29.
+	// Budget, total limit and end date of a running campaign (plan section O): raises wait for an
+	// approving user, who also gets them on WhatsApp in their window.
+	budgetNotices := &adcampaigns.Notifier{DB: entClient, RDB: redisClient, AppURL: cfg.CrossService.PortalURL, Logger: logger.Named("budget-notice"),
+		WA: creative.NewPlatformWhatsApp(entClient,
+			notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
+			cfg.Security.PlatformTenant, "marketflow-api").WithRich(redisClient, whatsAppRichConfig(logger))}
 	adCampaignsHandler := adcampaigns.NewHandler(adcampaigns.New(entClient, keyProvider,
 		meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), tiktok.NewClient(),
 		sharedcache.New(redisClient, logger), logger).WithWebsite(func(ctx context.Context, slug string) string {
@@ -701,7 +707,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			return p.Website
 		}
 		return ""
-	}), logger)
+	}).WithBudget(adcampaigns.BudgetDeps{KESPer: fxRates.KESPer, Notify: budgetNotices.Pending,
+		Currency: func(ctx context.Context, tenantID uuid.UUID) string {
+			return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
+		}}), logger)
 	googleAdsHandler.CanManage = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
 	}
@@ -722,6 +731,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	adsSetupHandler.CreateLead = adsetup.LeadCreator(leadService)
 	// Ad optimisations by plan and Google-made pictures into Brand images (plan M2, M3).
 	adsSetupHandler.Gate, adsSetupHandler.Images = adsGate, brandImagesSvc
+	// Campaign budget changes are approved, dismissed and undone on the optimiser's routes too.
+	adsSetupHandler.Budget = func(ctx context.Context, tenantID, id uuid.UUID, action, by string) (any, error) {
+		return adCampaignsHandler.Service().BudgetAction(ctx, tenantID, id, action, by)
+	}
+	adsSetupHandler.BudgetFail = func(w http.ResponseWriter, err error) { adcampaigns.BudgetFail(w, logger, err) }
 	adsHandler.Gate = adsSetupHandler.Gate
 	// Social inbox (Sprint 22): the approving roles may reply for the business.
 	inboxHandler := inbox.NewHandler(entClient, keyProvider, leadService, inbox.NewGraph(meta.GraphURL).WithProof(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), logger)
@@ -1354,6 +1368,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			GoogleConversionActions: googleAdsHandler.ConversionActions, GoogleSetMapping: googleAdsHandler.SetMapping,
 			Campaigns: adCampaignsHandler.List, CampaignDetail: adCampaignsHandler.Get,
 			CampaignPause: adCampaignsHandler.Pause, CampaignResume: adCampaignsHandler.Resume,
+			CampaignBudget: adCampaignsHandler.GetBudget, CampaignBudgetChange: adCampaignsHandler.ChangeBudget,
 			OSTurnBoostQuote: adsHandler.OSTurnBoostQuote, OSTurnBoost: adsHandler.OSTurnBoost, OSTurnBoostOTP: adsHandler.OSTurnBoostOTP,
 			Plan: adsHandler.Plan, Run: adsHandler.Run, RunOTP: adsHandler.RunOTP, RunDone: adsHandler.TikTokDone,
 			OSTurnRunPlan: adsHandler.OSTurnRunPlan, OSTurnRun: adsHandler.OSTurnRun, OSTurnRunOTP: adsHandler.OSTurnRunOTP,

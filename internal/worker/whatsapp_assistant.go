@@ -62,6 +62,9 @@ type WhatsAppAssistantHandler struct {
 	richCfg     creative.WhatsAppConfig
 	signupURL   string
 	signupEvery time.Duration
+
+	// budget approves or dismisses a campaign budget raise from its buttons (whatsapp_budget.go).
+	budget BudgetApprover
 }
 
 // AssistantRoles may use the assistant: the same roles that approve an ad.
@@ -160,6 +163,10 @@ func (h *WhatsAppAssistantHandler) process(ctx context.Context, in waInbound) er
 	}
 	if len(tenants) == 0 {
 		return nil
+	}
+	// A tapped Approve or Not now on a campaign budget raise: no AI turn, no business question.
+	if handled, err := h.budgetReply(ctx, in, sender, tenants); handled || err != nil {
+		return err
 	}
 	chosen, handled, err := h.pickTenant(ctx, in, user.UserID, tenants)
 	if err != nil || handled {

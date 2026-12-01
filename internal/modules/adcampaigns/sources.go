@@ -214,6 +214,7 @@ func metaStatus(c meta.AccountCampaign) string {
 // --- TikTok ---
 
 type tiktokSource struct {
+	db     *ent.Client // run_ads.tiktok_mode
 	keys   *encryption.KeyProvider
 	client *tiktok.Client
 }

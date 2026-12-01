@@ -69,6 +69,9 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 	list := make([]Change, 0, len(rows))
 	accounts := map[uuid.UUID]bool{}
 	for _, row := range rows {
+		if kind, _ := row.Payload["kind"].(string); kind == KindBudget || kind == KindBudgetReached {
+			continue // on the budget card
+		}
 		list = append(list, changeOf(row))
 		if row.SubjectID != nil {
 			accounts[*row.SubjectID] = true
@@ -171,6 +174,20 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 	}
 	if err != nil {
 		h.fail(w, err)
+		return
+	}
+	if kind, _ := row.Payload["kind"].(string); kind == KindBudget {
+		// A campaign budget change on any platform (adcampaigns budget.go).
+		if h.Budget == nil || h.BudgetFail == nil {
+			httpapi.Error(w, http.StatusConflict, "not_now", errNotNow.Error(), nil)
+			return
+		}
+		rec, err := h.Budget(ctx, tid, id, action, userOf(r))
+		if err != nil {
+			h.BudgetFail(w, err)
+			return
+		}
+		httpapi.JSON(w, http.StatusOK, rec)
 		return
 	}
 	a, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(*row.SubjectID), connectedaccount.TenantIDEQ(tid)).Only(ctx)

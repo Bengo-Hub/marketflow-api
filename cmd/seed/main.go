@@ -765,6 +765,12 @@ var runAdsDefaults = []configDefault{
 	{"ads.meta.advantage_audience", "on", "string", "Meta Advantage+ audience on new Meta ad sets (on: ages become suggestions, 18 to 25 minimum, up to 65; off: the ages hold)."},
 	{"ads.tiktok.smart_targeting", "on", "string", "TikTok Run ads: on keeps the ad group broad so TikTok's automatic targeting finds the audience (MarketFlow sets no interests or ages either way; the plan says so)."},
 	{"ads.google.brand_guidelines", "on", "string", "New Performance Max campaigns use Google's brand guidelines: business name, logo and brand colours on the campaign (on or off; fixed once a campaign exists)."},
+	// A running campaign's budget, limit and end date (plan section O; adcampaigns budget.go and
+	// guard.go). Keys mirror adcampaigns.KeyBudgetTimeZone, KeyGuard, KeyGuardInterval, KeyGuardMax.
+	{"ads.budget.time_zone", "Africa/Nairobi", "string", "Time zone of the end dates MarketFlow holds and of \"today\" on the campaign budget card (an IANA name). Tenants may set their own."},
+	{"ads.budget_guard", "on", "string", "The budget guard pauses a campaign when the total limit or end date MarketFlow holds for it is reached, with a notice (on or off; a tenant row may turn it off for that business)."},
+	{"ads.budget_guard.interval", "30m", "string", "How often the budget guard checks the spend of campaigns with a limit MarketFlow holds (10m to 6h)."},
+	{"ads.budget_guard.max_campaigns", "100", "int", "Most campaigns the budget guard checks in one run (1 to 1000)."},
 	{"storage.daily_write_cap", "20000", "int", "Platform-wide cap on files MarketFlow adds to storage in one UTC day (Brand images, Google-made pictures), a backstop over the plans' limits; 0 or off turns it off."},
 	{runads.KeyGoogleBillingURL, runads.DefaultGoogleBillingURL, "string", "Google Ads billing page; {customer_id} is filled in where the link holds it."},
 	{runads.KeyGoogleStatus, "ENABLED", "string", "Status a Google Ads campaign is created in after the owner confirms: ENABLED or PAUSED."},
