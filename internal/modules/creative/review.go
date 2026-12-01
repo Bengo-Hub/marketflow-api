@@ -6,12 +6,19 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 )
 
@@ -64,6 +71,9 @@ func (r *Reviews) Link(ctx context.Context, tenantID, versionID uuid.UUID, ttl t
 	if v.Status != StatusReady && v.Status != StatusApproved {
 		return "", time.Time{}, ErrConflict
 	}
+	if privatePreviews(ctx, r.db, tenantID) {
+		return "", time.Time{}, ErrPrivatePreviews
+	}
 	exp := r.nowFn().Add(ttl).Truncate(time.Second)
 	return r.sign(versionID, exp, uint16(intOf(v.Metadata["review_epoch"]))), exp, nil
 }
@@ -96,7 +106,56 @@ func (r *Reviews) Open(ctx context.Context, token string) (string, error) {
 	if err != nil || uint16(intOf(v.Metadata["review_epoch"])) != epoch || len(v.Edges.Assets) == 0 {
 		return "", ErrReviewLink
 	}
+	// A business that turned previews private: its links made before stop working too.
+	if privatePreviews(ctx, r.db, v.TenantID) {
+		return "", ErrReviewLink
+	}
 	return v.Edges.Assets[0].URL, nil
+}
+
+// PrivatePreviewsKey is the business's switch for private previews (Sprint 15 brand kit
+// settings): "true" means a draft is seen only by people signed in to the business, so no review
+// link can be made and links made before stop opening. Tenant over platform; unset is off.
+const PrivatePreviewsKey = "creative.private_previews"
+
+// ErrPrivatePreviews refuses a review link while previews are private.
+var ErrPrivatePreviews = fmt.Errorf("%w: previews are private for this business; turn off private previews to share a link", ErrConflict)
+
+func privatePreviews(ctx context.Context, db *ent.Client, tenantID uuid.UUID) bool {
+	return strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, db, tenantID, PrivatePreviewsKey)), "true")
+}
+
+// PreviewSettings handles GET and PUT /api/v1/creative/preview-settings {private_previews}: the
+// business's private previews switch (Sprint 15 brand kit settings).
+// @Summary Read or set private previews (no review links while on)
+// @Tags Creative
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /creative/preview-settings [get]
+// @Router /creative/preview-settings [put]
+func (h *Handler) PreviewSettings(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	if r.Method == http.MethodPut {
+		var in struct {
+			PrivatePreviews *bool `json:"private_previews"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.PrivatePreviews == nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_body", "private_previews (true or false) is required", nil)
+			return
+		}
+		if err := svcconfig.SetTenant(r.Context(), h.svc.db, tid, PrivatePreviewsKey, strconv.FormatBool(*in.PrivatePreviews),
+			"Set by the business in Settings, Brand"); err != nil {
+			h.fail(w, err)
+			return
+		}
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"private_previews": privatePreviews(r.Context(), h.svc.db, tid)})
 }
 
 func (r *Reviews) sign(id uuid.UUID, exp time.Time, epoch uint16) string {

@@ -31,6 +31,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 const testPostgresDSN = "postgres://postgres:postgres@localhost:5432/marketflow?sslmode=disable"
@@ -525,6 +526,23 @@ func TestReviewLinks(t *testing.T) {
 	h.OpenReview(rec, req)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://media.example.com/p.jpg" || !strings.Contains(rec.Header().Get("X-Robots-Tag"), "noindex") {
 		t.Fatalf("handler: %d %v", rec.Code, rec.Header())
+	}
+
+	// Private previews: no new link, and the link made before stops opening; off again, it opens.
+	if err := svcconfig.SetTenant(ctx, db, tid, PrivatePreviewsKey, "true", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rv.Link(ctx, tid, v.ID, 0); !errors.Is(err, ErrPrivatePreviews) {
+		t.Fatalf("a link while previews are private: %v", err)
+	}
+	if _, err := rv.Open(ctx, token); err == nil {
+		t.Fatal("a link made before must stop opening while previews are private")
+	}
+	if err := svcconfig.SetTenant(ctx, db, tid, PrivatePreviewsKey, "false", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rv.Open(ctx, token); err != nil {
+		t.Fatalf("previews public again: %v", err)
 	}
 
 	// Tampered, wrong key, expired.

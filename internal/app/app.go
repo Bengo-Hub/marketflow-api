@@ -1314,6 +1314,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			CreateBrief:       creativeHandler.CreateBrief,
 			StartUpload:       creativeHandler.StartUpload,
 			ListUploads:       creativeHandler.ListUploads,
+			PreviewSettings:   creativeHandler.PreviewSettings,
 			CompleteUpload:    creativeHandler.CompleteUpload,
 			GetBrief:          creativeHandler.GetBrief,
 			UpdateBrief:       creativeHandler.UpdateBrief,

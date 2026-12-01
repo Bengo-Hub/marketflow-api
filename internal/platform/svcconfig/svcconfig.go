@@ -145,3 +145,18 @@ const MediaEncodeKey = "media.encode"
 func MediaEncode(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[string]any {
 	return Object(ctx, db, tenantID, MediaEncodeKey)
 }
+
+// SetTenant writes the tenant's own row for key (the platform row stays the default); a second
+// writer racing on the unique row updates it instead. description says where it was set.
+func SetTenant(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key, value, description string) error {
+	n, err := db.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tenantID)).SetConfigValue(value).Save(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	err = db.ServiceConfig.Create().SetTenantID(tenantID).SetConfigKey(key).SetConfigValue(value).SetConfigType("string").
+		SetDescription(description).Exec(ctx)
+	if ent.IsConstraintError(err) {
+		_, err = db.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tenantID)).SetConfigValue(value).Save(ctx)
+	}
+	return err
+}
