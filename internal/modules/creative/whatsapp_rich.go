@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 )
 
 // Reply buttons, lists and media from the platform number (Sprint 17, owner 2026-11-14). Meta
@@ -100,7 +101,9 @@ func (p *PlatformWhatsApp) WithRich(rdb *redis.Client, cfg WhatsAppConfig) *Plat
 		cfg.ImageMaxBytes = d.ImageMaxBytes
 	}
 	p.rdb, p.cfg = rdb, cfg
-	p.probe = &http.Client{Timeout: 10 * time.Second}
+	// Public https addresses only, checked again on each redirect: the size probe never reaches
+	// an internal host even if a link that is not ours ends up here.
+	p.probe = publicweb.Client(10*time.Second, 3)
 	return p
 }
 

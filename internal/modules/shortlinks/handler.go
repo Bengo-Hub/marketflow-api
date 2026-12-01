@@ -158,8 +158,20 @@ func (h *Handler) Redirect(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Rows saved before Create checked the scheme could hold any link: redirect to web links only.
+	if !webLink(targetURL) {
+		h.logger.Warn("short link target refused", zap.String("code", code))
+		http.NotFound(w, r)
+		return
+	}
 
 	http.Redirect(w, r, targetURL, http.StatusFound)
+}
+
+// webLink reports whether s is a full http(s) link with a host.
+func webLink(s string) bool {
+	u, err := url.Parse(strings.TrimSpace(s))
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
 func extractTenantID(r *http.Request) (uuid.UUID, error) {
