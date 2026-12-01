@@ -40,6 +40,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
+	"github.com/bengobox/marketflow-api/internal/modules/admin"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
@@ -549,6 +550,16 @@ func main() {
 		// version in a watched family alerts platform admins on Slack (auth-api) and by email.
 		go worker.NewModelWatch(entClient, keys, rdb, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey,
 			cfg.PlatformTenant, sharedcache.ClaimOnce, logger).Run(ctx)
+
+		// Sprint 15: last month's cost and margin report, once a month, to the platform owner (Slack
+		// and email), flagging what is under the margin floor. Priced at the registry's rate.
+		if rawDB != nil {
+			go worker.NewMonthlyCostReport(
+				admin.NewCostReportHandler(entClient, rawDB, nil, logger).WithPlatformSlug(cfg.PlatformTenant),
+				sharedcache.ClaimOnce,
+				worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
+				logger).Run(ctx)
+		}
 
 		// Endpoint discovery (Sprint 25, decision 61): each service's OpenAPI spec read once a week;
 		// new marketing-safe read routes wait for the platform owner's approval.

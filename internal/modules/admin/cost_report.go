@@ -398,7 +398,23 @@ func (h *CostReportHandler) CostReport(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_paging", err.Error(), nil)
 		return
 	}
-	ctx := r.Context()
+	report, err := h.Build(r.Context(), label, start, end, page, size)
+	if err != nil {
+		h.logger.Error("cost report failed", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "query_failed", "could not build the cost report", nil)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, report)
+}
+
+// MonthRange is the report's month window for "YYYY-MM" ("" is the current UTC month).
+func (h *CostReportHandler) MonthRange(month string) (string, time.Time, time.Time, error) {
+	return monthRange(month, h.nowFn())
+}
+
+// Build computes the cost and margin report of one month: the page of tenants asked for, the
+// totals and the breakdowns. The HTTP report and the monthly report job (worker) share it.
+func (h *CostReportHandler) Build(ctx context.Context, label string, start, end time.Time, page, size int) (CostReport, error) {
 	reg := h.pricing(ctx)
 	fx, fxSource := reg.FXRate, "registry"
 	if h.kesPer != nil {
@@ -412,9 +428,7 @@ func (h *CostReportHandler) CostReport(w http.ResponseWriter, r *http.Request) {
 
 	tot, rows, err := queryCostSums(ctx, h.db, start, end, page, size)
 	if err != nil {
-		h.logger.Error("cost report query failed", zap.Error(err))
-		httpapi.Error(w, http.StatusInternalServerError, "query_failed", "could not build the cost report", nil)
-		return
+		return CostReport{}, fmt.Errorf("cost sums: %w", err)
 	}
 	report := CostReport{
 		Month: label, FXKESPerUSD: fx, FXSource: fxSource, CreditValueKES: round(creditKES, 4), MarginFloor: reg.MarginFloor,
@@ -431,9 +445,7 @@ func (h *CostReportHandler) CostReport(w http.ResponseWriter, r *http.Request) {
 	}
 	bd, err := queryCostBreakdowns(ctx, h.db, start, end, h.platformSlug)
 	if err != nil {
-		h.logger.Error("cost breakdowns failed", zap.Error(err))
-		httpapi.Error(w, http.StatusInternalServerError, "query_failed", "could not build the cost report", nil)
-		return
+		return CostReport{}, fmt.Errorf("cost breakdowns: %w", err)
 	}
 	line := func(s costBreakdownSum) costLine {
 		return price(s.Versions, s.Credits, s.CostUSD, fx, creditKES, reg.MarginFloor)
@@ -455,5 +467,5 @@ func (h *CostReportHandler) CostReport(w http.ResponseWriter, r *http.Request) {
 	if o := bd.Owner; o != nil {
 		report.PlatformOwner = &platformOwnerLine{Slug: h.platformSlug, costLine: price(o.Versions, o.Credits, o.CostUSD, fx, creditKES, reg.MarginFloor)}
 	}
-	httpapi.JSON(w, http.StatusOK, report)
+	return report, nil
 }
