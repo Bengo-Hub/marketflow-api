@@ -34,6 +34,9 @@ var adminWritePrefixes = []string{
 	// Sharing a video with another business, asking for one, answering or stopping a share (owner
 	// 2026-12-01: requests only by tenant admins).
 	"/creative/shares",
+	// Asking contacts to confirm their marketing consent writes to every one of them (owner
+	// 2026-12-01: started by an admin from Settings).
+	"/contacts/consent-reconfirm",
 }
 
 var (

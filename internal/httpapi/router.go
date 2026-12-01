@@ -40,6 +40,9 @@ type RouterDeps struct {
 
 	// Contact handlers
 	ContactHandlers ContactHandlers
+	// ConsentReconfirm asks contacts whose opt-in has no recorded source to confirm it (owner
+	// 2026-12-01): the Settings card and the public confirm page. Nil parts are not mounted.
+	ConsentReconfirm ConsentReconfirmHandlers
 
 	// Knowledge base handlers
 	KnowledgeHandlers KnowledgeHandlers
@@ -265,6 +268,14 @@ type InternalLeadHandlers struct {
 }
 
 // ContactHandlers groups contact management HTTP handlers.
+// ConsentReconfirmHandlers serve the consent check (consentreconfirm.Handler).
+type ConsentReconfirmHandlers struct {
+	Preview      http.HandlerFunc // GET /contacts/consent-reconfirm
+	Start        http.HandlerFunc // POST /contacts/consent-reconfirm/start (admins)
+	PublicView   http.HandlerFunc // Public: GET /public/consent/{token}
+	PublicAnswer http.HandlerFunc // Public: POST /public/consent/{token}
+}
+
 type ContactHandlers struct {
 	Create         http.HandlerFunc
 	List           http.HandlerFunc
@@ -1017,6 +1028,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.ContactHandlers.Merge != nil {
 					r.Post("/merge", deps.ContactHandlers.Merge)
+				}
+				if deps.ConsentReconfirm.Preview != nil {
+					r.Get("/consent-reconfirm", deps.ConsentReconfirm.Preview)
+					r.Post("/consent-reconfirm/start", deps.ConsentReconfirm.Start)
 				}
 				r.Get("/{id}", deps.ContactHandlers.Get)
 				r.Put("/{id}", deps.ContactHandlers.Update)
@@ -1893,6 +1908,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 			}
 			if deps.AdminProviderHandlers.Billing != nil {
 				r.With(readLimit).Get("/provider-billing/{provider}", deps.AdminProviderHandlers.Billing)
+			}
+			// A contact's consent check link (signed, single use, expiring): reading changes
+			// nothing, the answer is limited per IP like the other public writes.
+			if deps.ConsentReconfirm.PublicView != nil {
+				r.With(readLimit).Get("/consent/{token}", deps.ConsentReconfirm.PublicView)
+				r.With(bookLimit).Post("/consent/{token}", deps.ConsentReconfirm.PublicAnswer)
 			}
 		})
 	})

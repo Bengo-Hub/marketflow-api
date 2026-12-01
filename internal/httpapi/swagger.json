@@ -4806,6 +4806,50 @@
                 }
             }
         },
+        "/contacts/consent-reconfirm": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contacts"
+                ],
+                "summary": "Preview the consent check",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/consentreconfirm.Preview"
+                        }
+                    }
+                }
+            }
+        },
+        "/contacts/consent-reconfirm/start": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Contacts"
+                ],
+                "summary": "Start the consent check",
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/consentreconfirm.StartResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/contacts/merge": {
             "post": {
                 "security": [
@@ -11857,6 +11901,81 @@
                 }
             }
         },
+        "/public/consent/{token}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "Read a consent request",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Link token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/consentreconfirm.PublicRequest"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "Answer a consent request",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Link token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/consentreconfirm.PublicRequest"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/public/data-deletion/{code}": {
             "get": {
                 "produces": [
@@ -18046,6 +18165,113 @@
                 "target_audience": {
                     "type": "object",
                     "additionalProperties": {}
+                }
+            }
+        },
+        "consentreconfirm.Preview": {
+            "type": "object",
+            "properties": {
+                "by_email": {
+                    "description": "ByEmail are asked by email; ByWhatsApp have no email but wrote on WhatsApp in the last day.",
+                    "type": "integer"
+                },
+                "by_whatsapp": {
+                    "type": "integer"
+                },
+                "can_start": {
+                    "type": "boolean"
+                },
+                "daily_cap": {
+                    "type": "integer"
+                },
+                "eligible": {
+                    "description": "Eligible contacts have an opt-in flag with no recorded source and were never asked.",
+                    "type": "integer"
+                },
+                "email_body": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "link_days": {
+                    "type": "integer"
+                },
+                "progress": {
+                    "$ref": "#/definitions/consentreconfirm.Progress"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "unreachable": {
+                    "description": "Unreachable have neither now; they stay out of Customer Match and can be asked later.",
+                    "type": "integer"
+                },
+                "whatsapp_text": {
+                    "type": "string"
+                }
+            }
+        },
+        "consentreconfirm.Progress": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "type": "integer"
+                },
+                "no": {
+                    "type": "integer"
+                },
+                "no_channel": {
+                    "type": "integer"
+                },
+                "queued": {
+                    "type": "integer"
+                },
+                "sent": {
+                    "type": "integer"
+                },
+                "yes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "consentreconfirm.PublicRequest": {
+            "type": "object",
+            "properties": {
+                "answer": {
+                    "type": "string"
+                },
+                "answered": {
+                    "type": "boolean"
+                },
+                "business": {
+                    "type": "string"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "consentreconfirm.StartResult": {
+            "type": "object",
+            "properties": {
+                "by_email": {
+                    "type": "integer"
+                },
+                "by_whatsapp": {
+                    "type": "integer"
+                },
+                "queued": {
+                    "type": "integer"
+                },
+                "run_id": {
+                    "type": "string"
                 }
             }
         },

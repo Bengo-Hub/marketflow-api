@@ -16,6 +16,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
+	"github.com/bengobox/marketflow-api/internal/modules/creative"
 )
 
 // Google Ads approvals by WhatsApp reply (plan section N, owner 2026-12-01). The Monday summary
@@ -152,8 +153,23 @@ func clipText(s string, n int) string {
 	return s
 }
 
+// adsWeekParams are mf_google_ads_week_v1_btn's parameters: the business, the changes applied,
+// the changes waiting and the optimisation score ("87.5%", or words when Google gave none).
+func adsWeekParams(business string, a adsetup.AdsWeek) []string {
+	score := "not reported by Google this week"
+	if a.Score != nil {
+		score = fmt.Sprintf("%.1f%%", a.Score.Latest*100)
+	}
+	if strings.TrimSpace(business) == "" {
+		business = "your business"
+	}
+	return []string{clipText(strings.Join(strings.Fields(business), " "), 60), fmt.Sprint(len(a.Applied)), fmt.Sprint(len(a.Waiting)), score}
+}
+
 // adsWhatsApp is the WhatsApp copy of the summary's Google Ads part, with a code per waiting
-// change (at most five). It goes only inside the person's 24-hour window (no template carries it).
+// change (at most five) inside the person's 24-hour window. Outside it the
+// mf_google_ads_week_v1_btn template goes once Meta approved it: the counts and the score with a
+// button to the campaigns page, no codes (a code in a utility template reads as a sign-in code).
 func (w *WeeklyReport) adsWhatsApp(ctx context.Context, t *ent.Tenant, a adsetup.AdsWeek, weekKey string) waNotice {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Google Ads at %s this week.", t.Name)
@@ -177,5 +193,6 @@ func (w *WeeklyReport) adsWhatsApp(ctx context.Context, t *ent.Tenant, a adsetup
 		}
 	}
 	return waNotice{Text: b.String(), Button: "Open campaigns", Link: w.appURL + "/" + t.Slug + "/campaigns",
+		Kind: creative.TemplateAdsWeek, Params: adsWeekParams(t.Name, a), URLSuffix: t.Slug + "/campaigns",
 		KeyPrefix: "weekly-ads-wa-" + t.ID.String() + "-" + weekKey}
 }

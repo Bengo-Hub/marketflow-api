@@ -1489,6 +1489,80 @@ definitions:
         additionalProperties: {}
         type: object
     type: object
+  consentreconfirm.Preview:
+    properties:
+      by_email:
+        description: ByEmail are asked by email; ByWhatsApp have no email but wrote
+          on WhatsApp in the last day.
+        type: integer
+      by_whatsapp:
+        type: integer
+      can_start:
+        type: boolean
+      daily_cap:
+        type: integer
+      eligible:
+        description: Eligible contacts have an opt-in flag with no recorded source
+          and were never asked.
+        type: integer
+      email_body:
+        type: string
+      enabled:
+        type: boolean
+      link_days:
+        type: integer
+      progress:
+        $ref: '#/definitions/consentreconfirm.Progress'
+      subject:
+        type: string
+      unreachable:
+        description: Unreachable have neither now; they stay out of Customer Match
+          and can be asked later.
+        type: integer
+      whatsapp_text:
+        type: string
+    type: object
+  consentreconfirm.Progress:
+    properties:
+      failed:
+        type: integer
+      "no":
+        type: integer
+      no_channel:
+        type: integer
+      queued:
+        type: integer
+      sent:
+        type: integer
+      "yes":
+        type: integer
+    type: object
+  consentreconfirm.PublicRequest:
+    properties:
+      answer:
+        type: string
+      answered:
+        type: boolean
+      business:
+        type: string
+      channel:
+        type: string
+      expires_at:
+        type: string
+      first_name:
+        type: string
+    type: object
+  consentreconfirm.StartResult:
+    properties:
+      by_email:
+        type: integer
+      by_whatsapp:
+        type: integer
+      queued:
+        type: integer
+      run_id:
+        type: string
+    type: object
   contacts.BulkImportResult:
     properties:
       created:
@@ -9040,6 +9114,34 @@ paths:
       summary: Bulk import/upsert contacts
       tags:
       - Contacts
+  /contacts/consent-reconfirm:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/consentreconfirm.Preview'
+      summary: Preview the consent check
+      tags:
+      - Contacts
+  /contacts/consent-reconfirm/start:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/consentreconfirm.StartResult'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Start the consent check
+      tags:
+      - Contacts
   /contacts/merge:
     post:
       consumes:
@@ -13493,6 +13595,55 @@ paths:
             additionalProperties: true
             type: object
       summary: Public booking options
+      tags:
+      - Public
+  /public/consent/{token}:
+    get:
+      parameters:
+      - description: Link token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/consentreconfirm.PublicRequest'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Read a consent request
+      tags:
+      - Public
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Link token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/consentreconfirm.PublicRequest'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Answer a consent request
       tags:
       - Public
   /public/data-deletion/{code}:

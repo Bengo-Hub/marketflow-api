@@ -41,6 +41,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/campaigns"
+	"github.com/bengobox/marketflow-api/internal/modules/consentreconfirm"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	custom_agents "github.com/bengobox/marketflow-api/internal/modules/custom_agents"
@@ -710,7 +711,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	budgetNotices := &adcampaigns.Notifier{DB: entClient, RDB: redisClient, AppURL: cfg.CrossService.PortalURL, Logger: logger.Named("budget-notice"),
 		WA: creative.NewPlatformWhatsApp(entClient,
 			notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
-			cfg.Security.PlatformTenant, "marketflow-api").WithRich(redisClient, whatsAppRichConfig(logger))}
+			cfg.Security.PlatformTenant, "marketflow-api").WithRich(redisClient, whatsAppRichConfig(logger)).
+			WithTemplates(whatsAppTemplateConfig(logger), logger)}
 	adCampaignsSvc := adcampaigns.New(entClient, keyProvider,
 		meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), tiktok.NewClient(),
 		sharedcache.New(redisClient, logger), logger).WithWebsite(func(ctx context.Context, slug string) string {
@@ -772,6 +774,15 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		cfg.CrossService.PortalURL, logger)}
 	creativeHandler.AfterUse = afterUse
 	autopilotPipeline.AfterUse = afterUse
+	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once
+	// to confirm it; the API previews, starts and records answers, the worker sends.
+	consentHandler := &consentreconfirm.Handler{
+		Svc: &consentreconfirm.Service{DB: entClient, Links: consentreconfirm.NewLinks(encryption.KeyFromEnv(cfg.Security.EncryptionKey)),
+			AppURL: cfg.CrossService.PortalURL, Logger: logger.Named("consent-reconfirm")},
+		CanStart: func(r *http.Request, tenantID uuid.UUID) bool {
+			return rbacService.CallerHasAnyRole(r.Context(), tenantID, rbac.RoleTenantAdmin)
+		},
+	}
 	// Video sharing between businesses (owner 2026-12-01): request and consent on both sides,
 	// linked not copied; the creative.video_sharing setting decides who may share with whom.
 	videoShares := &videoshare.Service{DB: entClient, Logger: logger.Named("videoshare"), AppURL: cfg.CrossService.PortalURL,
@@ -984,6 +995,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			// Delete for good, with the lead's meetings and their Google Calendar events.
 			DeletePermanent: leadHandler.DeletePermanent,
 		},
+		ConsentReconfirm: httpapi.ConsentReconfirmHandlers{Preview: consentHandler.Preview, Start: consentHandler.Start,
+			PublicView: consentHandler.PublicView, PublicAnswer: consentHandler.PublicAnswer},
 		ContactHandlers: httpapi.ContactHandlers{
 			Create:         contactHandler.Create,
 			List:           contactHandler.List,

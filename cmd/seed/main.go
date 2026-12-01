@@ -781,6 +781,10 @@ var runAdsDefaults = []configDefault{
 	{"ads.customer_match.refresh_days", "7", "int", "Days between Customer Match refreshes (1 to 30); opt-outs leave the list at the next refresh."},
 	{"ads.customer_match.membership_days", "45", "int", "Days a person stays in the Customer Match list without being sent again (8 to 540): people MarketFlow can no longer name (erased) leave after this."},
 	{"ads.customer_match.max_attempts", "5", "int", "Failed Customer Match refreshes in a row before MarketFlow stops and shows a Try again card (1 to 10; waits 1, 2, 4... days between them)."},
+	// The consent check (consentreconfirm, owner 2026-12-01): contacts whose opt-in has no recorded
+	// source are asked once to confirm it. A tenant row may lower the limits or set enabled false.
+	{"contacts.consent_reconfirm", `{"enabled":true,"daily_cap":200,"batch":25,"pause_seconds":2,"max_attempts":3,"link_days":30,"every_minutes":10}`,
+		"json", "Consent check: asks contacts whose marketing opt-in has no recorded source to confirm it, started by an admin from Settings. daily_cap a business a UTC day (1 to 5000), batch a turn (1 to 200), pause_seconds between sends, max_attempts per contact (1 to 10; waits 15, 30, 60 minutes), link_days the link works (1 to 90), every_minutes between turns (5 to 240)."},
 	{"storage.daily_write_cap", "20000", "int", "Platform-wide cap on files MarketFlow adds to storage in one UTC day (Brand images, Google-made pictures), a backstop over the plans' limits; 0 or off turns it off."},
 	{runads.KeyGoogleBillingURL, runads.DefaultGoogleBillingURL, "string", "Google Ads billing page; {customer_id} is filled in where the link holds it."},
 	{runads.KeyGoogleStatus, "ENABLED", "string", "Status a Google Ads campaign is created in after the owner confirms: ENABLED or PAUSED."},

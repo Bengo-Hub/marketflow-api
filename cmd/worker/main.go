@@ -49,6 +49,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/modules/consentreconfirm"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/modules/endpoints"
@@ -220,7 +221,7 @@ func main() {
 	if entClient != nil {
 		budgetNotif := notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token})
 		notices := &adcampaigns.Notifier{DB: entClient, RDB: rdb, Notif: budgetNotif, AppURL: cfg.API.PortalURL, Logger: logger.Named("budget-notice"),
-			WA: creative.NewPlatformWhatsApp(entClient, budgetNotif, cfg.PlatformTenant, "marketflow-worker").WithRich(rdb, waRichCfg)}
+			WA: creative.NewPlatformWhatsApp(entClient, budgetNotif, cfg.PlatformTenant, "marketflow-worker").WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger)}
 		// Budget moves between a Run ads plan's Google and TikTok parts (Sprint 19, rebalance.go)
 		// need treasury's rates and the plan's automatic optimiser feature.
 		budgetGate := adtier.FromClient(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))
@@ -233,6 +234,11 @@ func main() {
 			WithBudget(adcampaigns.BudgetDeps{KESPer: budgetFX.KESPer, Notify: notices.Pending, Reached: notices.Reached, Moved: notices.Moved,
 				AutoOK: func(ctx context.Context, tid uuid.UUID) bool { return budgetGate.Has(ctx, tid, adtier.AutoOptimise) }})
 		go (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run(ctx)
+		// Consent check (owner 2026-12-01): sends the requests an admin started, in batches under
+		// the daily cap (service config contacts.consent_reconfirm), one replica per turn.
+		go (&consentreconfirm.Job{Claim: sharedcache.ClaimOnce, Svc: &consentreconfirm.Service{DB: entClient, Notif: budgetNotif,
+			Links:  consentreconfirm.NewLinks(encryption.KeyFromEnv(os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))),
+			AppURL: cfg.API.PortalURL, Logger: logger.Named("consent-reconfirm")}}).Run(ctx)
 	}
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.
 	var agentSvc *custom_agents.Service
