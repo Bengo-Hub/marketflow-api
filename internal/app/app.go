@@ -700,7 +700,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WA: creative.NewPlatformWhatsApp(entClient,
 			notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
 			cfg.Security.PlatformTenant, "marketflow-api").WithRich(redisClient, whatsAppRichConfig(logger))}
-	adCampaignsHandler := adcampaigns.NewHandler(adcampaigns.New(entClient, keyProvider,
+	adCampaignsSvc := adcampaigns.New(entClient, keyProvider,
 		meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), tiktok.NewClient(),
 		sharedcache.New(redisClient, logger), logger).WithWebsite(func(ctx context.Context, slug string) string {
 		if p, err := tenantSyncer.AuthProfile(ctx, slug); err == nil && p != nil {
@@ -710,7 +710,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}).WithBudget(adcampaigns.BudgetDeps{KESPer: fxRates.KESPer, Notify: budgetNotices.Pending,
 		Currency: func(ctx context.Context, tenantID uuid.UUID) string {
 			return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
-		}}), logger)
+		}})
+	adCampaignsHandler := adcampaigns.NewHandler(adCampaignsSvc, logger)
 	googleAdsHandler.CanManage = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
 	}
@@ -730,6 +731,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
 		},
 		KESPer: fxRates.KESPer,
+		// Google's budget raises pass the budget card's whole-campaign cap rule (owner, 2026-12-01).
+		RaiseCheck: adcampaigns.RaiseCheckFor(adCampaignsSvc),
 	}
 	// The auto-optimiser (owner, 2026-11-30): free fixes with Undo, approvals for anything else.
 	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)

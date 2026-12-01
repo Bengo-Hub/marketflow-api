@@ -319,9 +319,12 @@ func (a Ads) AccountNegatives(ctx context.Context, customerID string) ([]Negativ
 }
 
 // AddAccountNegatives excludes app categories and placements from every campaign of the account
-// (Performance Max respects account-level exclusions) and returns the criteria made, for Undo.
-func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []Negative) ([]string, error) {
+// (Performance Max respects account-level exclusions) and returns the criteria made, for Undo, and
+// the entries Google refused (read from the partial failure's operation indexes), so the caller
+// can stop asking for them. A batch Google refused entirely is not an error.
+func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []Negative) ([]string, []Negative, error) {
 	var ops []map[string]any
+	var sent []Negative
 	for _, n := range list {
 		switch {
 		case n.AppCategory != "" && digitsOnly.MatchString(n.AppCategory):
@@ -329,13 +332,17 @@ func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []
 				"mobileAppCategoryConstant": "mobileAppCategoryConstants/" + n.AppCategory}}})
 		case n.Placement != "":
 			ops = append(ops, map[string]any{"create": map[string]any{"placement": map[string]any{"url": n.Placement}}})
+		default:
+			continue
 		}
+		sent = append(sent, n)
 	}
 	if len(ops) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// Partial failure: Google refuses some categories as exclusions (INVALID_MOBILE_APP_CATEGORY,
-	// seen 2026-11-30); the others still go in. Only an answer with none made is an error.
+	// seen 2026-11-30); the others still go in. With partialFailure the results line up with the
+	// operations and a refused one comes back empty, which is how the refused entries are known.
 	var out struct {
 		Results []struct {
 			ResourceName string `json:"resourceName"`
@@ -346,29 +353,30 @@ func (a Ads) AddAccountNegatives(ctx context.Context, customerID string, list []
 	}
 	// In batches of 25: one call with every app category ran past the client's time limit.
 	var names []string
+	var refused []Negative
 	for start := 0; start < len(ops); start += 25 {
+		end := min(start+25, len(ops))
 		out.Results, out.PartialFailureError = nil, nil
 		if err := a.do(ctx, http.MethodPost, "/customers/"+CustomerDigits(customerID)+"/customerNegativeCriteria:mutate",
-			map[string]any{"operations": ops[start:min(start+25, len(ops))], "partialFailure": true}, &out); err != nil {
-			if len(names) > 0 {
-				return names, nil // keep what was made; Undo removes it
+			map[string]any{"operations": ops[start:end], "partialFailure": true}, &out); err != nil {
+			if len(names) > 0 || len(refused) > 0 {
+				return names, refused, nil // keep what was made (Undo removes it) and what was refused
 			}
-			return nil, err
+			return nil, nil, err
 		}
-		for _, r := range out.Results {
-			if r.ResourceName != "" {
-				names = append(names, r.ResourceName)
+		for i := start; i < end; i++ {
+			k := i - start
+			if k < len(out.Results) && out.Results[k].ResourceName != "" {
+				names = append(names, out.Results[k].ResourceName)
+			} else if out.PartialFailureError != nil {
+				refused = append(refused, sent[i])
 			}
 		}
 	}
-	if len(names) == 0 {
-		msg := "google ads made no exclusion"
-		if out.PartialFailureError != nil && out.PartialFailureError.Message != "" {
-			msg += ": " + out.PartialFailureError.Message
-		}
-		return nil, fmt.Errorf("%s", msg)
+	if len(names) == 0 && len(refused) == 0 {
+		return nil, nil, fmt.Errorf("google ads made no exclusion")
 	}
-	return names, nil
+	return names, refused, nil
 }
 
 // GroupState is one asset group of a campaign as Google holds it, for the read-back.

@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
+	"go.uber.org/zap"
 )
 
 // Lead-ready Google campaigns (owner, 2026-11-30, from "Codevertex Software Campaign": 122 clicks,
@@ -411,9 +412,10 @@ func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.C
 				list = append(list, google.Negative{AppCategory: id})
 			}
 		}
+		refusedBefore := refusedExclusions(a)
 		var add []google.Negative
 		for _, n := range list {
-			if !seen[n] {
+			if !seen[n] && !refusedBefore[negativeSpec(n)] {
 				add = append(add, n)
 			}
 		}
@@ -421,16 +423,73 @@ func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.C
 			continue
 		}
 		c := Change{Kind: KindExclusions, Key: key, Title: "Your ads no longer show in low-quality places", Points: []string{tok.Label}}
-		criteria, err := ads.AddAccountNegatives(ctx, a.ExternalID, add)
+		criteria, refused, err := ads.AddAccountNegatives(ctx, a.ExternalID, add)
+		if len(refused) > 0 {
+			o.rememberRefused(ctx, a, refused)
+		}
 		if err != nil {
+			// Logged on its own card (retried after the usual wait), never returned: one exclusion
+			// Google will not take must not pause the account's other optimisations (owner,
+			// 2026-12-01).
 			c.Status, c.Error = ChangeFailed, safeErr(err)
 			o.log(ctx, a, c)
-			return err
+			continue
+		}
+		if len(criteria) == 0 {
+			// Every entry left was one Google does not allow (INVALID_MOBILE_APP_CATEGORY): they are
+			// remembered and not asked for again, and there is nothing left to do for this exclusion.
+			c.Status = ChangeResolved
+			c.Title = "Google keeps a few places open to every advertiser"
+			c.Points = []string{tok.Label, fmt.Sprintf("Google does not allow excluding %d of them, so MarketFlow stopped asking.", len(refused))}
+			o.log(ctx, a, c)
+			continue
 		}
 		c.Status, c.Undo = ChangeApplied, map[string]any{"criteria": criteria}
+		if len(refused) > 0 {
+			c.Points = append(c.Points, fmt.Sprintf("Google does not allow excluding %d of them; the rest are excluded.", len(refused)))
+		}
 		o.log(ctx, a, c)
 	}
 	return nil
+}
+
+// metaExclusionsRefused lists the exclusions Google refused on this account (negativeSpec), so the
+// optimiser never sends them again.
+const metaExclusionsRefused = "google_exclusions_refused"
+
+// negativeSpec names one exclusion: "app:<category id>" or "placement:<url>".
+func negativeSpec(n google.Negative) string {
+	if n.AppCategory != "" {
+		return "app:" + n.AppCategory
+	}
+	return "placement:" + n.Placement
+}
+
+func refusedExclusions(a *ent.ConnectedAccount) map[string]bool {
+	out := map[string]bool{}
+	for _, v := range strsOf(a.Metadata[metaExclusionsRefused]) {
+		out[v] = true
+	}
+	return out
+}
+
+// rememberRefused adds Google's refusals to the account's list (bounded: at most 1,000 entries).
+func (o *AutoOptimiser) rememberRefused(ctx context.Context, a *ent.ConnectedAccount, refused []google.Negative) {
+	have := refusedExclusions(a)
+	list := strsOf(a.Metadata[metaExclusionsRefused])
+	for _, n := range refused {
+		if s := negativeSpec(n); !have[s] && len(list) < 1000 {
+			have[s] = true
+			list = append(list, s)
+		}
+	}
+	if a.Metadata == nil {
+		a.Metadata = map[string]any{}
+	}
+	a.Metadata[metaExclusionsRefused] = list
+	if err := googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaExclusionsRefused: list}); err != nil {
+		o.Logger.Debug("refused exclusions not kept", zap.Error(err))
+	}
 }
 
 // exclusionToken is one configured exclusion: every app (each mobile app category Google lists),

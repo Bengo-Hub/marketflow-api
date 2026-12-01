@@ -554,7 +554,9 @@ func main() {
 			Currency: func(ctx context.Context, tenantID uuid.UUID) string {
 				return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
 			},
-			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, sharedcache.New(rdb, logger)).KESPer}
+			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, sharedcache.New(rdb, logger)).KESPer,
+			// Google's budget raises approved by WhatsApp pass the same whole-campaign cap rule.
+			RaiseCheck: adcampaigns.RaiseCheckFor(budgetSvc)}
 		// Ad optimisations by plan; Google-made pictures go into Brand images within the plan's
 		// kept-file limits (plan M2, M3).
 		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})

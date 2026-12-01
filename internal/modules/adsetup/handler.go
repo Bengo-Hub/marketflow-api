@@ -85,6 +85,12 @@ type Handler struct {
 	// them a cap in another currency holds a budget change back.
 	Currency func(ctx context.Context, tenantID uuid.UUID) string
 	KESPer   func(ctx context.Context, currency string) (float64, error)
+	// RaiseCheck is the budget card's whole-campaign rule (adcampaigns.CheckDailyRaise): a Google
+	// budget recommendation is approved only when the campaign's total spend stays within the Run
+	// ads cap. accountID is the connected account's id and daily is in the account's currency. It
+	// answers the refusal in words when the raise goes over the cap, and err only when the check
+	// itself could not run. Nil falls back to the daily share of the cap (dailyCapMicros).
+	RaiseCheck func(ctx context.Context, tenantID uuid.UUID, accountID, campaignID string, daily float64) (refusal string, err error)
 	// DMBase is the Data Manager API base ("" for Google's); tests point it at a fake, and dmSleep
 	// (nil waits for real) skips the waits between tries.
 	DMBase  string

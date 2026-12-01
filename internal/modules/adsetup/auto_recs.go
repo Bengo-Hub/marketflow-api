@@ -543,6 +543,18 @@ func (o *AutoOptimiser) ApproveRec(ctx context.Context, ads google.Ads, a *ent.C
 // that the cap allows). cap is the cap in micros (0 for none).
 func (o *AutoOptimiser) budgetTarget(ctx context.Context, a *ent.ConnectedAccount, r google.Recommendation) (target, cap int64, err error) {
 	cur, _ := a.Metadata["currency"].(string)
+	// One rule for every raise (owner, 2026-12-01): the budget card's whole-campaign check, so a
+	// recommendation can never let the campaign spend more in total than the Run ads cap.
+	if o.H.RaiseCheck != nil && r.CampaignID != "" && r.RecommendedBudgetMicros > 0 {
+		refusal, err := o.H.RaiseCheck(ctx, a.TenantID, a.ID.String(), r.CampaignID, units(r.RecommendedBudgetMicros))
+		if err != nil {
+			return 0, 0, err
+		}
+		if refusal != "" {
+			return 0, 0, &CapError{Msg: refusal}
+		}
+		return r.RecommendedBudgetMicros, 0, nil
+	}
 	cap, set, err := o.H.dailyCapMicros(ctx, a.TenantID, cur)
 	if err != nil {
 		return 0, 0, err
