@@ -38,6 +38,8 @@ type Tx struct {
 	CreativeAsset *CreativeAssetClient
 	// CreativeBrief is the client for interacting with the CreativeBrief builders.
 	CreativeBrief *CreativeBriefClient
+	// CreativeShare is the client for interacting with the CreativeShare builders.
+	CreativeShare *CreativeShareClient
 	// CreativeVersion is the client for interacting with the CreativeVersion builders.
 	CreativeVersion *CreativeVersionClient
 	// CustomAgent is the client for interacting with the CustomAgent builders.
@@ -241,6 +243,7 @@ func (tx *Tx) init() {
 	tx.Contact = NewContactClient(tx.config)
 	tx.CreativeAsset = NewCreativeAssetClient(tx.config)
 	tx.CreativeBrief = NewCreativeBriefClient(tx.config)
+	tx.CreativeShare = NewCreativeShareClient(tx.config)
 	tx.CreativeVersion = NewCreativeVersionClient(tx.config)
 	tx.CustomAgent = NewCustomAgentClient(tx.config)
 	tx.CustomFieldDef = NewCustomFieldDefClient(tx.config)

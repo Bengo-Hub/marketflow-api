@@ -42,6 +42,9 @@ type CreativeAsset func(*sql.Selector)
 // CreativeBrief is the predicate function for creativebrief builders.
 type CreativeBrief func(*sql.Selector)
 
+// CreativeShare is the predicate function for creativeshare builders.
+type CreativeShare func(*sql.Selector)
+
 // CreativeVersion is the predicate function for creativeversion builders.
 type CreativeVersion func(*sql.Selector)
 

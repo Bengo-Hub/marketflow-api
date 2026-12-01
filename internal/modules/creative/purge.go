@@ -7,6 +7,7 @@ import (
 	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
+	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"go.uber.org/zap"
 )
 
@@ -48,6 +49,15 @@ type Purger struct {
 	sweepFaces func(ctx context.Context) (int, error)
 	// afterUse re-checks posted videos each hour (posted_expiry.go); nil turns that off.
 	afterUse *AfterUse
+	// sweepShares ends video shares whose time is up (videoshare.Service.Sweep), before the
+	// after-use sweep and the purge, so a file is kept exactly as long as a share needs it.
+	sweepShares func(ctx context.Context) (int, error)
+}
+
+// WithShareSweep runs the video share sweep with each purge.
+func (p *Purger) WithShareSweep(sweep func(ctx context.Context) (int, error)) *Purger {
+	p.sweepShares = sweep
+	return p
 }
 
 // WithFaceSweep runs the brand face sweep with each purge.
@@ -79,6 +89,13 @@ func (p *Purger) Run(ctx context.Context) {
 					p.logger.Warn("brand face sweep incomplete", zap.Error(err))
 				} else if n > 0 {
 					p.logger.Info("brand face consents ended", zap.Int("faces", n))
+				}
+			}
+			if p.sweepShares != nil {
+				if n, err := p.sweepShares(ctx); err != nil {
+					p.logger.Warn("video share sweep incomplete", zap.Error(err))
+				} else if n > 0 {
+					p.logger.Info("video shares ended or expired", zap.Int("shares", n))
 				}
 			}
 			// Posted videos that were still in use when their posts finished are checked again
@@ -117,6 +134,12 @@ func (p *Purger) Purge(ctx context.Context) (int, error) {
 		}
 		done := 0
 		for _, a := range rows {
+			// A file a live video share still needs is kept: its countdown is cleared, and the
+			// after-use sweep starts it again once the share ends.
+			if videoshare.Shared(ctx, p.db, a.VersionID) {
+				_ = p.db.CreativeAsset.Update().Where(creativeasset.ID(a.ID), creativeasset.PurgedAtIsNil()).ClearExpiresAt().Exec(ctx)
+				continue
+			}
 			if err := p.store.Delete(ctx, a.StorageKey); err != nil {
 				p.logger.Warn("draft file not deleted", zap.String("asset_id", a.ID.String()), zap.Error(err))
 				continue
@@ -131,6 +154,7 @@ func (p *Purger) Purge(ctx context.Context) (int, error) {
 			done += n
 		}
 		total += done
+		// A batch of only shared files is not progress: stop and let the next hour look again.
 		if done == 0 || len(rows) < purgeBatch {
 			return total, nil
 		}

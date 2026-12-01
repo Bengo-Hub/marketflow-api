@@ -21,8 +21,11 @@ const (
 
 // Job is the runner's view of a PublishJob row.
 type Job struct {
-	ID          string
-	TenantID    string
+	ID       string
+	TenantID string
+	// AssetTenant is the business that owns the video file: TenantID, or the source of a video
+	// shared with it (videoshare); "" means TenantID.
+	AssetTenant string
 	AssetID     string // the approved video asset the post was scheduled with
 	AccountID   string
 	Platform    string
@@ -36,6 +39,14 @@ type Job struct {
 	Permalink   string
 	Error       string
 	ScheduledAt time.Time
+}
+
+// assetTenant is the business whose file the job posts.
+func (j *Job) assetTenant() string {
+	if j.AssetTenant != "" {
+		return j.AssetTenant
+	}
+	return j.TenantID
 }
 
 // Store persists job progress. Save must write status, attempts, state, error, external id,
@@ -133,7 +144,7 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		if r.Reframer != nil && j.AssetID != "" && !keepShape && needsReframe(j.Platform, j.Video) {
 			// The copy is made as an async job: while it runs the post waits (no try used, the
 			// job's own time limit bounds the wait); a failed encode backs off like any error.
-			v, id, err := r.Reframer.Vertical(ctx, j.TenantID, j.AssetID)
+			v, id, err := r.Reframer.Vertical(ctx, j.assetTenant(), j.AssetID)
 			if errors.Is(err, ErrReframePending) {
 				now := r.Now()
 				if j.State.ReframeSince == nil {

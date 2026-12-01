@@ -53,6 +53,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/onboarding"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
@@ -446,7 +447,10 @@ func main() {
 		purger := creative.NewPurger(entClient, mediaStore, logger)
 		faces := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace)
 		// Posted videos are re-checked hourly so their files go once the ads using them end.
-		go purger.WithFaceSweep(faces.SweepFaces).WithAfterUse(afterUse).Run(ctx)
+		// Video shares whose time is up end first (a notice to both businesses), so a shared file is
+		// kept exactly while a share needs it.
+		shareSweep := &videoshare.Service{DB: entClient, Logger: logger.Named("videoshare"), Notify: tokenNotif, AppURL: cfg.API.PortalURL}
+		go purger.WithFaceSweep(faces.SweepFaces).WithAfterUse(afterUse).WithShareSweep(shareSweep.Sweep).Run(ctx)
 		// Archived funnels past their tenant's window are deleted for good; the check interval is
 		// the platform service-config funnels.purge_interval (hourly when unset).
 		go funnels.NewService(entClient, logger).RunPurge(ctx,

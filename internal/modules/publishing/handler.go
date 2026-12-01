@@ -195,15 +195,22 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
+	// owner is the business whose video it is: this one, or the source of a live share of it
+	// (videoshare: the file is linked, never copied).
+	owner, share, err := assetOwner(ctx, h.Store.DB, tid, assetID)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
 	asset, err := h.Store.DB.CreativeAsset.Query().
-		Where(creativeasset.IDEQ(assetID), creativeasset.TenantIDEQ(tid), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
+		Where(creativeasset.IDEQ(assetID), creativeasset.TenantIDEQ(owner), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
 		Only(ctx)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	approved, err := h.Store.DB.CreativeVersion.Query().
-		Where(creativeversion.IDEQ(asset.VersionID), creativeversion.TenantIDEQ(tid), creativeversion.StatusEQ("approved")).
+		Where(creativeversion.IDEQ(asset.VersionID), creativeversion.TenantIDEQ(owner), creativeversion.StatusEQ("approved")).
 		Exist(ctx)
 	if err != nil {
 		h.fail(w, err)
@@ -213,12 +220,13 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusConflict, "not_approved", "approve the video before posting it", nil)
 		return
 	}
-	if err := brandimages.CheckUse(ctx, h.Store.DB, tid, asset.VersionID); err != nil {
+	if err := brandimages.CheckUse(ctx, h.Store.DB, owner, asset.VersionID); err != nil {
 		h.useRefused(w, err)
 		return
 	}
-	// Posting any video makes sure its ad has a lead page (owner, 2026-11-25).
-	if h.LeadPage != nil {
+	// Posting any video makes sure its ad has a lead page (owner, 2026-11-25); a shared video's
+	// ad is the source's, which this business never changes.
+	if h.LeadPage != nil && share == nil {
 		h.LeadPage(ctx, tid, asset.VersionID)
 	}
 	fps, _ := asset.Metadata["fps"].(float64)
@@ -313,6 +321,12 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		}
 		if plan != nil {
 			md["best_time"] = true
+		}
+		if share != nil {
+			// The worker reads the source's file through the share and stops the post if the
+			// share has ended before it starts.
+			md[metaShareID] = share.ID.String()
+			md[metaSourceTenant] = owner.String()
 		}
 		if t.platform == YouTube && yt != nil {
 			md["youtube"] = yt

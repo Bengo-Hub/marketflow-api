@@ -67,6 +67,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/testimonials"
+	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
@@ -738,6 +739,19 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		cfg.CrossService.PortalURL, logger)}
 	creativeHandler.AfterUse = afterUse
 	autopilotPipeline.AfterUse = afterUse
+	// Video sharing between businesses (owner 2026-12-01): request and consent on both sides,
+	// linked not copied; the creative.video_sharing setting decides who may share with whom.
+	videoShares := &videoshare.Service{DB: entClient, Logger: logger.Named("videoshare"), AppURL: cfg.CrossService.PortalURL,
+		Notify: notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
+		HasFeature: func(ctx context.Context, tenantID uuid.UUID, code string) bool {
+			return subsClient.ConsumerHasFeature(ctx, tenantID.String(), code)
+		}}
+	videoShareHandler := &videoshare.Handler{Svc: videoShares, Logger: logger.Named("videoshare.handler"),
+		CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
+			return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
+		}}
+	// Deleting an ad for good ends its shares, with a notice to both businesses.
+	creativeHandler.EndShares = videoShares.EndForVersions
 	// The agents' posts in their veto window, the signed-in veto (the approving roles) and the
 	// emailed cancel link.
 	autopublishHandler := autopublish.NewHandler(autopilotPipeline, logger)
@@ -1320,6 +1334,15 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			ListPPBApprovals:  creativeHandler.ListPPBApprovals,
 			SetPPBApproval:    creativeHandler.SetPPBApproval,
 			BriefPPBApproval:  creativeHandler.BriefPPBApproval,
+			ListShares:        videoShareHandler.List,
+			ShareVideos:       videoShareHandler.Videos,
+			GetShare:          videoShareHandler.Get,
+			RequestShare:      videoShareHandler.Request,
+			OfferShare:        videoShareHandler.Offer,
+			ShareCode:         videoShareHandler.Code,
+			ApproveShare:      videoShareHandler.Approve,
+			DeclineShare:      videoShareHandler.Decline,
+			RevokeShare:       videoShareHandler.Revoke,
 		},
 		AdsHandlers: httpapi.AdsHandlers{
 			BoostPreset: adsHandler.BoostPresetFor,

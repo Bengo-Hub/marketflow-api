@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/ent/creativeshare"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/customfielddef"
@@ -78,6 +79,7 @@ const (
 	TypeContact              = "Contact"
 	TypeCreativeAsset        = "CreativeAsset"
 	TypeCreativeBrief        = "CreativeBrief"
+	TypeCreativeShare        = "CreativeShare"
 	TypeCreativeVersion      = "CreativeVersion"
 	TypeCustomAgent          = "CustomAgent"
 	TypeCustomFieldDef       = "CustomFieldDef"
@@ -16609,6 +16611,1579 @@ func (m *CreativeBriefMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown CreativeBrief edge %s", name)
+}
+
+// CreativeShareMutation represents an operation that mutates the CreativeShare nodes in the graph.
+type CreativeShareMutation struct {
+	config
+	op               Op
+	typ              string
+	id               *uuid.UUID
+	source_tenant_id *uuid.UUID
+	target_tenant_id *uuid.UUID
+	version_id       *uuid.UUID
+	asset_id         *uuid.UUID
+	direction        *string
+	status           *string
+	code             *string
+	code_id          *uuid.UUID
+	note             *string
+	requested_by     *string
+	decided_by       *string
+	decided_at       *time.Time
+	ended_by         *string
+	ended_at         *time.Time
+	end_reason       *string
+	expires_at       *time.Time
+	metadata         *map[string]interface{}
+	created_at       *time.Time
+	updated_at       *time.Time
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*CreativeShare, error)
+	predicates       []predicate.CreativeShare
+}
+
+var _ ent.Mutation = (*CreativeShareMutation)(nil)
+
+// creativeshareOption allows management of the mutation configuration using functional options.
+type creativeshareOption func(*CreativeShareMutation)
+
+// newCreativeShareMutation creates new mutation for the CreativeShare entity.
+func newCreativeShareMutation(c config, op Op, opts ...creativeshareOption) *CreativeShareMutation {
+	m := &CreativeShareMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeCreativeShare,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withCreativeShareID sets the ID field of the mutation.
+func withCreativeShareID(id uuid.UUID) creativeshareOption {
+	return func(m *CreativeShareMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *CreativeShare
+		)
+		m.oldValue = func(ctx context.Context) (*CreativeShare, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().CreativeShare.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withCreativeShare sets the old CreativeShare of the mutation.
+func withCreativeShare(node *CreativeShare) creativeshareOption {
+	return func(m *CreativeShareMutation) {
+		m.oldValue = func(context.Context) (*CreativeShare, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m CreativeShareMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m CreativeShareMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of CreativeShare entities.
+func (m *CreativeShareMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *CreativeShareMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *CreativeShareMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().CreativeShare.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetSourceTenantID sets the "source_tenant_id" field.
+func (m *CreativeShareMutation) SetSourceTenantID(u uuid.UUID) {
+	m.source_tenant_id = &u
+}
+
+// SourceTenantID returns the value of the "source_tenant_id" field in the mutation.
+func (m *CreativeShareMutation) SourceTenantID() (r uuid.UUID, exists bool) {
+	v := m.source_tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceTenantID returns the old "source_tenant_id" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldSourceTenantID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceTenantID: %w", err)
+	}
+	return oldValue.SourceTenantID, nil
+}
+
+// ResetSourceTenantID resets all changes to the "source_tenant_id" field.
+func (m *CreativeShareMutation) ResetSourceTenantID() {
+	m.source_tenant_id = nil
+}
+
+// SetTargetTenantID sets the "target_tenant_id" field.
+func (m *CreativeShareMutation) SetTargetTenantID(u uuid.UUID) {
+	m.target_tenant_id = &u
+}
+
+// TargetTenantID returns the value of the "target_tenant_id" field in the mutation.
+func (m *CreativeShareMutation) TargetTenantID() (r uuid.UUID, exists bool) {
+	v := m.target_tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTargetTenantID returns the old "target_tenant_id" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldTargetTenantID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTargetTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTargetTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTargetTenantID: %w", err)
+	}
+	return oldValue.TargetTenantID, nil
+}
+
+// ClearTargetTenantID clears the value of the "target_tenant_id" field.
+func (m *CreativeShareMutation) ClearTargetTenantID() {
+	m.target_tenant_id = nil
+	m.clearedFields[creativeshare.FieldTargetTenantID] = struct{}{}
+}
+
+// TargetTenantIDCleared returns if the "target_tenant_id" field was cleared in this mutation.
+func (m *CreativeShareMutation) TargetTenantIDCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldTargetTenantID]
+	return ok
+}
+
+// ResetTargetTenantID resets all changes to the "target_tenant_id" field.
+func (m *CreativeShareMutation) ResetTargetTenantID() {
+	m.target_tenant_id = nil
+	delete(m.clearedFields, creativeshare.FieldTargetTenantID)
+}
+
+// SetVersionID sets the "version_id" field.
+func (m *CreativeShareMutation) SetVersionID(u uuid.UUID) {
+	m.version_id = &u
+}
+
+// VersionID returns the value of the "version_id" field in the mutation.
+func (m *CreativeShareMutation) VersionID() (r uuid.UUID, exists bool) {
+	v := m.version_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersionID returns the old "version_id" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldVersionID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersionID: %w", err)
+	}
+	return oldValue.VersionID, nil
+}
+
+// ClearVersionID clears the value of the "version_id" field.
+func (m *CreativeShareMutation) ClearVersionID() {
+	m.version_id = nil
+	m.clearedFields[creativeshare.FieldVersionID] = struct{}{}
+}
+
+// VersionIDCleared returns if the "version_id" field was cleared in this mutation.
+func (m *CreativeShareMutation) VersionIDCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldVersionID]
+	return ok
+}
+
+// ResetVersionID resets all changes to the "version_id" field.
+func (m *CreativeShareMutation) ResetVersionID() {
+	m.version_id = nil
+	delete(m.clearedFields, creativeshare.FieldVersionID)
+}
+
+// SetAssetID sets the "asset_id" field.
+func (m *CreativeShareMutation) SetAssetID(u uuid.UUID) {
+	m.asset_id = &u
+}
+
+// AssetID returns the value of the "asset_id" field in the mutation.
+func (m *CreativeShareMutation) AssetID() (r uuid.UUID, exists bool) {
+	v := m.asset_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAssetID returns the old "asset_id" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldAssetID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAssetID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAssetID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAssetID: %w", err)
+	}
+	return oldValue.AssetID, nil
+}
+
+// ClearAssetID clears the value of the "asset_id" field.
+func (m *CreativeShareMutation) ClearAssetID() {
+	m.asset_id = nil
+	m.clearedFields[creativeshare.FieldAssetID] = struct{}{}
+}
+
+// AssetIDCleared returns if the "asset_id" field was cleared in this mutation.
+func (m *CreativeShareMutation) AssetIDCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldAssetID]
+	return ok
+}
+
+// ResetAssetID resets all changes to the "asset_id" field.
+func (m *CreativeShareMutation) ResetAssetID() {
+	m.asset_id = nil
+	delete(m.clearedFields, creativeshare.FieldAssetID)
+}
+
+// SetDirection sets the "direction" field.
+func (m *CreativeShareMutation) SetDirection(s string) {
+	m.direction = &s
+}
+
+// Direction returns the value of the "direction" field in the mutation.
+func (m *CreativeShareMutation) Direction() (r string, exists bool) {
+	v := m.direction
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirection returns the old "direction" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldDirection(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirection is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirection requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirection: %w", err)
+	}
+	return oldValue.Direction, nil
+}
+
+// ResetDirection resets all changes to the "direction" field.
+func (m *CreativeShareMutation) ResetDirection() {
+	m.direction = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *CreativeShareMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *CreativeShareMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *CreativeShareMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCode sets the "code" field.
+func (m *CreativeShareMutation) SetCode(s string) {
+	m.code = &s
+}
+
+// Code returns the value of the "code" field in the mutation.
+func (m *CreativeShareMutation) Code() (r string, exists bool) {
+	v := m.code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCode returns the old "code" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldCode(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCode: %w", err)
+	}
+	return oldValue.Code, nil
+}
+
+// ClearCode clears the value of the "code" field.
+func (m *CreativeShareMutation) ClearCode() {
+	m.code = nil
+	m.clearedFields[creativeshare.FieldCode] = struct{}{}
+}
+
+// CodeCleared returns if the "code" field was cleared in this mutation.
+func (m *CreativeShareMutation) CodeCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldCode]
+	return ok
+}
+
+// ResetCode resets all changes to the "code" field.
+func (m *CreativeShareMutation) ResetCode() {
+	m.code = nil
+	delete(m.clearedFields, creativeshare.FieldCode)
+}
+
+// SetCodeID sets the "code_id" field.
+func (m *CreativeShareMutation) SetCodeID(u uuid.UUID) {
+	m.code_id = &u
+}
+
+// CodeID returns the value of the "code_id" field in the mutation.
+func (m *CreativeShareMutation) CodeID() (r uuid.UUID, exists bool) {
+	v := m.code_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodeID returns the old "code_id" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldCodeID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodeID: %w", err)
+	}
+	return oldValue.CodeID, nil
+}
+
+// ClearCodeID clears the value of the "code_id" field.
+func (m *CreativeShareMutation) ClearCodeID() {
+	m.code_id = nil
+	m.clearedFields[creativeshare.FieldCodeID] = struct{}{}
+}
+
+// CodeIDCleared returns if the "code_id" field was cleared in this mutation.
+func (m *CreativeShareMutation) CodeIDCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldCodeID]
+	return ok
+}
+
+// ResetCodeID resets all changes to the "code_id" field.
+func (m *CreativeShareMutation) ResetCodeID() {
+	m.code_id = nil
+	delete(m.clearedFields, creativeshare.FieldCodeID)
+}
+
+// SetNote sets the "note" field.
+func (m *CreativeShareMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *CreativeShareMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldNote(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ClearNote clears the value of the "note" field.
+func (m *CreativeShareMutation) ClearNote() {
+	m.note = nil
+	m.clearedFields[creativeshare.FieldNote] = struct{}{}
+}
+
+// NoteCleared returns if the "note" field was cleared in this mutation.
+func (m *CreativeShareMutation) NoteCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldNote]
+	return ok
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *CreativeShareMutation) ResetNote() {
+	m.note = nil
+	delete(m.clearedFields, creativeshare.FieldNote)
+}
+
+// SetRequestedBy sets the "requested_by" field.
+func (m *CreativeShareMutation) SetRequestedBy(s string) {
+	m.requested_by = &s
+}
+
+// RequestedBy returns the value of the "requested_by" field in the mutation.
+func (m *CreativeShareMutation) RequestedBy() (r string, exists bool) {
+	v := m.requested_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestedBy returns the old "requested_by" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldRequestedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestedBy: %w", err)
+	}
+	return oldValue.RequestedBy, nil
+}
+
+// ClearRequestedBy clears the value of the "requested_by" field.
+func (m *CreativeShareMutation) ClearRequestedBy() {
+	m.requested_by = nil
+	m.clearedFields[creativeshare.FieldRequestedBy] = struct{}{}
+}
+
+// RequestedByCleared returns if the "requested_by" field was cleared in this mutation.
+func (m *CreativeShareMutation) RequestedByCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldRequestedBy]
+	return ok
+}
+
+// ResetRequestedBy resets all changes to the "requested_by" field.
+func (m *CreativeShareMutation) ResetRequestedBy() {
+	m.requested_by = nil
+	delete(m.clearedFields, creativeshare.FieldRequestedBy)
+}
+
+// SetDecidedBy sets the "decided_by" field.
+func (m *CreativeShareMutation) SetDecidedBy(s string) {
+	m.decided_by = &s
+}
+
+// DecidedBy returns the value of the "decided_by" field in the mutation.
+func (m *CreativeShareMutation) DecidedBy() (r string, exists bool) {
+	v := m.decided_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedBy returns the old "decided_by" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldDecidedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedBy: %w", err)
+	}
+	return oldValue.DecidedBy, nil
+}
+
+// ClearDecidedBy clears the value of the "decided_by" field.
+func (m *CreativeShareMutation) ClearDecidedBy() {
+	m.decided_by = nil
+	m.clearedFields[creativeshare.FieldDecidedBy] = struct{}{}
+}
+
+// DecidedByCleared returns if the "decided_by" field was cleared in this mutation.
+func (m *CreativeShareMutation) DecidedByCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldDecidedBy]
+	return ok
+}
+
+// ResetDecidedBy resets all changes to the "decided_by" field.
+func (m *CreativeShareMutation) ResetDecidedBy() {
+	m.decided_by = nil
+	delete(m.clearedFields, creativeshare.FieldDecidedBy)
+}
+
+// SetDecidedAt sets the "decided_at" field.
+func (m *CreativeShareMutation) SetDecidedAt(t time.Time) {
+	m.decided_at = &t
+}
+
+// DecidedAt returns the value of the "decided_at" field in the mutation.
+func (m *CreativeShareMutation) DecidedAt() (r time.Time, exists bool) {
+	v := m.decided_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedAt returns the old "decided_at" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldDecidedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedAt: %w", err)
+	}
+	return oldValue.DecidedAt, nil
+}
+
+// ClearDecidedAt clears the value of the "decided_at" field.
+func (m *CreativeShareMutation) ClearDecidedAt() {
+	m.decided_at = nil
+	m.clearedFields[creativeshare.FieldDecidedAt] = struct{}{}
+}
+
+// DecidedAtCleared returns if the "decided_at" field was cleared in this mutation.
+func (m *CreativeShareMutation) DecidedAtCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldDecidedAt]
+	return ok
+}
+
+// ResetDecidedAt resets all changes to the "decided_at" field.
+func (m *CreativeShareMutation) ResetDecidedAt() {
+	m.decided_at = nil
+	delete(m.clearedFields, creativeshare.FieldDecidedAt)
+}
+
+// SetEndedBy sets the "ended_by" field.
+func (m *CreativeShareMutation) SetEndedBy(s string) {
+	m.ended_by = &s
+}
+
+// EndedBy returns the value of the "ended_by" field in the mutation.
+func (m *CreativeShareMutation) EndedBy() (r string, exists bool) {
+	v := m.ended_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndedBy returns the old "ended_by" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldEndedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndedBy: %w", err)
+	}
+	return oldValue.EndedBy, nil
+}
+
+// ClearEndedBy clears the value of the "ended_by" field.
+func (m *CreativeShareMutation) ClearEndedBy() {
+	m.ended_by = nil
+	m.clearedFields[creativeshare.FieldEndedBy] = struct{}{}
+}
+
+// EndedByCleared returns if the "ended_by" field was cleared in this mutation.
+func (m *CreativeShareMutation) EndedByCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldEndedBy]
+	return ok
+}
+
+// ResetEndedBy resets all changes to the "ended_by" field.
+func (m *CreativeShareMutation) ResetEndedBy() {
+	m.ended_by = nil
+	delete(m.clearedFields, creativeshare.FieldEndedBy)
+}
+
+// SetEndedAt sets the "ended_at" field.
+func (m *CreativeShareMutation) SetEndedAt(t time.Time) {
+	m.ended_at = &t
+}
+
+// EndedAt returns the value of the "ended_at" field in the mutation.
+func (m *CreativeShareMutation) EndedAt() (r time.Time, exists bool) {
+	v := m.ended_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndedAt returns the old "ended_at" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldEndedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndedAt: %w", err)
+	}
+	return oldValue.EndedAt, nil
+}
+
+// ClearEndedAt clears the value of the "ended_at" field.
+func (m *CreativeShareMutation) ClearEndedAt() {
+	m.ended_at = nil
+	m.clearedFields[creativeshare.FieldEndedAt] = struct{}{}
+}
+
+// EndedAtCleared returns if the "ended_at" field was cleared in this mutation.
+func (m *CreativeShareMutation) EndedAtCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldEndedAt]
+	return ok
+}
+
+// ResetEndedAt resets all changes to the "ended_at" field.
+func (m *CreativeShareMutation) ResetEndedAt() {
+	m.ended_at = nil
+	delete(m.clearedFields, creativeshare.FieldEndedAt)
+}
+
+// SetEndReason sets the "end_reason" field.
+func (m *CreativeShareMutation) SetEndReason(s string) {
+	m.end_reason = &s
+}
+
+// EndReason returns the value of the "end_reason" field in the mutation.
+func (m *CreativeShareMutation) EndReason() (r string, exists bool) {
+	v := m.end_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEndReason returns the old "end_reason" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldEndReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEndReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEndReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEndReason: %w", err)
+	}
+	return oldValue.EndReason, nil
+}
+
+// ClearEndReason clears the value of the "end_reason" field.
+func (m *CreativeShareMutation) ClearEndReason() {
+	m.end_reason = nil
+	m.clearedFields[creativeshare.FieldEndReason] = struct{}{}
+}
+
+// EndReasonCleared returns if the "end_reason" field was cleared in this mutation.
+func (m *CreativeShareMutation) EndReasonCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldEndReason]
+	return ok
+}
+
+// ResetEndReason resets all changes to the "end_reason" field.
+func (m *CreativeShareMutation) ResetEndReason() {
+	m.end_reason = nil
+	delete(m.clearedFields, creativeshare.FieldEndReason)
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *CreativeShareMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *CreativeShareMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *CreativeShareMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[creativeshare.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *CreativeShareMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *CreativeShareMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, creativeshare.FieldExpiresAt)
+}
+
+// SetMetadata sets the "metadata" field.
+func (m *CreativeShareMutation) SetMetadata(value map[string]interface{}) {
+	m.metadata = &value
+}
+
+// Metadata returns the value of the "metadata" field in the mutation.
+func (m *CreativeShareMutation) Metadata() (r map[string]interface{}, exists bool) {
+	v := m.metadata
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMetadata returns the old "metadata" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldMetadata(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMetadata is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMetadata requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMetadata: %w", err)
+	}
+	return oldValue.Metadata, nil
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (m *CreativeShareMutation) ClearMetadata() {
+	m.metadata = nil
+	m.clearedFields[creativeshare.FieldMetadata] = struct{}{}
+}
+
+// MetadataCleared returns if the "metadata" field was cleared in this mutation.
+func (m *CreativeShareMutation) MetadataCleared() bool {
+	_, ok := m.clearedFields[creativeshare.FieldMetadata]
+	return ok
+}
+
+// ResetMetadata resets all changes to the "metadata" field.
+func (m *CreativeShareMutation) ResetMetadata() {
+	m.metadata = nil
+	delete(m.clearedFields, creativeshare.FieldMetadata)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *CreativeShareMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *CreativeShareMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *CreativeShareMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *CreativeShareMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *CreativeShareMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the CreativeShare entity.
+// If the CreativeShare object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CreativeShareMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *CreativeShareMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the CreativeShareMutation builder.
+func (m *CreativeShareMutation) Where(ps ...predicate.CreativeShare) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the CreativeShareMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *CreativeShareMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.CreativeShare, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *CreativeShareMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *CreativeShareMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (CreativeShare).
+func (m *CreativeShareMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *CreativeShareMutation) Fields() []string {
+	fields := make([]string, 0, 19)
+	if m.source_tenant_id != nil {
+		fields = append(fields, creativeshare.FieldSourceTenantID)
+	}
+	if m.target_tenant_id != nil {
+		fields = append(fields, creativeshare.FieldTargetTenantID)
+	}
+	if m.version_id != nil {
+		fields = append(fields, creativeshare.FieldVersionID)
+	}
+	if m.asset_id != nil {
+		fields = append(fields, creativeshare.FieldAssetID)
+	}
+	if m.direction != nil {
+		fields = append(fields, creativeshare.FieldDirection)
+	}
+	if m.status != nil {
+		fields = append(fields, creativeshare.FieldStatus)
+	}
+	if m.code != nil {
+		fields = append(fields, creativeshare.FieldCode)
+	}
+	if m.code_id != nil {
+		fields = append(fields, creativeshare.FieldCodeID)
+	}
+	if m.note != nil {
+		fields = append(fields, creativeshare.FieldNote)
+	}
+	if m.requested_by != nil {
+		fields = append(fields, creativeshare.FieldRequestedBy)
+	}
+	if m.decided_by != nil {
+		fields = append(fields, creativeshare.FieldDecidedBy)
+	}
+	if m.decided_at != nil {
+		fields = append(fields, creativeshare.FieldDecidedAt)
+	}
+	if m.ended_by != nil {
+		fields = append(fields, creativeshare.FieldEndedBy)
+	}
+	if m.ended_at != nil {
+		fields = append(fields, creativeshare.FieldEndedAt)
+	}
+	if m.end_reason != nil {
+		fields = append(fields, creativeshare.FieldEndReason)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, creativeshare.FieldExpiresAt)
+	}
+	if m.metadata != nil {
+		fields = append(fields, creativeshare.FieldMetadata)
+	}
+	if m.created_at != nil {
+		fields = append(fields, creativeshare.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, creativeshare.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *CreativeShareMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case creativeshare.FieldSourceTenantID:
+		return m.SourceTenantID()
+	case creativeshare.FieldTargetTenantID:
+		return m.TargetTenantID()
+	case creativeshare.FieldVersionID:
+		return m.VersionID()
+	case creativeshare.FieldAssetID:
+		return m.AssetID()
+	case creativeshare.FieldDirection:
+		return m.Direction()
+	case creativeshare.FieldStatus:
+		return m.Status()
+	case creativeshare.FieldCode:
+		return m.Code()
+	case creativeshare.FieldCodeID:
+		return m.CodeID()
+	case creativeshare.FieldNote:
+		return m.Note()
+	case creativeshare.FieldRequestedBy:
+		return m.RequestedBy()
+	case creativeshare.FieldDecidedBy:
+		return m.DecidedBy()
+	case creativeshare.FieldDecidedAt:
+		return m.DecidedAt()
+	case creativeshare.FieldEndedBy:
+		return m.EndedBy()
+	case creativeshare.FieldEndedAt:
+		return m.EndedAt()
+	case creativeshare.FieldEndReason:
+		return m.EndReason()
+	case creativeshare.FieldExpiresAt:
+		return m.ExpiresAt()
+	case creativeshare.FieldMetadata:
+		return m.Metadata()
+	case creativeshare.FieldCreatedAt:
+		return m.CreatedAt()
+	case creativeshare.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *CreativeShareMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case creativeshare.FieldSourceTenantID:
+		return m.OldSourceTenantID(ctx)
+	case creativeshare.FieldTargetTenantID:
+		return m.OldTargetTenantID(ctx)
+	case creativeshare.FieldVersionID:
+		return m.OldVersionID(ctx)
+	case creativeshare.FieldAssetID:
+		return m.OldAssetID(ctx)
+	case creativeshare.FieldDirection:
+		return m.OldDirection(ctx)
+	case creativeshare.FieldStatus:
+		return m.OldStatus(ctx)
+	case creativeshare.FieldCode:
+		return m.OldCode(ctx)
+	case creativeshare.FieldCodeID:
+		return m.OldCodeID(ctx)
+	case creativeshare.FieldNote:
+		return m.OldNote(ctx)
+	case creativeshare.FieldRequestedBy:
+		return m.OldRequestedBy(ctx)
+	case creativeshare.FieldDecidedBy:
+		return m.OldDecidedBy(ctx)
+	case creativeshare.FieldDecidedAt:
+		return m.OldDecidedAt(ctx)
+	case creativeshare.FieldEndedBy:
+		return m.OldEndedBy(ctx)
+	case creativeshare.FieldEndedAt:
+		return m.OldEndedAt(ctx)
+	case creativeshare.FieldEndReason:
+		return m.OldEndReason(ctx)
+	case creativeshare.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case creativeshare.FieldMetadata:
+		return m.OldMetadata(ctx)
+	case creativeshare.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case creativeshare.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown CreativeShare field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CreativeShareMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case creativeshare.FieldSourceTenantID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceTenantID(v)
+		return nil
+	case creativeshare.FieldTargetTenantID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTargetTenantID(v)
+		return nil
+	case creativeshare.FieldVersionID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersionID(v)
+		return nil
+	case creativeshare.FieldAssetID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAssetID(v)
+		return nil
+	case creativeshare.FieldDirection:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirection(v)
+		return nil
+	case creativeshare.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case creativeshare.FieldCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCode(v)
+		return nil
+	case creativeshare.FieldCodeID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodeID(v)
+		return nil
+	case creativeshare.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
+		return nil
+	case creativeshare.FieldRequestedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestedBy(v)
+		return nil
+	case creativeshare.FieldDecidedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedBy(v)
+		return nil
+	case creativeshare.FieldDecidedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedAt(v)
+		return nil
+	case creativeshare.FieldEndedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndedBy(v)
+		return nil
+	case creativeshare.FieldEndedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndedAt(v)
+		return nil
+	case creativeshare.FieldEndReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEndReason(v)
+		return nil
+	case creativeshare.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case creativeshare.FieldMetadata:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMetadata(v)
+		return nil
+	case creativeshare.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case creativeshare.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown CreativeShare field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *CreativeShareMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *CreativeShareMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CreativeShareMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown CreativeShare numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *CreativeShareMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(creativeshare.FieldTargetTenantID) {
+		fields = append(fields, creativeshare.FieldTargetTenantID)
+	}
+	if m.FieldCleared(creativeshare.FieldVersionID) {
+		fields = append(fields, creativeshare.FieldVersionID)
+	}
+	if m.FieldCleared(creativeshare.FieldAssetID) {
+		fields = append(fields, creativeshare.FieldAssetID)
+	}
+	if m.FieldCleared(creativeshare.FieldCode) {
+		fields = append(fields, creativeshare.FieldCode)
+	}
+	if m.FieldCleared(creativeshare.FieldCodeID) {
+		fields = append(fields, creativeshare.FieldCodeID)
+	}
+	if m.FieldCleared(creativeshare.FieldNote) {
+		fields = append(fields, creativeshare.FieldNote)
+	}
+	if m.FieldCleared(creativeshare.FieldRequestedBy) {
+		fields = append(fields, creativeshare.FieldRequestedBy)
+	}
+	if m.FieldCleared(creativeshare.FieldDecidedBy) {
+		fields = append(fields, creativeshare.FieldDecidedBy)
+	}
+	if m.FieldCleared(creativeshare.FieldDecidedAt) {
+		fields = append(fields, creativeshare.FieldDecidedAt)
+	}
+	if m.FieldCleared(creativeshare.FieldEndedBy) {
+		fields = append(fields, creativeshare.FieldEndedBy)
+	}
+	if m.FieldCleared(creativeshare.FieldEndedAt) {
+		fields = append(fields, creativeshare.FieldEndedAt)
+	}
+	if m.FieldCleared(creativeshare.FieldEndReason) {
+		fields = append(fields, creativeshare.FieldEndReason)
+	}
+	if m.FieldCleared(creativeshare.FieldExpiresAt) {
+		fields = append(fields, creativeshare.FieldExpiresAt)
+	}
+	if m.FieldCleared(creativeshare.FieldMetadata) {
+		fields = append(fields, creativeshare.FieldMetadata)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *CreativeShareMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *CreativeShareMutation) ClearField(name string) error {
+	switch name {
+	case creativeshare.FieldTargetTenantID:
+		m.ClearTargetTenantID()
+		return nil
+	case creativeshare.FieldVersionID:
+		m.ClearVersionID()
+		return nil
+	case creativeshare.FieldAssetID:
+		m.ClearAssetID()
+		return nil
+	case creativeshare.FieldCode:
+		m.ClearCode()
+		return nil
+	case creativeshare.FieldCodeID:
+		m.ClearCodeID()
+		return nil
+	case creativeshare.FieldNote:
+		m.ClearNote()
+		return nil
+	case creativeshare.FieldRequestedBy:
+		m.ClearRequestedBy()
+		return nil
+	case creativeshare.FieldDecidedBy:
+		m.ClearDecidedBy()
+		return nil
+	case creativeshare.FieldDecidedAt:
+		m.ClearDecidedAt()
+		return nil
+	case creativeshare.FieldEndedBy:
+		m.ClearEndedBy()
+		return nil
+	case creativeshare.FieldEndedAt:
+		m.ClearEndedAt()
+		return nil
+	case creativeshare.FieldEndReason:
+		m.ClearEndReason()
+		return nil
+	case creativeshare.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	case creativeshare.FieldMetadata:
+		m.ClearMetadata()
+		return nil
+	}
+	return fmt.Errorf("unknown CreativeShare nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *CreativeShareMutation) ResetField(name string) error {
+	switch name {
+	case creativeshare.FieldSourceTenantID:
+		m.ResetSourceTenantID()
+		return nil
+	case creativeshare.FieldTargetTenantID:
+		m.ResetTargetTenantID()
+		return nil
+	case creativeshare.FieldVersionID:
+		m.ResetVersionID()
+		return nil
+	case creativeshare.FieldAssetID:
+		m.ResetAssetID()
+		return nil
+	case creativeshare.FieldDirection:
+		m.ResetDirection()
+		return nil
+	case creativeshare.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case creativeshare.FieldCode:
+		m.ResetCode()
+		return nil
+	case creativeshare.FieldCodeID:
+		m.ResetCodeID()
+		return nil
+	case creativeshare.FieldNote:
+		m.ResetNote()
+		return nil
+	case creativeshare.FieldRequestedBy:
+		m.ResetRequestedBy()
+		return nil
+	case creativeshare.FieldDecidedBy:
+		m.ResetDecidedBy()
+		return nil
+	case creativeshare.FieldDecidedAt:
+		m.ResetDecidedAt()
+		return nil
+	case creativeshare.FieldEndedBy:
+		m.ResetEndedBy()
+		return nil
+	case creativeshare.FieldEndedAt:
+		m.ResetEndedAt()
+		return nil
+	case creativeshare.FieldEndReason:
+		m.ResetEndReason()
+		return nil
+	case creativeshare.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case creativeshare.FieldMetadata:
+		m.ResetMetadata()
+		return nil
+	case creativeshare.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case creativeshare.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown CreativeShare field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *CreativeShareMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *CreativeShareMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *CreativeShareMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *CreativeShareMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *CreativeShareMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *CreativeShareMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *CreativeShareMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown CreativeShare unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *CreativeShareMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown CreativeShare edge %s", name)
 }
 
 // CreativeVersionMutation represents an operation that mutates the CreativeVersion nodes in the graph.

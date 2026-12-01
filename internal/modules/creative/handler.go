@@ -32,6 +32,9 @@ type Handler struct {
 	postKit *PostKit
 	// AfterUse starts an approved video's removal countdown once it is downloaded; nil skips it.
 	AfterUse *AfterUse
+	// EndShares ends the video shares of an ad's versions when the ad is deleted for good, with a
+	// notice to both businesses (videoshare.Service.EndForVersions); nil skips it.
+	EndShares func(ctx context.Context, source uuid.UUID, versionIDs []uuid.UUID, reason string) int
 }
 
 // Downloaded handles POST /api/v1/creative/assets/{id}/downloaded: the client downloaded an
@@ -807,9 +810,14 @@ func (h *Handler) DeleteBrief(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The ad's versions are read first: once it is deleted, its shares are ended by these ids.
+	versions, _ := h.svc.versionIDs(r.Context(), tid, id)
 	if err := h.svc.DeleteBrief(r.Context(), tid, id); err != nil {
 		h.fail(w, err)
 		return
+	}
+	if h.EndShares != nil && len(versions) > 0 {
+		h.EndShares(r.Context(), tid, versions, "the business deleted the ad")
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]string{"status": BriefDeleted})
 }

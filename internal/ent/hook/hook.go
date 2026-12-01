@@ -153,6 +153,18 @@ func (f CreativeBriefFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CreativeBriefMutation", m)
 }
 
+// The CreativeShareFunc type is an adapter to allow the use of ordinary
+// function as CreativeShare mutator.
+type CreativeShareFunc func(context.Context, *ent.CreativeShareMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f CreativeShareFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.CreativeShareMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CreativeShareMutation", m)
+}
+
 // The CreativeVersionFunc type is an adapter to allow the use of ordinary
 // function as CreativeVersion mutator.
 type CreativeVersionFunc func(context.Context, *ent.CreativeVersionMutation) (ent.Value, error)

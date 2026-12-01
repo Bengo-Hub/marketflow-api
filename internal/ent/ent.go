@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/ent/creativeshare"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/customfielddef"
@@ -126,6 +127,7 @@ func checkColumn(t, c string) error {
 			contact.Table:              contact.ValidColumn,
 			creativeasset.Table:        creativeasset.ValidColumn,
 			creativebrief.Table:        creativebrief.ValidColumn,
+			creativeshare.Table:        creativeshare.ValidColumn,
 			creativeversion.Table:      creativeversion.ValidColumn,
 			customagent.Table:          customagent.ValidColumn,
 			customfielddef.Table:       customfielddef.ValidColumn,

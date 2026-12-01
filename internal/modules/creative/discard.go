@@ -213,6 +213,12 @@ var ErrNotDeletable = fmt.Errorf("%w: archive the ad first; only an archived ad 
 // its way, needs: its files must stay until that ends.
 var ErrBriefInUse = fmt.Errorf("%w: a boost, Run ads campaign or post still uses this ad; end or cancel it first", ErrConflict)
 
+// versionIDs are the ids of a brief's versions.
+func (s *Service) versionIDs(ctx context.Context, tenantID, briefID uuid.UUID) ([]uuid.UUID, error) {
+	return s.db.CreativeVersion.Query().
+		Where(creativeversion.BriefID(briefID), creativeversion.TenantID(tenantID)).IDs(ctx)
+}
+
 // publishInFlight are the post states that still read the file.
 var publishInFlight = []string{"pending", "uploading", "processing"}
 
@@ -221,7 +227,8 @@ var publishInFlight = []string{"pending", "uploading", "processing"}
 // brief. Posts already on Facebook, Instagram, YouTube or TikTok stay there ("Delete from
 // platform" removes those). Refused while a campaign or post still needs the files. When a file
 // cannot be deleted nothing is removed and the call fails, so a retry finishes the job; a brief
-// left "deleted" by the older hourly path is finished the same way.
+// left "deleted" by the older hourly path is finished the same way. The handler then ends the
+// ad's video shares (EndShares).
 func (s *Service) DeleteBrief(ctx context.Context, tenantID, briefID uuid.UUID) error {
 	b, err := s.brief(ctx, tenantID, briefID)
 	if err != nil {

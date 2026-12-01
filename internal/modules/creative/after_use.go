@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/modules/rbac"
+	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
@@ -164,6 +165,11 @@ func (u *AfterUse) Check(ctx context.Context, assetID uuid.UUID) error {
 	approved, err := u.DB.CreativeVersion.Query().Where(creativeversion.ID(a.VersionID), creativeversion.StatusEQ(StatusApproved)).Exist(ctx)
 	if err != nil || !approved {
 		return err
+	}
+	// Another business holds a live share of this video: its file stays while the share lasts
+	// (the hourly sweep checks it again once the share ends).
+	if videoshare.Shared(ctx, u.DB, a.VersionID) {
+		return nil
 	}
 	statuses, err := u.DB.PublishJob.Query().Where(publishjob.TenantID(a.TenantID), publishjob.AssetID(a.ID)).
 		Select(publishjob.FieldStatus).Strings(ctx)

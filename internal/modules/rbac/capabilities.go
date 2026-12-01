@@ -71,6 +71,10 @@ var appReviewerCapabilities = []Capability{
 	readable("/creative/briefs"),
 	readable("/creative/briefs/{id}"),
 	readable("/creative/versions/{id}"),
+	// Videos another business shares with this one (owner 2026-12-01), read only; posting them is
+	// the publishing route below. Asking for one and answering stay with the admins.
+	readable("/creative/shares"),
+	readable("/creative/shares/{id}"),
 
 	// Boosts: the ad accounts and quote the Boost dialog needs, launch, confirm the budget on Meta,
 	// pause and resume; the results show on the campaign pages.

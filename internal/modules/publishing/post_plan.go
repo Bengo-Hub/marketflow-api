@@ -100,12 +100,18 @@ const tiktokNote = "posted as private; choose who can see it in the TikTok app, 
 // BuildPostPlan plans a finished video's post: every connected account that can take it, the
 // caption, the AI label and each platform's best time.
 func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now time.Time) (*PostPlan, error) {
-	v, err := h.Store.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
+	// A video another business shares with this one is planned from the source's version and
+	// file, with this business's accounts, settings and the ad's own words (videoshare).
+	owner, share, err := versionOwner(ctx, h.Store.DB, tid, vid)
+	if err != nil {
+		return nil, err
+	}
+	v, err := h.Store.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(owner)).Only(ctx)
 	if err != nil {
 		return nil, err
 	}
 	asset, err := h.Store.DB.CreativeAsset.Query().
-		Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(tid), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
+		Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(owner), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
 		First(ctx)
 	if ent.IsNotFound(err) {
 		return nil, &planRefusal{"no_video", "the video file is not available any more"}
@@ -132,14 +138,18 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	p := &PostPlan{VersionID: vid.String(), AIGenerated: aiLabelOn(ctx, h.Store.DB, tid), BestTime: bestTimeOn(ctx, h.Store.DB, t), Timezone: tz,
 		Caption: postcaption.Compose(postcaption.Parts{Words: postcaption.Words(v.Copy), PPB: postcaption.PPBLine(v.Metadata)}),
 		Posts:   []PlannedPost{}, Skipped: []SkippedAccount{}, asset: asset, version: v, loc: loc}
-	if h.Preset != nil {
+	// A shared video keeps the ad's own words: the source's post kit (its links, contacts and lead
+	// page) is never used for another business's post.
+	switch {
+	case share != nil:
+	case h.Preset != nil:
 		if pre, err := h.Preset(ctx, tid, vid); err == nil {
 			p.Caption, p.Hashtags, p.PlaylistName = pre.Caption, pre.Hashtags, pre.PlaylistName
 			if pre.SeriesAt != nil && pre.SeriesAt.After(now) {
 				p.SeriesAt, p.SeriesLabel = pre.SeriesAt, pre.SeriesLabel
 			}
 		}
-	} else if h.Caption != nil {
+	case h.Caption != nil:
 		if c, err := h.Caption(ctx, tid, vid); err == nil {
 			p.Caption = c
 		}

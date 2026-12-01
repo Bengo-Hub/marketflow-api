@@ -1648,6 +1648,13 @@ definitions:
     properties:
       brief_id:
         type: string
+      headers:
+        additionalProperties:
+          type: string
+        description: |-
+          Headers go with the single PUT exactly as given: they are part of its signature (the
+          content type and the cache rule), and the bucket refuses the PUT without them.
+        type: object
       part_size:
         type: integer
       part_urls:
@@ -3279,6 +3286,106 @@ definitions:
         type: boolean
       rating:
         type: integer
+    type: object
+  videoshare.ApproveInput:
+    properties:
+      version_id:
+        description: VersionID is the video to share, for a request that named the
+          business only.
+        type: string
+    type: object
+  videoshare.CodeInput:
+    properties:
+      version_id:
+        type: string
+    type: object
+  videoshare.OfferInput:
+    properties:
+      business:
+        type: string
+      note:
+        type: string
+      version_id:
+        type: string
+    type: object
+  videoshare.RequestInput:
+    properties:
+      business:
+        description: Business is the other business's username (as in its public page
+          link) or a share code it gave.
+        type: string
+      note:
+        type: string
+    type: object
+  videoshare.VideoView:
+    properties:
+      asset_id:
+        type: string
+      duration_ms:
+        type: integer
+      height:
+        type: integer
+      kind:
+        type: string
+      title:
+        type: string
+      url:
+        type: string
+      version_id:
+        type: string
+      width:
+        type: integer
+      words:
+        type: string
+    type: object
+  videoshare.View:
+    properties:
+      can_decide:
+        description: |-
+          CanDecide: the caller answers this pending one (approve or decline). CanRevoke: the caller
+          can stop it (cancel, revoke or close).
+        type: boolean
+      can_revoke:
+        type: boolean
+      code:
+        description: Code is a share code, shown to its source only.
+        type: string
+      created_at:
+        type: string
+      decided_at:
+        type: string
+      direction:
+        type: string
+      end_reason:
+        type: string
+      ended_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      needs_video:
+        description: 'NeedsVideo: a request by username; the source picks the video
+          when approving.'
+        type: boolean
+      note:
+        type: string
+      requested_by:
+        type: string
+      side:
+        description: 'Side is the caller''s side: source (its video) or target (it
+          may post it).'
+        type: string
+      source:
+        description: Source and Target are the businesses' names; Target is empty
+          on a share code.
+        type: string
+      status:
+        type: string
+      target:
+        type: string
+      video:
+        $ref: '#/definitions/videoshare.VideoView'
     type: object
   webhooks.NotificationsDeliveryRequest:
     properties:
@@ -7020,6 +7127,274 @@ paths:
       summary: Save a product's PPB advert approval reference (owner or admin)
       tags:
       - Creative
+  /creative/shares:
+    get:
+      description: received lists the videos other businesses share with yours and
+        their offers; given lists your own shares, the requests you answer and your
+        share codes. Live (waiting, shared, open) by default.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: received (default) or given
+        in: query
+        name: side
+        type: string
+      - description: live (default), past or all
+        in: query
+        name: state
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: 'Video shares: received (shared with you) or given (your videos)'
+      tags:
+      - Creative
+  /creative/shares/{id}:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Share UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/videoshare.View'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: One video share the business is a party of
+      tags:
+      - Creative
+  /creative/shares/{id}/approve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Share UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The video, for a request by username
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/videoshare.ApproveInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/videoshare.View'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Approve a video share request (or accept an offer)
+      tags:
+      - Creative
+  /creative/shares/{id}/decline:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Share UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/videoshare.View'
+      security:
+      - bearerAuth: []
+      summary: Decline a video share request or offer
+      tags:
+      - Creative
+  /creative/shares/{id}/revoke:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Share UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/videoshare.View'
+      security:
+      - bearerAuth: []
+      summary: Stop a video share, withdraw a request or close a share code
+      tags:
+      - Creative
+  /creative/shares/codes:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Video
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/videoshare.CodeInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/videoshare.View'
+      security:
+      - bearerAuth: []
+      summary: Make a share code for one of your approved videos
+      tags:
+      - Creative
+  /creative/shares/offers:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Video and business username
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/videoshare.OfferInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/videoshare.View'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Offer one of your approved videos to another business
+      tags:
+      - Creative
+  /creative/shares/requests:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Business username or share code, and a note
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/videoshare.RequestInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/videoshare.View'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Ask another business for one of its approved videos
+      tags:
+      - Creative
+  /creative/shares/videos:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Your approved videos that can be shared
+      tags:
+      - Creative
   /creative/teaser-series:
     post:
       consumes:
@@ -7054,6 +7429,30 @@ paths:
       tags:
       - Creative
   /creative/uploads:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: post, scene or testimonial
+        in: query
+        name: use
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: List your uploaded videos (compressed and ready)
+      tags:
+      - Creative
     post:
       consumes:
       - application/json

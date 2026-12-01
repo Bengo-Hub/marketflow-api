@@ -646,6 +646,17 @@ type CreativeHandlers struct {
 	ListPPBApprovals http.HandlerFunc // GET /creative/ppb-approvals
 	SetPPBApproval   http.HandlerFunc // PUT /creative/ppb-approvals (owner or admin)
 	BriefPPBApproval http.HandlerFunc // GET /creative/briefs/{id}/ppb-approval
+	// Video sharing between businesses (owner, 2026-12-01; modules/videoshare): reads for every
+	// member, changes for the business's admins (write gate).
+	ListShares   http.HandlerFunc // GET /creative/shares
+	ShareVideos  http.HandlerFunc // GET /creative/shares/videos
+	GetShare     http.HandlerFunc // GET /creative/shares/{id}
+	RequestShare http.HandlerFunc // POST /creative/shares/requests
+	OfferShare   http.HandlerFunc // POST /creative/shares/offers
+	ShareCode    http.HandlerFunc // POST /creative/shares/codes
+	ApproveShare http.HandlerFunc // POST /creative/shares/{id}/approve
+	DeclineShare http.HandlerFunc // POST /creative/shares/{id}/decline
+	RevokeShare  http.HandlerFunc // POST /creative/shares/{id}/revoke
 }
 
 // AdsSetupHandlers groups the ads account setup assistant's routes (plan item 65).
@@ -1423,6 +1434,17 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/ppb-approvals", deps.CreativeHandlers.ListPPBApprovals)
 						r.Put("/ppb-approvals", deps.CreativeHandlers.SetPPBApproval)
 						r.Get("/briefs/{id}/ppb-approval", deps.CreativeHandlers.BriefPPBApproval)
+					}
+					if deps.CreativeHandlers.ListShares != nil {
+						r.Get("/shares", deps.CreativeHandlers.ListShares)
+						r.Get("/shares/videos", deps.CreativeHandlers.ShareVideos)
+						r.Get("/shares/{id}", deps.CreativeHandlers.GetShare)
+						r.Post("/shares/requests", deps.CreativeHandlers.RequestShare)
+						r.Post("/shares/offers", deps.CreativeHandlers.OfferShare)
+						r.Post("/shares/codes", deps.CreativeHandlers.ShareCode)
+						r.Post("/shares/{id}/approve", deps.CreativeHandlers.ApproveShare)
+						r.Post("/shares/{id}/decline", deps.CreativeHandlers.DeclineShare)
+						r.Post("/shares/{id}/revoke", deps.CreativeHandlers.RevokeShare)
 					}
 				})
 			}

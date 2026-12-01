@@ -31,13 +31,16 @@ var adminWritePrefixes = []string{
 	"/tenant/brand-faces",
 	// A fix saves integration settings and changes the ad account itself (item 74, the stricter side).
 	"/ads-setup",
+	// Sharing a video with another business, asking for one, answering or stopping a share (owner
+	// 2026-12-01: requests only by tenant admins).
+	"/creative/shares",
 }
 
 var (
 	autopilotPath = regexp.MustCompile(`^/agents/custom/[^/]+/autopilot(/|$)`)
 	// A lead, a contact, a Studio ad (owner 2026-11-19) or a meeting (owner 2026-11-29) deleted for good.
 	recordDelete = regexp.MustCompile(`^/(leads|contacts|creative/briefs|meetings)/[^/]+$|^/(funnels|leads|campaigns)/[^/]+/permanent$`)
-	exportPath    = regexp.MustCompile(`^/(leads|contacts)/export$`)
+	exportPath   = regexp.MustCompile(`^/(leads|contacts)/export$`)
 	// connectPath starts an integration's OAuth connection. It is a GET, yet it connects or
 	// replaces the business's account, so owner 2026-11-12 made it admin only.
 	connectPath = regexp.MustCompile(`^/(integrations/[^/]+|meta)/authorize$`)

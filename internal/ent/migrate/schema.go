@@ -718,6 +718,60 @@ var (
 			},
 		},
 	}
+	// CreativeSharesColumns holds the columns for the "creative_shares" table.
+	CreativeSharesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "source_tenant_id", Type: field.TypeUUID},
+		{Name: "target_tenant_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "version_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "asset_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "direction", Type: field.TypeString},
+		{Name: "status", Type: field.TypeString, Default: "pending"},
+		{Name: "code", Type: field.TypeString, Unique: true, Nullable: true},
+		{Name: "code_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "note", Type: field.TypeString, Nullable: true, Size: 500},
+		{Name: "requested_by", Type: field.TypeString, Nullable: true},
+		{Name: "decided_by", Type: field.TypeString, Nullable: true},
+		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "ended_by", Type: field.TypeString, Nullable: true},
+		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
+		{Name: "end_reason", Type: field.TypeString, Nullable: true, Size: 300},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "metadata", Type: field.TypeJSON, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// CreativeSharesTable holds the schema information for the "creative_shares" table.
+	CreativeSharesTable = &schema.Table{
+		Name:       "creative_shares",
+		Columns:    CreativeSharesColumns,
+		PrimaryKey: []*schema.Column{CreativeSharesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "creativeshare_source_tenant_id_status_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{CreativeSharesColumns[1], CreativeSharesColumns[6], CreativeSharesColumns[18]},
+			},
+			{
+				Name:    "creativeshare_target_tenant_id_status_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{CreativeSharesColumns[2], CreativeSharesColumns[6], CreativeSharesColumns[18]},
+			},
+			{
+				Name:    "creativeshare_version_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{CreativeSharesColumns[3], CreativeSharesColumns[6]},
+			},
+			{
+				Name:    "creativeshare_live_pair",
+				Unique:  true,
+				Columns: []*schema.Column{CreativeSharesColumns[3], CreativeSharesColumns[2]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'active'::character varying])::text[]))",
+				},
+			},
+		},
+	}
 	// CreativeVersionsColumns holds the columns for the "creative_versions" table.
 	CreativeVersionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -2228,6 +2282,7 @@ var (
 		ContactsTable,
 		CreativeAssetsTable,
 		CreativeBriefsTable,
+		CreativeSharesTable,
 		CreativeVersionsTable,
 		CustomAgentsTable,
 		CustomFieldDefsTable,

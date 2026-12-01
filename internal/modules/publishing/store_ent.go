@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/google/uuid"
 )
 
@@ -98,8 +99,16 @@ func (s *EntStore) Claim(ctx context.Context, now time.Time, limit int) ([]*Job,
 }
 
 func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) {
+	// A shared video's file is the source's (videoshare); a post that has not started yet needs the
+	// share still live, so a revoked or ended share stops new posts and leaves published ones.
+	owner, shareID := jobOwner(row)
+	if shareID != uuid.Nil && row.Status == StatusPending {
+		if _, err := videoshare.LiveByID(ctx, s.DB, row.TenantID, shareID); err != nil {
+			return nil, fmt.Errorf("the business that shared this video stopped sharing it, so this post was not made")
+		}
+	}
 	asset, err := s.DB.CreativeAsset.Query().
-		Where(creativeasset.IDEQ(row.AssetID), creativeasset.TenantIDEQ(row.TenantID)).
+		Where(creativeasset.IDEQ(row.AssetID), creativeasset.TenantIDEQ(owner)).
 		Only(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("the video for this post no longer exists")
@@ -109,7 +118,7 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	}
 	// A post scheduled before the person's consent ended is stopped here; one already uploading ends.
 	if row.Status == StatusPending {
-		if err := brandimages.CheckUse(ctx, s.DB, row.TenantID, asset.VersionID); errors.Is(err, brandimages.ErrFaceUse) {
+		if err := brandimages.CheckUse(ctx, s.DB, owner, asset.VersionID); errors.Is(err, brandimages.ErrFaceUse) {
 			return nil, err
 		}
 	}
@@ -117,6 +126,7 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	j := &Job{
 		ID:          row.ID.String(),
 		TenantID:    row.TenantID.String(),
+		AssetTenant: owner.String(),
 		AssetID:     row.AssetID.String(),
 		AccountID:   row.ConnectedAccountID.String(),
 		Platform:    row.Platform,
@@ -157,7 +167,7 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	// A post going out as a reshaped copy keeps sending that copy after a restart.
 	if id, err := uuid.Parse(j.State.VideoAssetID); err == nil {
 		if r, err := s.DB.CreativeAsset.Query().
-			Where(creativeasset.IDEQ(id), creativeasset.TenantIDEQ(row.TenantID), creativeasset.PurgedAtIsNil()).
+			Where(creativeasset.IDEQ(id), creativeasset.TenantIDEQ(owner), creativeasset.PurgedAtIsNil()).
 			Only(ctx); err == nil {
 			j.Video = videoOf(r)
 		} else {

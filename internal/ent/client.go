@@ -28,6 +28,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/ent/creativeshare"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/customfielddef"
@@ -91,6 +92,8 @@ type Client struct {
 	CreativeAsset *CreativeAssetClient
 	// CreativeBrief is the client for interacting with the CreativeBrief builders.
 	CreativeBrief *CreativeBriefClient
+	// CreativeShare is the client for interacting with the CreativeShare builders.
+	CreativeShare *CreativeShareClient
 	// CreativeVersion is the client for interacting with the CreativeVersion builders.
 	CreativeVersion *CreativeVersionClient
 	// CustomAgent is the client for interacting with the CustomAgent builders.
@@ -174,6 +177,7 @@ func (c *Client) init() {
 	c.Contact = NewContactClient(c.config)
 	c.CreativeAsset = NewCreativeAssetClient(c.config)
 	c.CreativeBrief = NewCreativeBriefClient(c.config)
+	c.CreativeShare = NewCreativeShareClient(c.config)
 	c.CreativeVersion = NewCreativeVersionClient(c.config)
 	c.CustomAgent = NewCustomAgentClient(c.config)
 	c.CustomFieldDef = NewCustomFieldDefClient(c.config)
@@ -308,6 +312,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Contact:              NewContactClient(cfg),
 		CreativeAsset:        NewCreativeAssetClient(cfg),
 		CreativeBrief:        NewCreativeBriefClient(cfg),
+		CreativeShare:        NewCreativeShareClient(cfg),
 		CreativeVersion:      NewCreativeVersionClient(cfg),
 		CustomAgent:          NewCustomAgentClient(cfg),
 		CustomFieldDef:       NewCustomFieldDefClient(cfg),
@@ -369,6 +374,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Contact:              NewContactClient(cfg),
 		CreativeAsset:        NewCreativeAssetClient(cfg),
 		CreativeBrief:        NewCreativeBriefClient(cfg),
+		CreativeShare:        NewCreativeShareClient(cfg),
 		CreativeVersion:      NewCreativeVersionClient(cfg),
 		CustomAgent:          NewCustomAgentClient(cfg),
 		CustomFieldDef:       NewCustomFieldDefClient(cfg),
@@ -430,13 +436,14 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.Account, c.Activity, c.AdMetrics, c.AgentRun, c.AuditLog, c.BehavioralTrigger,
 		c.Campaign, c.ChatSession, c.ConnectedAccount, c.Contact, c.CreativeAsset,
-		c.CreativeBrief, c.CreativeVersion, c.CustomAgent, c.CustomFieldDef,
-		c.CustomFieldValue, c.Deal, c.Funnel, c.KnowledgeBaseEntry, c.Lead,
-		c.LeadScoringRule, c.MarketflowPermission, c.MarketflowRole, c.MarketflowUser,
-		c.NurtureDeliveryEvent, c.NurtureEnrollment, c.NurtureSequence, c.OutboxEvent,
-		c.Pipeline, c.PipelineStage, c.ProfileEvent, c.ProviderSetting, c.PublishJob,
-		c.RolePermission, c.ScheduledMeeting, c.Segment, c.ServiceConfig, c.ShortLink,
-		c.Task, c.Tenant, c.Testimonial, c.UserRoleAssignment,
+		c.CreativeBrief, c.CreativeShare, c.CreativeVersion, c.CustomAgent,
+		c.CustomFieldDef, c.CustomFieldValue, c.Deal, c.Funnel, c.KnowledgeBaseEntry,
+		c.Lead, c.LeadScoringRule, c.MarketflowPermission, c.MarketflowRole,
+		c.MarketflowUser, c.NurtureDeliveryEvent, c.NurtureEnrollment,
+		c.NurtureSequence, c.OutboxEvent, c.Pipeline, c.PipelineStage, c.ProfileEvent,
+		c.ProviderSetting, c.PublishJob, c.RolePermission, c.ScheduledMeeting,
+		c.Segment, c.ServiceConfig, c.ShortLink, c.Task, c.Tenant, c.Testimonial,
+		c.UserRoleAssignment,
 	} {
 		n.Use(hooks...)
 	}
@@ -448,13 +455,14 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.Account, c.Activity, c.AdMetrics, c.AgentRun, c.AuditLog, c.BehavioralTrigger,
 		c.Campaign, c.ChatSession, c.ConnectedAccount, c.Contact, c.CreativeAsset,
-		c.CreativeBrief, c.CreativeVersion, c.CustomAgent, c.CustomFieldDef,
-		c.CustomFieldValue, c.Deal, c.Funnel, c.KnowledgeBaseEntry, c.Lead,
-		c.LeadScoringRule, c.MarketflowPermission, c.MarketflowRole, c.MarketflowUser,
-		c.NurtureDeliveryEvent, c.NurtureEnrollment, c.NurtureSequence, c.OutboxEvent,
-		c.Pipeline, c.PipelineStage, c.ProfileEvent, c.ProviderSetting, c.PublishJob,
-		c.RolePermission, c.ScheduledMeeting, c.Segment, c.ServiceConfig, c.ShortLink,
-		c.Task, c.Tenant, c.Testimonial, c.UserRoleAssignment,
+		c.CreativeBrief, c.CreativeShare, c.CreativeVersion, c.CustomAgent,
+		c.CustomFieldDef, c.CustomFieldValue, c.Deal, c.Funnel, c.KnowledgeBaseEntry,
+		c.Lead, c.LeadScoringRule, c.MarketflowPermission, c.MarketflowRole,
+		c.MarketflowUser, c.NurtureDeliveryEvent, c.NurtureEnrollment,
+		c.NurtureSequence, c.OutboxEvent, c.Pipeline, c.PipelineStage, c.ProfileEvent,
+		c.ProviderSetting, c.PublishJob, c.RolePermission, c.ScheduledMeeting,
+		c.Segment, c.ServiceConfig, c.ShortLink, c.Task, c.Tenant, c.Testimonial,
+		c.UserRoleAssignment,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -487,6 +495,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.CreativeAsset.mutate(ctx, m)
 	case *CreativeBriefMutation:
 		return c.CreativeBrief.mutate(ctx, m)
+	case *CreativeShareMutation:
+		return c.CreativeShare.mutate(ctx, m)
 	case *CreativeVersionMutation:
 		return c.CreativeVersion.mutate(ctx, m)
 	case *CustomAgentMutation:
@@ -2513,6 +2523,139 @@ func (c *CreativeBriefClient) mutate(ctx context.Context, m *CreativeBriefMutati
 		return (&CreativeBriefDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown CreativeBrief mutation op: %q", m.Op())
+	}
+}
+
+// CreativeShareClient is a client for the CreativeShare schema.
+type CreativeShareClient struct {
+	config
+}
+
+// NewCreativeShareClient returns a client for the CreativeShare from the given config.
+func NewCreativeShareClient(c config) *CreativeShareClient {
+	return &CreativeShareClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `creativeshare.Hooks(f(g(h())))`.
+func (c *CreativeShareClient) Use(hooks ...Hook) {
+	c.hooks.CreativeShare = append(c.hooks.CreativeShare, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `creativeshare.Intercept(f(g(h())))`.
+func (c *CreativeShareClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CreativeShare = append(c.inters.CreativeShare, interceptors...)
+}
+
+// Create returns a builder for creating a CreativeShare entity.
+func (c *CreativeShareClient) Create() *CreativeShareCreate {
+	mutation := newCreativeShareMutation(c.config, OpCreate)
+	return &CreativeShareCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CreativeShare entities.
+func (c *CreativeShareClient) CreateBulk(builders ...*CreativeShareCreate) *CreativeShareCreateBulk {
+	return &CreativeShareCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CreativeShareClient) MapCreateBulk(slice any, setFunc func(*CreativeShareCreate, int)) *CreativeShareCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CreativeShareCreateBulk{err: fmt.Errorf("calling to CreativeShareClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CreativeShareCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CreativeShareCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CreativeShare.
+func (c *CreativeShareClient) Update() *CreativeShareUpdate {
+	mutation := newCreativeShareMutation(c.config, OpUpdate)
+	return &CreativeShareUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CreativeShareClient) UpdateOne(_m *CreativeShare) *CreativeShareUpdateOne {
+	mutation := newCreativeShareMutation(c.config, OpUpdateOne, withCreativeShare(_m))
+	return &CreativeShareUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CreativeShareClient) UpdateOneID(id uuid.UUID) *CreativeShareUpdateOne {
+	mutation := newCreativeShareMutation(c.config, OpUpdateOne, withCreativeShareID(id))
+	return &CreativeShareUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CreativeShare.
+func (c *CreativeShareClient) Delete() *CreativeShareDelete {
+	mutation := newCreativeShareMutation(c.config, OpDelete)
+	return &CreativeShareDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CreativeShareClient) DeleteOne(_m *CreativeShare) *CreativeShareDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CreativeShareClient) DeleteOneID(id uuid.UUID) *CreativeShareDeleteOne {
+	builder := c.Delete().Where(creativeshare.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CreativeShareDeleteOne{builder}
+}
+
+// Query returns a query builder for CreativeShare.
+func (c *CreativeShareClient) Query() *CreativeShareQuery {
+	return &CreativeShareQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCreativeShare},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CreativeShare entity by its id.
+func (c *CreativeShareClient) Get(ctx context.Context, id uuid.UUID) (*CreativeShare, error) {
+	return c.Query().Where(creativeshare.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CreativeShareClient) GetX(ctx context.Context, id uuid.UUID) *CreativeShare {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CreativeShareClient) Hooks() []Hook {
+	return c.hooks.CreativeShare
+}
+
+// Interceptors returns the client interceptors.
+func (c *CreativeShareClient) Interceptors() []Interceptor {
+	return c.inters.CreativeShare
+}
+
+func (c *CreativeShareClient) mutate(ctx context.Context, m *CreativeShareMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CreativeShareCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CreativeShareUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CreativeShareUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CreativeShareDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CreativeShare mutation op: %q", m.Op())
 	}
 }
 
@@ -7663,8 +7806,8 @@ type (
 	hooks struct {
 		Account, Activity, AdMetrics, AgentRun, AuditLog, BehavioralTrigger, Campaign,
 		ChatSession, ConnectedAccount, Contact, CreativeAsset, CreativeBrief,
-		CreativeVersion, CustomAgent, CustomFieldDef, CustomFieldValue, Deal, Funnel,
-		KnowledgeBaseEntry, Lead, LeadScoringRule, MarketflowPermission,
+		CreativeShare, CreativeVersion, CustomAgent, CustomFieldDef, CustomFieldValue,
+		Deal, Funnel, KnowledgeBaseEntry, Lead, LeadScoringRule, MarketflowPermission,
 		MarketflowRole, MarketflowUser, NurtureDeliveryEvent, NurtureEnrollment,
 		NurtureSequence, OutboxEvent, Pipeline, PipelineStage, ProfileEvent,
 		ProviderSetting, PublishJob, RolePermission, ScheduledMeeting, Segment,
@@ -7674,8 +7817,8 @@ type (
 	inters struct {
 		Account, Activity, AdMetrics, AgentRun, AuditLog, BehavioralTrigger, Campaign,
 		ChatSession, ConnectedAccount, Contact, CreativeAsset, CreativeBrief,
-		CreativeVersion, CustomAgent, CustomFieldDef, CustomFieldValue, Deal, Funnel,
-		KnowledgeBaseEntry, Lead, LeadScoringRule, MarketflowPermission,
+		CreativeShare, CreativeVersion, CustomAgent, CustomFieldDef, CustomFieldValue,
+		Deal, Funnel, KnowledgeBaseEntry, Lead, LeadScoringRule, MarketflowPermission,
 		MarketflowRole, MarketflowUser, NurtureDeliveryEvent, NurtureEnrollment,
 		NurtureSequence, OutboxEvent, Pipeline, PipelineStage, ProfileEvent,
 		ProviderSetting, PublishJob, RolePermission, ScheduledMeeting, Segment,

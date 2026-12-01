@@ -17,6 +17,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/ent/creativeshare"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/customfielddef"
@@ -516,6 +517,34 @@ func init() {
 	creativebriefDescID := creativebriefFields[0].Descriptor()
 	// creativebrief.DefaultID holds the default value on creation for the id field.
 	creativebrief.DefaultID = creativebriefDescID.Default.(func() uuid.UUID)
+	creativeshareFields := schema.CreativeShare{}.Fields()
+	_ = creativeshareFields
+	// creativeshareDescStatus is the schema descriptor for status field.
+	creativeshareDescStatus := creativeshareFields[6].Descriptor()
+	// creativeshare.DefaultStatus holds the default value on creation for the status field.
+	creativeshare.DefaultStatus = creativeshareDescStatus.Default.(string)
+	// creativeshareDescNote is the schema descriptor for note field.
+	creativeshareDescNote := creativeshareFields[9].Descriptor()
+	// creativeshare.NoteValidator is a validator for the "note" field. It is called by the builders before save.
+	creativeshare.NoteValidator = creativeshareDescNote.Validators[0].(func(string) error)
+	// creativeshareDescEndReason is the schema descriptor for end_reason field.
+	creativeshareDescEndReason := creativeshareFields[15].Descriptor()
+	// creativeshare.EndReasonValidator is a validator for the "end_reason" field. It is called by the builders before save.
+	creativeshare.EndReasonValidator = creativeshareDescEndReason.Validators[0].(func(string) error)
+	// creativeshareDescCreatedAt is the schema descriptor for created_at field.
+	creativeshareDescCreatedAt := creativeshareFields[18].Descriptor()
+	// creativeshare.DefaultCreatedAt holds the default value on creation for the created_at field.
+	creativeshare.DefaultCreatedAt = creativeshareDescCreatedAt.Default.(func() time.Time)
+	// creativeshareDescUpdatedAt is the schema descriptor for updated_at field.
+	creativeshareDescUpdatedAt := creativeshareFields[19].Descriptor()
+	// creativeshare.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	creativeshare.DefaultUpdatedAt = creativeshareDescUpdatedAt.Default.(func() time.Time)
+	// creativeshare.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	creativeshare.UpdateDefaultUpdatedAt = creativeshareDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// creativeshareDescID is the schema descriptor for id field.
+	creativeshareDescID := creativeshareFields[0].Descriptor()
+	// creativeshare.DefaultID holds the default value on creation for the id field.
+	creativeshare.DefaultID = creativeshareDescID.Default.(func() uuid.UUID)
 	creativeversionFields := schema.CreativeVersion{}.Fields()
 	_ = creativeversionFields
 	// creativeversionDescVersionNo is the schema descriptor for version_no field.
