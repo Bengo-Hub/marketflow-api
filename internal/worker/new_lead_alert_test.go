@@ -77,12 +77,22 @@ func seedTenantAdmin(t *testing.T, db *ent.Client, tid uuid.UUID, email string) 
 	}
 }
 
-// captureNotifications is a notifications-api stand-in that records each send.
+// captureNotifications is a notifications-api stand-in that records each send. Like the real
+// service it serves only POST /api/v1/notifications/messages and refuses a send without a key
+// (the worker sent none until 2026-12-01, and a lenient fake hid it).
 func captureNotifications(t *testing.T) (*notifications.Client, func() []map[string]any) {
 	t.Helper()
 	var mu sync.Mutex
 	var sent []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/notifications/messages" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-API-Key") == "" && r.Header.Get("Authorization") == "" {
+			http.Error(w, `{"error":"missing bearer token or API key"}`, http.StatusUnauthorized)
+			return
+		}
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		mu.Lock()
@@ -92,7 +102,7 @@ func captureNotifications(t *testing.T) (*notifications.Client, func() []map[str
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
-	return notifications.New(notifications.Config{BaseURL: srv.URL}), func() []map[string]any {
+	return notifications.New(notifications.Config{BaseURL: srv.URL, APIKey: "svc-key"}), func() []map[string]any {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]map[string]any(nil), sent...)
@@ -156,5 +166,40 @@ func TestLeadAlertBatchesABurst(t *testing.T) {
 	windowOpen = false
 	if n, _ := h.Flush(ctx, tn); n != 0 || len(sent()) != 2 {
 		t.Fatal("nothing waits, so nothing more is sent")
+	}
+}
+
+// An alert notifications-api refuses (401 without a key, as every worker send was until
+// 2026-12-01) leaves the lead unalerted, so a later flush names it once the send works.
+func TestLeadAlertRefusedSendIsRetried(t *testing.T) {
+	db := openWorkerTestDB(t)
+	ctx := context.Background()
+	if _, err := leadresponse.EnsureStartedAt(ctx, db, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	tid := seedTenant(t, db, "alert-retry")
+	seedTenantAdmin(t, db, tid, "owner@example.com")
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":"missing bearer token or API key"}`, http.StatusUnauthorized)
+	}))
+	defer refusing.Close()
+	h := NewNewLeadAlertHandler(db, nil, notifications.New(notifications.Config{BaseURL: refusing.URL, APIKey: "wrong"}), "https://portal", zap.NewNop())
+	h.claim = func(context.Context, uuid.UUID, time.Duration) bool { return true }
+	l, err := db.Lead.Create().SetTenantID(tid).SetSource("website").SetLeadType("customer").SetFirstName("Esther").Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tn, _ := db.Tenant.Get(ctx, tid)
+	if n, _ := h.alert(ctx, tn, l.ID); n != 0 {
+		t.Fatalf("a refused alert names no lead, got %d", n)
+	}
+	got, _ := db.Lead.Get(ctx, l.ID)
+	if _, ok := got.Metadata[alertSentKey]; ok {
+		t.Fatal("a refused alert must not mark the lead alerted")
+	}
+	notif, sent := captureNotifications(t)
+	h.notif = notif
+	if n, err := h.Flush(ctx, tn); err != nil || n != 1 || len(sent()) != 1 {
+		t.Fatalf("flush after the fix: n=%d err=%v sent=%d", n, err, len(sent()))
 	}
 }

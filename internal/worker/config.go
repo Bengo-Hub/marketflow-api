@@ -150,6 +150,13 @@ func LoadConfig() (*Config, error) {
 	if c.Subscriptions.APIKey == "" {
 		c.Subscriptions.APIKey = firstSet(os.Getenv("INTERNAL_SERVICE_KEY"), c.API.InternalServiceKey)
 	}
+	// The worker deployment never set NOTIFICATIONS_API_KEY either, so every email and WhatsApp
+	// message the worker sent (new lead alerts, lead follow-ups, daily brief, budget and ads
+	// notices) went out with no key and notifications-api refused it with 401 (found 2026-12-01).
+	// notifications-api accepts the platform's internal service key, the same one the API sends.
+	if c.Notifications.APIKey == "" {
+		c.Notifications.APIKey = firstSet(os.Getenv("INTERNAL_SERVICE_KEY"), c.API.InternalServiceKey)
+	}
 	return c, nil
 }
 

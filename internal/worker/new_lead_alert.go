@@ -152,6 +152,7 @@ func (h *NewLeadAlertHandler) alert(ctx context.Context, t *ent.Tenant, include 
 		ids[i] = l.ID.String()
 	}
 	sum := sha256.Sum256([]byte(strings.Join(ids, ",")))
+	sent := 0
 	for _, email := range emails {
 		if err := h.notif.Send(ctx, t.ID.String(), notifications.Message{
 			Channel: "email", Recipient: email, Subject: subject, Body: body,
@@ -159,9 +160,34 @@ func (h *NewLeadAlertHandler) alert(ctx context.Context, t *ent.Tenant, include 
 			IdempotencyKey: "lead-alert-" + hex.EncodeToString(sum[:8]) + "-" + email,
 		}); err != nil {
 			h.logger.Warn("lead alert not sent", zap.String("tenant", t.ID.String()), zap.Error(err))
+			continue
 		}
+		sent++
+	}
+	if sent == 0 {
+		// No admin got it: give the leads back so the next flush (every lead response tick,
+		// within the 24 hour lookback) tries again, instead of marking them alerted.
+		for _, l := range claimed {
+			if err := releaseLeadMeta(ctx, h.db, l.ID, alertSentKey); err != nil {
+				h.logger.Warn("lead alert release", zap.String("lead", l.ID.String()), zap.Error(err))
+			}
+		}
+		return 0, nil
 	}
 	return len(claimed), nil
+}
+
+// releaseLeadMeta removes metadata[key] from a lead (the undo of claimLeadMeta).
+func releaseLeadMeta(ctx context.Context, db *ent.Client, leadID uuid.UUID, key string) error {
+	expr := entsql.ExprFunc(func(b *entsql.Builder) {
+		b.WriteString("(COALESCE(" + lead.FieldMetadata + ", '{}'::jsonb) - ")
+		b.Arg(key)
+		b.WriteString("::text)")
+	})
+	_, err := db.Lead.Update().Where(lead.IDEQ(leadID)).
+		Modify(func(u *entsql.UpdateBuilder) { u.Set(lead.FieldMetadata, expr) }).
+		Save(ctx)
+	return err
 }
 
 // alertSince is the earliest arrival an alert picks up: the last day, never before lead response

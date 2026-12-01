@@ -90,7 +90,7 @@ func TestDailyBriefSendsOncePerLocalDay(t *testing.T) {
 	defer ai.Close()
 
 	job := NewDailyBrief(db, marketingos.NewService(db, nil, zap.NewNop()),
-		notifications.New(notifications.Config{BaseURL: notif.URL}), ai.URL, "svc", "https://portal", zap.NewNop())
+		notifications.New(notifications.Config{BaseURL: notif.URL, APIKey: "svc-key"}), ai.URL, "svc", "https://portal", zap.NewNop())
 	// In-memory stand-in for Redis ClaimOnce (no Redis in local tests).
 	claimed := map[string]bool{}
 	job.claim = func(_ context.Context, key string, _ time.Duration) bool {

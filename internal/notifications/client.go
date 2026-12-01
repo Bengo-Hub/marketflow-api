@@ -314,6 +314,11 @@ func (c *Client) Send(ctx context.Context, tenantID string, msg Message) error {
 	if tenantID == "" {
 		return fmt.Errorf("notifications: tenantID required")
 	}
+	// notifications-api answers 401 to a send without a key or token; say so here instead, so
+	// the log names the missing configuration rather than a bare status.
+	if c.apiKey == "" && c.authToken == "" {
+		return fmt.Errorf("notifications: no service key configured (NOTIFICATIONS_API_KEY or INTERNAL_SERVICE_KEY)")
+	}
 	wire, err := toRequest(tenantID, msg)
 	if err != nil {
 		return err
