@@ -10838,6 +10838,141 @@ const docTemplate = `{
                 }
             }
         },
+        "/meetings/blocks": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Meetings"
+                ],
+                "summary": "List time blocks",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "RFC3339; blocks ending after this",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "RFC3339; blocks starting before this",
+                        "name": "to",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Meetings"
+                ],
+                "summary": "Add a time block",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Block",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/meetings.TimeBlockInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/meetings.AddBlockResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/meetings/blocks/{blockId}": {
+            "delete": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "Meetings"
+                ],
+                "summary": "Remove a time block",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Block id",
+                        "name": "blockId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/meetings/{id}": {
             "get": {
                 "security": [
@@ -19120,6 +19255,2818 @@ const docTemplate = `{
                 }
             }
         },
+        "ent.Account": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "{street, city, country, postal_code}",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "annual_revenue": {
+                    "description": "AnnualRevenue holds the value of the \"annual_revenue\" field.",
+                    "type": "number"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the AccountQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AccountEdges"
+                        }
+                    ]
+                },
+                "employee_count": {
+                    "description": "EmployeeCount holds the value of the \"employee_count\" field.",
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "industry": {
+                    "description": "tech | health | retail | finance | mlm | other",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "name": {
+                    "description": "Company/organisation name",
+                    "type": "string"
+                },
+                "owner_user_id": {
+                    "description": "Assigned owner from auth-service",
+                    "type": "string"
+                },
+                "phone": {
+                    "description": "Phone holds the value of the \"phone\" field.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "website": {
+                    "description": "Website holds the value of the \"website\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.AccountEdges": {
+            "type": "object",
+            "properties": {
+                "contacts": {
+                    "description": "Contacts holds the value of the contacts edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Contact"
+                    }
+                },
+                "deals": {
+                    "description": "Deals holds the value of the deals edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Deal"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Activity": {
+            "type": "object",
+            "properties": {
+                "activity_type": {
+                    "description": "email | call | note | meeting | sms | whatsapp | order | payment | ticket_opened | ticket_resolved | enrichment | appointment | pos_sale | suggestion | comment | dm",
+                    "type": "string"
+                },
+                "body": {
+                    "description": "Message body or note content",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "direction": {
+                    "description": "inbound | outbound — for email/call/sms",
+                    "type": "string"
+                },
+                "duration_minutes": {
+                    "description": "For calls and meetings",
+                    "type": "integer"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the ActivityQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.ActivityEdges"
+                        }
+                    ]
+                },
+                "entity_id": {
+                    "description": "Polymorphic FK to Lead, Contact, or Deal",
+                    "type": "string"
+                },
+                "entity_type": {
+                    "description": "lead | contact | deal",
+                    "type": "string"
+                },
+                "external_ref": {
+                    "description": "External ID e.g. order_id, payment_id, ticket_id",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_read": {
+                    "description": "Marks suggestion activities as dismissed/read",
+                    "type": "boolean"
+                },
+                "metadata": {
+                    "description": "Social inbox (comment, dm): platform, account_id, post_id, parent_id, ad_id, thread_id, sender_id, sender_name, intent, intent_status (pending | tagged | skipped), handled_at, replied_at",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "outcome": {
+                    "description": "connected | voicemail | no_answer | booked | interested | not_interested",
+                    "type": "string"
+                },
+                "performed_at": {
+                    "description": "When the activity occurred",
+                    "type": "string"
+                },
+                "performed_by": {
+                    "description": "user_id from auth-service; nil = system or agent",
+                    "type": "string"
+                },
+                "source": {
+                    "description": "manual | agent | cross_service",
+                    "type": "string"
+                },
+                "subject": {
+                    "description": "Email subject or call topic",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.ActivityEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.AdMetrics": {
+            "type": "object",
+            "properties": {
+                "campaign_id": {
+                    "description": "CampaignID holds the value of the \"campaign_id\" field.",
+                    "type": "string"
+                },
+                "clicks": {
+                    "description": "Clicks holds the value of the \"clicks\" field.",
+                    "type": "integer"
+                },
+                "conversions": {
+                    "description": "Conversions holds the value of the \"conversions\" field.",
+                    "type": "integer"
+                },
+                "cpl": {
+                    "description": "Computed: spend / leads (or 0 when leads=0).",
+                    "type": "number"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "ctr": {
+                    "description": "Computed: clicks / impressions.",
+                    "type": "number"
+                },
+                "currency": {
+                    "description": "Currency holds the value of the \"currency\" field.",
+                    "type": "string"
+                },
+                "date": {
+                    "description": "UTC calendar day this metrics row represents.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the AdMetricsQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AdMetricsEdges"
+                        }
+                    ]
+                },
+                "external_campaign_id": {
+                    "description": "Platform-side campaign id (e.g. Meta campaign_id)",
+                    "type": "string"
+                },
+                "fetched_at": {
+                    "description": "FetchedAt holds the value of the \"fetched_at\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "impressions": {
+                    "description": "Impressions holds the value of the \"impressions\" field.",
+                    "type": "integer"
+                },
+                "leads": {
+                    "description": "Leads holds the value of the \"leads\" field.",
+                    "type": "integer"
+                },
+                "platform": {
+                    "description": "meta | google | tiktok | linkedin | x | manual",
+                    "type": "string"
+                },
+                "raw": {
+                    "description": "Full provider response payload for troubleshooting.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "spend": {
+                    "description": "Amount spent in currency units.",
+                    "type": "number"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.AdMetricsEdges": {
+            "type": "object",
+            "properties": {
+                "campaign": {
+                    "description": "Campaign holds the value of the campaign edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Campaign"
+                        }
+                    ]
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.AgentRun": {
+            "type": "object",
+            "properties": {
+                "custom_agent_id": {
+                    "description": "CustomAgentID holds the value of the \"custom_agent_id\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the AgentRunQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AgentRunEdges"
+                        }
+                    ]
+                },
+                "error_message": {
+                    "description": "Error message if status=failed",
+                    "type": "string"
+                },
+                "finished_at": {
+                    "description": "FinishedAt holds the value of the \"finished_at\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "started_at": {
+                    "description": "StartedAt holds the value of the \"started_at\" field.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "pending | running | completed | failed | skipped",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "tool_calls_n": {
+                    "description": "ToolCallsN holds the value of the \"tool_calls_n\" field.",
+                    "type": "integer"
+                },
+                "total_tokens": {
+                    "description": "TotalTokens holds the value of the \"total_tokens\" field.",
+                    "type": "integer"
+                },
+                "trace": {
+                    "description": "Loop.Trace output: iterations, tool calls, tokens",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "trigger_payload": {
+                    "description": "Event payload that triggered the run",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "triggered_by": {
+                    "description": "NATS event subject, manual, or cron",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.AgentRunEdges": {
+            "type": "object",
+            "properties": {
+                "custom_agent": {
+                    "description": "CustomAgent holds the value of the custom_agent edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CustomAgent"
+                        }
+                    ]
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.BehavioralTrigger": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "{type: enroll_sequence|create_task|update_field, ...params}",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "conditions": {
+                    "description": "Array of {field, op, value} conditions",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the BehavioralTriggerQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.BehavioralTriggerEdges"
+                        }
+                    ]
+                },
+                "event_type": {
+                    "description": "shortlink.clicked | funnel.step_completed | email.opened | lead.score_changed | contact.created",
+                    "type": "string"
+                },
+                "fire_count": {
+                    "description": "Total times this trigger has fired",
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_active": {
+                    "description": "IsActive holds the value of the \"is_active\" field.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.BehavioralTriggerEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Campaign": {
+            "type": "object",
+            "properties": {
+                "budget_daily": {
+                    "description": "Daily budget in tenant's currency",
+                    "type": "number"
+                },
+                "budget_total": {
+                    "description": "Total campaign budget",
+                    "type": "number"
+                },
+                "campaign_type": {
+                    "description": "lead_gen | retargeting | recruitment | re_engagement",
+                    "type": "string"
+                },
+                "channel": {
+                    "description": "Delivery channel for this campaign: email | sms | whatsapp",
+                    "type": "string"
+                },
+                "connected_account_id": {
+                    "description": "ConnectedAccountID holds the value of the \"connected_account_id\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "creative_version_id": {
+                    "description": "CreativeVersionID holds the value of the \"creative_version_id\" field.",
+                    "type": "string"
+                },
+                "currency": {
+                    "description": "Currency holds the value of the \"currency\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CampaignQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CampaignEdges"
+                        }
+                    ]
+                },
+                "end_date": {
+                    "description": "EndDate holds the value of the \"end_date\" field.",
+                    "type": "string"
+                },
+                "funnel_id": {
+                    "description": "Landing funnel for this campaign",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "meta_ad_id": {
+                    "description": "Facebook ad ID",
+                    "type": "string"
+                },
+                "meta_adset_id": {
+                    "description": "Facebook ad set ID",
+                    "type": "string"
+                },
+                "meta_campaign_id": {
+                    "description": "Facebook campaign ID",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "metrics": {
+                    "description": "impressions, clicks, leads, cost, ctr, cpl, etc.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "name": {
+                    "description": "Campaign display name",
+                    "type": "string"
+                },
+                "platform": {
+                    "description": "meta | manual | google",
+                    "type": "string"
+                },
+                "scope": {
+                    "description": "tenant = tenant-owned campaign | platform = shared template every tenant can clone (lead-gen, retargeting, recruitment starter templates)",
+                    "type": "string"
+                },
+                "start_date": {
+                    "description": "StartDate holds the value of the \"start_date\" field.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "draft | active | paused | completed | failed",
+                    "type": "string"
+                },
+                "target_audience": {
+                    "description": "Age range, location, interests, etc.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "tenant_id": {
+                    "description": "Owning tenant (platform-owner tenant for scope='platform' templates)",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.CampaignEdges": {
+            "type": "object",
+            "properties": {
+                "ad_metrics": {
+                    "description": "AdMetrics holds the value of the ad_metrics edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AdMetrics"
+                    }
+                },
+                "leads": {
+                    "description": "Leads holds the value of the leads edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Lead"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.ChatSession": {
+            "type": "object",
+            "properties": {
+                "ai_responses": {
+                    "description": "Number of AI-generated responses",
+                    "type": "integer"
+                },
+                "avg_confidence": {
+                    "description": "Average AI confidence score for this session",
+                    "type": "number"
+                },
+                "channel": {
+                    "description": "web_widget | whatsapp | funnel",
+                    "type": "string"
+                },
+                "contact_id": {
+                    "description": "ContactID holds the value of the \"contact_id\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the ChatSessionQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.ChatSessionEdges"
+                        }
+                    ]
+                },
+                "ended_at": {
+                    "description": "EndedAt holds the value of the \"ended_at\" field.",
+                    "type": "string"
+                },
+                "escalations": {
+                    "description": "Number of times escalated to human",
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "last_activity_at": {
+                    "description": "LastActivityAt holds the value of the \"last_activity_at\" field.",
+                    "type": "string"
+                },
+                "lead_id": {
+                    "description": "LeadID holds the value of the \"lead_id\" field.",
+                    "type": "string"
+                },
+                "message_count": {
+                    "description": "MessageCount holds the value of the \"message_count\" field.",
+                    "type": "integer"
+                },
+                "messages": {
+                    "description": "Array of {role, content, timestamp, metadata}",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                    }
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "started_at": {
+                    "description": "StartedAt holds the value of the \"started_at\" field.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "active | closed | escalated",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.ChatSessionEdges": {
+            "type": "object",
+            "properties": {
+                "contact": {
+                    "description": "Contact holds the value of the contact edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Contact"
+                        }
+                    ]
+                },
+                "lead": {
+                    "description": "Lead holds the value of the lead edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Lead"
+                        }
+                    ]
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.ConnectedAccount": {
+            "type": "object",
+            "properties": {
+                "account_type": {
+                    "description": "facebook_page | instagram_business | meta_ad_account | tiktok_creator | tiktok_advertiser | youtube_channel | google_ads_customer",
+                    "type": "string"
+                },
+                "connected_by": {
+                    "description": "MarketFlow user who connected it",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName holds the value of the \"display_name\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the ConnectedAccountQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.ConnectedAccountEdges"
+                        }
+                    ]
+                },
+                "expires_at": {
+                    "description": "Drives the token refresh job",
+                    "type": "string"
+                },
+                "external_id": {
+                    "description": "Page id, act_\u003cid\u003e, advertiser id, channel id, customer id",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "currency, country, account_status, linked page_id, last funding check",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "platform": {
+                    "description": "meta | tiktok | google",
+                    "type": "string"
+                },
+                "scopes": {
+                    "description": "Scopes granted at connect time",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "description": "active | expired | revoked | error",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.ConnectedAccountEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Contact": {
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "description": "Linked company/account",
+                    "type": "string"
+                },
+                "contact_type": {
+                    "description": "customer | prospect | recruit | downline",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the ContactQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.ContactEdges"
+                        }
+                    ]
+                },
+                "email": {
+                    "description": "Email holds the value of the \"email\" field.",
+                    "type": "string"
+                },
+                "email_normalized": {
+                    "description": "lower(trim(email)) — dedup/uniqueness key; email itself is never rewritten",
+                    "type": "string"
+                },
+                "enrichment_data": {
+                    "description": "AI-enriched company/LinkedIn data from ContactEnricherAgent",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "first_name": {
+                    "description": "FirstName holds the value of the \"first_name\" field.",
+                    "type": "string"
+                },
+                "flp_customer_id": {
+                    "description": "FLP customer ID in Forever's system",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "last_name": {
+                    "description": "LastName holds the value of the \"last_name\" field.",
+                    "type": "string"
+                },
+                "last_order_at": {
+                    "description": "LastOrderAt holds the value of the \"last_order_at\" field.",
+                    "type": "string"
+                },
+                "lead_id": {
+                    "description": "Original lead if converted",
+                    "type": "string"
+                },
+                "lifecycle_stage": {
+                    "description": "subscriber | lead | prospect | customer | evangelist",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "owner_user_id": {
+                    "description": "Assigned owner user_id from auth-service",
+                    "type": "string"
+                },
+                "phone": {
+                    "description": "E.164 format",
+                    "type": "string"
+                },
+                "phone_subscriber_digits": {
+                    "description": "last 9 digits of phone (Kenyan national subscriber number, format-agnostic) — dedup/uniqueness key; phone itself is never rewritten",
+                    "type": "string"
+                },
+                "product_interests": {
+                    "description": "Product categories of interest",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "subscribed_email": {
+                    "description": "Opted in for email marketing. Off until the person agrees (KDPA s.37); consent_source/consent_at in metadata record how",
+                    "type": "boolean"
+                },
+                "subscribed_sms": {
+                    "description": "Opted in for SMS and WhatsApp marketing. Off until the person agrees; see subscribed_email",
+                    "type": "boolean"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "total_cc": {
+                    "description": "Total case credits purchased",
+                    "type": "number"
+                },
+                "total_orders": {
+                    "description": "TotalOrders holds the value of the \"total_orders\" field.",
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.ContactEdges": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "description": "Account holds the value of the account edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Account"
+                        }
+                    ]
+                },
+                "chat_sessions": {
+                    "description": "ChatSessions holds the value of the chat_sessions edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ChatSession"
+                    }
+                },
+                "deals": {
+                    "description": "Deals holds the value of the deals edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Deal"
+                    }
+                },
+                "scheduled_meetings": {
+                    "description": "ScheduledMeetings holds the value of the scheduled_meetings edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ScheduledMeeting"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.CustomAgent": {
+            "type": "object",
+            "properties": {
+                "allowed_tools": {
+                    "description": "Subset of available tool names",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "Description holds the value of the \"description\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CustomAgentQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CustomAgentEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_active": {
+                    "description": "IsActive holds the value of the \"is_active\" field.",
+                    "type": "boolean"
+                },
+                "last_run_at": {
+                    "description": "LastRunAt holds the value of the \"last_run_at\" field.",
+                    "type": "string"
+                },
+                "max_iterations": {
+                    "description": "Max agent loop iterations; max 10 (Pro: 20)",
+                    "type": "integer"
+                },
+                "metadata": {
+                    "description": "kind (crm | team_member | ad_autopilot | content_planner), role, reports_to, skills, model_class, definition, autopilot, template, template_ref, versions",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "run_count": {
+                    "description": "RunCount holds the value of the \"run_count\" field.",
+                    "type": "integer"
+                },
+                "system_prompt": {
+                    "description": "Vera's instruction for this agent",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "trigger_config": {
+                    "description": "{event: subject} or {cron: expression}",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "trigger_type": {
+                    "description": "event | cron | manual",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.CustomAgentEdges": {
+            "type": "object",
+            "properties": {
+                "runs": {
+                    "description": "Runs holds the value of the runs edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AgentRun"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.CustomFieldDef": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CustomFieldDefQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CustomFieldDefEdges"
+                        }
+                    ]
+                },
+                "entity_type": {
+                    "description": "lead | contact | deal | account",
+                    "type": "string"
+                },
+                "field_key": {
+                    "description": "snake_case identifier e.g. preferred_product",
+                    "type": "string"
+                },
+                "field_label": {
+                    "description": "Display label e.g. Preferred Product",
+                    "type": "string"
+                },
+                "field_type": {
+                    "description": "text | number | date | select | multiselect | boolean | url",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_required": {
+                    "description": "IsRequired holds the value of the \"is_required\" field.",
+                    "type": "boolean"
+                },
+                "options": {
+                    "description": "For select/multiselect field types",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "sort_order": {
+                    "description": "SortOrder holds the value of the \"sort_order\" field.",
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.CustomFieldDefEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                },
+                "values": {
+                    "description": "Values holds the value of the values edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.CustomFieldValue"
+                    }
+                }
+            }
+        },
+        "ent.CustomFieldValue": {
+            "type": "object",
+            "properties": {
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CustomFieldValueQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CustomFieldValueEdges"
+                        }
+                    ]
+                },
+                "entity_id": {
+                    "description": "Polymorphic FK",
+                    "type": "string"
+                },
+                "entity_type": {
+                    "description": "lead | contact | deal | account",
+                    "type": "string"
+                },
+                "field_def_id": {
+                    "description": "FieldDefID holds the value of the \"field_def_id\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Serialized string; parse by field_def.field_type",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.CustomFieldValueEdges": {
+            "type": "object",
+            "properties": {
+                "field_def": {
+                    "description": "FieldDef holds the value of the field_def edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CustomFieldDef"
+                        }
+                    ]
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Deal": {
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "description": "Associated company account",
+                    "type": "string"
+                },
+                "contact_id": {
+                    "description": "Primary CRM contact",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "currency": {
+                    "description": "ISO 4217 currency code",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the DealQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.DealEdges"
+                        }
+                    ]
+                },
+                "expected_close_date": {
+                    "description": "ExpectedCloseDate holds the value of the \"expected_close_date\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "lead_id": {
+                    "description": "Pre-conversion lead",
+                    "type": "string"
+                },
+                "lost_at": {
+                    "description": "LostAt holds the value of the \"lost_at\" field.",
+                    "type": "string"
+                },
+                "lost_reason": {
+                    "description": "LostReason holds the value of the \"lost_reason\" field.",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "owner_user_id": {
+                    "description": "Assigned sales owner from auth-service",
+                    "type": "string"
+                },
+                "pipeline_id": {
+                    "description": "Sales pipeline this deal belongs to",
+                    "type": "string"
+                },
+                "probability": {
+                    "description": "Override probability 0.0-1.0; nil = use stage default",
+                    "type": "number"
+                },
+                "stage_id": {
+                    "description": "Current pipeline stage",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "open | won | lost",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Short deal label",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Monetary value of the deal",
+                    "type": "number"
+                },
+                "won_at": {
+                    "description": "WonAt holds the value of the \"won_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.DealEdges": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "description": "Account holds the value of the account edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Account"
+                        }
+                    ]
+                },
+                "contact": {
+                    "description": "Contact holds the value of the contact edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Contact"
+                        }
+                    ]
+                },
+                "pipeline": {
+                    "description": "Pipeline holds the value of the pipeline edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Pipeline"
+                        }
+                    ]
+                },
+                "stage": {
+                    "description": "Stage holds the value of the stage edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.PipelineStage"
+                        }
+                    ]
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Funnel": {
+            "type": "object",
+            "properties": {
+                "conversion_rate": {
+                    "description": "submissions / views * 100",
+                    "type": "number"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the FunnelQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.FunnelEdges"
+                        }
+                    ]
+                },
+                "funnel_type": {
+                    "description": "product_inquiry | recruitment | c9_challenge | generic",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "landing_page_css": {
+                    "description": "GrapesJS CSS and component data",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "landing_page_html": {
+                    "description": "GrapesJS-generated HTML for the landing page",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "name": {
+                    "description": "Funnel display name",
+                    "type": "string"
+                },
+                "published_at": {
+                    "description": "PublishedAt holds the value of the \"published_at\" field.",
+                    "type": "string"
+                },
+                "slug": {
+                    "description": "URL slug for /f/{slug}",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "draft | published | archived",
+                    "type": "string"
+                },
+                "steps": {
+                    "description": "Ordered array of funnel step configurations",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                    }
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "total_submissions": {
+                    "description": "TotalSubmissions holds the value of the \"total_submissions\" field.",
+                    "type": "integer"
+                },
+                "total_views": {
+                    "description": "TotalViews holds the value of the \"total_views\" field.",
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.FunnelEdges": {
+            "type": "object",
+            "properties": {
+                "leads": {
+                    "description": "Leads holds the value of the leads edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Lead"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.KnowledgeBaseEntry": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "product | faq | compliance | business_opportunity | custom",
+                    "type": "string"
+                },
+                "chunk_count": {
+                    "description": "Number of embedding chunks generated",
+                    "type": "integer"
+                },
+                "content": {
+                    "description": "Main content body (markdown or plain text)",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the KnowledgeBaseEntryQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.KnowledgeBaseEntryEdges"
+                        }
+                    ]
+                },
+                "embedded": {
+                    "description": "Whether vector embeddings have been generated",
+                    "type": "boolean"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "product_cc": {
+                    "description": "Case credit value",
+                    "type": "number"
+                },
+                "product_code": {
+                    "description": "FLP product code if applicable",
+                    "type": "string"
+                },
+                "product_image_url": {
+                    "description": "ProductImageURL holds the value of the \"product_image_url\" field.",
+                    "type": "string"
+                },
+                "product_price": {
+                    "description": "Retail price in tenant's currency",
+                    "type": "number"
+                },
+                "scope": {
+                    "description": "tenant = private to tenant_id | platform = shared across every tenant (RAG base knowledge)",
+                    "type": "string"
+                },
+                "tags": {
+                    "description": "Searchable tags",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tenant_id": {
+                    "description": "Owning tenant (platform-owner tenant for scope='platform' rows)",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title holds the value of the \"title\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.KnowledgeBaseEntryEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Lead": {
+            "type": "object",
+            "properties": {
+                "ai_score_breakdown": {
+                    "description": "Scoring rule breakdown: [{rule_name, delta, matched}]",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "campaign_id": {
+                    "description": "Campaign that generated this lead",
+                    "type": "string"
+                },
+                "contacted_at": {
+                    "description": "ContactedAt holds the value of the \"contacted_at\" field.",
+                    "type": "string"
+                },
+                "converted_at": {
+                    "description": "ConvertedAt holds the value of the \"converted_at\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the LeadQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.LeadEdges"
+                        }
+                    ]
+                },
+                "email": {
+                    "description": "Email holds the value of the \"email\" field.",
+                    "type": "string"
+                },
+                "enrichment_data": {
+                    "description": "AI-enriched data from ContactEnricherAgent",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "first_name": {
+                    "description": "FirstName holds the value of the \"first_name\" field.",
+                    "type": "string"
+                },
+                "funnel_id": {
+                    "description": "Funnel that captured this lead",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "interest": {
+                    "description": "What brought them in: weight_management | energy | skincare | business_opportunity | other",
+                    "type": "string"
+                },
+                "last_name": {
+                    "description": "LastName holds the value of the \"last_name\" field.",
+                    "type": "string"
+                },
+                "lead_type": {
+                    "description": "customer | recruit — whether they're a product buyer or potential FBO",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "owner_user_id": {
+                    "description": "Assigned owner user_id from auth-service",
+                    "type": "string"
+                },
+                "phone": {
+                    "description": "E.164 format",
+                    "type": "string"
+                },
+                "qualification_answers": {
+                    "description": "Answers from funnel qualification steps",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "qualified_at": {
+                    "description": "QualifiedAt holds the value of the \"qualified_at\" field.",
+                    "type": "string"
+                },
+                "score": {
+                    "description": "Lead quality score (0-100)",
+                    "type": "integer"
+                },
+                "source": {
+                    "description": "meta_ad | organic | referral | chatbot | whatsapp | manual",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "new | contacted | qualified | converted | lost",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "utm_campaign": {
+                    "description": "UtmCampaign holds the value of the \"utm_campaign\" field.",
+                    "type": "string"
+                },
+                "utm_medium": {
+                    "description": "UtmMedium holds the value of the \"utm_medium\" field.",
+                    "type": "string"
+                },
+                "utm_source": {
+                    "description": "UtmSource holds the value of the \"utm_source\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.LeadEdges": {
+            "type": "object",
+            "properties": {
+                "campaign": {
+                    "description": "Campaign holds the value of the campaign edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Campaign"
+                        }
+                    ]
+                },
+                "chat_sessions": {
+                    "description": "ChatSessions holds the value of the chat_sessions edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ChatSession"
+                    }
+                },
+                "funnel": {
+                    "description": "Funnel holds the value of the funnel edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Funnel"
+                        }
+                    ]
+                },
+                "scheduled_meetings": {
+                    "description": "ScheduledMeetings holds the value of the scheduled_meetings edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ScheduledMeeting"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.LeadScoringRule": {
+            "type": "object",
+            "properties": {
+                "apply_mode": {
+                    "description": "first_match | cumulative",
+                    "type": "string"
+                },
+                "conditions": {
+                    "description": "Array of {field, op, value} conditions (AND logic)",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the LeadScoringRuleQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.LeadScoringRuleEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_active": {
+                    "description": "IsActive holds the value of the \"is_active\" field.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "score_delta": {
+                    "description": "Points to add (positive) or subtract (negative)",
+                    "type": "integer"
+                },
+                "sort_order": {
+                    "description": "Applied in this order",
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.LeadScoringRuleEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.NurtureDeliveryEvent": {
+            "type": "object",
+            "properties": {
+                "channel": {
+                    "description": "email | sms | whatsapp | push",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the NurtureDeliveryEventQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.NurtureDeliveryEventEdges"
+                        }
+                    ]
+                },
+                "enrollment_id": {
+                    "description": "EnrollmentID holds the value of the \"enrollment_id\" field.",
+                    "type": "string"
+                },
+                "event_type": {
+                    "description": "sent | delivered | opened | clicked | bounced | replied | unsubscribed | failed",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "link_url": {
+                    "description": "Populated when event_type=clicked",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "provider_message_id": {
+                    "description": "ID from the downstream provider (SendGrid messageId, Twilio SID, etc.)",
+                    "type": "string"
+                },
+                "step_index": {
+                    "description": "StepIndex holds the value of the \"step_index\" field.",
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.NurtureDeliveryEventEdges": {
+            "type": "object",
+            "properties": {
+                "enrollment": {
+                    "description": "Enrollment holds the value of the enrollment edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.NurtureEnrollment"
+                        }
+                    ]
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.NurtureEnrollment": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "description": "CompletedAt holds the value of the \"completed_at\" field.",
+                    "type": "string"
+                },
+                "contact_id": {
+                    "description": "ContactID holds the value of the \"contact_id\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "current_step": {
+                    "description": "Zero-based index into the sequence's steps[] array",
+                    "type": "integer"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the NurtureEnrollmentQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.NurtureEnrollmentEdges"
+                        }
+                    ]
+                },
+                "exit_reason": {
+                    "description": "completed | unsubscribed | converted_early | errored | cancelled_by_admin",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "last_step_at": {
+                    "description": "LastStepAt holds the value of the \"last_step_at\" field.",
+                    "type": "string"
+                },
+                "lead_id": {
+                    "description": "LeadID holds the value of the \"lead_id\" field.",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "next_step_at": {
+                    "description": "When the scheduler should dispatch the next step",
+                    "type": "string"
+                },
+                "sequence_id": {
+                    "description": "SequenceID holds the value of the \"sequence_id\" field.",
+                    "type": "string"
+                },
+                "started_at": {
+                    "description": "StartedAt holds the value of the \"started_at\" field.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "active | completed | paused | cancelled | errored",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.NurtureEnrollmentEdges": {
+            "type": "object",
+            "properties": {
+                "delivery_events": {
+                    "description": "DeliveryEvents holds the value of the delivery_events edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.NurtureDeliveryEvent"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.NurtureSequence": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "description": "Active holds the value of the \"active\" field.",
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the NurtureSequenceQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.NurtureSequenceEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "lead_type_filter": {
+                    "description": "Only trigger for leads of this type: customer | recruit",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "name": {
+                    "description": "Sequence display name",
+                    "type": "string"
+                },
+                "scope": {
+                    "description": "tenant = tenant-created sequence | platform = shared template (Welcome, C9, Reorder, Recruitment, Re-engagement). Platform templates are read-only and offered to every tenant.",
+                    "type": "string"
+                },
+                "steps": {
+                    "description": "Ordered array of {delay_hours, action, template_id, subject, body}",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                    }
+                },
+                "tenant_id": {
+                    "description": "Owning tenant (platform-owner tenant for scope='platform' templates)",
+                    "type": "string"
+                },
+                "total_completed": {
+                    "description": "Total that completed all steps",
+                    "type": "integer"
+                },
+                "total_enrolled": {
+                    "description": "Total leads/contacts that entered this sequence",
+                    "type": "integer"
+                },
+                "trigger_event": {
+                    "description": "Event that starts this sequence: lead.created | lead.qualified | contact.dormant",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.NurtureSequenceEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Pipeline": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the PipelineQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.PipelineEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_default": {
+                    "description": "Only one default per tenant",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.PipelineEdges": {
+            "type": "object",
+            "properties": {
+                "deals": {
+                    "description": "Deals holds the value of the deals edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Deal"
+                    }
+                },
+                "stages": {
+                    "description": "Stages holds the value of the stages edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.PipelineStage"
+                    }
+                },
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.PipelineStage": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "description": "Hex color for Kanban card e.g. #22c55e",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the PipelineStageQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.PipelineStageEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_lost_stage": {
+                    "description": "IsLostStage holds the value of the \"is_lost_stage\" field.",
+                    "type": "boolean"
+                },
+                "is_won_stage": {
+                    "description": "IsWonStage holds the value of the \"is_won_stage\" field.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "pipeline_id": {
+                    "description": "PipelineID holds the value of the \"pipeline_id\" field.",
+                    "type": "string"
+                },
+                "stage_order": {
+                    "description": "Sort order within pipeline",
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "description": "Denormalized for indexed queries",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "win_probability": {
+                    "description": "0.0-1.0 weighted revenue probability",
+                    "type": "number"
+                }
+            }
+        },
+        "ent.PipelineStageEdges": {
+            "type": "object",
+            "properties": {
+                "deals": {
+                    "description": "Deals holds the value of the deals edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Deal"
+                    }
+                },
+                "pipeline": {
+                    "description": "Pipeline holds the value of the pipeline edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Pipeline"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.ProfileEvent": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the ProfileEventQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.ProfileEventEdges"
+                        }
+                    ]
+                },
+                "event_type": {
+                    "description": "page_view | cta_click | whatsapp_click | chat_open | book_click | product_click",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "ip_hash": {
+                    "description": "SHA-256 of IP + daily salt; used to dedupe same-visitor events.",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Optional event-specific payload — e.g. {\"cta\":\"join_my_team\"}",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "referrer": {
+                    "description": "Referrer holds the value of the \"referrer\" field.",
+                    "type": "string"
+                },
+                "slug": {
+                    "description": "Tenant slug of the profile viewed.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "user_agent": {
+                    "description": "UserAgent holds the value of the \"user_agent\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.ProfileEventEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.ScheduledMeeting": {
+            "type": "object",
+            "properties": {
+                "attendee_email": {
+                    "description": "Primary attendee email (lead) — invited via calendar",
+                    "type": "string"
+                },
+                "attendee_name": {
+                    "description": "AttendeeName holds the value of the \"attendee_name\" field.",
+                    "type": "string"
+                },
+                "contact_id": {
+                    "description": "ContactID holds the value of the \"contact_id\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "duration_minutes": {
+                    "description": "DurationMinutes holds the value of the \"duration_minutes\" field.",
+                    "type": "integer"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the ScheduledMeetingQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.ScheduledMeetingEdges"
+                        }
+                    ]
+                },
+                "external_booking_id": {
+                    "description": "Booking ID from an external scheduling system, if any",
+                    "type": "string"
+                },
+                "google_calendar_id": {
+                    "description": "Calendar into which the event was created (default: 'primary')",
+                    "type": "string"
+                },
+                "google_event_id": {
+                    "description": "Google Calendar event ID for upsert/delete",
+                    "type": "string"
+                },
+                "google_event_link": {
+                    "description": "htmlLink returned by Google Calendar (shareable)",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "lead_id": {
+                    "description": "LeadID holds the value of the \"lead_id\" field.",
+                    "type": "string"
+                },
+                "meeting_type": {
+                    "description": "product_demo | business_opportunity | follow_up | onboarding",
+                    "type": "string"
+                },
+                "meeting_url": {
+                    "description": "Google Meet / Zoom URL",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "notes": {
+                    "description": "Meeting notes or agenda",
+                    "type": "string"
+                },
+                "organizer_email": {
+                    "description": "FBO/tenant organizer email",
+                    "type": "string"
+                },
+                "scheduled_at": {
+                    "description": "ScheduledAt holds the value of the \"scheduled_at\" field.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "scheduled | completed | no_show | cancelled | rescheduled",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.ScheduledMeetingEdges": {
+            "type": "object",
+            "properties": {
+                "contact": {
+                    "description": "Contact holds the value of the contact edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Contact"
+                        }
+                    ]
+                },
+                "lead": {
+                    "description": "Lead holds the value of the lead edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Lead"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Segment": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the SegmentQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.SegmentEdges"
+                        }
+                    ]
+                },
+                "entity_type": {
+                    "description": "lead | contact",
+                    "type": "string"
+                },
+                "filter_rules": {
+                    "description": "Array of {field, op, value, logic} filter rules",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_dynamic": {
+                    "description": "Recalculated daily if true",
+                    "type": "boolean"
+                },
+                "last_calculated_at": {
+                    "description": "LastCalculatedAt holds the value of the \"last_calculated_at\" field.",
+                    "type": "string"
+                },
+                "member_count": {
+                    "description": "Cached member count",
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.SegmentEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Task": {
+            "type": "object",
+            "properties": {
+                "assigned_to_user_id": {
+                    "description": "user_id from auth-service",
+                    "type": "string"
+                },
+                "completed_at": {
+                    "description": "CompletedAt holds the value of the \"completed_at\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "created_by": {
+                    "description": "user_id or nil for system/agent",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "Description holds the value of the \"description\" field.",
+                    "type": "string"
+                },
+                "due_at": {
+                    "description": "DueAt holds the value of the \"due_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the TaskQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.TaskEdges"
+                        }
+                    ]
+                },
+                "entity_id": {
+                    "description": "Polymorphic FK",
+                    "type": "string"
+                },
+                "entity_type": {
+                    "description": "lead | contact | deal",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "priority": {
+                    "description": "low | normal | high | urgent",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "open | in_progress | done",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "Owning tenant",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title holds the value of the \"title\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.TaskEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.Tenant": {
+            "type": "object",
+            "properties": {
+                "business_type": {
+                    "description": "flp | generic — determines compliance rules and UI",
+                    "type": "string"
+                },
+                "country": {
+                    "description": "ISO 3166-1 alpha-2 country code",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the TenantQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.TenantEdges"
+                        }
+                    ]
+                },
+                "fbo_distrib_id": {
+                    "description": "FLP distributor ID (e.g., 254200047984) — used to construct shop/recruit links",
+                    "type": "string"
+                },
+                "flp_language": {
+                    "description": "FLP language code for links: en, fr, sw, etc.",
+                    "type": "string"
+                },
+                "flp_profile_uuid": {
+                    "description": "UUID from personalized FLP recruit profile page (e.g., 2c64be1f-f2cc-47a8-b357-39e9780d02e1)",
+                    "type": "string"
+                },
+                "flp_store_code": {
+                    "description": "FLP country store code: KEN, USA, GBR, UGA, etc.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "meta_ad_account_id": {
+                    "description": "Facebook Ads account ID (act_XXXXX)",
+                    "type": "string"
+                },
+                "meta_page_id": {
+                    "description": "Facebook Page ID linked to this tenant",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Free-form key-value store",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "name": {
+                    "description": "Display name of the organisation or FBO",
+                    "type": "string"
+                },
+                "slug": {
+                    "description": "URL-safe identifier; synced from auth-api",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "active | inactive | suspended",
+                    "type": "string"
+                },
+                "subscription_plan": {
+                    "description": "STARTER | GROWTH | PRO",
+                    "type": "string"
+                },
+                "subscription_status": {
+                    "description": "ACTIVE | TRIAL | EXPIRED | CANCELLED",
+                    "type": "string"
+                },
+                "timezone": {
+                    "description": "Timezone holds the value of the \"timezone\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "whatsapp_number": {
+                    "description": "WhatsApp number for wa.me deep links (E.164 format, no +)",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.TenantEdges": {
+            "type": "object",
+            "properties": {
+                "accounts": {
+                    "description": "Accounts holds the value of the accounts edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Account"
+                    }
+                },
+                "activities": {
+                    "description": "Activities holds the value of the activities edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Activity"
+                    }
+                },
+                "ad_metrics": {
+                    "description": "AdMetrics holds the value of the ad_metrics edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AdMetrics"
+                    }
+                },
+                "agent_runs": {
+                    "description": "AgentRuns holds the value of the agent_runs edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AgentRun"
+                    }
+                },
+                "behavioral_triggers": {
+                    "description": "BehavioralTriggers holds the value of the behavioral_triggers edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.BehavioralTrigger"
+                    }
+                },
+                "campaigns": {
+                    "description": "Campaigns holds the value of the campaigns edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Campaign"
+                    }
+                },
+                "chat_sessions": {
+                    "description": "ChatSessions holds the value of the chat_sessions edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ChatSession"
+                    }
+                },
+                "connected_accounts": {
+                    "description": "ConnectedAccounts holds the value of the connected_accounts edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ConnectedAccount"
+                    }
+                },
+                "contacts": {
+                    "description": "Contacts holds the value of the contacts edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Contact"
+                    }
+                },
+                "custom_agents": {
+                    "description": "CustomAgents holds the value of the custom_agents edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.CustomAgent"
+                    }
+                },
+                "custom_field_defs": {
+                    "description": "CustomFieldDefs holds the value of the custom_field_defs edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.CustomFieldDef"
+                    }
+                },
+                "custom_field_values": {
+                    "description": "CustomFieldValues holds the value of the custom_field_values edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.CustomFieldValue"
+                    }
+                },
+                "deals": {
+                    "description": "Deals holds the value of the deals edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Deal"
+                    }
+                },
+                "funnels": {
+                    "description": "Funnels holds the value of the funnels edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Funnel"
+                    }
+                },
+                "knowledge_base_entries": {
+                    "description": "KnowledgeBaseEntries holds the value of the knowledge_base_entries edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.KnowledgeBaseEntry"
+                    }
+                },
+                "lead_scoring_rules": {
+                    "description": "LeadScoringRules holds the value of the lead_scoring_rules edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.LeadScoringRule"
+                    }
+                },
+                "leads": {
+                    "description": "Leads holds the value of the leads edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Lead"
+                    }
+                },
+                "nurture_delivery_events": {
+                    "description": "NurtureDeliveryEvents holds the value of the nurture_delivery_events edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.NurtureDeliveryEvent"
+                    }
+                },
+                "nurture_enrollments": {
+                    "description": "NurtureEnrollments holds the value of the nurture_enrollments edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.NurtureEnrollment"
+                    }
+                },
+                "nurture_sequences": {
+                    "description": "NurtureSequences holds the value of the nurture_sequences edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.NurtureSequence"
+                    }
+                },
+                "pipelines": {
+                    "description": "Pipelines holds the value of the pipelines edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Pipeline"
+                    }
+                },
+                "profile_events": {
+                    "description": "ProfileEvents holds the value of the profile_events edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ProfileEvent"
+                    }
+                },
+                "segments": {
+                    "description": "Segments holds the value of the segments edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Segment"
+                    }
+                },
+                "tasks": {
+                    "description": "Tasks holds the value of the tasks edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Task"
+                    }
+                },
+                "testimonials": {
+                    "description": "Testimonials holds the value of the testimonials edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Testimonial"
+                    }
+                }
+            }
+        },
+        "ent.Testimonial": {
+            "type": "object",
+            "properties": {
+                "author_name": {
+                    "description": "AuthorName holds the value of the \"author_name\" field.",
+                    "type": "string"
+                },
+                "author_role": {
+                    "description": "e.g. Customer, Team member, Distributor",
+                    "type": "string"
+                },
+                "avatar_url": {
+                    "description": "AvatarURL holds the value of the \"avatar_url\" field.",
+                    "type": "string"
+                },
+                "body": {
+                    "description": "The quote itself. Markdown allowed.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "display_order": {
+                    "description": "Lower = shown first. Used to sort testimonials on /p/{slug}.",
+                    "type": "integer"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the TestimonialQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.TestimonialEdges"
+                        }
+                    ]
+                },
+                "fingerprint": {
+                    "description": "Fingerprint holds the value of the \"fingerprint\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "is_published": {
+                    "description": "IsPublished holds the value of the \"is_published\" field.",
+                    "type": "boolean"
+                },
+                "metadata": {
+                    "description": "consent, consent_at, submitter_email, submitter_phone, media_url, media_kind, source_url, reviewed_by, reviewed_at, ip_hash",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "rating": {
+                    "description": "Rating holds the value of the \"rating\" field.",
+                    "type": "integer"
+                },
+                "source": {
+                    "description": "manual | form | website",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "pending | approved | rejected",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.TestimonialEdges": {
+            "type": "object",
+            "properties": {
+                "tenant": {
+                    "description": "Tenant holds the value of the tenant edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
         "funnels.ABVariant": {
             "type": "object",
             "properties": {
@@ -19965,6 +22912,63 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "meetings.AddBlockResult": {
+            "type": "object",
+            "properties": {
+                "block": {
+                    "$ref": "#/definitions/meetings.TimeBlock"
+                },
+                "overlaps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.ScheduledMeeting"
+                    }
+                }
+            }
+        },
+        "meetings.TimeBlock": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "end_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "start_at": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "meetings.TimeBlockInput": {
+            "type": "object",
+            "properties": {
+                "end_at": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "start_at": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
                 }
             }
         },
