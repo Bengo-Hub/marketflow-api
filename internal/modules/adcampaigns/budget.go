@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,6 +107,9 @@ type Budget struct {
 	Level string  `json:"level"`
 	Mode  string  `json:"mode"`
 	Daily float64 `json:"daily,omitempty"`
+	// ChosenDaily is the owner's daily budget while MarketFlow keeps the lower Daily on the platform
+	// near a total limit it holds (throttle.go); 0 when Daily is the owner's own.
+	ChosenDaily float64 `json:"chosen_daily,omitempty"`
 	// Total is a lifetime budget the platform holds (Google total budget, Meta or TikTok lifetime).
 	Total float64 `json:"total,omitempty"`
 	// PlatformCap is a spending limit the platform holds besides the budget (Meta spend_cap).
@@ -178,9 +182,14 @@ type Hold struct {
 	Failures  int     `json:"failures,omitempty"`
 	NextAt    string  `json:"next_at,omitempty"` // the guard waits after failures
 	LastError string  `json:"last_error,omitempty"`
+	// Chosen is the owner's daily budget while the throttle (throttle.go) keeps Throttled on the
+	// platform instead; Near makes the guard check the campaign on every tick.
+	Chosen    float64 `json:"chosen_daily,omitempty"`
+	Throttled float64 `json:"throttled_daily,omitempty"`
+	Near      bool    `json:"near,omitempty"`
 }
 
-func (h Hold) empty() bool { return h.Cap <= 0 && h.EndAt == "" }
+func (h Hold) empty() bool { return h.Cap <= 0 && h.EndAt == "" && h.Chosen <= 0 }
 
 // HoldPrefix starts the connected account metadata key of a campaign's hold.
 const HoldPrefix = "budget_hold:"
@@ -339,6 +348,15 @@ func (s *Service) readBudget(ctx context.Context, acc *ent.ConnectedAccount, bs 
 		b.Cap, b.CapBy = h.Cap, ByMarketFlow
 		b.CapReachedAt = h.ReachedAt
 	}
+	if h.Chosen > 0 && h.Throttled > 0 && math.Abs(b.Daily-h.Throttled) < 0.005 && math.Abs(h.Chosen-b.Daily) >= 0.005 {
+		b.ChosenDaily = h.Chosen
+		if h.ReachedAt != "" {
+			b.Notes = append(b.Notes, fmt.Sprintf("MarketFlow paused this campaign near its total limit. Your daily budget of %s %s comes back when the limit is raised.", b.Currency, trimMoney(h.Chosen)))
+		} else {
+			b.Notes = append(b.Notes, fmt.Sprintf("%s may spend up to %s the daily budget, so MarketFlow sets %s %s a day until the limit is raised. Your daily budget of %s %s comes back then.",
+				adbudget.Name(b.Platform), times(s.overdelivery(ctx, acc.TenantID)), b.Currency, trimMoney(b.Daily), b.Currency, trimMoney(h.Chosen)))
+		}
+	}
 	if h.EndDate != "" && (b.EndDate == "" || h.EndDate < b.EndDate) {
 		b.PlatformEnd = b.EndDate
 		b.EndDate, b.EndBy = h.EndDate, ByMarketFlow
@@ -377,7 +395,7 @@ func (s *Service) GetBudget(ctx context.Context, tid uuid.UUID, platform, accoun
 	v := &BudgetView{Budget: b, Changes: []BudgetRec{}}
 	v.RunAdsCap, _ = s.runAdsCap(ctx, tid, b.Currency)
 	rows, err := s.db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(acc.ID),
-		payloadIs("campaign_id", ext), auditlog.Or(payloadIs("kind", KindBudget), payloadIs("kind", KindBudgetReached))).
+		payloadIs("campaign_id", ext), auditlog.Or(payloadIs("kind", KindBudget), payloadIs("kind", KindBudgetReached), payloadIs("kind", KindBudgetThrottle))).
 		Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(10).All(ctx)
 	if err == nil {
 		for _, r := range rows {
@@ -485,6 +503,9 @@ func (s *Service) ChangeBudget(ctx context.Context, tid uuid.UUID, platform, acc
 			Key: KindBudget + ":" + ext + ":" + s.now().UTC().Format("20060102T150405.000"), Title: "Raise: " + describe(cur, raise),
 			Points: points(cur, raise), Spend: true, Status: RecPending, By: by, Change: &raise, Prev: prevOf(cur, raise),
 			RunAdsCap: runCap, Currency: cur.Currency}
+		if p, _ := s.planThrottle(ctx, acc, ext, cur, raise); p.note() != "" {
+			rec.Points = append(rec.Points, "Once approved: "+p.note())
+		}
 		row, err := s.db.AuditLog.Create().SetTenantID(tid).SetScope("tenant").SetEvent(EventOptimise).SetActor("marketflow-budget").
 			SetSubjectType("connected_account").SetSubjectID(acc.ID).SetPayload(rec.payload()).Save(ctx)
 		if err != nil {
@@ -617,8 +638,8 @@ func daysLeft(today, end string) int {
 
 // split separates what lowers spend from what can raise it.
 func split(cur Budget, ch BudgetChange) (lower, raise BudgetChange) {
-	if ch.Daily != nil && math.Abs(*ch.Daily-cur.Daily) >= 0.005 {
-		if *ch.Daily > cur.Daily {
+	if ch.Daily != nil && math.Abs(*ch.Daily-dailyOf(cur)) >= 0.005 {
+		if *ch.Daily > dailyOf(cur) {
 			raise.Daily = ch.Daily
 		} else {
 			lower.Daily = ch.Daily
@@ -674,7 +695,7 @@ func withinRunAdsCap(cur Budget, ch BudgetChange, runCap float64, _ *time.Locati
 	if ch.Cap != nil {
 		limit = *ch.Cap
 	}
-	daily := cur.Daily
+	daily := dailyOf(cur)
 	if ch.Daily != nil {
 		daily = *ch.Daily
 	}
@@ -701,7 +722,7 @@ func withinRunAdsCap(cur Budget, ch BudgetChange, runCap float64, _ *time.Locati
 func prevOf(cur Budget, ch BudgetChange) *BudgetChange {
 	p := BudgetChange{}
 	if ch.Daily != nil {
-		v := cur.Daily
+		v := dailyOf(cur)
 		p.Daily = &v
 	}
 	if ch.Cap != nil {
@@ -753,7 +774,7 @@ func points(cur Budget, ch BudgetChange) []string {
 		return d
 	}
 	if ch.Daily != nil {
-		out = append(out, "Daily budget "+m(cur.Daily)+" to "+m(*ch.Daily))
+		out = append(out, "Daily budget "+m(dailyOf(cur))+" to "+m(*ch.Daily))
 	}
 	if ch.Cap != nil {
 		out = append(out, "Total limit "+m(cur.Cap)+" to "+m(*ch.Cap))
@@ -770,21 +791,59 @@ func (s *Service) applyNow(ctx context.Context, acc *ent.ConnectedAccount, bs Bu
 	rec := BudgetRec{Platform: cur.Platform, AccountID: acc.ID.String(), CampaignID: ext, CampaignName: name, Kind: KindBudget,
 		Key: KindBudget + ":" + ext + ":" + s.now().UTC().Format("20060102T150405.000"), Title: "Lowered: " + describe(cur, ch),
 		Points: points(cur, ch), Status: RecApplied, By: by, Change: &ch, Prev: prevOf(cur, ch), Currency: cur.Currency}
-	if err := s.write(ctx, acc, bs, ext, cur, ch, by); err != nil {
+	p, err := s.write(ctx, acc, bs, ext, cur, ch, by)
+	if err != nil {
 		rec.Status, rec.Error = RecFailed, safeErr(err)
 		s.logRec(ctx, acc, rec)
 		return nil, err
+	}
+	if n := p.note(); n != "" {
+		rec.Points = append(rec.Points, n)
 	}
 	saved := s.logRec(ctx, acc, rec)
 	return &saved, nil
 }
 
-// write sends the change to the platform, stores what MarketFlow holds and reads the result back.
-func (s *Service) write(ctx context.Context, acc *ent.ConnectedAccount, bs BudgetSource, ext string, cur Budget, ch BudgetChange, by string) error {
-	held, err := bs.WriteBudget(ctx, acc, ext, cur, ch)
-	if err != nil {
-		return err
+// write sends the change to the platform through the throttle (throttle.go), stores what
+// MarketFlow holds and reads the result back. An empty change only applies the throttle (the
+// guard). When the throttle pauses the campaign, the pause and its notice happen here too.
+func (s *Service) write(ctx context.Context, acc *ent.ConnectedAccount, bs BudgetSource, ext string, cur Budget, ch BudgetChange, by string) (throttlePlan, error) {
+	p, send := s.planThrottle(ctx, acc, ext, cur, ch)
+	if send.empty() {
+		if err := s.keepThrottle(ctx, acc, ext, p); err != nil {
+			return p, err
+		}
+		if p.Pause {
+			return p, s.pauseHeld(ctx, acc, ext, cur, "near", p)
+		}
+		return p, nil
 	}
+	held, err := bs.WriteBudget(ctx, acc, ext, cur, send)
+	if err != nil {
+		return p, err
+	}
+	p.Wrote = send.Daily != nil
+	if err := s.writeHold(ctx, acc, ext, cur, ch, held, by); err != nil {
+		return p, err
+	}
+	if err := s.keepThrottle(ctx, acc, ext, p); err != nil {
+		return p, err
+	}
+	after, err := s.readBudget(ctx, s.reload(ctx, acc), bs, ext)
+	if err != nil {
+		return p, fmt.Errorf("the change was sent but could not be read back: %w", err)
+	}
+	if err := readBack(after, send); err != nil {
+		return p, err
+	}
+	if p.Pause {
+		return p, s.pauseHeld(ctx, acc, ext, after, "near", p)
+	}
+	return p, nil
+}
+
+// writeHold stores what MarketFlow holds after a write.
+func (s *Service) writeHold(ctx context.Context, acc *ent.ConnectedAccount, ext string, cur Budget, ch, held BudgetChange, by string) error {
 	if !held.empty() {
 		if err := s.hold(ctx, acc, ext, cur, held, by); err != nil {
 			return err
@@ -797,11 +856,7 @@ func (s *Service) write(ctx context.Context, acc *ent.ConnectedAccount, bs Budge
 			return err
 		}
 	}
-	after, err := s.readBudget(ctx, s.reload(ctx, acc), bs, ext)
-	if err != nil {
-		return fmt.Errorf("the change was sent but could not be read back: %w", err)
-	}
-	return readBack(after, ch)
+	return nil
 }
 
 // readBack checks the platform (and MarketFlow's hold) now show the change.
@@ -932,12 +987,16 @@ func (s *Service) BudgetAction(ctx context.Context, tid, id uuid.UUID, action, b
 		if err := withinRunAdsCap(cur, *rec.Change, capAmt, nil); err != nil {
 			return fail(err)
 		}
-		if err := s.write(ctx, acc, bs, rec.CampaignID, cur, *rec.Change, by); err != nil {
+		p, err := s.write(ctx, acc, bs, rec.CampaignID, cur, *rec.Change, by)
+		if err != nil {
 			return fail(err)
 		}
 		rec.Prev = prevOf(cur, *rec.Change)
 		rec.Status, rec.Error = RecApplied, ""
 		rec.Points = append(rec.Points, "Approved by "+orMF(by)+stamp)
+		if n := p.note(); n != "" && !slices.Contains(rec.Points, "Once approved: "+n) {
+			rec.Points = append(rec.Points, n)
+		}
 	case "undo":
 		if rec.Status != RecApplied || rec.Prev == nil {
 			return rec, ErrNotNow
@@ -953,7 +1012,7 @@ func (s *Service) BudgetAction(ctx context.Context, tid, id uuid.UUID, action, b
 			t := cur.Today
 			prev.EndDate = &t
 		}
-		if err := s.write(ctx, acc, bs, rec.CampaignID, cur, prev, by); err != nil {
+		if _, err := s.write(ctx, acc, bs, rec.CampaignID, cur, prev, by); err != nil {
 			return rec, err
 		}
 		rec.Status = RecUndone

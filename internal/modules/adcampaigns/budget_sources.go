@@ -53,7 +53,7 @@ func (s googleSource) ReadBudget(ctx context.Context, acc *ent.ConnectedAccount,
 		b.Mode, b.Daily = ModeDaily, info.Daily
 		b.Can.Daily, b.Can.Cap, b.Can.RemoveCap = !info.Shared, true, true
 		b.Notes = append(b.Notes, "Google may spend up to twice the daily budget on a busy day and up to 30.4 times it in a month. "+
-			"Google has no total limit for a daily budget campaign, so MarketFlow holds yours: it pauses the campaign once the spend reaches it.")
+			"Google has no total limit for a daily budget campaign, so MarketFlow holds yours. Near the limit it lowers the daily budget to half of what is left, so even a busy day stays within it, and it pauses the campaign when what is left is too little to run on.")
 	}
 	if info.Shared {
 		b.Notes = append(b.Notes, "This budget is shared with other campaigns, so its amount is changed in Google Ads, not here.")
@@ -187,7 +187,7 @@ func (s metaSource) ReadBudget(ctx context.Context, acc *ent.ConnectedAccount, e
 		b.EndDate = firstN(cb.StopTime, 10)
 	}
 	if b.MinPlatformCap > 0 && b.Mode != ModeTotal {
-		b.Notes = append(b.Notes, fmt.Sprintf("Meta keeps a spending limit of %s %s or more itself; a lower limit is held by MarketFlow, which pauses the campaign once the spend reaches it.",
+		b.Notes = append(b.Notes, fmt.Sprintf("Meta keeps a spending limit of %s %s or more itself; a lower limit is held by MarketFlow, which keeps the daily budget under what is left of it and pauses the campaign before the spend can go over.",
 			b.Currency, trimMoney(b.MinPlatformCap)))
 	}
 	b.Notes = append(b.Notes, "Meta lets a budget change at most 4 times an hour, and a new budget must stay 10% above what was spent.")
@@ -354,7 +354,7 @@ func (s tiktokSource) ReadBudget(ctx context.Context, acc *ent.ConnectedAccount,
 	b.Can.End = true
 	if b.Guided {
 		b.Steps = tiktokSteps
-		b.Notes = append(b.Notes, "TikTok budgets are changed in Ads Manager until TikTok approves MarketFlow's app. A lower limit or an earlier end is still held here: MarketFlow pauses the campaign when it is reached.")
+		b.Notes = append(b.Notes, "TikTok budgets are changed in Ads Manager until TikTok approves MarketFlow's app. A lower limit or an earlier end is still held here: MarketFlow pauses the campaign when it is reached, as it cannot lower the budget for you until the app is approved.")
 	}
 	b.Notes = append(b.Notes, "An earlier end is held by MarketFlow (it pauses the campaign at the end of that day); a later one is set in TikTok Ads Manager.")
 	return b, nil

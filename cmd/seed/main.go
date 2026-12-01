@@ -770,6 +770,13 @@ var runAdsDefaults = []configDefault{
 	{"ads.budget_guard", "on", "string", "The budget guard pauses a campaign when the total limit or end date MarketFlow holds for it is reached, with a notice (on or off; a tenant row may turn it off for that business)."},
 	{"ads.budget_guard.interval", "30m", "string", "How often the budget guard checks the spend of campaigns with a limit MarketFlow holds (10m to 6h)."},
 	{"ads.budget_guard.max_campaigns", "100", "int", "Most campaigns the budget guard checks in one run (1 to 1000)."},
+	// The daily budget throttle near a held limit (adcampaigns throttle.go; KeyGuardNear,
+	// KeyGuardOverdelivery, KeyGuardMinDailyPrefix).
+	{"ads.budget_guard.near_interval", "10m", "string", "How often the budget guard checks a campaign whose limit is near, whatever the wait after failures (2m to 30m, never longer than the interval)."},
+	{"ads.budget_guard.overdelivery", "2", "string", "How many times its daily budget a platform may spend in a day. Near a limit MarketFlow holds, the daily budget is what is left divided by this (1 to 4; Google's rule is 2)."},
+	{"ads.budget_guard.min_daily.google", "1 USD", "string", "Lowest daily budget MarketFlow sets on Google near a limit it holds; under it the campaign is paused (\"<amount> <currency>\"; Google publishes no minimum)."},
+	{"ads.budget_guard.min_daily.meta", "1 USD", "string", "Lowest daily budget MarketFlow sets on Meta near a limit it holds; under it the campaign is paused (\"<amount> <currency>\")."},
+	{"ads.budget_guard.min_daily.tiktok", "20 USD", "string", "Lowest daily budget MarketFlow sets on TikTok near a limit it holds; under it the campaign is paused (\"<amount> <currency>\"; TikTok's ad group minimum)."},
 	// Budget moves between a Run ads plan's Google and TikTok parts (Sprint 19; adcampaigns
 	// rebalance.go). Keys mirror adcampaigns.KeyRebalance and KeyRebalanceEvery.
 	{"ads.rebalance", "on", "string", "Moves part of the budget from a Run ads plan's costlier platform to the one whose results cost less (Google Ads and TikTok, after 48 hours and the minimum spend, the plan's total unchanged, with a notice and Undo); on or off, a tenant row may turn it off."},

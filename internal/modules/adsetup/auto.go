@@ -81,6 +81,9 @@ const (
 	// optimiser's list leaves them out.
 	KindBudget        = "budget"
 	KindBudgetReached = "budget_reached"
+	// KindBudgetThrottle is the budget guard lowering a daily budget near a total limit or putting
+	// it back (adcampaigns throttle.go), also on the budget card.
+	KindBudgetThrottle = "budget_throttle"
 )
 
 // Service config keys (platform row, tenant row over it).

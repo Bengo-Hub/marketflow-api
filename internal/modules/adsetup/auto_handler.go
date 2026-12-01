@@ -70,7 +70,7 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 	list := make([]Change, 0, len(rows))
 	accounts := map[uuid.UUID]bool{}
 	for _, row := range rows {
-		if kind, _ := row.Payload["kind"].(string); kind == KindBudget || kind == KindBudgetReached {
+		if kind, _ := row.Payload["kind"].(string); kind == KindBudget || kind == KindBudgetReached || kind == KindBudgetThrottle {
 			continue // on the budget card
 		}
 		list = append(list, changeOf(row))

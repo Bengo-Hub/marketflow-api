@@ -392,10 +392,14 @@ func (s *Service) applyTitled(ctx context.Context, acc *ent.ConnectedAccount, bs
 	rec := BudgetRec{Platform: cur.Platform, AccountID: acc.ID.String(), CampaignID: ext, CampaignName: name, Kind: KindBudget,
 		Key: KindBudget + ":" + ext + ":" + s.now().UTC().Format("20060102T150405.000"), Title: title,
 		Points: append([]string{"Why: " + why}, points(cur, ch)...), Status: RecApplied, By: by, Change: &ch, Prev: prevOf(cur, ch), Currency: cur.Currency}
-	if err := s.write(ctx, acc, bs, ext, cur, ch, by); err != nil {
+	p, err := s.write(ctx, acc, bs, ext, cur, ch, by)
+	if err != nil {
 		rec.Status, rec.Error = RecFailed, safeErr(err)
 		s.logRec(ctx, acc, rec)
 		return nil, err
+	}
+	if n := p.note(); n != "" {
+		rec.Points = append(rec.Points, n)
 	}
 	saved := s.logRec(ctx, acc, rec)
 	return &saved, nil
