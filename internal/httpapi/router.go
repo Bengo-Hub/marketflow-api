@@ -605,6 +605,8 @@ type CreativeHandlers struct {
 	SearchOfferings   http.HandlerFunc
 	AdTemplates       http.HandlerFunc // GET /creative/ad-templates (the Studio's template picker)
 	CreateBrief       http.HandlerFunc
+	StartUpload       http.HandlerFunc // POST /creative/uploads (an owner's own video)
+	CompleteUpload    http.HandlerFunc // POST /creative/uploads/{id}/complete
 	GetBrief          http.HandlerFunc
 	UpdateBrief       http.HandlerFunc
 	LeadPage          http.HandlerFunc
@@ -1361,6 +1363,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/ad-templates", deps.CreativeHandlers.AdTemplates)
 					}
 					r.Post("/briefs", deps.CreativeHandlers.CreateBrief)
+					if deps.CreativeHandlers.StartUpload != nil {
+						r.Post("/uploads", deps.CreativeHandlers.StartUpload)
+						r.Post("/uploads/{id}/complete", deps.CreativeHandlers.CompleteUpload)
+					}
 					if deps.CreativeHandlers.TeaserSeries != nil {
 						r.Post("/teaser-series", deps.CreativeHandlers.TeaserSeries)
 					}

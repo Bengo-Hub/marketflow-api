@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bengo-Hub/httpware/objectstore"
 	ratelimit "github.com/Bengo-Hub/shared-ratelimit"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
@@ -118,6 +119,8 @@ type Service struct {
 	nowFn       func() time.Time
 	// files deletes stored files at once (a version deleted permanently); nil refuses that.
 	files FileDeleter
+	// uploads is the bucket for an owner's own videos (upload.go); nil turns uploads off.
+	uploads *objectstore.Store
 	// brandImagesMin is how many brand images a video ad needs (brand_gate.go); 0 uses the default.
 	brandImagesMin int
 	// hasFeature is the video plan gate's entitlement check (plan_gate.go); nil turns it off.

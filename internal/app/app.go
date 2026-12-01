@@ -593,6 +593,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithFiles(creativeFiles(mediaStore)).
 		// Approvals keep files within the plan; Google-made pictures join the Studio on plans that share them (M2, M3).
 		WithLibrary(libraryGuard).WithCrossShare(func(ctx context.Context, tid uuid.UUID) bool { return adsGate.Has(ctx, tid, adtier.CrossShare) }).
+		// An owner's own video goes straight to the bucket (upload.go).
+		WithUploads(mediaStore).
 		WithLeadFunnels(funnelService.ForAds()).WithBrandImagesMin(brandImagesCfg.Min).
 		// Gate G0: a video is made only when the plan includes that kind of video (plan_gate.go).
 		WithFeatureCheck(consumerFeatureGate),
@@ -1276,6 +1278,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			SearchOfferings:   creativeHandler.SearchOfferings,
 			AdTemplates:       creativeHandler.AdTemplates,
 			CreateBrief:       creativeHandler.CreateBrief,
+			StartUpload:       creativeHandler.StartUpload,
+			CompleteUpload:    creativeHandler.CompleteUpload,
 			GetBrief:          creativeHandler.GetBrief,
 			UpdateBrief:       creativeHandler.UpdateBrief,
 			LeadPage:          creativeHandler.LeadPage,

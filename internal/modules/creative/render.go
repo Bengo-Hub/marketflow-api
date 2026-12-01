@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Bengo-Hub/httpware"
+	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
@@ -57,6 +58,8 @@ type Renderer struct {
 	autopilot AutopilotHook
 	// cardKit resolves the lead page an end card shows (card_link.go); nil shows none.
 	cardKit *PostKit
+	// uploads signs an uploaded original for its encode (upload.go); nil fails such a version.
+	uploads *objectstore.Store
 }
 
 // WithBrandImages lets renders use the tenant's brand images next to an offering's photos.
@@ -121,6 +124,7 @@ func (r *Renderer) Run(ctx context.Context) {
 // render only starts its job in marketflow-ai; a video ad's script is written.
 func (r *Renderer) Tick(ctx context.Context) {
 	r.recoverStale(ctx)
+	r.expireUploads(ctx)
 	r.pollJobs(ctx)
 	queued, err := r.db.CreativeVersion.Query().
 		Where(creativeversion.StatusEQ(StatusQueued)).
@@ -141,6 +145,8 @@ func (r *Renderer) Tick(ctx context.Context) {
 				return
 			}
 			switch {
+			case v.Kind == KindVideo && isUpload(v):
+				r.startTranscode(ctx, v)
 			case v.Kind == KindVideo:
 				r.startClip(ctx, v)
 			case v.Kind == KindVideoAd && stage(v) == StageRender:

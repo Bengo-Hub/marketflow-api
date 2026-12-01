@@ -440,6 +440,8 @@ func main() {
 				creative.NewPlatformWhatsApp(entClient,
 					notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
 					cfg.PlatformTenant, "marketflow-worker").WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger), logger)).
+			// An owner's uploaded video is encoded from a signed link to its original (upload.go).
+			WithUploads(mediaStore).
 			WithAutopilot(autopilotPipeline).Run(ctx)
 		purger := creative.NewPurger(entClient, mediaStore, logger)
 		faces := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace)
