@@ -108,34 +108,6 @@ var aiField = map[string]string{"HEADLINE": "ad_headline", "LONG_HEADLINE": "ad_
 var automationTypes = []string{"TEXT_ASSET_AUTOMATION", "GENERATE_ENHANCED_YOUTUBE_VIDEOS", "GENERATE_IMAGE_ENHANCEMENT",
 	"GENERATE_IMAGE_EXTRACTION", "AUTOMATED_VIDEO_CRAWL"}
 
-// freeRecs are recommendations applied on their own: they add assets to one campaign, which the
-// optimiser can find and remove again.
-var freeRecs = map[string]bool{"SITELINK_ASSET": true, "CALLOUT_ASSET": true}
-
-// spendRecs change budgets, bids, keywords or where ads run, so they change what is spent.
-var spendRecs = map[string]bool{
-	"CAMPAIGN_BUDGET": true, "FORECASTING_CAMPAIGN_BUDGET": true, "MOVE_UNUSED_BUDGET": true, "MARGINAL_ROI_CAMPAIGN_BUDGET": true,
-	"TARGET_CPA_OPT_IN": true, "TARGET_ROAS_OPT_IN": true, "MAXIMIZE_CONVERSIONS_OPT_IN": true, "MAXIMIZE_CONVERSION_VALUE_OPT_IN": true,
-	"ENHANCED_CPC_OPT_IN": true, "MAXIMIZE_CLICKS_OPT_IN": true, "SET_TARGET_CPA": true, "SET_TARGET_ROAS": true,
-	"RAISE_TARGET_CPA": true, "LOWER_TARGET_ROAS": true, "FORECASTING_SET_TARGET_CPA": true, "FORECASTING_SET_TARGET_ROAS": true,
-	"RAISE_TARGET_CPA_BID_TOO_LOW": true, "KEYWORD": true, "USE_BROAD_MATCH_KEYWORD": true, "KEYWORD_MATCH_TYPE": true,
-	"SEARCH_PARTNERS_OPT_IN": true, "DISPLAY_EXPANSION_OPT_IN": true, "PERFORMANCE_MAX_OPT_IN": true, "PERFORMANCE_MAX_FINAL_URL_OPT_IN": true,
-	"UPGRADE_LOCAL_CAMPAIGN_TO_PERFORMANCE_MAX": true, "UPGRADE_SMART_SHOPPING_CAMPAIGN_TO_PERFORMANCE_MAX": true,
-	"MIGRATE_DYNAMIC_SEARCH_ADS_CAMPAIGN_TO_PERFORMANCE_MAX": true, "CUSTOM_AUDIENCE_OPT_IN": true,
-}
-
-// noSpendRecs add or change ads and assets only. Every other type, a new one included, is shown
-// as changing spend: the safe side when Google adds a type MarketFlow does not know yet.
-var noSpendRecs = map[string]bool{"SITELINK_ASSET": true, "CALLOUT_ASSET": true, "CALL_ASSET": true, "LEAD_FORM_ASSET": true,
-	"RESPONSIVE_SEARCH_AD_ASSET": true, "RESPONSIVE_SEARCH_AD_IMPROVE_AD_STRENGTH": true, "RESPONSIVE_SEARCH_AD": true,
-	"IMPROVE_DEMAND_GEN_AD_STRENGTH": true, "OPTIMIZE_AD_ROTATION": true, "TEXT_AD": true}
-
-// changesSpend reports a recommendation that changes what is spent.
-func changesSpend(t string) bool { return spendRecs[t] || !noSpendRecs[t] }
-
-// skippedRecs are left out of the approval list: the optimiser does their job itself.
-var skippedRecs = map[string]bool{"IMPROVE_PERFORMANCE_MAX_AD_STRENGTH": true}
-
 // Change is one row of the optimiser's log.
 type Change struct {
 	ID           string         `json:"id"`
@@ -172,6 +144,10 @@ type Change struct {
 	Group string `json:"group,omitempty"`
 	// Media are pictures (URL) or videos (Label) the change is about, shown as a strip on the card.
 	Media []Media `json:"media,omitempty"`
+	// Impact is Google's estimate for a recommendation (auto_recs.go).
+	Impact *Impact `json:"impact,omitempty"`
+	// RecType is the Google recommendation type a recommendation record is about.
+	RecType string `json:"rec_type,omitempty"`
 }
 
 // Media is one picture or video on a change's card.
@@ -410,10 +386,19 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 		}
 	}
 	if on(ctx, db, a.TenantID, KeyAutoRecommend) {
-		if err := o.recommendations(ctx, ads, a); err != nil {
+		if err := o.recommendations(ctx, ads, a, t); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	// Customer Match from consented contacts (Pro, plan section N): the first-time card, the
+	// weekly refresh and the list as each running asset group's audience signal.
+	if o.has(ctx, a, adtier.CRMSignals) && on(ctx, db, a.TenantID, KeyCustomerMatch) {
+		if err := o.customerMatch(ctx, ads, a, t); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	// The optimisation score of the account and its campaigns, once a day (the Monday summary's trend).
+	o.recordScore(ctx, ads, a)
 	return errors.Join(errs...)
 }
 
@@ -626,36 +611,6 @@ func (o *AutoOptimiser) automation(ctx context.Context, ads google.Ads, a *ent.C
 	return nil
 }
 
-// recommendations applies the free asset recommendations and lists the rest for approval. A
-// listed recommendation Google no longer proposes is marked expired.
-func (o *AutoOptimiser) recommendations(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount) error {
-	recs, err := ads.Recommendations(ctx, a.ExternalID)
-	if err != nil {
-		return err
-	}
-	open := map[string]bool{}
-	for _, r := range recs {
-		if skippedRecs[r.Type] {
-			continue
-		}
-		key := KindRecommendation + ":" + r.ResourceName
-		open[key] = true
-		if freeRecs[r.Type] && r.CampaignID != "" {
-			if !o.settled(ctx, a, key) {
-				o.applyFree(ctx, ads, a, r, key)
-			}
-			continue
-		}
-		if o.settled(ctx, a, key) || o.pending(ctx, a, key) {
-			continue
-		}
-		o.log(ctx, a, Change{CampaignID: r.CampaignID, Kind: KindRecommendation, Key: key, Status: ChangePending,
-			Title: "Google suggests: " + strings.ToLower(words(r.Type)), Spend: changesSpend(r.Type),
-			Undo: map[string]any{"recommendation": r.ResourceName, "type": r.Type}})
-	}
-	return o.expire(ctx, a, open)
-}
-
 func (o *AutoOptimiser) pending(ctx context.Context, a *ent.ConnectedAccount, key string) bool {
 	n, err := o.H.DB.AuditLog.Query().
 		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
@@ -668,49 +623,4 @@ func payloadIs(field, value string) predicate.AuditLog {
 	return func(s *entsql.Selector) {
 		s.Where(sqljson.ValueEQ(auditlog.FieldPayload, value, sqljson.Path(field)))
 	}
-}
-
-// expire marks listed recommendations Google stopped proposing.
-func (o *AutoOptimiser) expire(ctx context.Context, a *ent.ConnectedAccount, open map[string]bool) error {
-	rows, err := o.H.DB.AuditLog.Query().
-		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
-			payloadIs("status", ChangePending)).
-		Limit(200).All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		c := changeOf(r)
-		if c.Kind == KindRecommendation && !open[c.Key] {
-			c.Status = ChangeExpired
-			_, _ = r.Update().SetPayload(c.payload()).Save(ctx)
-		}
-	}
-	return nil
-}
-
-// applyFree applies an asset recommendation and keeps the campaign asset links it made for Undo.
-func (o *AutoOptimiser) applyFree(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, r google.Recommendation, key string) {
-	ch := Change{CampaignID: r.CampaignID, Kind: KindRecAssets, Key: key, Title: "Applied Google's " + strings.ToLower(words(r.Type)) + " suggestion"}
-	before, err := ads.CampaignAssetLinks(ctx, a.ExternalID, r.CampaignID)
-	if err != nil {
-		return // not applied: without the list before it the change could not be undone
-	}
-	if err := ads.ApplyRecommendation(ctx, a.ExternalID, r.ResourceName); err != nil {
-		ch.Status, ch.Error = ChangeFailed, safeErr(err)
-		o.log(ctx, a, ch)
-		return
-	}
-	after, _ := ads.CampaignAssetLinks(ctx, a.ExternalID, r.CampaignID)
-	var added []string
-	for _, l := range after {
-		if !slices.Contains(before, l) {
-			added = append(added, l)
-		}
-	}
-	ch.Status, ch.Points = ChangeApplied, []string{fmt.Sprintf("%d new assets on the campaign", len(added))}
-	if len(added) > 0 {
-		ch.Undo = map[string]any{"campaign_assets": added}
-	}
-	o.log(ctx, a, ch)
 }

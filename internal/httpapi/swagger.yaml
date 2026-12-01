@@ -440,6 +440,10 @@ definitions:
         type: string
       id:
         type: string
+      impact:
+        allOf:
+        - $ref: '#/definitions/adsetup.Impact'
+        description: Impact is Google's estimate for a recommendation (auto_recs.go).
       key:
         type: string
       kind:
@@ -464,6 +468,10 @@ definitions:
         items:
           type: string
         type: array
+      rec_type:
+        description: RecType is the Google recommendation type a recommendation record
+          is about.
+        type: string
       status:
         type: string
       steps:
@@ -527,6 +535,24 @@ definitions:
           since it was shown is refused.'
         type: string
     type: object
+  adsetup.Impact:
+    properties:
+      base:
+        $ref: '#/definitions/google.RecMetrics'
+      cap_budget:
+        type: number
+      currency:
+        type: string
+      current_budget:
+        description: |-
+          CurrentBudget, RecommendedBudget and CapBudget are daily amounts (whole currency units, two
+          decimals) for a budget recommendation; CapBudget is the most MarketFlow will set.
+        type: number
+      potential:
+        $ref: '#/definitions/google.RecMetrics'
+      recommended_budget:
+        type: number
+    type: object
   adsetup.Item:
     properties:
       detail:
@@ -582,6 +608,11 @@ definitions:
   adsetup.Preferences:
     properties:
       google_images_share:
+        type: string
+      google_recommendations:
+        description: |-
+          GoogleRecommendations is auto (no-spend recommendations apply on their own with Undo) or
+          approve (they wait for the owner like the rest).
         type: string
       locked:
         items:
@@ -2490,6 +2521,21 @@ definitions:
       subheadline:
         type: string
     type: object
+  google.RecMetrics:
+    properties:
+      all_conversions:
+        type: number
+      clicks:
+        type: number
+      conversions:
+        type: number
+      cost_micros:
+        type: integer
+      impressions:
+        type: number
+      video_views:
+        type: number
+    type: object
   httpapi.ErrorResponse:
     properties:
       code:
@@ -2747,6 +2793,11 @@ definitions:
         items:
           type: string
         type: array
+      ad_language:
+        description: |-
+          AdLanguage is the default language of the business's ads, en or sw; empty is English.
+          The new ad form starts from it and a brief made without a language takes it.
+        type: string
       audience:
         items:
           type: string
@@ -4860,8 +4911,9 @@ paths:
         name: X-Tenant-ID
         required: true
         type: string
-      - description: google_images_share, meta_advantage_creative, meta_advantage_audience,
-          tiktok_smart_creative, tiktok_smart_targeting
+      - description: google_images_share, google_recommendations (auto or approve),
+          meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative,
+          tiktok_smart_targeting
         in: body
         name: body
         required: true
@@ -7406,6 +7458,51 @@ paths:
       security:
       - bearerAuth: []
       summary: Save a product's PPB advert approval reference (owner or admin)
+      tags:
+      - Creative
+  /creative/preview-settings:
+    get:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Read or set private previews (no review links while on)
+      tags:
+      - Creative
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Read or set private previews (no review links while on)
       tags:
       - Creative
   /creative/shares:

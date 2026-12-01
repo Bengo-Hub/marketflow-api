@@ -129,9 +129,18 @@ func (a Ads) SetAutomation(ctx context.Context, customerID, campaignID string, s
 	return err
 }
 
-// Recommendation is one open Google recommendation.
+// Recommendation is one open Google recommendation. The fields after CampaignID come from the
+// optional details read (RecommendationDetails).
 type Recommendation struct {
 	ResourceName, Type, CampaignID string
+	AdGroupID                      string
+	// BudgetResource is the campaign budget a budget recommendation is about.
+	BudgetResource string
+	// CurrentBudgetMicros and RecommendedBudgetMicros are a budget recommendation's amounts.
+	CurrentBudgetMicros, RecommendedBudgetMicros int64
+	// AdID is the responsive search ad an RSA recommendation changes.
+	AdID   string
+	Impact *RecImpact
 }
 
 // Recommendations reads the account's open recommendations (at most 100).
@@ -230,7 +239,7 @@ func (a Ads) SetGroupFinalURLs(ctx context.Context, customerID, groupID string, 
 // WebhookURL with Secret (google_key) when given.
 type LeadForm struct {
 	BusinessName, Headline, Description, PrivacyURL, CTA, CTADescription string
-	WebhookURL, Secret                                                 string
+	WebhookURL, Secret                                                   string
 }
 
 // HasCampaignLeadForm reports whether a campaign already carries a lead form asset.
@@ -253,7 +262,7 @@ func (a Ads) AddLeadForm(ctx context.Context, customerID, campaignID string, f L
 	form := map[string]any{
 		"businessName": f.BusinessName, "callToActionType": f.CTA, "callToActionDescription": f.CTADescription,
 		"headline": f.Headline, "description": f.Description, "privacyPolicyUrl": f.PrivacyURL,
-		"fields": []map[string]any{{"inputType": "FULL_NAME"}, {"inputType": "EMAIL"}, {"inputType": "PHONE_NUMBER"}},
+		"fields":             []map[string]any{{"inputType": "FULL_NAME"}, {"inputType": "EMAIL"}, {"inputType": "PHONE_NUMBER"}},
 		"postSubmitHeadline": "Thank you", "postSubmitDescription": "We will be in touch soon.",
 	}
 	if f.WebhookURL != "" {

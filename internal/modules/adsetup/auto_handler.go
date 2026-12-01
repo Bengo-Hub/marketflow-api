@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -116,6 +117,16 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 				if last != "" {
 					resp["last_checked_at"] = last
 				}
+				// Google's optimisation score, one point a day (the account's and the campaign's).
+				s := scoresOf(acc)
+				score := map[string]any{"account": s.Account}
+				if c := r.URL.Query().Get("campaign_id"); c != "" && len(s.Campaigns[c]) > 0 {
+					score["campaign"] = s.Campaigns[c]
+				}
+				if len(s.Account) > 0 || score["campaign"] != nil {
+					resp["score"] = score
+				}
+				resp["recommendation_mode"] = RecMode(r.Context(), h.DB, tid)
 			}
 		}
 	}
@@ -167,59 +178,39 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	row, err := h.DB.AuditLog.Query().Where(auditlog.IDEQ(id), auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise)).Only(ctx)
-	if ent.IsNotFound(err) {
+	if row, err := h.DB.AuditLog.Query().Where(auditlog.IDEQ(id), auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise)).Only(ctx); err == nil {
+		if kind, _ := row.Payload["kind"].(string); kind == KindBudget {
+			// A campaign budget change on any platform (adcampaigns budget.go).
+			if h.Budget == nil || h.BudgetFail == nil {
+				httpapi.Error(w, http.StatusConflict, "not_now", errNotNow.Error(), nil)
+				return
+			}
+			rec, err := h.Budget(ctx, tid, id, action, userOf(r))
+			if err != nil {
+				h.BudgetFail(w, err)
+				return
+			}
+			httpapi.JSON(w, http.StatusOK, rec)
+			return
+		}
+	}
+	c, err := h.Decide(ctx, tid, id, action, userOf(r))
+	if errors.Is(err, errChangeNotFound) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "change not found", nil)
 		return
 	}
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	if kind, _ := row.Payload["kind"].(string); kind == KindBudget {
-		// A campaign budget change on any platform (adcampaigns budget.go).
-		if h.Budget == nil || h.BudgetFail == nil {
-			httpapi.Error(w, http.StatusConflict, "not_now", errNotNow.Error(), nil)
-			return
-		}
-		rec, err := h.Budget(ctx, tid, id, action, userOf(r))
-		if err != nil {
-			h.BudgetFail(w, err)
-			return
-		}
-		httpapi.JSON(w, http.StatusOK, rec)
-		return
-	}
-	a, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(*row.SubjectID), connectedaccount.TenantIDEQ(tid)).Only(ctx)
-	if err != nil {
+	if errors.Is(err, errAccountGone) {
 		httpapi.Error(w, http.StatusConflict, "reconnect", "the ad account is no longer connected", nil)
 		return
 	}
-	ads, err := h.googleAds(ctx, a)
-	if err != nil {
+	if errors.Is(err, errAdsClient) {
 		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
 		return
 	}
-	restore := func(m map[string]string) error {
-		clean, bad := googleads.CleanMapping(a.ExternalID, m)
-		if bad != "" {
-			return errors.New(bad)
-		}
-		return googleads.PatchMetadata(ctx, h.DB, a.ID, map[string]any{googleads.MetaConversionActions: clean})
-	}
-	cur := changeOf(row)
-	var c Change
-	if action == "approve" && cur.Kind == KindLeadPage && (cur.Status == ChangeManual || (cur.Status == ChangeFailed && businessProfileRefusal(cur.Error))) && h.Auto != nil {
-		// The owner approved a replacement asset group for a Business Profile group (never automatic).
-		c, err = h.Auto.ReplaceGroup(ctx, ads, a, cur)
-		if err == nil {
-			c.Points = append(c.Points, "approve on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC")
-		}
-	} else if handles(cur.Kind) && h.Auto != nil {
-		// Video uploads and Google-made pictures: MarketFlow does these itself (auto_assets.go).
-		c, err = h.Auto.Act(ctx, a, cur, action)
-	} else {
-		c, err = ApplyAction(ctx, ads, a.ExternalID, cur, action, restore)
+	var ce *CapError
+	if errors.As(err, &ce) {
+		httpapi.Error(w, http.StatusConflict, "over_cap", ce.Error(), nil)
+		return
 	}
 	if errors.Is(err, errNotNow) {
 		httpapi.Error(w, http.StatusConflict, "not_now", err.Error(), nil)
@@ -235,20 +226,87 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 		httpapi.Error(w, http.StatusConflict, "limit_reached", le.Error(), le.Details())
 		return
 	}
+	if errors.Is(err, errNotSaved) {
+		h.fail(w, err)
+		return
+	}
 	if err != nil {
 		h.Logger.Warn("auto-optimiser action", zap.String("action", action), zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not accept it: "+safeErr(err), nil)
 		return
 	}
-	if who := userOf(r); who != "" {
+	c.Undo = nil
+	httpapi.JSON(w, http.StatusOK, c)
+}
+
+var (
+	errChangeNotFound = errors.New("change not found")
+	errAccountGone    = errors.New("the ad account is no longer connected")
+	errAdsClient      = errors.New("the Google Ads connection cannot be used")
+	errNotSaved       = errors.New("the change could not be saved")
+)
+
+// Decide runs undo, approve or dismiss on one change of the tenant and saves it, for the campaign
+// page and for a WhatsApp reply (who acted is kept on the change). The caller checks the role.
+func (h *Handler) Decide(ctx context.Context, tid, id uuid.UUID, action, who string) (Change, error) {
+	row, err := h.DB.AuditLog.Query().Where(auditlog.IDEQ(id), auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise)).Only(ctx)
+	if ent.IsNotFound(err) {
+		return Change{}, errChangeNotFound
+	}
+	if err != nil {
+		return Change{}, fmt.Errorf("%w: %v", errNotSaved, err)
+	}
+	if row.SubjectID == nil {
+		return Change{}, errAccountGone
+	}
+	a, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(*row.SubjectID), connectedaccount.TenantIDEQ(tid)).Only(ctx)
+	if err != nil {
+		return Change{}, errAccountGone
+	}
+	ads, err := h.googleAds(ctx, a)
+	if err != nil {
+		return Change{}, errAdsClient
+	}
+	restore := func(m map[string]string) error {
+		clean, bad := googleads.CleanMapping(a.ExternalID, m)
+		if bad != "" {
+			return errors.New(bad)
+		}
+		return googleads.PatchMetadata(ctx, h.DB, a.ID, map[string]any{googleads.MetaConversionActions: clean})
+	}
+	cur := changeOf(row)
+	var c Change
+	switch {
+	case action == "approve" && cur.Kind == KindLeadPage && (cur.Status == ChangeManual || (cur.Status == ChangeFailed && businessProfileRefusal(cur.Error))) && h.Auto != nil:
+		// The owner approved a replacement asset group for a Business Profile group (never automatic).
+		c, err = h.Auto.ReplaceGroup(ctx, ads, a, cur)
+		if err == nil {
+			c.Points = append(c.Points, "approve on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC")
+		}
+	case handles(cur.Kind) && h.Auto != nil:
+		// Video uploads and Google-made pictures: MarketFlow does these itself (auto_assets.go).
+		c, err = h.Auto.Act(ctx, a, cur, action)
+	case cur.Kind == KindCustomerMatch && h.Auto != nil:
+		c, err = h.Auto.CustomerMatchAct(ctx, ads, a, cur, action, who)
+	case action == "approve" && cur.Kind == KindRecommendation && cur.Status == ChangePending && h.Auto != nil:
+		// A recommendation the owner approved: with its Undo, a budget within the Run ads cap.
+		c, err = h.Auto.ApproveRec(ctx, ads, a, cur)
+		if err == nil {
+			c.Points = append(c.Points, "approve on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC")
+		}
+	default:
+		c, err = ApplyAction(ctx, ads, a.ExternalID, cur, action, restore)
+	}
+	if err != nil {
+		return c, err
+	}
+	if who != "" {
 		c.By = who
 	}
 	if _, err := row.Update().SetPayload(c.payload()).Save(ctx); err != nil {
-		h.fail(w, err)
-		return
+		return c, fmt.Errorf("%w: %v", errNotSaved, err)
 	}
-	c.Undo = nil
-	httpapi.JSON(w, http.StatusOK, c)
+	return c, nil
 }
 
 // userOf names who acted, for the log (the signed-in person's email).
@@ -271,8 +329,10 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 		switch c.Kind {
 		case KindGroupAssets:
 			err = ads.RemoveGroupAssets(ctx, customerID, strsOf(c.Undo["asset_group_assets"]))
-		case KindRecAssets:
-			err = ads.RemoveCampaignAssets(ctx, customerID, strsOf(c.Undo["campaign_assets"]))
+		case KindRecAssets, KindRecommendation:
+			err = undoRecommendation(ctx, ads, customerID, c)
+		case KindCustomerMatchSignal:
+			err = undoListSignal(ctx, ads, customerID, c)
 		case KindAutomation:
 			var prev []google.AutomationSetting
 			b, _ := json.Marshal(c.Undo["settings"])
@@ -318,6 +378,10 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			// A step for the owner, or a refusal they read: it can be put away, not approved.
 			if action == "approve" {
 				return c, errNotNow
+			}
+			if rn, _ := c.Undo["recommendation"].(string); rn != "" && c.Kind == KindRecommendation {
+				// A Google Ads step the owner put away is dismissed on Google too (best effort).
+				_ = ads.DismissRecommendation(ctx, customerID, rn)
 			}
 			c.Status = ChangeDismissed
 			break

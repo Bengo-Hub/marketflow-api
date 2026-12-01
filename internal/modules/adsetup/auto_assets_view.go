@@ -7,13 +7,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
-	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // GoogleVideoNote is what the campaign page says about the videos Google makes (Help 16430641 and
@@ -157,7 +156,10 @@ const (
 
 // Preferences are the business's ad automation choices.
 type Preferences struct {
-	GoogleImagesShare     string        `json:"google_images_share"`
+	GoogleImagesShare string `json:"google_images_share"`
+	// GoogleRecommendations is auto (no-spend recommendations apply on their own with Undo) or
+	// approve (they wait for the owner like the rest).
+	GoogleRecommendations string        `json:"google_recommendations"`
 	MetaAdvantageCreative bool          `json:"meta_advantage_creative"`
 	MetaAdvantageAudience bool          `json:"meta_advantage_audience"`
 	TikTokSmartCreative   bool          `json:"tiktok_smart_creative"`
@@ -170,7 +172,7 @@ var prefSwitches = map[string]string{"meta_advantage_creative": KeyMetaCreative,
 	"tiktok_smart_creative": KeyTikTokSmart, "tiktok_smart_targeting": KeyTikTokTargeting}
 
 func (h *Handler) preferences(ctx context.Context, tid uuid.UUID) Preferences {
-	p := Preferences{GoogleImagesShare: ShareMode(ctx, h.DB, tid), MetaAdvantageCreative: on(ctx, h.DB, tid, KeyMetaCreative),
+	p := Preferences{GoogleImagesShare: ShareMode(ctx, h.DB, tid), GoogleRecommendations: RecMode(ctx, h.DB, tid), MetaAdvantageCreative: on(ctx, h.DB, tid, KeyMetaCreative),
 		MetaAdvantageAudience: on(ctx, h.DB, tid, KeyMetaAudience), TikTokSmartCreative: on(ctx, h.DB, tid, KeyTikTokSmart),
 		TikTokSmartTargeting: on(ctx, h.DB, tid, KeyTikTokTargeting)}
 	// A switch the plan does not include is locked under its own name, so the page can say which plan adds it.
@@ -211,7 +213,7 @@ func (h *Handler) GetPreferences(w http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
-// @Param body body map[string]interface{} true "google_images_share, meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting"
+// @Param body body map[string]interface{} true "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting"
 // @Success 200 {object} Preferences
 // @Failure 402 {object} httpapi.ErrorResponse
 // @Security bearerAuth
@@ -246,6 +248,13 @@ func (h *Handler) PutPreferences(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			set[KeyImagesShare] = s
+		case "google_recommendations":
+			s, _ := v.(string)
+			if s != RecModeAuto && s != RecModeApprove {
+				httpapi.Error(w, http.StatusBadRequest, "invalid_value", "google_recommendations is auto or approve", nil)
+				return
+			}
+			set[KeyRecMode] = s
 		default:
 			key, ok := prefSwitches[name]
 			b, isBool := v.(bool)
@@ -257,26 +266,12 @@ func (h *Handler) PutPreferences(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for k, v := range set {
-		if err := h.setTenantConfig(ctx, tid, k, v); err != nil {
+		if err := svcconfig.SetTenant(ctx, h.DB, tid, k, v, "Set by the business in Settings, Ads setup"); err != nil {
 			h.fail(w, err)
 			return
 		}
 	}
 	httpapi.JSON(w, http.StatusOK, h.preferences(ctx, tid))
-}
-
-// setTenantConfig writes the tenant's own row for key (the platform row stays the default).
-func (h *Handler) setTenantConfig(ctx context.Context, tid uuid.UUID, key, value string) error {
-	n, err := h.DB.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tid)).SetConfigValue(value).Save(ctx)
-	if err != nil || n > 0 {
-		return err
-	}
-	err = h.DB.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(key).SetConfigValue(value).SetConfigType("string").
-		SetDescription("Set by the business in Settings, Ads setup").Exec(ctx)
-	if ent.IsConstraintError(err) {
-		_, err = h.DB.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tid)).SetConfigValue(value).Save(ctx)
-	}
-	return err
 }
 
 // LibraryUsage handles GET /api/v1/library/usage: the business's kept files (Brand images plus

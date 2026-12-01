@@ -1603,7 +1603,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "google_images_share, meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting",
+                        "description": "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -5707,6 +5707,78 @@ const docTemplate = `{
                         "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/preview-settings": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Read or set private previews (no review links while on)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Read or set private previews (no review links while on)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -16228,6 +16300,14 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "impact": {
+                    "description": "Impact is Google's estimate for a recommendation (auto_recs.go).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/adsetup.Impact"
+                        }
+                    ]
+                },
                 "key": {
                     "type": "string"
                 },
@@ -16259,6 +16339,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "rec_type": {
+                    "description": "RecType is the Google recommendation type a recommendation record is about.",
+                    "type": "string"
                 },
                 "status": {
                     "type": "string"
@@ -16352,6 +16436,30 @@ const docTemplate = `{
                 }
             }
         },
+        "adsetup.Impact": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "$ref": "#/definitions/google.RecMetrics"
+                },
+                "cap_budget": {
+                    "type": "number"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "current_budget": {
+                    "description": "CurrentBudget, RecommendedBudget and CapBudget are daily amounts (whole currency units, two\ndecimals) for a budget recommendation; CapBudget is the most MarketFlow will set.",
+                    "type": "number"
+                },
+                "potential": {
+                    "$ref": "#/definitions/google.RecMetrics"
+                },
+                "recommended_budget": {
+                    "type": "number"
+                }
+            }
+        },
         "adsetup.Item": {
             "type": "object",
             "properties": {
@@ -16433,6 +16541,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "google_images_share": {
+                    "type": "string"
+                },
+                "google_recommendations": {
+                    "description": "GoogleRecommendations is auto (no-spend recommendations apply on their own with Undo) or\napprove (they wait for the owner like the rest).",
                     "type": "string"
                 },
                 "locked": {
@@ -19136,6 +19248,29 @@ const docTemplate = `{
                 }
             }
         },
+        "google.RecMetrics": {
+            "type": "object",
+            "properties": {
+                "all_conversions": {
+                    "type": "number"
+                },
+                "clicks": {
+                    "type": "number"
+                },
+                "conversions": {
+                    "type": "number"
+                },
+                "cost_micros": {
+                    "type": "integer"
+                },
+                "impressions": {
+                    "type": "number"
+                },
+                "video_views": {
+                    "type": "number"
+                }
+            }
+        },
         "httpapi.ErrorResponse": {
             "type": "object",
             "properties": {
@@ -19512,6 +19647,10 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "ad_language": {
+                    "description": "AdLanguage is the default language of the business's ads, en or sw; empty is English.\nThe new ad form starts from it and a brief made without a language takes it.",
+                    "type": "string"
                 },
                 "audience": {
                     "type": "array",

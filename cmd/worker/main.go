@@ -19,9 +19,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sync/atomic"
+
 	sharedcache "github.com/Bengo-Hub/cache"
 	ratelimit "github.com/Bengo-Hub/shared-ratelimit"
+	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"log"
 	"net/http"
 	"os"
@@ -234,6 +238,16 @@ func main() {
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.
 	var agentSvc *custom_agents.Service
 	var leadAlerts *worker.NewLeadAlertHandler
+	// autoSetup is the auto-optimiser's handler, made with the schedulers below; the WhatsApp
+	// assistant approves Google Ads changes through it ("YES <code>" replies to the Monday summary).
+	var autoRef atomic.Pointer[adsetup.Handler]
+	adDecide := func(ctx context.Context, tenantID, changeID uuid.UUID, who string) (adsetup.Change, error) {
+		h := autoRef.Load()
+		if h == nil {
+			return adsetup.Change{}, errors.New("the optimiser is still starting")
+		}
+		return h.Decide(ctx, tenantID, changeID, "approve", who)
+	}
 	if entClient != nil {
 		agentSvc = custom_agents.NewService(entClient, logger, custom_agents.WithNATS(nc))
 		reg.Add(worker.NewAgentEventTriggers(agentSvc, logger)...)
@@ -283,7 +297,8 @@ func main() {
 			WithBudgetApprovals(func(ctx context.Context, tenantID, id uuid.UUID, action, by string) error {
 				_, err := budgetSvc.BudgetAction(ctx, tenantID, id, action, by)
 				return err
-			})
+			}).
+			WithAdApprovals(adDecide)
 		reg.Add(waAssistant)
 		// Leads writing to a tenant's own number: timeline, new to contacted, assistant answer.
 		reg.Add(worker.NewWhatsAppTenantInboundHandler(waAssistant))
@@ -522,6 +537,10 @@ func main() {
 			// mf_weekly_summary template waits for a source of the week's AI credits.
 			WithWhatsApp(rdb, creative.NewPlatformWhatsApp(entClient, tokenNotif, cfg.PlatformTenant, "marketflow-worker").
 				WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger)).
+			// The Google Ads part: applied, waiting (with WhatsApp approval codes), score trend.
+			WithAds(func(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (adsetup.AdsWeek, error) {
+				return adsetup.WeekSummary(ctx, entClient, tenantID, from, to)
+			}).
 			Run(ctx)
 
 		// Competitor ad intel (Sprint 24): each tenant's competitors scanned once a week.
@@ -531,7 +550,12 @@ func main() {
 		autoSetup := &adsetup.Handler{DB: entClient, Keys: keys,
 			Tokens: google.NewTokensFor(entClient, keys, google.ProviderGoogleAds, google.ProviderGoogleAdsName),
 			HTTP:   &http.Client{Timeout: 30 * time.Second}, Web: publicweb.Client(8*time.Second, 3), Logger: logger.Named("ads-setup"),
-			Fetch: publicweb.Client(30*time.Second, 3)}
+			Fetch: publicweb.Client(30*time.Second, 3),
+			// A budget raise approved by WhatsApp is held at the Run ads cap in the account's currency.
+			Currency: func(ctx context.Context, tenantID uuid.UUID) string {
+				return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
+			},
+			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, nil).KESPer}
 		// Ad optimisations by plan; Google-made pictures go into Brand images within the plan's
 		// kept-file limits (plan M2, M3).
 		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
@@ -541,7 +565,9 @@ func main() {
 		}
 		autoSetup.Images = brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace).
 			WithGuard(&library.Guard{DB: entClient, Ents: library.EntsOf(adSubs), Incr: library.RedisIncr(rdb), BrandImages: brandimages.Usage})
-		go adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL).Run(ctx)
+		autoSetup.Auto = adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL)
+		autoRef.Store(autoSetup) // WhatsApp approvals go through it from now on
+		go autoSetup.Auto.Run(ctx)
 
 		// Meta Graph API: a weekly check that emails the platform owner when a newer version than
 		// meta.GraphVersion is released (owner, 2026-11-10; the upgrade itself stays a reviewed change).

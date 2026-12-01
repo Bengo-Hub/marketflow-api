@@ -725,6 +725,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
 			return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 		},
+		// A budget raise is held at the Run ads cap, read in the ad account's currency (plan N).
+		Currency: func(ctx context.Context, tenantID uuid.UUID) string {
+			return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
+		},
+		KESPer: fxRates.KESPer,
 	}
 	// The auto-optimiser (owner, 2026-11-30): free fixes with Undo, approvals for anything else.
 	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)

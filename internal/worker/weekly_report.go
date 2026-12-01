@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/analytics"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
@@ -40,6 +41,18 @@ type WeeklyReport struct {
 	// ledger behind a signed-in route only), so it is nil: outside the 24-hour window nothing goes
 	// on WhatsApp until a source is wired here. Inside the window the text needs no credits.
 	creditsUsed func(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (int, bool)
+	// rdb keeps the WhatsApp approval codes of the Google Ads part (ads_approval_whatsapp.go).
+	rdb *redis.Client
+	// ads reads the Google Ads week (adsetup.WeekSummary); nil leaves the part out.
+	ads func(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (adsetup.AdsWeek, error)
+}
+
+// WithAds adds the Google Ads part (plan section N): what MarketFlow applied, what waits for the
+// owner with Google's estimated impact and a WhatsApp approval code, and the optimisation score
+// trend. A week with only this part still sends.
+func (w *WeeklyReport) WithAds(ads func(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (adsetup.AdsWeek, error)) *WeeklyReport {
+	w.ads = ads
+	return w
 }
 
 const weeklyReportTenantPage = 200
@@ -47,6 +60,7 @@ const weeklyReportTenantPage = 200
 // WithWhatsApp sends the weekly summary on WhatsApp too, to the approvers who use the assistant.
 func (w *WeeklyReport) WithWhatsApp(rdb *redis.Client, wa waSender) *WeeklyReport {
 	w.wa = newWANotifier(w.db, rdb, wa, tokenNoticeRoles, w.logger)
+	w.rdb = rdb
 	return w
 }
 
@@ -145,17 +159,31 @@ func (w *WeeklyReport) one(ctx context.Context, t *ent.Tenant, now time.Time, we
 		w.logger.Warn("weekly digest", zap.String("tenant", t.ID.String()), zap.Error(err))
 		return
 	}
-	if d.Empty() {
+	var ads adsetup.AdsWeek
+	if w.ads != nil {
+		if ads, err = w.ads(ctx, t.ID, d.From, d.To); err != nil {
+			w.logger.Warn("weekly ads summary", zap.String("tenant", t.ID.String()), zap.Error(err))
+		}
+	}
+	if d.Empty() && ads.Empty() {
 		return
 	}
 	if w.wa != nil {
-		w.wa.send(ctx, t.ID, w.weeklySummaryWhatsApp(ctx, t, d, weekKey))
+		if !d.Empty() {
+			w.wa.send(ctx, t.ID, w.weeklySummaryWhatsApp(ctx, t, d, weekKey))
+		}
+		if !ads.Empty() {
+			w.wa.send(ctx, t.ID, w.adsWhatsApp(ctx, t, ads, weekKey))
+		}
 	}
 	emails, err := tenantAdminEmails(ctx, w.db, t.ID, tokenNoticeRoles)
 	if err != nil || len(emails) == 0 {
 		return
 	}
 	body := weeklyReportBody(d, w.appURL+"/"+t.Slug+"/dashboard")
+	if lines := ads.Lines(w.appURL + "/" + t.Slug + "/campaigns"); len(lines) > 0 {
+		body += "\n\n" + strings.Join(lines, "\n\n")
+	}
 	for _, email := range emails {
 		if err := w.notif.Send(ctx, t.ID.String(), notifications.Message{
 			Channel: "email", Recipient: email, Subject: "Your week in MarketFlow", Body: body,

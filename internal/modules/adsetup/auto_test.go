@@ -50,6 +50,7 @@ func autoReads() map[string]string {
 		"recommendation": `{"results":[{"recommendation":{"resourceName":"customers/1/recommendations/9","type":"CAMPAIGN_BUDGET","campaign":"customers/1/campaigns/7"}},` +
 			`{"recommendation":{"resourceName":"customers/1/recommendations/10","type":"SITELINK_ASSET","campaign":"customers/1/campaigns/7"}}]}`,
 		"campaign_asset":               `{}`,
+		"customer_asset":               `{}`,
 		"customer_negative_criterion":  `{"results":[{"customerNegativeCriterion":{"mobileAppCategory":{"mobileAppCategoryConstant":"mobileAppCategoryConstants/60001"}}}]}`,
 		"mobile_app_category_constant": `{"results":[{"mobileAppCategoryConstant":{"id":"60001"}},{"mobileAppCategoryConstant":{"id":"60002"}}]}`,
 		"conversion_action":            `{"results":[{"conversionAction":{"resourceName":"customers/1/conversionActions/5","name":"MarketFlow lead","primaryForGoal":true}}]}`,

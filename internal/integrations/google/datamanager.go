@@ -76,6 +76,9 @@ type DataManager struct {
 	AccessToken string
 	// Sleep waits between attempts; nil waits for real.
 	Sleep func(context.Context, time.Duration)
+	// LoginAccount is the manager account the credentials act through (customer digits), sent as
+	// the login-account header on list calls; "" when the login is a user of the account itself.
+	LoginAccount string
 }
 
 // DataManagerError is a Data Manager refusal (google.rpc.Status).
@@ -184,6 +187,9 @@ func (d DataManager) do(ctx context.Context, method, path string, body, out any)
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+d.AccessToken)
+	if d.LoginAccount != "" {
+		req.Header.Set("login-account", "accountTypes/"+dmAccountType+"/accounts/"+d.LoginAccount)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -195,6 +201,9 @@ func (d DataManager) do(ctx context.Context, method, path string, body, out any)
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode >= 300 {
 		return dataManagerError(resp.StatusCode, data)
+	}
+	if out == nil || len(bytes.TrimSpace(data)) == 0 {
+		return nil
 	}
 	return json.Unmarshal(data, out)
 }

@@ -14,16 +14,16 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
 	"github.com/bengobox/marketflow-api/internal/flp"
-	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
-	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
-	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/google/uuid"
-	"github.com/joho/godotenv"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -167,7 +167,6 @@ func syncSeedSets(ctx context.Context, db *sql.DB, tenantID uuid.UUID, scope str
 	return total
 }
 
-
 // ── Default nurture sequence templates ───────────────────────────────────
 // Generic templates for every business plus five Forever (FBO) flows derived from
 // docs/use-cases/fbo-workflows.md. Seeded with scope='platform' under the anchor tenant; leads
@@ -229,11 +228,11 @@ func stepMaps(in []seqStep) []map[string]any {
 const instantFollowUpVersion = 2
 
 type seqDef struct {
-	Name         string
-	TriggerEvent string
+	Name           string
+	TriggerEvent   string
 	LeadTypeFilter string
-	Description  string
-	Steps        []seqStep
+	Description    string
+	Steps          []seqStep
 	// BusinessType "flp" marks a Forever template. It is never created under a non-FLP anchor
 	// tenant (the platform tenant is not FLP), so generic tenants only get the generic defaults.
 	BusinessType string
@@ -325,11 +324,11 @@ func defaultSequences() []seqDef {
 			},
 		},
 		{
-			Name:         "Reorder",
-			BusinessType: flp.BusinessType,
-			TriggerEvent: "order.placed",
+			Name:           "Reorder",
+			BusinessType:   flp.BusinessType,
+			TriggerEvent:   "order.placed",
 			LeadTypeFilter: "customer",
-			Description:  "Lift reorder rate from ~18% to 35% by nudging consumables at day 25/28/35.",
+			Description:    "Lift reorder rate from ~18% to 35% by nudging consumables at day 25/28/35.",
 			Steps: []seqStep{
 				{DelayHours: 25 * 24, Channel: "whatsapp",
 					Body: "Hey {{first_name}}, your aloe gel bottle should be running low — want me to drop a reorder link?"},
@@ -341,11 +340,11 @@ func defaultSequences() []seqDef {
 			},
 		},
 		{
-			Name:         "Recruitment",
-			BusinessType: flp.BusinessType,
-			TriggerEvent: "lead.qualified",
+			Name:           "Recruitment",
+			BusinessType:   flp.BusinessType,
+			TriggerEvent:   "lead.qualified",
 			LeadTypeFilter: "recruit",
-			Description:  "Move curious leads toward an Opportunity Call + FBO signup.",
+			Description:    "Move curious leads toward an Opportunity Call + FBO signup.",
 			Steps: []seqStep{
 				{DelayHours: 0, Channel: "whatsapp",
 					Body: "Hi {{first_name}} — happy you're curious about the business. Here's a short PDF that covers how it works."},
@@ -452,13 +451,13 @@ type campaignTemplate struct {
 func defaultCampaignTemplates() []campaignTemplate {
 	return []campaignTemplate{
 		{
-			Name:        "Meta Lead Ads — Starter",
+			Name:         "Meta Lead Ads — Starter",
 			BusinessType: flp.BusinessType,
-			Type:        "lead_gen",
-			Platform:    "meta",
-			BudgetDaily: 10.0,
-			Currency:    "USD",
-			Description: "Facebook + Instagram lead-ads baseline. Clone, link a Page, attach a funnel, and go live.",
+			Type:         "lead_gen",
+			Platform:     "meta",
+			BudgetDaily:  10.0,
+			Currency:     "USD",
+			Description:  "Facebook + Instagram lead-ads baseline. Clone, link a Page, attach a funnel, and go live.",
 			AudienceMeta: map[string]any{
 				"age_min": 25, "age_max": 55,
 				"interests": []string{"wellness", "aloe vera", "direct sales"},
@@ -480,26 +479,26 @@ func defaultCampaignTemplates() []campaignTemplate {
 			},
 		},
 		{
-			Name:        "Meta Retargeting — Website visitors (30d)",
+			Name:         "Meta Retargeting — Website visitors (30d)",
 			BusinessType: flp.BusinessType,
-			Type:        "retargeting",
-			Platform:    "meta",
-			BudgetDaily: 5.0,
-			Currency:    "USD",
-			Description: "Re-engage recent website or funnel visitors with the C9 offer.",
+			Type:         "retargeting",
+			Platform:     "meta",
+			BudgetDaily:  5.0,
+			Currency:     "USD",
+			Description:  "Re-engage recent website or funnel visitors with the C9 offer.",
 			AudienceMeta: map[string]any{
 				"custom_audience": "website_visitors_30d",
 				"exclude":         "purchased_last_60d",
 			},
 		},
 		{
-			Name:        "TikTok — Gen-Z wellness awareness",
+			Name:         "TikTok — Gen-Z wellness awareness",
 			BusinessType: flp.BusinessType,
-			Type:        "lead_gen",
-			Platform:    "tiktok",
-			BudgetDaily: 15.0,
-			Currency:    "USD",
-			Description: "TikTok For Business prospecting — short-form video creative, autofill lead form.",
+			Type:         "lead_gen",
+			Platform:     "tiktok",
+			BudgetDaily:  15.0,
+			Currency:     "USD",
+			Description:  "TikTok For Business prospecting — short-form video creative, autofill lead form.",
 			AudienceMeta: map[string]any{
 				"age_min":   18,
 				"age_max":   34,
@@ -507,13 +506,13 @@ func defaultCampaignTemplates() []campaignTemplate {
 			},
 		},
 		{
-			Name:        "Google Ads — Search (brand + category)",
+			Name:         "Google Ads — Search (brand + category)",
 			BusinessType: flp.BusinessType,
-			Type:        "lead_gen",
-			Platform:    "google",
-			BudgetDaily: 20.0,
-			Currency:    "USD",
-			Description: "Search campaign capturing intent on 'forever living', 'aloe vera gel', 'C9 cleanse'.",
+			Type:         "lead_gen",
+			Platform:     "google",
+			BudgetDaily:  20.0,
+			Currency:     "USD",
+			Description:  "Search campaign capturing intent on 'forever living', 'aloe vera gel', 'C9 cleanse'.",
 			AudienceMeta: map[string]any{
 				"keywords":       []string{"forever living kenya", "aloe vera gel", "clean 9 cleanse"},
 				"match_type":     "phrase",
@@ -532,13 +531,13 @@ func defaultCampaignTemplates() []campaignTemplate {
 			},
 		},
 		{
-			Name:        "FBO Recruitment — LinkedIn sponsored",
+			Name:         "FBO Recruitment — LinkedIn sponsored",
 			BusinessType: flp.BusinessType,
-			Type:        "recruitment",
-			Platform:    "linkedin",
-			BudgetDaily: 15.0,
-			Currency:    "USD",
-			Description: "Target network-marketing-curious professionals — 1:1 Opportunity Call CTA.",
+			Type:         "recruitment",
+			Platform:     "linkedin",
+			BudgetDaily:  15.0,
+			Currency:     "USD",
+			Description:  "Target network-marketing-curious professionals — 1:1 Opportunity Call CTA.",
 			AudienceMeta: map[string]any{
 				"job_titles": []string{"Sales Representative", "Entrepreneur", "Wellness Coach"},
 				"seniority":  []string{"entry", "mid"},
@@ -775,6 +774,13 @@ var runAdsDefaults = []configDefault{
 	// rebalance.go). Keys mirror adcampaigns.KeyRebalance and KeyRebalanceEvery.
 	{"ads.rebalance", "on", "string", "Moves part of the budget from a Run ads plan's costlier platform to the one whose results cost less (Google Ads and TikTok, after 48 hours and the minimum spend, the plan's total unchanged, with a notice and Undo); on or off, a tenant row may turn it off."},
 	{"ads.rebalance.every", "48h", "string", "Shortest time between two budget moves of one Run ads plan (24h to 14 days)."},
+	// Google recommendations and Customer Match (plan section N; adsetup auto_recs.go,
+	// auto_customer_match.go). Tenants may set their own rows.
+	{"ads.auto_optimise.google_recommendations.mode", "auto", "string", "Google's no-spend recommendations (assets, search ad texts, ad rotation): auto applies them on the daily run with Undo, approve makes them approval cards. Spend changes always wait for approval."},
+	{"ads.customer_match", "on", "string", "Customer Match from consented contacts (Pro): one Approve, then the list is sent hashed every week and used as the asset groups' audience signal (on or off)."},
+	{"ads.customer_match.refresh_days", "7", "int", "Days between Customer Match refreshes (1 to 30); opt-outs leave the list at the next refresh."},
+	{"ads.customer_match.membership_days", "45", "int", "Days a person stays in the Customer Match list without being sent again (8 to 540): people MarketFlow can no longer name (erased) leave after this."},
+	{"ads.customer_match.max_attempts", "5", "int", "Failed Customer Match refreshes in a row before MarketFlow stops and shows a Try again card (1 to 10; waits 1, 2, 4... days between them)."},
 	{"storage.daily_write_cap", "20000", "int", "Platform-wide cap on files MarketFlow adds to storage in one UTC day (Brand images, Google-made pictures), a backstop over the plans' limits; 0 or off turns it off."},
 	{runads.KeyGoogleBillingURL, runads.DefaultGoogleBillingURL, "string", "Google Ads billing page; {customer_id} is filled in where the link holds it."},
 	{runads.KeyGoogleStatus, "ENABLED", "string", "Status a Google Ads campaign is created in after the owner confirms: ENABLED or PAUSED."},

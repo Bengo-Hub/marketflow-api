@@ -80,6 +80,16 @@ type Handler struct {
 	// adcampaigns on any platform) and BudgetFail writes its errors; nil leaves them unhandled.
 	Budget     func(ctx context.Context, tenantID, id uuid.UUID, action, by string) (any, error)
 	BudgetFail func(w http.ResponseWriter, err error)
+	// Currency is the tenant's own currency and KESPer how many KES one unit of a currency is
+	// worth (treasury's rate): the Run ads cap in the ad account's currency (auto_recs.go). Without
+	// them a cap in another currency holds a budget change back.
+	Currency func(ctx context.Context, tenantID uuid.UUID) string
+	KESPer   func(ctx context.Context, currency string) (float64, error)
+	// DMBase is the Data Manager API base ("" for Google's); tests point it at a fake, and dmSleep
+	// (nil waits for real) skips the waits between tries.
+	DMBase  string
+	dmSleep func(context.Context, time.Duration)
+	dmToken func(context.Context, *ent.ConnectedAccount) (string, error)
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]cached

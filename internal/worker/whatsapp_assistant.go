@@ -65,6 +65,8 @@ type WhatsAppAssistantHandler struct {
 
 	// budget approves or dismisses a campaign budget raise from its buttons (whatsapp_budget.go).
 	budget BudgetApprover
+	// adDecide approves a Google Ads change from a "YES <code>" reply (ads_approval_whatsapp.go).
+	adDecide AdDecider
 }
 
 // AssistantRoles may use the assistant: the same roles that approve an ad.
@@ -166,6 +168,11 @@ func (h *WhatsAppAssistantHandler) process(ctx context.Context, in waInbound) er
 	}
 	// A tapped Approve or Not now on a campaign budget raise: no AI turn, no business question.
 	if handled, err := h.budgetReply(ctx, in, sender, tenants); handled || err != nil {
+		return err
+	}
+	// A "YES <code>" reply to the Monday summary approves a Google Ads change; the code names
+	// the business, so no business question comes first.
+	if handled, err := h.adApprovalReply(ctx, in, sender, tenants); handled || err != nil {
 		return err
 	}
 	chosen, handled, err := h.pickTenant(ctx, in, user.UserID, tenants)
