@@ -560,6 +560,12 @@ func main() {
 		go worker.NewModelWatch(entClient, keys, rdb, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey,
 			cfg.PlatformTenant, sharedcache.ClaimOnce, logger).Run(ctx)
 
+		// Sprint 15: models the providers retire (platform service_config models.shutdown_dates) are
+		// warned 30 and 7 days ahead, once each, to the platform owner.
+		go worker.NewShutdownWatch(entClient, sharedcache.ClaimOnce,
+			worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
+			logger).Run(ctx)
+
 		// Sprint 15: last month's cost and margin report, once a month, to the platform owner (Slack
 		// and email), flagging what is under the margin floor. Priced at the registry's rate.
 		if rawDB != nil {
