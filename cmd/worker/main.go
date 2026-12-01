@@ -63,7 +63,6 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
-	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -555,7 +554,7 @@ func main() {
 			Currency: func(ctx context.Context, tenantID uuid.UUID) string {
 				return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)
 			},
-			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, nil).KESPer}
+			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, sharedcache.New(rdb, logger)).KESPer}
 		// Ad optimisations by plan; Google-made pictures go into Brand images within the plan's
 		// kept-file limits (plan M2, M3).
 		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
