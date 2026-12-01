@@ -9151,9 +9151,33 @@ paths:
         name: X-Tenant-ID
         required: true
         type: string
-      - description: active (default) or archived
+      - description: active (default), archived or all
         in: query
         name: status
+        type: string
+      - description: Words in the ad's title or its product's name
+        in: query
+        name: q
+        type: string
+      - description: The ad's goal
+        in: query
+        name: objective
+        type: string
+      - description: en or sw
+        in: query
+        name: language
+        type: string
+      - description: promotion, catalogue or typed
+        in: query
+        name: source
+        type: string
+      - description: Updated on or after (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: Updated on or before (YYYY-MM-DD)
+        in: query
+        name: to
         type: string
       - description: Page size
         in: query
@@ -9597,6 +9621,22 @@ paths:
         in: query
         name: state
         type: string
+      - description: One share status (pending, active, open, ...)
+        in: query
+        name: status
+        type: string
+      - description: The other business's name or a share code
+        in: query
+        name: q
+        type: string
+      - description: Page, from 1
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
       produces:
       - application/json
       responses:
