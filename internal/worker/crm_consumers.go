@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -239,13 +241,13 @@ func (h *TreasuryPaymentSucceededHandler) Durable() string {
 
 func (h *TreasuryPaymentSucceededHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
 	var ev struct {
-		TenantID     string  `json:"tenant_id"`
-		IntentID     string  `json:"intent_id"`
-		Reference    string  `json:"reference_id"`
-		CRMContactID *string `json:"crm_contact_id"`
-		Amount       float64 `json:"amount"`
-		Currency     string  `json:"currency"`
-		Method       string  `json:"payment_method"`
+		TenantID     string     `json:"tenant_id"`
+		IntentID     string     `json:"intent_id"`
+		Reference    string     `json:"reference_id"`
+		CRMContactID *string    `json:"crm_contact_id"`
+		Amount       flexAmount `json:"amount"`
+		Currency     string     `json:"currency"`
+		Method       string     `json:"payment_method"`
 	}
 	if err := json.Unmarshal(eventBody(msg.Data()), &ev); err != nil {
 		return dropPoison(h.logger, msg, "decode treasury.payment.succeeded", err)
@@ -267,7 +269,7 @@ func (h *TreasuryPaymentSucceededHandler) Handle(ctx context.Context, msg jetstr
 		return dropPoison(h.logger, msg, "bad crm_contact_id", err)
 	}
 
-	subject := fmt.Sprintf("Payment %s %.2f via %s", ev.Currency, ev.Amount, ev.Method)
+	subject := fmt.Sprintf("Payment %s %.2f via %s", ev.Currency, float64(ev.Amount), ev.Method)
 	body := fmt.Sprintf("Payment intent %s succeeded for reference %s", ev.IntentID, ev.Reference)
 	now := time.Now()
 	source := "treasury-api"
@@ -289,5 +291,24 @@ func (h *TreasuryPaymentSucceededHandler) Handle(ctx context.Context, msg jetstr
 			zap.String("contact_id", contactID.String()), zap.Error(err))
 		return err
 	}
+	return nil
+}
+
+// flexAmount reads an amount sent as a JSON number or as a decimal string: treasury-api sends
+// "1500.00" (a decimal kept exact as text), which a float64 field refused, so every payment
+// event was dropped as poison.
+type flexAmount float64
+
+func (a *flexAmount) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(strings.Trim(strings.TrimSpace(string(b)), `"`))
+	if s == "" || s == "null" {
+		*a = 0
+		return nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return fmt.Errorf("amount %q: %w", s, err)
+	}
+	*a = flexAmount(f)
 	return nil
 }
