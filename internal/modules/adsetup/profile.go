@@ -38,9 +38,11 @@ func loadProfile(ctx context.Context, t *ent.Tenant, facts func(context.Context)
 		}
 		p.Services = append(p.Services, name)
 		offerPages = append(offerPages, Page{Title: name, URL: u})
-		if d, _ := m["description"].(string); strings.TrimSpace(d) != "" {
-			p.Descriptions = append(p.Descriptions, strings.TrimSpace(d))
+		d, _ := m["description"].(string)
+		if d = strings.TrimSpace(d); d != "" {
+			p.Descriptions = append(p.Descriptions, d)
 		}
+		p.Offers = append(p.Offers, ProfileOffer{Name: name, Description: d, URL: strings.TrimSpace(u)})
 	}
 	if facts != nil {
 		if f, err := facts(ctx); err == nil {

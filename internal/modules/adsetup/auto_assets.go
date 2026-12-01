@@ -38,8 +38,9 @@ import (
 // Google's assets, fed and read back (owner, 2026-12-01, plan section M2; research in the plan's
 // "M2 research", read 2026-12-01). Each step is a plan feature (adtier) and a service_config
 // switch (platform row, tenant row over it):
-//   - search themes towards Google's 50 per asset group, from the business's own offerings, pages,
-//     town and Google's own field writer, checked for what Google refuses, one change per batch
+//   - search themes towards Google's 50 per asset group, in the words buyers search (themes.go:
+//     the vocabulary, the field writer per offering, Keyword Planner's volumes), checked for what
+//     Google refuses, with the optimiser's own unfitting themes taken out, one change per batch
 //     with Undo (adtier.AutoOptimise, ads.auto_optimise.search_themes);
 //   - up to 15 videos per group: MarketFlow's approved Studio videos in every shape it has,
 //     uploaded unlisted to the owner's own YouTube channel after one Approve, then linked by the
@@ -106,67 +107,6 @@ func ShareMode(ctx context.Context, db *ent.Client, tid uuid.UUID) string {
 
 // themeSafe is searchthemes.Safe (also used for the CRM signal's words).
 func themeSafe(t string) bool { return searchthemes.Safe(t) }
-
-// themeInput is the business's own words for search themes, with Google's field writer's lines.
-func themeInput(p Profile, ai []string) searchthemes.Input {
-	in := searchthemes.Input{Name: p.Name, Services: p.Services, City: p.City, CountryCode: p.Country, Extra: ai}
-	for _, pg := range p.Pages {
-		in.PageTitles = append(in.PageTitles, pg.Title)
-	}
-	return in
-}
-
-// searchThemes fills each running asset group towards 50 themes, one change per group and batch.
-func (o *AutoOptimiser) searchThemes(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, groups []google.AssetGroup, p Profile) error {
-	signals, err := ads.Signals(ctx, a.ExternalID, "")
-	if err != nil {
-		return err
-	}
-	have := map[string]map[string]bool{}
-	for _, s := range signals {
-		if s.Theme == "" {
-			continue
-		}
-		if have[s.GroupID] == nil {
-			have[s.GroupID] = map[string]bool{}
-		}
-		have[s.GroupID][searchthemes.Normal(s.Theme)] = true
-	}
-	var ai []string
-	for _, g := range groups {
-		held := have[g.ID]
-		need := google.MaxSearchThemes - len(held)
-		key := KindSearchThemes + ":" + g.ID + ":" + strconv.Itoa(len(held))
-		if need <= 0 || o.settled(ctx, a, key) {
-			continue
-		}
-		if ai == nil {
-			ai = append(o.suggest(ctx, a.TenantID, "search_theme", p), "") // asked once per run ("" marks it asked)
-		}
-		add := searchthemes.Pick(searchthemes.Candidates(themeInput(p, ai)), held, need)
-		if len(add) == 0 {
-			continue
-		}
-		c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, AssetGroupID: g.ID, Kind: KindSearchThemes, Key: key,
-			Title:  fmt.Sprintf("Added %d search themes to the ad group \"%s\" (%d of %d)", len(add), g.Name, len(held)+len(add), google.MaxSearchThemes),
-			Points: add}
-		made, refused, err := ads.AddSearchThemes(ctx, a.ExternalID, g.ID, add)
-		switch {
-		case err != nil:
-			c.Status, c.Error = ChangeFailed, safeErr(err)
-		default:
-			c.Status, c.Undo = ChangeApplied, map[string]any{"signals": made}
-			if len(refused) > 0 {
-				c.Title = fmt.Sprintf("Added %d search themes to the ad group \"%s\"; Google refused %d", len(made), g.Name, len(refused))
-				for t, why := range refused {
-					c.Points = append(c.Points, "refused: "+t+" ("+clip(why, 120)+")")
-				}
-			}
-		}
-		o.log(ctx, a, c)
-	}
-	return nil
-}
 
 // --- videos ---
 

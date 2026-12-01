@@ -117,6 +117,12 @@ func TestOptimiserPlanGateAndSearchThemes(t *testing.T) {
 	ctx := context.Background()
 	_, a := m2Tenant(t, db, ctx)
 	f := &fake{reads: autoReads(), write: `{"results":[{"resourceName":"customers/1/assetGroupSignals/44~1"}]}`}
+	// Keyword Planner says both offering names are searched (so they are themes) and which ideas
+	// people type; "student login" is about neither offering and never becomes a theme.
+	f.reads["generateKeywordIdeas"] = `{"results":[{"text":"school erp","keywordIdeaMetrics":{"avgMonthlySearches":"390"}},` +
+		`{"text":"fees management","keywordIdeaMetrics":{"avgMonthlySearches":"70"}},` +
+		`{"text":"fees management software","keywordIdeaMetrics":{"avgMonthlySearches":"50"}},` +
+		`{"text":"student login","keywordIdeaMetrics":{"avgMonthlySearches":"9000"}}]}`
 	srv := f.server(t)
 	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
 	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop(), Gate: gateWith()}, HTTP: srv.Client(), Logger: zap.NewNop()}
@@ -140,6 +146,9 @@ func TestOptimiserPlanGateAndSearchThemes(t *testing.T) {
 		if !strings.Contains(themes, want) {
 			t.Fatalf("themes write lacks %s: %s", want, themes)
 		}
+	}
+	if strings.Contains(themes, "student login") {
+		t.Fatalf("a theme about no offering was written: %s", themes)
 	}
 	if strings.Contains(strings.Join(f.writes, "\n"), "customAudiences") {
 		t.Fatal("a CRM signal was added on a plan without it")
@@ -279,5 +288,37 @@ func TestOptimiserGoogleImagesShare(t *testing.T) {
 	auto := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), auditlog.SubjectIDEQ(b.ID), payloadIs("kind", KindGoogleImages)).AllX(ctx)
 	if len(auto) != 1 || changeOf(auto[0]).Status != ChangeApplied || len(store.added) != 1 {
 		t.Fatalf("automatic %+v copied %d", auto, len(store.added))
+	}
+}
+
+// Themes the optimiser added that its rules no longer write (a site page title such as "student
+// login", 1 Dec 2026) are taken out as one change with Undo; a theme the owner added stays.
+func TestOptimiserPrunesItsOwnUnwantedThemes(t *testing.T) {
+	db := autoDB(t)
+	ctx := context.Background()
+	_, a := m2Tenant(t, db, ctx)
+	f := &fake{reads: autoReads(), write: `{"results":[{"resourceName":"customers/1/assetGroupSignals/44~1"}]}`}
+	f.reads["generateKeywordIdeas"] = `{"results":[{"text":"school erp","keywordIdeaMetrics":{"avgMonthlySearches":"390"}}]}`
+	f.reads["asset_group_signal"] = `{"results":[` +
+		`{"assetGroup":{"id":"44"},"assetGroupSignal":{"resourceName":"customers/1/assetGroupSignals/44~9","searchTheme":{"text":"student login"}}},` +
+		`{"assetGroup":{"id":"44"},"assetGroupSignal":{"resourceName":"customers/1/assetGroupSignals/44~8","searchTheme":{"text":"parent portal"}}}]}`
+	srv := f.server(t)
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop(), Gate: gateWith(adtier.AutoOptimise)}, HTTP: srv.Client(), Logger: zap.NewNop()}
+	// The optimiser added 44~9 on an earlier run; 44~8 the owner added in Google Ads.
+	o.log(ctx, a, Change{AssetGroupID: "44", Kind: KindSearchThemes, Key: KindSearchThemes + ":44:0", Status: ChangeApplied,
+		Undo: map[string]any{"signals": []any{"customers/1/assetGroupSignals/44~9"}}})
+	_ = o.runGoogle(ctx, ads, a)
+	all := strings.Join(f.writes, "\n")
+	if !strings.Contains(all, `"remove":"customers/1/assetGroupSignals/44~9"`) || strings.Contains(all, "44~8") {
+		t.Fatalf("prune writes: %s", all)
+	}
+	rows := db.AuditLog.Query().Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), payloadIs("kind", KindThemesPruned)).AllX(ctx)
+	if len(rows) != 1 || changeOf(rows[0]).Status != ChangeApplied || len(changeOf(rows[0]).Points) != 1 {
+		t.Fatalf("prune change %+v", rows)
+	}
+	c, err := ApplyAction(ctx, ads, a.ExternalID, changeOf(rows[0]), "undo", nil)
+	if err != nil || c.Status != ChangeUndone || !strings.Contains(f.writes[len(f.writes)-1], `"text":"student login"`) {
+		t.Fatalf("undo %v %+v %s", err, c, f.writes[len(f.writes)-1])
 	}
 }

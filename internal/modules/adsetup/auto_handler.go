@@ -353,6 +353,8 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			err = ads.RemoveAccountNegatives(ctx, customerID, strsOf(c.Undo["criteria"]))
 		case KindSearchThemes, KindAudience:
 			err = ads.RemoveSignals(ctx, customerID, strsOf(c.Undo["signals"]))
+		case KindThemesPruned:
+			err = undoPrune(ctx, ads, customerID, c)
 		case KindConversions:
 			prev := map[string]string{}
 			if m, ok := c.Undo["mapping"].(map[string]any); ok {

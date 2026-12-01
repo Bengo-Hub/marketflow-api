@@ -539,12 +539,16 @@ func (o *AutoOptimiser) texts(ctx context.Context, tid uuid.UUID, k materialKind
 
 // suggest asks marketflow-ai's free writer for one field; nil when it is not reachable.
 func (o *AutoOptimiser) suggest(ctx context.Context, tid uuid.UUID, field string, p Profile) []string {
+	return o.suggestForm(ctx, tid, field, map[string]string{"offer": clip(strings.Join(p.Services, "; "), 500), "ad_name": p.Name, "goal": "leads"})
+}
+
+// suggestForm asks the writer for one field with the given form (data the writer reads, never
+// instructions); nil when it is not reachable.
+func (o *AutoOptimiser) suggestForm(ctx context.Context, tid uuid.UUID, field string, form map[string]string) []string {
 	if o.AIURL == "" || field == "" {
 		return nil
 	}
-	offer := strings.Join(p.Services, "; ")
-	body, _ := json.Marshal(map[string]any{"tenant_id": tid.String(), "field": field,
-		"form": map[string]string{"offer": clip(offer, 500), "ad_name": p.Name, "goal": "leads"}})
+	body, _ := json.Marshal(map[string]any{"tenant_id": tid.String(), "field": field, "form": form})
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodPost, strings.TrimSuffix(o.AIURL, "/")+"/api/v1/internal/os/field-suggest", bytes.NewReader(body))

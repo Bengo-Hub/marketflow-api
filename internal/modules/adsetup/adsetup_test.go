@@ -37,6 +37,9 @@ func (f *fake) server(t *testing.T) *httptest.Server {
 			_ = json.Unmarshal(b, &q)
 			_, rest, _ := strings.Cut(q.Query, " FROM ")
 			key = strings.Fields(rest)[0]
+		} else if body, ok := f.reads["generateKeywordIdeas"]; ok && strings.HasSuffix(key, ":generateKeywordIdeas") {
+			_, _ = io.WriteString(w, body) // Keyword Planner is a read sent as a POST
+			return
 		} else if r.Method == http.MethodPost {
 			f.mu.Lock()
 			f.writes = append(f.writes, r.URL.Path+" "+string(b))

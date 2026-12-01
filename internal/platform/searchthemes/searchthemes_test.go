@@ -1,34 +1,95 @@
 package searchthemes
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
 )
 
-func TestCandidatesAndPick(t *testing.T) {
-	in := Input{Name: "Codevertex", Services: []string{"School ERP", "Best POS system"}, PageTitles: []string{"Accounting Software."},
-		City: "Nairobi", CountryCode: "ke", Extra: []string{"fees management software", "visit https://x.test"}}
+// codevertex is the business behind the themes of 1 Dec 2026 ("books near me", "truload kenya",
+// "student login"), with what the new rules have to work from.
+func codevertex() Input {
+	return Input{Name: "Codevertex", City: "Kisumu", CountryCode: "KE", MinMonthly: 10, Offers: []Offer{
+		{Name: "TruLoad", URL: "https://truload.codevertexafrica.com",
+			Description: "All-in-one axle-load management platform: mobile portable weighing, static multideck bridges, KURA enforcement, and commercial weight tickets.",
+			Terms:       []string{"weighbridge software", "axle load management"}, Avoid: []string{"books", "library"},
+			AI: []string{"portable axle weighing scales", "truck weighing system", "truload"},
+			Ideas: []google.KeywordIdea{{Text: "truload", Monthly: 0}, {Text: "weighbridge software", Monthly: 90}, {Text: "weighbridge", Monthly: 1900},
+				{Text: "truck weighing system", Monthly: 140}, {Text: "portable axle weighing scales", Monthly: 0}, {Text: "car hire kisumu", Monthly: 5000}}},
+		{Name: "Books", URL: "https://books.codevertexafrica.com",
+			Description: "Integrated invoicing, M-Pesa and Paystack payment gateways, financial reconciliation, project tracking, and collaborative team workflows.",
+			Avoid:       []string{"books", "book", "library", "bookkeeping"},
+			AI:          []string{"accounting software", "invoicing software", "books software", "m-pesa reconciliation"},
+			Ideas: []google.KeywordIdea{{Text: "books", Monthly: 40000}, {Text: "accounting software", Monthly: 2400}, {Text: "invoicing software", Monthly: 320},
+				{Text: "online invoicing", Monthly: 110}, {Text: "story books for kids", Monthly: 8000}}},
+		{Name: "POS System", Description: "Offline-capable point-of-sale for retail, hospitality, and QSR with M-Pesa.", NearMe: true,
+			Ideas: []google.KeywordIdea{{Text: "pos system", Monthly: 3600}}},
+	}}
+}
+
+func TestCandidatesSpeakTheBuyersWords(t *testing.T) {
+	in := codevertex()
 	cands := Candidates(in)
-	want := []string{"school erp", "best pos system", "school erp nairobi", "school erp kenya", "school erp near me"}
-	for i, w := range want {
-		if cands[i] != w {
-			t.Fatalf("candidate %d = %q, want %q (all %v)", i, cands[i], w, cands)
+	for _, bad := range []string{"books", "books kenya", "books near me", "books software", "truload", "truload kenya", "story books for kids",
+		"car hire kisumu", "portable axle weighing scales", "weighbridge software near me"} {
+		if slices.Contains(cands, bad) {
+			t.Errorf("%q must not be a theme (all %v)", bad, cands)
 		}
 	}
+	for _, good := range []string{"weighbridge software", "axle load management", "weighbridge", "truck weighing system", "accounting software",
+		"invoicing software", "pos system", "pos system near me", "weighbridge software kenya", "accounting software kisumu", "codevertex"} {
+		if !slices.Contains(cands, good) {
+			t.Errorf("%q should be a theme (all %v)", good, cands)
+		}
+	}
+	// Every offering is covered before a second theme of any; config terms lead TruLoad's.
+	if len(cands) < 3 || cands[0] != "weighbridge software" || cands[1] != "accounting software" || cands[2] != "pos system" {
+		t.Fatalf("first themes %v", cands[:min(3, len(cands))])
+	}
+}
+
+func TestDescriptive(t *testing.T) {
+	for name, ok := range map[string]bool{"Data Analytics with Python": false, "Python data analysis": true, "TruLoad": false, "Books": false} {
+		if Descriptive(name, "Master data wrangling and statistical analysis with Python") != ok {
+			t.Errorf("Descriptive(%q) != %v", name, ok)
+		}
+	}
+}
+
+func TestUnwantedOnlyWhatTheRulesWouldNeverWrite(t *testing.T) {
+	in := codevertex()
+	for theme, want := range map[string]bool{"books near me": true, "truload kisumu": true, "student login": true, "pricing": true,
+		"careers": true, "weighbridge software": false, "accounting software kenya": false, "pos system kisumu": false, "codevertex": false,
+		"book keeping": true /* every offering that it could be about avoids "book" */, "invoicing": false} {
+		if Unwanted(theme, in) != want {
+			t.Errorf("Unwanted(%q) != %v", theme, want)
+		}
+	}
+	// A tenant-wide avoid word goes everywhere.
+	in.Avoid = []string{"invoicing"}
+	if !Unwanted("invoicing software", in) {
+		t.Error("a tenant avoid word must take the theme out")
+	}
+}
+
+func TestPick(t *testing.T) {
+	cands := []string{"school erp", "best pos system", "school erp nairobi", "visit https://x.test", "fees management software"}
 	picked := Pick(cands, map[string]bool{"school erp": true}, 50)
 	joined := strings.Join(picked, "|")
-	for _, p := range picked {
-		if p == "school erp" || strings.Contains(p, "best") || strings.Contains(p, "https") {
-			t.Fatalf("picked %v holds %q (held, risky or refused)", picked, p)
-		}
-	}
-	for _, good := range []string{"school erp nairobi", "accounting software", "codevertex", "fees management software"} {
-		if !strings.Contains(joined, good) {
-			t.Fatalf("picked %v lacks %q", picked, good)
-		}
+	if joined != "school erp nairobi|fees management software" {
+		t.Fatalf("picked %v (held, risky and refused themes are left out)", picked)
 	}
 	if n := len(Pick(cands, nil, 2)); n != 2 {
 		t.Fatalf("need 2 gave %d", n)
+	}
+}
+
+func TestSeedsLeadWithTheName(t *testing.T) {
+	s := Seeds(Offer{Name: "TruLoad", Terms: []string{"Weighbridge software"}, AI: []string{"weighbridge software", "best scales"}})
+	if strings.Join(s, "|") != "truload|weighbridge software" {
+		t.Fatalf("seeds %v", s)
 	}
 }
 

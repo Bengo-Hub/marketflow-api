@@ -757,7 +757,16 @@ var runAdsDefaults = []configDefault{
 	// Google-generated assets, cross-sharing and tiers (plan M2, M3; adsetup auto_assets.go,
 	// adsmanager store.go and runads_google.go, platform/library). Tenants may set their own rows.
 	{"ads.google_images.share", "approve", "string", "Pictures Google makes for a business's campaigns: approve (the owner taps Approve before they go into Brand images) or auto (copied on their own). Tenants choose in Settings, Ads setup."},
-	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes from the business's own words (on or off)."},
+	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes in the words buyers search (vocabulary, the field writer per offering, Keyword Planner volumes) and takes out ones it added that no longer fit (on or off)."},
+	// Search theme vocabulary (adsetup.KeyThemeVocab, owner 2026-12-01): Codevertex's own services
+	// by their page host, so their themes speak their market's words. Any tenant's offering on
+	// another host or name is untouched; a tenant row adds or replaces entries.
+	{"ads.search_themes.vocab", `{"*":{"min_monthly":10},` +
+		`"truload.codevertexafrica.com":{"terms":["weighbridge software","axle load management","axle load weighing","truck weighing system","portable axle weighing scales","weighbridge management system","vehicle overload control","logistics software"],"avoid":["books","book","library"],"near_me":false},` +
+		`"books.codevertexafrica.com":{"terms":["accounting software","invoicing software","billing software","financial management software","m-pesa reconciliation","payment reconciliation software","small business accounting software","cloud accounting software"],"avoid":["books","book","bookkeeping","library","bookshop"],"near_me":false},` +
+		`"erp.codevertexafrica.com":{"terms":["erp software","erp system","hr and payroll software","procurement software","crm software"],"avoid":["books","book","library"],"near_me":false},` +
+		`"pos.codevertexafrica.com":{"terms":["pos system","point of sale system","pos software","restaurant pos system","retail pos system","inventory management software"],"avoid":["books","book","library"],"near_me":false}}`,
+		"json", "Search theme vocabulary per offering, keyed by the offering page's host or its name in lower case, \"*\" for the whole business: terms (used first), avoid (words its themes never carry), near_me, and under \"*\" min_monthly (fewest Keyword Planner monthly searches for an idea)."},
 	{"ads.auto_optimise.video_uploads", "on", "string", "The auto-optimiser offers approved Studio videos for one Approve: uploaded unlisted to the owner's YouTube channel, then added to the asset groups up to 15 (on or off)."},
 	{"ads.auto_optimise.crm_signals", "on", "string", "The auto-optimiser adds an audience signal from the CRM (what leads asked about, deals won, services, website) to asset groups without one (on or off)."},
 	{"ads.meta.advantage_creative", "on", "string", "Meta Advantage+ creative features on new Meta ads (on or off); a plan without the automatic improvements opts out."},

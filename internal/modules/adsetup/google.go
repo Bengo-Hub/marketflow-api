@@ -25,10 +25,15 @@ type Profile struct {
 	Name, Website, Phone, City, Country string
 	Pages                               []Page
 	Services                            []string
+	// Offers are the offerings with their own description and page (the search themes' source).
+	Offers []ProfileOffer
 	// Descriptions are the services' own descriptions; Videos are YouTube ids of its posted ads.
 	Descriptions, Videos []string
 	Pictures             []Picture
 }
+
+// ProfileOffer is one offering as the business describes it.
+type ProfileOffer struct{ Name, Description, URL string }
 
 // Page is a page on the business's website.
 type Page struct{ Title, URL string }
