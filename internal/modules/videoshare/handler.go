@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Bengo-Hub/pagination"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -108,6 +109,10 @@ func (h *Handler) one(w http.ResponseWriter, r *http.Request, tid uuid.UUID, sh 
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param side query string false "received (default) or given"
 // @Param state query string false "live (default), past or all"
+// @Param status query string false "One share status (pending, active, open, ...)"
+// @Param q query string false "The other business's name or a share code"
+// @Param page query int false "Page, from 1"
+// @Param limit query int false "Page size"
 // @Success 200 {object} map[string]interface{}
 // @Security bearerAuth
 // @Router /creative/shares [get]
@@ -116,17 +121,25 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	qs := r.URL.Query()
 	side := SideTarget
-	if q := r.URL.Query().Get("side"); q == "given" || q == SideSource {
+	if q := qs.Get("side"); q == "given" || q == SideSource {
 		side = SideSource
 	}
-	out, err := h.Svc.List(r.Context(), tid, side, r.URL.Query().Get("state"))
+	pg := pagination.Parse(r)
+	out, total, err := h.Svc.ListPage(r.Context(), tid, side, qs.Get("state"),
+		ShareFilter{Status: strings.TrimSpace(qs.Get("status")), Q: qs.Get("q")}, pg.Limit, pg.Offset)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
+	if out == nil {
+		out = []View{}
+	}
 	p := h.Svc.Policy(r.Context(), tid)
-	httpapi.JSON(w, http.StatusOK, map[string]any{"data": out, "enabled": p.Enabled})
+	page := pagination.NewResponse(out, total, pg)
+	httpapi.JSON(w, http.StatusOK, map[string]any{"data": page.Data, "total": page.Total, "limit": page.Limit,
+		"page": page.Page, "hasMore": page.HasMore, "enabled": p.Enabled})
 }
 
 // Get handles GET /api/v1/creative/shares/{id}.

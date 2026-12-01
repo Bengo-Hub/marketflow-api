@@ -2,6 +2,7 @@ package videoshare
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,16 +67,28 @@ var liveStatuses = []string{StatusPending, StatusActive, StatusOpen}
 
 // List is the caller's shares on one side: received (it may post them, or is asked to accept),
 // or given (its own videos, requests to answer and share codes). state is live (default), past
-// or all. At most 100, newest first.
+// or all. The first 100, newest first; the Studio pages with ListPage.
 func (s *Service) List(ctx context.Context, tid uuid.UUID, side, state string) ([]View, error) {
+	out, _, err := s.ListPage(ctx, tid, side, state, ShareFilter{}, 100, 0)
+	return out, err
+}
+
+// ShareFilter narrows a share list (owner, 2026-12-01: filters and pagination on every Studio
+// tab). Status is one share status (pending, active, open, ...); Q matches the other business's
+// name or a share code, any case.
+type ShareFilter struct {
+	Status, Q string
+}
+
+// ListPage is List one page at a time, with the total, served by the (side tenant, status,
+// created_at) indexes.
+func (s *Service) ListPage(ctx context.Context, tid uuid.UUID, side, state string, f ShareFilter, limit, offset int) ([]View, int, error) {
 	q := s.DB.CreativeShare.Query()
+	mine, other := creativeshare.TargetTenantID(tid), creativeshare.SourceTenantIDIn
 	if side == SideSource || side == "given" {
-		side = SideSource
-		q = q.Where(creativeshare.SourceTenantID(tid))
-	} else {
-		side = SideTarget
-		q = q.Where(creativeshare.TargetTenantID(tid))
+		mine, other = creativeshare.SourceTenantID(tid), creativeshare.TargetTenantIDIn
 	}
+	q = q.Where(mine)
 	switch state {
 	case "past":
 		q = q.Where(creativeshare.StatusNotIn(liveStatuses...))
@@ -83,11 +96,27 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, side, state string) (
 	default:
 		q = q.Where(creativeshare.StatusIn(liveStatuses...))
 	}
-	rows, err := q.Order(ent.Desc(creativeshare.FieldCreatedAt)).Limit(100).All(ctx)
-	if err != nil {
-		return nil, err
+	if f.Status != "" {
+		q = q.Where(creativeshare.Status(f.Status))
 	}
-	return s.views(ctx, tid, rows)
+	if text := strings.TrimSpace(f.Q); text != "" {
+		// The other side by name (looked up first, at most 200 businesses), or a share code.
+		ids, err := s.DB.Tenant.Query().Where(tenant.NameContainsFold(text)).Limit(200).IDs(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		q = q.Where(creativeshare.Or(other(ids...), creativeshare.CodeEqualFold(text)))
+	}
+	total, err := q.Clone().Count(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := q.Order(ent.Desc(creativeshare.FieldCreatedAt), ent.Desc(creativeshare.FieldID)).Limit(limit).Offset(offset).All(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	out, err := s.views(ctx, tid, rows)
+	return out, total, err
 }
 
 // Get is one share the caller is a party of.

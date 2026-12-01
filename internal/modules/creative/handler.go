@@ -172,7 +172,13 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 // @Tags Creative
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
-// @Param status query string false "active (default) or archived"
+// @Param status query string false "active (default), archived or all"
+// @Param q query string false "Words in the ad's title or its product's name"
+// @Param objective query string false "The ad's goal"
+// @Param language query string false "en or sw"
+// @Param source query string false "promotion, catalogue or typed"
+// @Param from query string false "Updated on or after (YYYY-MM-DD)"
+// @Param to query string false "Updated on or before (YYYY-MM-DD)"
 // @Param limit query int false "Page size"
 // @Param page query int false "Page, from 1 (or use offset)"
 // @Param offset query int false "Rows to skip, when page is not given"
@@ -185,7 +191,7 @@ func (h *Handler) ListBriefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := pagination.Parse(r)
-	rows, total, err := h.svc.ListBriefs(r.Context(), tid, r.URL.Query().Get("status"), p.Limit, p.Offset)
+	rows, total, err := h.svc.ListBriefsFiltered(r.Context(), tid, BriefFilterFrom(r.URL.Query()), p.Limit, p.Offset)
 	if err != nil {
 		h.fail(w, err)
 		return
