@@ -32,7 +32,7 @@ func followUpStopReason(ctx context.Context, db *ent.Client, e *ent.NurtureEnrol
 		return "", nil
 	}
 	leadID := *e.LeadID
-	if leadresponse.IsDefaultCopy(seq) {
+	if leadresponse.IsDefault(seq) {
 		t, err := db.Tenant.Get(ctx, e.TenantID)
 		if err != nil {
 			return "", err

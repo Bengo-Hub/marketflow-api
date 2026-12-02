@@ -49,7 +49,13 @@ func (h *Handler) GetLeadResponse(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sequence = map[string]any{"id": pick.ID, "name": pick.Name, "active": pick.Active, "steps": len(pick.Steps),
-			"is_default": leadresponse.IsDefaultCopy(pick)}
+			"is_default": leadresponse.IsDefaultCopy(pick), "inherited": false}
+	} else if err == nil {
+		// No follow-up of its own: the tenant inherits the platform's default one.
+		if tpl, terr := leadresponse.DefaultTemplate(ctx, h.db); terr == nil && tpl != nil {
+			sequence = map[string]any{"id": tpl.ID, "name": tpl.Name, "active": tpl.Active, "steps": len(tpl.Steps),
+				"is_default": true, "inherited": true}
+		}
 	}
 	tz := "Africa/Nairobi"
 	if t.Timezone != nil && *t.Timezone != "" {

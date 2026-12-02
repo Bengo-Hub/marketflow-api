@@ -47,6 +47,20 @@ func NewClient(ctx context.Context, cfg config.DatabaseConfig) (*ent.Client, *sq
 func ApplyFixups(ctx context.Context, db *sql.DB) error {
 	stmts := []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS kb_embeddings_entry_chunk ON knowledge_base_embeddings (entry_id, chunk_index)`,
+		// Platform templates are inherited, never copied (owner, 2026-12-02). The uncustomised
+		// copies of the default follow-up made before that (metadata inherit=true) are removed: their
+		// enrolments move to the platform template they copied, then the copies go. Idempotent.
+		`UPDATE nurture_enrollments e SET sequence_id = t.id
+		   FROM nurture_sequences s JOIN nurture_sequences t ON t.id::text = s.metadata->>'copied_from' AND t.scope = 'platform'
+		  WHERE e.sequence_id = s.id AND s.scope = 'tenant'
+		    AND s.metadata->>'default_follow_up' = 'true' AND s.metadata->>'inherit' = 'true'`,
+		`DELETE FROM nurture_sequences s
+		  WHERE s.scope = 'tenant' AND s.metadata->>'default_follow_up' = 'true' AND s.metadata->>'inherit' = 'true'
+		    AND EXISTS (SELECT 1 FROM nurture_sequences t WHERE t.id::text = s.metadata->>'copied_from' AND t.scope = 'platform')
+		    AND NOT EXISTS (SELECT 1 FROM nurture_enrollments e WHERE e.sequence_id = s.id)`,
+		// At most one customised copy of the default follow-up per tenant, ever.
+		`CREATE UNIQUE INDEX IF NOT EXISTS nurture_sequences_one_default_copy ON nurture_sequences (tenant_id)
+		  WHERE scope = 'tenant' AND (metadata->>'default_follow_up') = 'true'`,
 	}
 	for _, s := range stmts {
 		if _, err := db.ExecContext(ctx, s); err != nil {

@@ -17,9 +17,11 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/modules/rbac"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // LeadResponse is the lead response job (owner, 2026-11-24). Every tick, on one replica, it walks
@@ -28,18 +30,17 @@ import (
 //   - reminds the tenant's admins by email about leads nobody has contacted, at each reminder step
 //     (15 minutes, 2 hours, 24 hours of business time by default), each step once per lead.
 //
-// Every hour it also gives tenants without a follow-up their copy of the default one
-// (leadresponse.ProvisionFollowUp). Only leads created after lead response went live count.
+// The default follow-up is inherited from the platform template, never copied per tenant
+// (leadresponse.FollowUpFor). Only leads created after lead response went live count.
 type LeadResponse struct {
-	db        *ent.Client
-	notif     *notifications.Client
-	alerts    *NewLeadAlertHandler
-	appURL    string
-	every     time.Duration
-	provision time.Duration
-	logger    *zap.Logger
-	nowFn     func() time.Time
-	claim     func(ctx context.Context, name string, period time.Duration) bool
+	db     *ent.Client
+	notif  *notifications.Client
+	alerts *NewLeadAlertHandler
+	appURL string
+	every  time.Duration
+	logger *zap.Logger
+	nowFn  func() time.Time
+	claim  func(ctx context.Context, name string, period time.Duration) bool
 }
 
 const (
@@ -54,15 +55,14 @@ const (
 	tenantPage = 200
 )
 
-// NewLeadResponse builds the job: every 2 minutes, provisioning hourly.
+// NewLeadResponse builds the job: every 2 minutes.
 func NewLeadResponse(db *ent.Client, notif *notifications.Client, alerts *NewLeadAlertHandler, appURL string, logger *zap.Logger) *LeadResponse {
 	return &LeadResponse{db: db, notif: notif, alerts: alerts, appURL: strings.TrimRight(appURL, "/"),
-		every: 2 * time.Minute, provision: time.Hour, logger: logger.Named("lead-response"), nowFn: time.Now,
+		every: 2 * time.Minute, logger: logger.Named("lead-response"), nowFn: time.Now,
 		claim: sharedcache.ClaimPeriod}
 }
 
-// Run records the start time, provisions at once (the backfill on the first release) and then
-// ticks until ctx ends.
+// Run records the start time and then ticks until ctx ends.
 func (j *LeadResponse) Run(ctx context.Context) {
 	if _, err := leadresponse.EnsureStartedAt(ctx, j.db, j.nowFn()); err != nil {
 		j.logger.Warn("lead response start time not recorded", zap.Error(err))
@@ -70,11 +70,11 @@ func (j *LeadResponse) Run(ctx context.Context) {
 	t := time.NewTicker(j.every)
 	defer t.Stop()
 	for {
-		if j.claim(ctx, "marketflow:lead-followup-provision", j.provision) {
-			if n, err := j.ProvisionAll(ctx); err != nil {
-				j.logger.Warn("follow-up provisioning failed", zap.Int("made_before_error", n), zap.Error(err))
+		if j.claim(ctx, "marketflow:lead-score-backfill", time.Hour) {
+			if n, err := j.RescoreOnce(ctx); err != nil {
+				j.logger.Warn("lead score backfill failed", zap.Int("rescored", n), zap.Error(err))
 			} else if n > 0 {
-				j.logger.Info("default follow-ups provisioned", zap.Int("tenants", n))
+				j.logger.Info("leads rescored with the scoring rules", zap.Int("leads", n))
 			}
 		}
 		if j.claim(ctx, "marketflow:lead-response", j.every) {
@@ -117,17 +117,43 @@ func (j *LeadResponse) forEachTenant(ctx context.Context, fn func(*ent.Tenant) e
 	}
 }
 
-// ProvisionAll gives every tenant that has none its copy of the default follow-up.
-func (j *LeadResponse) ProvisionAll(ctx context.Context) (int, error) {
-	made := 0
+// scoreBackfillKey records, as a platform service config row, the scoring version every existing
+// lead was rescored with; scoreBackfillVersion is bumped when the default rules change in a way
+// existing leads should see.
+const (
+	scoreBackfillKey     = "leads.scoring.backfilled_version"
+	scoreBackfillVersion = "1"
+	scoreBackfillPerTen  = 2000
+)
+
+// RescoreOnce scores every tenant's leads of the last year with its effective rules (the seeded
+// defaults it inherits, or its own), once per scoreBackfillVersion: before 2026-12-02 tenants had
+// no rules, so every score was 0. It returns how many leads it rescored.
+func (j *LeadResponse) RescoreOnce(ctx context.Context) (int, error) {
+	if svcconfig.Value(ctx, j.db, uuid.Nil, scoreBackfillKey) == scoreBackfillVersion {
+		return 0, nil
+	}
+	svc := leads.NewService(j.db, j.logger)
+	since := j.nowFn().AddDate(-1, 0, 0)
+	n := 0
 	err := j.forEachTenant(ctx, func(t *ent.Tenant) error {
-		seq, err := leadresponse.ProvisionFollowUp(ctx, j.db, t.ID)
-		if seq != nil {
-			made++
+		ids, err := j.db.Lead.Query().Where(lead.TenantIDEQ(t.ID), lead.CreatedAtGTE(since)).
+			Order(ent.Desc(lead.FieldCreatedAt)).Limit(scoreBackfillPerTen).IDs(ctx)
+		if err != nil {
+			return err
 		}
-		return err
+		for _, id := range ids {
+			if _, err := svc.RecalculateScore(ctx, t.ID, id); err == nil {
+				n++
+			}
+		}
+		return nil
 	})
-	return made, err
+	if err != nil {
+		return n, err
+	}
+	return n, svcconfig.SetPlatform(ctx, j.db, scoreBackfillKey, scoreBackfillVersion,
+		"The lead scoring version every existing lead was rescored with (set by the worker).")
 }
 
 func (j *LeadResponse) tick(ctx context.Context) error {

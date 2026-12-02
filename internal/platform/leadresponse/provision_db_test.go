@@ -58,63 +58,69 @@ func seedTenant(t *testing.T, db *ent.Client, meta map[string]any) uuid.UUID {
 	return tid
 }
 
-// A tenant gets one copy of the default follow-up, made once even when several replicas race;
-// a tenant that opted out, or already has its own lead.created sequence, gets none.
-func TestProvisionFollowUpOncePerTenant(t *testing.T) {
+// The default follow-up is inherited, never copied (owner, 2026-12-02): a tenant without its own
+// lead.created sequence uses the platform template and gets no row; changing it makes exactly one
+// row of its own even when several requests race; a tenant with its own sequence inherits nothing.
+func TestFollowUpInheritedNeverCopied(t *testing.T) {
 	db := openTestDB(t)
 	ctx := context.Background()
 
-	if tpl, err := DefaultTemplate(ctx, db); err != nil {
+	tpl, err := DefaultTemplate(ctx, db)
+	if err != nil {
 		t.Fatal(err)
-	} else if tpl == nil {
+	}
+	if tpl == nil {
 		home := seedTenant(t, db, nil)
-		if _, err := db.NurtureSequence.Create().SetTenantID(home).SetScope("platform").SetName("Instant follow-up").
+		if tpl, err = db.NurtureSequence.Create().SetTenantID(home).SetScope("platform").SetName("Instant follow-up").
 			SetTriggerEvent(TriggerLeadCreated).SetActive(true).
 			SetSteps([]map[string]any{{"delay_hours": 0, "channel": "email", "subject": "Hi", "body": "Hello"}}).
 			SetMetadata(map[string]any{TemplateFlag: true, "platform_template": true}).Save(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if !IsDefault(tpl) {
+		t.Fatal("the platform template is the default follow-up")
+	}
 
 	tid := seedTenant(t, db, nil)
+	got, err := FollowUpFor(ctx, db, tid)
+	if err != nil || got == nil || got.ID != tpl.ID {
+		t.Fatalf("a tenant without its own follow-up inherits the template: %v %v", got, err)
+	}
+	if n, _ := db.NurtureSequence.Query().Where(nurturesequence.TenantID(tid)).Count(ctx); n != 0 {
+		t.Fatalf("inheriting made %d rows", n)
+	}
+
+	mine := []map[string]any{{"delay_hours": 0, "channel": "email", "subject": "Our words", "body": "Hi"}}
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := ProvisionFollowUp(ctx, db, tid); err != nil {
-				t.Errorf("provision: %v", err)
+			if _, err := Customise(ctx, db, tid, mine); err != nil {
+				t.Errorf("customise: %v", err)
 			}
 		}()
 	}
 	wg.Wait()
-	copies, err := db.NurtureSequence.Query().Where(nurturesequence.TenantID(tid), nurturesequence.ScopeEQ("tenant")).All(ctx)
+	rows, err := db.NurtureSequence.Query().Where(nurturesequence.TenantID(tid), nurturesequence.ScopeEQ("tenant")).All(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(copies) != 1 || !IsDefaultCopy(copies[0]) || !copies[0].Active || copies[0].TriggerEvent != TriggerLeadCreated {
-		t.Fatalf("want one active default copy, got %d", len(copies))
+	if len(rows) != 1 || !IsDefaultCopy(rows[0]) || !IsDefault(rows[0]) || !sameSteps(rows[0].Steps, mine) {
+		t.Fatalf("want one customised row with the tenant's steps, got %d", len(rows))
 	}
-	if tn, _ := db.Tenant.Get(ctx, tid); tn.Metadata[ProvisionedKey] == nil {
-		t.Fatal("the tenant must be marked provisioned")
-	}
-	// Deleting the copy does not bring a new one.
-	_, _ = db.NurtureSequence.Delete().Where(nurturesequence.TenantID(tid)).Exec(ctx)
-	if seq, err := ProvisionFollowUp(ctx, db, tid); err != nil || seq != nil {
-		t.Fatalf("a deleted copy must not come back: %v %v", seq, err)
+	if got, _ := FollowUpFor(ctx, db, tid); got != nil {
+		t.Fatal("a tenant with its own follow-up inherits nothing")
 	}
 
-	optedOut := seedTenant(t, db, map[string]any{TenantKey: map[string]any{"follow_up": false}})
-	if seq, err := ProvisionFollowUp(ctx, db, optedOut); err != nil || seq != nil {
-		t.Fatalf("opted-out tenant got a copy: %v %v", seq, err)
-	}
 	own := seedTenant(t, db, nil)
 	if _, err := db.NurtureSequence.Create().SetTenantID(own).SetName("Mine").SetTriggerEvent(TriggerLeadCreated).
 		SetActive(true).SetSteps([]map[string]any{}).Save(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if seq, err := ProvisionFollowUp(ctx, db, own); err != nil || seq != nil {
-		t.Fatalf("a tenant with its own sequence got a copy: %v %v", seq, err)
+	if got, err := FollowUpFor(ctx, db, own); err != nil || got != nil {
+		t.Fatalf("a tenant with its own sequence inherits nothing: %v %v", got, err)
 	}
 }
 

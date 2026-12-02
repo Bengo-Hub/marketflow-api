@@ -20,7 +20,6 @@ import (
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
-	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -233,12 +232,8 @@ func (s *Syncer) SyncTenant(ctx context.Context, slug string) (uuid.UUID, error)
 		s.logger.Warn("account brand not mirrored", zap.String("tenant", realID.String()), zap.Error(err))
 	}
 
-	// The new tenant's own copy of the default lead follow-up (owner, 2026-11-24), unless it is
-	// switched off. Best-effort: the worker's hourly provisioner and the first lead retry it.
-	if _, err := leadresponse.ProvisionFollowUp(ctx, s.client, realID); err != nil {
-		s.logger.Warn("default follow-up not provisioned", zap.String("tenant", realID.String()), zap.Error(err))
-	}
-
+	// The default lead follow-up is inherited from the platform template (leadresponse.FollowUpFor);
+	// nothing is copied for a new tenant (owner, 2026-12-02).
 	return realID, nil
 }
 

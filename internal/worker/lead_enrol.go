@@ -77,11 +77,11 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 	key := funnelKey(ev)
 	chosen := pickSequence(seqs, ev.LeadType, key)
 	if chosen == nil && len(seqs) == 0 {
-		// A tenant without a follow-up of its own gets its copy of the default one now, so its
-		// first lead is answered even before the hourly provisioner ran (owner, 2026-11-24).
-		seq, err := leadresponse.ProvisionFollowUp(ctx, db, ev.TenantID)
+		// A tenant without a follow-up of its own inherits the platform's default one (owner,
+		// 2026-12-02: platform templates are inherited like shared config, never copied).
+		seq, err := leadresponse.FollowUpFor(ctx, db, ev.TenantID)
 		if err != nil {
-			logger.Warn("default follow-up not provisioned", zap.String("tenant", ev.TenantID.String()), zap.Error(err))
+			logger.Warn("default follow-up not read", zap.String("tenant", ev.TenantID.String()), zap.Error(err))
 		} else if seq != nil {
 			chosen = pickSequence([]*ent.NurtureSequence{seq}, ev.LeadType, key)
 		}
@@ -90,7 +90,7 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 		logger.Debug("no matching nurture sequence", zap.String("tenant", ev.TenantID.String()), zap.String("lead_type", ev.LeadType))
 		return nil
 	}
-	if leadresponse.IsDefaultCopy(chosen) {
+	if leadresponse.IsDefault(chosen) {
 		if ok, err := defaultFollowUpApplies(ctx, db, ev.TenantID, ev.LeadID); err != nil || !ok {
 			return err
 		}

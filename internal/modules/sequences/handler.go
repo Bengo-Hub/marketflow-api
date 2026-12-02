@@ -1,6 +1,7 @@
 package sequences
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -244,6 +245,10 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.Delete(r.Context(), tenantID, sequenceID); err != nil {
+		if errors.Is(err, ErrInherited) {
+			httpapi.Error(w, http.StatusConflict, "inherited", err.Error(), nil)
+			return
+		}
 		h.logger.Error("failed to delete sequence", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "delete_failed", "failed to delete sequence", nil)
 		return

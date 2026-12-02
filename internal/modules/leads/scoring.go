@@ -3,10 +3,13 @@ package leads
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/leadscoringrule"
+	"github.com/bengobox/marketflow-api/internal/platform/leadscoring"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 )
 
@@ -14,12 +17,36 @@ import (
 // JSON: {"field": "source", "op": "eq", "value": "meta_ad"}
 type ScoringCondition struct {
 	Field string `json:"field"`
-	Op    string `json:"op"` // eq | neq | contains | gte | lte
+	Op    string `json:"op"` // eq | neq | in | contains | gte | lte | exists | missing
 	Value any    `json:"value"`
 }
 
-// RecalculateScore recomputes the lead score by evaluating all active rules for the tenant.
-// The final score is clamped to 0–100.
+// EffectiveRules are the rules that score the tenant's leads and whether they are inherited: the
+// tenant's own active rule rows when it has any rows at all (made before rules were shared
+// config), else leadscoring.Key (the tenant's row, else the platform's).
+func (s *Service) EffectiveRules(ctx context.Context, tenantID uuid.UUID) ([]leadscoring.Rule, bool, error) {
+	own, err := s.client.LeadScoringRule.Query().
+		Where(leadscoringrule.TenantID(tenantID)).
+		Order(ent.Asc(leadscoringrule.FieldSortOrder)).
+		All(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("load scoring rules: %w", err)
+	}
+	if len(own) > 0 {
+		var out []leadscoring.Rule
+		for _, r := range own {
+			if r.IsActive {
+				out = append(out, leadscoring.Rule{ID: r.ID.String(), Name: r.Name, Conditions: r.Conditions, Delta: r.ScoreDelta, SortOrder: r.SortOrder})
+			}
+		}
+		return out, false, nil
+	}
+	tenantRow := svcconfig.TenantValue(ctx, s.client, tenantID, leadscoring.Key) != ""
+	return leadscoring.Parse(svcconfig.Object(ctx, s.client, tenantID, leadscoring.Key)), !tenantRow, nil
+}
+
+// RecalculateScore recomputes the lead score with the tenant's effective rules (EffectiveRules).
+// The final score is clamped to 0 to 100.
 func (s *Service) RecalculateScore(ctx context.Context, tenantID, leadID uuid.UUID) (*ent.Lead, error) {
 	target, err := s.client.Lead.Query().
 		Where(lead.ID(leadID), lead.TenantID(tenantID)).
@@ -27,26 +54,18 @@ func (s *Service) RecalculateScore(ctx context.Context, tenantID, leadID uuid.UU
 	if err != nil {
 		return nil, fmt.Errorf("get lead for scoring: %w", err)
 	}
-
-	rules, err := s.client.LeadScoringRule.Query().
-		Where(
-			leadscoringrule.TenantID(tenantID),
-			leadscoringrule.IsActive(true),
-		).
-		Order(ent.Asc(leadscoringrule.FieldSortOrder)).
-		All(ctx)
+	rules, inherited, err := s.EffectiveRules(ctx, tenantID)
 	if err != nil {
-		return nil, fmt.Errorf("load scoring rules: %w", err)
+		return nil, err
 	}
 
 	score := 0
 	breakdown := make([]map[string]any, 0, len(rules))
-
 	for _, rule := range rules {
 		matched := evalConditions(rule.Conditions, target)
 		delta := 0
 		if matched {
-			delta = rule.ScoreDelta
+			delta = rule.Delta
 			score += delta
 		}
 		breakdown = append(breakdown, map[string]any{
@@ -56,103 +75,118 @@ func (s *Service) RecalculateScore(ctx context.Context, tenantID, leadID uuid.UU
 			"matched":   matched,
 		})
 	}
-
-	// Clamp 0–100
-	if score < 0 {
-		score = 0
-	}
-	if score > 100 {
-		score = 100
-	}
+	score = max(0, min(100, score))
 
 	updated, err := target.Update().
 		SetScore(score).
-		SetAiScoreBreakdown(map[string]any{"rules": breakdown}).
+		SetAiScoreBreakdown(map[string]any{"rules": breakdown, "inherited": inherited}).
 		Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("save lead score: %w", err)
 	}
-
-	s.logger.Sugar().Infow("lead score recalculated",
-		"lead_id", leadID,
-		"score", score,
-		"rules_evaluated", len(rules),
-	)
+	if s.logger != nil {
+		s.logger.Sugar().Infow("lead score recalculated", "lead_id", leadID, "score", score, "rules_evaluated", len(rules))
+	}
 	return updated, nil
 }
 
 // evalConditions checks whether all conditions in a rule's JSON map match the given lead.
-// Conditions stored as map[string]any with keys matching ScoringCondition fields.
+// Conditions are either one {"field","op","value"} or {"conditions": [...]} (all must match).
 func evalConditions(conditionsMap map[string]any, l *ent.Lead) bool {
-	// conditions may be stored as:
-	// {"field": "source", "op": "eq", "value": "meta_ad"}   (single condition)
-	// {"conditions": [...]}                                    (array wrapper)
-	// We support both the flat single-condition form and the "conditions" array form.
-
 	if rawList, ok := conditionsMap["conditions"]; ok {
-		// Array form
 		list, ok := rawList.([]any)
 		if !ok {
 			return false
 		}
 		for _, item := range list {
 			m, ok := item.(map[string]any)
-			if !ok {
-				return false
-			}
-			if !evalSingleCondition(m, l) {
+			if !ok || !evalSingleCondition(m, l) {
 				return false
 			}
 		}
 		return true
 	}
-
-	// Single condition form
 	return evalSingleCondition(conditionsMap, l)
+}
+
+// leadField is a lead's value for a scoring field, "" when it has none.
+func leadField(l *ent.Lead, field string) (any, bool) {
+	str := func(p *string) any {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	switch field {
+	case "source":
+		return l.Source, true
+	case "lead_type":
+		return l.LeadType, true
+	case "status":
+		return l.Status, true
+	case "interest":
+		return str(l.Interest), true
+	case "email":
+		return str(l.Email), true
+	case "phone":
+		return str(l.Phone), true
+	case "utm_source":
+		return str(l.UtmSource), true
+	case "utm_medium":
+		return str(l.UtmMedium), true
+	case "utm_campaign":
+		return str(l.UtmCampaign), true
+	case "campaign":
+		if l.CampaignID != nil {
+			return l.CampaignID.String(), true
+		}
+		return "", true
+	case "funnel":
+		if l.FunnelID != nil {
+			return l.FunnelID.String(), true
+		}
+		return "", true
+	case "gclid":
+		v, _ := l.Metadata["gclid"].(string)
+		return v, true
+	case "score":
+		return float64(l.Score), true
+	}
+	return nil, false
 }
 
 func evalSingleCondition(cond map[string]any, l *ent.Lead) bool {
 	field, _ := cond["field"].(string)
 	op, _ := cond["op"].(string)
 	expected := cond["value"]
-
-	var actual any
-	switch field {
-	case "source":
-		actual = l.Source
-	case "lead_type":
-		actual = l.LeadType
-	case "status":
-		actual = l.Status
-	case "interest":
-		if l.Interest != nil {
-			actual = *l.Interest
-		}
-	case "email":
-		if l.Email != nil {
-			actual = *l.Email
-		}
-	case "score":
-		actual = float64(l.Score)
-	default:
-		// Unknown field — condition does not match
-		return false
+	actual, known := leadField(l, field)
+	if !known {
+		return false // unknown field: the condition does not match
 	}
-
+	text := strings.TrimSpace(fmt.Sprintf("%v", actual))
 	switch op {
+	case "exists":
+		return text != ""
+	case "missing":
+		return text == ""
 	case "eq":
-		return fmt.Sprintf("%v", actual) == fmt.Sprintf("%v", expected)
+		return strings.EqualFold(text, fmt.Sprintf("%v", expected))
 	case "neq":
-		return fmt.Sprintf("%v", actual) != fmt.Sprintf("%v", expected)
+		return !strings.EqualFold(text, fmt.Sprintf("%v", expected))
+	case "in":
+		list, _ := expected.([]any)
+		for _, v := range list {
+			if strings.EqualFold(text, fmt.Sprintf("%v", v)) {
+				return true
+			}
+		}
+		return false
 	case "contains":
-		return len(fmt.Sprintf("%v", actual)) > 0 &&
-			containsStr(fmt.Sprintf("%v", actual), fmt.Sprintf("%v", expected))
+		return text != "" && containsStr(strings.ToLower(text), strings.ToLower(fmt.Sprintf("%v", expected)))
 	case "gte":
-		av, ae := toFloat(actual), toFloat(expected)
-		return av >= ae
+		return toFloat(actual) >= toFloat(expected)
 	case "lte":
-		av, ae := toFloat(actual), toFloat(expected)
-		return av <= ae
+		return toFloat(actual) <= toFloat(expected)
 	}
 	return false
 }

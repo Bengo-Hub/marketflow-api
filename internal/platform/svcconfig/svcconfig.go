@@ -41,6 +41,19 @@ func Value(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string) 
 	return platform
 }
 
+// TenantValue is the tenant's own value for key, "" when it has none (the platform row is not read),
+// so a caller can tell an inherited setting from a customised one.
+func TenantValue(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string) string {
+	if tenantID == uuid.Nil {
+		return ""
+	}
+	row, err := db.ServiceConfig.Query().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tenantID)).First(ctx)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(row.ConfigValue)
+}
+
 // ParseDuration reads a Go duration ("24h") or a plain number of hours ("72"); ok is false for an
 // empty or unreadable value or one outside [min, max] (a zero bound is not checked).
 func ParseDuration(v string, min, max time.Duration) (time.Duration, bool) {
@@ -148,6 +161,20 @@ func MediaEncode(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[st
 
 // SetTenant writes the tenant's own row for key (the platform row stays the default); a second
 // writer racing on the unique row updates it instead. description says where it was set.
+// SetPlatform writes the platform row of key (tenant_id NULL), creating it when missing. It is for
+// values the service itself records (a backfill version); admins change settings in the UI.
+func SetPlatform(ctx context.Context, db *ent.Client, key, value, description string) error {
+	n, err := db.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantIDIsNil()).SetConfigValue(value).Save(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	err = db.ServiceConfig.Create().SetConfigKey(key).SetConfigValue(value).SetConfigType("string").SetDescription(description).Exec(ctx)
+	if ent.IsConstraintError(err) {
+		_, err = db.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantIDIsNil()).SetConfigValue(value).Save(ctx)
+	}
+	return err
+}
+
 func SetTenant(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key, value, description string) error {
 	n, err := db.ServiceConfig.Update().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tenantID)).SetConfigValue(value).Save(ctx)
 	if err != nil || n > 0 {

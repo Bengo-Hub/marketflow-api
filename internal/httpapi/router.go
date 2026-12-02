@@ -440,6 +440,8 @@ type TenantProfileHandlers struct {
 	LeadFilter http.HandlerFunc
 	// LeadResponse shows the tenant's lead response settings beside the platform defaults (item 62).
 	LeadResponse http.HandlerFunc
+	// LeadScoring shows, saves and resets the tenant's lead scoring rules (inherited from the platform).
+	LeadScoring, PutLeadScoring, ResetLeadScoring http.HandlerFunc
 	// RunAds shows the tenant's Run ads defaults beside the platform's (item 64).
 	RunAds http.HandlerFunc
 	// KESRate is KES per unit of the tenant's currency, for forms feeding a KES engine (item 57).
@@ -1148,6 +1150,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.TenantProfileHandlers.LeadResponse != nil {
 					r.Get("/lead-response", deps.TenantProfileHandlers.LeadResponse)
+				}
+				if deps.TenantProfileHandlers.LeadScoring != nil {
+					r.Get("/lead-scoring", deps.TenantProfileHandlers.LeadScoring)
+					r.Put("/lead-scoring", deps.TenantProfileHandlers.PutLeadScoring)
+					r.Delete("/lead-scoring", deps.TenantProfileHandlers.ResetLeadScoring)
 				}
 				if deps.TenantProfileHandlers.RunAds != nil {
 					r.Get("/run-ads", deps.TenantProfileHandlers.RunAds)

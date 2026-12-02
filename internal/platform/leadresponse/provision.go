@@ -2,31 +2,25 @@ package leadresponse
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
-	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 const (
-	// TemplateFlag in a platform template's metadata marks it as the follow-up every tenant gets a
-	// copy of (cmd/seed sets it on "Instant follow-up").
+	// TemplateFlag in a platform template's metadata marks it as the follow-up every tenant inherits
+	// until it customises it (cmd/seed sets it on "Instant follow-up").
 	TemplateFlag = "default_for_tenants"
-	// CopyFlag in a tenant sequence's metadata marks the tenant's own copy of that template. Only
-	// such a copy obeys the follow-up switch and the "leads after the start only" rule; a sequence
+	// CopyFlag in a tenant sequence's metadata marks the tenant's customised copy of that template. It
+	// obeys the follow-up switch and the "leads after the start only" rule like the template; a sequence
 	// the tenant built itself behaves as before.
 	CopyFlag = "default_follow_up"
-	// ProvisionedKey in tenant metadata records when the copy was made, so a tenant that deletes
-	// it is not given a new one.
-	ProvisionedKey = "lead_follow_up_provisioned_at"
 	// TriggerLeadCreated is the trigger of the follow-up sequences.
 	TriggerLeadCreated = "lead.created"
 )
@@ -58,16 +52,41 @@ func DefaultTemplate(ctx context.Context, db *ent.Client) (*ent.NurtureSequence,
 	return nil, nil
 }
 
-// ProvisionFollowUp gives a tenant its own copy of the default follow-up template when the tenant
-// has the follow-up switched on, has no lead.created sequence of its own and never had a copy. It
-// is idempotent and safe to run from several replicas at once (a per-tenant advisory lock and a
-// re-check inside the transaction). It returns the copy when it made one.
-func ProvisionFollowUp(ctx context.Context, db *ent.Client, tenantID uuid.UUID) (*ent.NurtureSequence, error) {
-	tpl, err := DefaultTemplate(ctx, db)
-	if err != nil || tpl == nil {
+// IsDefault reports the default follow-up as a tenant uses it: the platform template itself
+// (inherited) or a tenant's customised copy of it. Both obey the follow-up switch and the "leads
+// after the start only" rule.
+func IsDefault(s *ent.NurtureSequence) bool {
+	if s == nil {
+		return false
+	}
+	if v, _ := s.Metadata[TemplateFlag].(bool); v && s.Scope == "platform" {
+		return true
+	}
+	return IsDefaultCopy(s)
+}
+
+// FollowUpFor is the follow-up a tenant inherits (owner, 2026-12-02: platform templates are
+// inherited like shared config, a tenant row exists only once it customises, never a copy): the
+// platform template when the tenant has no lead.created sequence of its own, nil otherwise. The
+// follow-up switch and the start rule are checked where it is used (lead_enrol.go).
+func FollowUpFor(ctx context.Context, db *ent.Client, tenantID uuid.UUID) (*ent.NurtureSequence, error) {
+	own, err := db.NurtureSequence.Query().
+		Where(nurturesequence.TenantIDEQ(tenantID), nurturesequence.ScopeEQ("tenant"), nurturesequence.TriggerEventEQ(TriggerLeadCreated)).
+		Exist(ctx)
+	if err != nil || own {
 		return nil, err
 	}
-	platform := Platform(ctx, db)
+	return DefaultTemplate(ctx, db)
+}
+
+// Customise makes the tenant's own row of the inherited follow-up, with the steps it saved, the
+// first time it changes them (copy on write). It is idempotent under a per-tenant advisory lock:
+// a tenant that already has its own lead.created sequence gets that one back.
+func Customise(ctx context.Context, db *ent.Client, tenantID uuid.UUID, steps []map[string]any) (*ent.NurtureSequence, error) {
+	tpl, err := DefaultTemplate(ctx, db)
+	if err != nil || tpl == nil {
+		return nil, fmt.Errorf("no default follow-up to customise: %w", err)
+	}
 	tx, err := db.Tx(ctx)
 	if err != nil {
 		return nil, err
@@ -81,20 +100,15 @@ func ProvisionFollowUp(ctx context.Context, db *ent.Client, tenantID uuid.UUID) 
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "mf-followup-provision:"+tenantID.String()); err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
 	}
-	t, err := tx.Tenant.Get(ctx, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	if !Merge(platform, t.Metadata, nil).FollowUp {
-		return nil, nil
-	}
-	if v, ok := t.Metadata[ProvisionedKey]; ok && v != nil {
-		return nil, nil
-	}
-	has, err := tx.NurtureSequence.Query().
+	existing, err := tx.NurtureSequence.Query().
 		Where(nurturesequence.TenantIDEQ(tenantID), nurturesequence.ScopeEQ("tenant"), nurturesequence.TriggerEventEQ(TriggerLeadCreated)).
-		Exist(ctx)
-	if err != nil || has {
+		Order(ent.Asc(nurturesequence.FieldCreatedAt)).First(ctx)
+	if err == nil {
+		done = true
+		_ = tx.Rollback()
+		return existing, nil
+	}
+	if !ent.IsNotFound(err) {
 		return nil, err
 	}
 	meta := map[string]any{}
@@ -104,14 +118,16 @@ func ProvisionFollowUp(ctx context.Context, db *ent.Client, tenantID uuid.UUID) 
 	delete(meta, TemplateFlag)
 	delete(meta, "platform_template")
 	meta[CopyFlag] = true
-	meta[InheritFlag] = true
 	meta["copied_from"] = tpl.ID.String()
+	if steps == nil {
+		steps = tpl.Steps
+	}
 	b := tx.NurtureSequence.Create().
 		SetTenantID(tenantID).
 		SetScope("tenant").
 		SetName(tpl.Name).
 		SetTriggerEvent(TriggerLeadCreated).
-		SetSteps(tpl.Steps).
+		SetSteps(steps).
 		SetActive(true).
 		SetMetadata(meta)
 	if tpl.LeadTypeFilter != nil {
@@ -119,31 +135,13 @@ func ProvisionFollowUp(ctx context.Context, db *ent.Client, tenantID uuid.UUID) 
 	}
 	seq, err := b.Save(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("copy follow-up: %w", err)
-	}
-	if err := mergeTenantMeta(ctx, tx.Client(), tenantID, map[string]any{ProvisionedKey: time.Now().UTC().Format(time.RFC3339)}); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("customise follow-up: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	done = true
 	return seq, nil
-}
-
-// mergeTenantMeta merges keys into Tenant.metadata in the database (metadata || patch), never
-// rewriting the whole object, so a concurrent settings save is not lost.
-func mergeTenantMeta(ctx context.Context, db *ent.Client, tenantID uuid.UUID, patch map[string]any) error {
-	raw, _ := json.Marshal(patch)
-	value := entsql.ExprFunc(func(b *entsql.Builder) {
-		b.WriteString("(COALESCE(" + tenant.FieldMetadata + ", '{}'::jsonb) || ")
-		b.Arg(string(raw))
-		b.WriteString("::jsonb)")
-	})
-	_, err := db.Tenant.Update().Where(tenant.ID(tenantID)).
-		Modify(func(u *entsql.UpdateBuilder) { u.Set(tenant.FieldMetadata, value) }).
-		Save(ctx)
-	return err
 }
 
 // StartedAt is when lead response went live, false when it has not been recorded yet (then

@@ -222,8 +222,8 @@ func stepMaps(in []seqStep) []map[string]any {
 }
 
 // instantFollowUpVersion is the version of the "Instant follow-up" steps below. The seed rewrites
-// the stored platform template when its metadata.steps_version is older, once, so the copy every
-// tenant gets (leadresponse.ProvisionFollowUp) carries the current wording. Bump it with each
+// the stored platform template when its metadata.steps_version is older, once, so every tenant
+// that inherits it (leadresponse.FollowUpFor) sends the current wording. Bump it with each
 // change to those steps.
 const instantFollowUpVersion = 2
 
@@ -256,7 +256,7 @@ func defaultSequences() []seqDef {
 		},
 		{
 			// Owner 2026-11-24: on by default for every tenant (opt-out in Settings, Lead
-			// response). Every tenant gets its own copy (leadresponse.ProvisionFollowUp), so the
+			// response). Every tenant inherits it (leadresponse.FollowUpFor), never a copy, and the
 			// words come from the tenant's own name and links. The follow-up stops as soon as the
 			// lead replies, books a meeting or the team contacts them. Honest wording only: no
 			// invented deadlines or scarcity. Every step is optional: one the lead cannot receive
@@ -758,6 +758,17 @@ var runAdsDefaults = []configDefault{
 	// adsmanager store.go and runads_google.go, platform/library). Tenants may set their own rows.
 	{"ads.google_images.share", "approve", "string", "Pictures Google makes for a business's campaigns: approve (the owner taps Approve before they go into Brand images) or auto (copied on their own). Tenants choose in Settings, Ads setup."},
 	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes in the words buyers search (vocabulary, the field writer per offering, Keyword Planner volumes) and takes out ones it added that no longer fit (on or off)."},
+	// Lead scoring rules every tenant inherits until it saves its own (leadscoring.Key, owner
+	// 2026-12-02). A booked call from an ad with both contact details reaches 70, the qualified mark.
+	{"leads.scoring.rules", `{"rules":[` +
+		`{"name":"Booked a call","conditions":{"field":"source","op":"eq","value":"booking"},"score_delta":35,"sort_order":0},` +
+		`{"name":"Qualified by the team","conditions":{"field":"status","op":"eq","value":"qualified"},"score_delta":20,"sort_order":1},` +
+		`{"name":"Gave a phone number","conditions":{"field":"phone","op":"exists"},"score_delta":15,"sort_order":2},` +
+		`{"name":"Gave an email","conditions":{"field":"email","op":"exists"},"score_delta":10,"sort_order":3},` +
+		`{"name":"Said what they need","conditions":{"field":"interest","op":"exists"},"score_delta":10,"sort_order":4},` +
+		`{"name":"Came from a Google ad click","conditions":{"field":"gclid","op":"exists"},"score_delta":10,"sort_order":5},` +
+		`{"name":"Came from a paid ad","conditions":{"field":"utm_medium","op":"in","value":["cpc","ppc","paid","paid_social","paidsocial"]},"score_delta":10,"sort_order":6}]}`,
+		"json", "Lead scoring rules every business uses until it saves its own in Settings, Lead scoring: {\"rules\":[{name, conditions {field, op, value}, score_delta, sort_order}]}. Scores are 0 to 100; 70 marks a lead qualified."},
 	// Search theme vocabulary (searchthemes.KeyVocab, owner 2026-12-01): Codevertex's own services
 	// by their page host, so their themes speak their market's words. Any tenant's offering on
 	// another host or name is untouched; a tenant row adds or replaces entries.

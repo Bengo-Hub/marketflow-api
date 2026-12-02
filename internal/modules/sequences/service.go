@@ -2,7 +2,9 @@ package sequences
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
@@ -94,7 +96,15 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.NurtureSeque
 	return result, nil
 }
 
-// Get retrieves a nurture sequence by ID within a tenant.
+// ErrInherited is returned when a tenant deletes the follow-up it inherits from the platform: there
+// is no row of its own to delete; it switches the follow-up off or customises it instead.
+var ErrInherited = errors.New("this follow-up is the platform default; switch it off in Settings, Lead response, or change it to make it your own")
+
+// InheritedKey marks, in a response only (never stored), the platform default a tenant inherits.
+const InheritedKey = "inherited"
+
+// Get retrieves a nurture sequence by ID within a tenant, or the platform default follow-up the
+// tenant inherits (marked metadata.inherited).
 func (s *Service) Get(ctx context.Context, tenantID, sequenceID uuid.UUID) (*ent.NurtureSequence, error) {
 	result, err := s.client.NurtureSequence.Query().
 		Where(
@@ -102,11 +112,38 @@ func (s *Service) Get(ctx context.Context, tenantID, sequenceID uuid.UUID) (*ent
 			nurturesequence.TenantID(tenantID),
 		).
 		Only(ctx)
+	if ent.IsNotFound(err) {
+		if tpl := s.inherited(ctx, tenantID); tpl != nil && tpl.ID == sequenceID {
+			return tpl, nil
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("get sequence: %w", err)
 	}
 	leadresponse.Inherit(ctx, s.client, result)
 	return result, nil
+}
+
+// inherited is the platform default follow-up the tenant uses because it has none of its own,
+// marked metadata.inherited, or nil. The platform tenant's own template is never "inherited".
+func (s *Service) inherited(ctx context.Context, tenantID uuid.UUID) *ent.NurtureSequence {
+	tpl, err := leadresponse.FollowUpFor(ctx, s.client, tenantID)
+	if err != nil || tpl == nil || tpl.TenantID == tenantID {
+		return nil
+	}
+	meta := make(map[string]any, len(tpl.Metadata)+1)
+	for k, v := range tpl.Metadata {
+		meta[k] = v
+	}
+	meta[InheritedKey] = true
+	tpl.Metadata = meta
+	return tpl
+}
+
+// isInherited reports a sequence served as the platform default the tenant inherits.
+func isInherited(seq *ent.NurtureSequence) bool {
+	v, _ := seq.Metadata[InheritedKey].(bool)
+	return v
 }
 
 // List retrieves nurture sequences with filtering and pagination.
@@ -151,7 +188,31 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.NurtureSequenc
 	}
 
 	leadresponse.Inherit(ctx, s.client, results...)
+	// The platform default follow-up the tenant inherits is listed first on the first page, once,
+	// when the filters let it through.
+	if in.Offset == 0 {
+		if tpl := s.inherited(ctx, in.TenantID); tpl != nil && inheritedMatches(tpl, in) {
+			results = append([]*ent.NurtureSequence{tpl}, results...)
+			total++
+		}
+	}
 	return results, total, nil
+}
+
+// inheritedMatches applies the list filters to the inherited follow-up.
+func inheritedMatches(tpl *ent.NurtureSequence, in ListInput) bool {
+	if in.TriggerEvent != nil && *in.TriggerEvent != tpl.TriggerEvent {
+		return false
+	}
+	if in.Active != nil && *in.Active != tpl.Active {
+		return false
+	}
+	for _, t := range search.Terms(in.Search) {
+		if !strings.Contains(strings.ToLower(tpl.Name), strings.ToLower(t)) {
+			return false
+		}
+	}
+	return true
 }
 
 // Update updates a nurture sequence.
@@ -159,6 +220,13 @@ func (s *Service) Update(ctx context.Context, tenantID, sequenceID uuid.UUID, in
 	existing, err := s.Get(ctx, tenantID, sequenceID)
 	if err != nil {
 		return nil, err
+	}
+	// Changing the inherited platform default makes it the tenant's own (copy on write); the
+	// change then applies to that row, never to the platform template.
+	if isInherited(existing) {
+		if existing, err = leadresponse.Customise(ctx, s.client, tenantID, in.Steps); err != nil {
+			return nil, err
+		}
 	}
 
 	builder := existing.Update()
@@ -242,6 +310,9 @@ func (s *Service) Analytics(ctx context.Context, tenantID, sequenceID uuid.UUID)
 
 // Delete deletes a nurture sequence by setting active=false.
 func (s *Service) Delete(ctx context.Context, tenantID, sequenceID uuid.UUID) error {
+	if tpl := s.inherited(ctx, tenantID); tpl != nil && tpl.ID == sequenceID {
+		return ErrInherited
+	}
 	_, err := s.client.NurtureSequence.Update().
 		Where(
 			nurturesequence.ID(sequenceID),
