@@ -141,7 +141,8 @@ func Customise(ctx context.Context, db *ent.Client, tenantID uuid.UUID, steps []
 		return nil, err
 	}
 	done = true
-	return seq, nil
+	// Unwrap: the row was made inside the transaction, so its own client is the committed tx.
+	return seq.Unwrap(), nil
 }
 
 // StartedAt is when lead response went live, false when it has not been recorded yet (then

@@ -82,12 +82,12 @@ func TestDefaultFollowUpEnrolsOnlyNewLeads(t *testing.T) {
 	if !enrolled(fresh.ID) {
 		t.Fatal("a new lead must get the default follow-up")
 	}
-	seqs, _ := db.NurtureSequence.Query().Where(nurturesequence.TenantID(tid)).All(ctx)
-	if len(seqs) != 1 || !leadresponse.IsDefaultCopy(seqs[0]) {
-		t.Fatalf("want the tenant's own copy, got %d sequences", len(seqs))
+	// The tenant inherits the platform follow-up: no copy is made (owner, 2026-12-02).
+	if n, _ := db.NurtureSequence.Query().Where(nurturesequence.TenantID(tid)).Count(ctx); n != 0 {
+		t.Fatalf("want no tenant copy of the default follow-up, got %d sequences", n)
 	}
 
-	// Switched off: the copy stays, but new leads are not enrolled.
+	// Switched off: new leads are not enrolled.
 	if _, err := db.Tenant.UpdateOneID(tid).SetMetadata(map[string]any{leadresponse.TenantKey: map[string]any{"follow_up": false}}).Save(ctx); err != nil {
 		t.Fatal(err)
 	}
