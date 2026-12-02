@@ -13,6 +13,7 @@ import (
 	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/reqid"
 	"github.com/google/uuid"
@@ -68,7 +69,8 @@ func (c *CompetitorScan) tick(ctx context.Context) {
 	for {
 		q := c.db.Tenant.Query().
 			Where(func(s *entsql.Selector) {
-				s.Where(entsql.ExprP("jsonb_array_length(COALESCE(" + s.C(tenant.FieldMetadata) + "->'" + marketingos.CompetitorsKey + "', '[]'::jsonb)) > 0"))
+				// Forever tenants scan the shared competitors while their own list is empty.
+				s.Where(entsql.ExprP("(jsonb_array_length(COALESCE(" + s.C(tenant.FieldMetadata) + "->'" + marketingos.CompetitorsKey + "', '[]'::jsonb)) > 0 OR lower(" + s.C(tenant.FieldBusinessType) + ") = '" + flp.BusinessType + "')"))
 			}).
 			Order(ent.Asc(tenant.FieldID)).Limit(scanPage)
 		if after != uuid.Nil {
@@ -127,19 +129,24 @@ type scanAd struct {
 }
 
 func (c *CompetitorScan) scan(ctx context.Context, t *ent.Tenant) (bool, error) {
+	// A Forever tenant with no list of its own scans the shared Forever competitors.
+	meta := marketingos.EffectiveMeta(t)
 	var queries []string
-	if list, ok := t.Metadata[marketingos.CompetitorsKey].([]any); ok {
+	if list, ok := meta[marketingos.CompetitorsKey].([]any); ok {
 		for _, q := range list {
 			if s, ok := q.(string); ok && s != "" {
 				queries = append(queries, s)
 			}
 		}
 	}
+	if len(queries) == 0 {
+		return false, nil
+	}
 	// brand is the tenant's own positioning, audience and offers, for the winners' relevance tag.
 	// domains are the websites the owner confirmed or corrected per competitor name (research
 	// page); marketflow-ai searches those instead of looking the name up.
-	domains, _ := t.Metadata[competitorDomainsKey].(map[string]any)
-	body, _ := json.Marshal(map[string]any{"tenant_id": t.ID.String(), "queries": queries, "brand": marketingos.ScanBrand(t.Metadata), "domains": domains})
+	domains, _ := meta[competitorDomainsKey].(map[string]any)
+	body, _ := json.Marshal(map[string]any{"tenant_id": t.ID.String(), "queries": queries, "brand": marketingos.ScanBrand(meta), "domains": domains})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.aiURL+"/api/v1/internal/adintel/scan", bytes.NewReader(body))
 	if err != nil {
 		return false, err

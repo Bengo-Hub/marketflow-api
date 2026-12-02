@@ -23,6 +23,7 @@ const (
 	SourceKindFLPFAQSeed        = "flp_faq_seed"
 	SourceKindFLPBusinessSeed   = "flp_business_seed"
 	SourceKindFLPComplianceSeed = "flp_compliance_seed"
+	SourceKindFLPMarketSeed     = "flp_market_seed"
 )
 
 // SeedSets returns every seed set in the order the seed binary runs them.
@@ -34,6 +35,7 @@ func SeedSets() []SeedSet {
 		{Name: "flp-faq", SourceKind: SourceKindFLPFAQSeed, Entries: FLPFAQEntries, Legacy: flpFAQLegacy},
 		{Name: "flp-business", SourceKind: SourceKindFLPBusinessSeed, Entries: FLPBusinessEntries, Legacy: flpBusinessLegacy},
 		{Name: "flp-compliance", SourceKind: SourceKindFLPComplianceSeed, Entries: FLPComplianceEntries, Legacy: flpComplianceLegacy},
+		{Name: "flp-market", SourceKind: SourceKindFLPMarketSeed, PlatformOnly: true, Entries: FLPMarketEntries},
 	}
 }
 
@@ -294,6 +296,53 @@ func buildFLPCompliance(data []byte) ([]PlatformEntry, error) {
 			Tags: []string{"facts", "approved-claims"}, Metadata: meta},
 	}
 	return validateSeedEntries("FLP compliance", out, "")
+}
+
+// FLPMarketEntries returns the shared Forever market research (market_research.json): one entry
+// per section, for the marketing team of every Forever tenant. It is internal research, marked so
+// a public assistant can leave it out.
+func FLPMarketEntries() ([]PlatformEntry, error) {
+	data, err := flpseed.SeedFS.ReadFile("market_research.json")
+	if err != nil {
+		return nil, fmt.Errorf("read market_research.json: %w", err)
+	}
+	return buildFLPMarket(data)
+}
+
+func buildFLPMarket(data []byte) ([]PlatformEntry, error) {
+	var mr struct {
+		ReadDate string `json:"read_date"`
+		Title    string `json:"title"`
+		Sections []struct {
+			Heading string `json:"heading"`
+			Body    string `json:"body"`
+		} `json:"sections"`
+		Sources []struct {
+			Title    string `json:"title"`
+			URL      string `json:"url"`
+			Evidence string `json:"evidence"`
+		} `json:"sources"`
+	}
+	if err := json.Unmarshal(data, &mr); err != nil {
+		return nil, fmt.Errorf("parse market_research.json: %w", err)
+	}
+	var src strings.Builder
+	for _, s := range mr.Sources {
+		fmt.Fprintf(&src, "- %s (%s): %s\n", s.Title, s.Evidence, s.URL)
+	}
+	out := make([]PlatformEntry, 0, len(mr.Sections))
+	for _, s := range mr.Sections {
+		meta := flpFileMeta("market_research.json", mr.ReadDate)
+		meta["business_type"] = "flp"
+		meta["internal"] = true
+		content := strings.TrimSpace(s.Body)
+		if src.Len() > 0 {
+			content += "\n\nSources (read " + mr.ReadDate + "):\n" + src.String()
+		}
+		out = append(out, PlatformEntry{Category: "custom", Title: mr.Title + ": " + s.Heading, Content: content,
+			Tags: []string{"flp", "market-research", "internal"}, Metadata: meta})
+	}
+	return validateSeedEntries("FLP market research", out, "")
 }
 
 // Rows the old create-only seeds made, retired once by their set before it writes its own. All

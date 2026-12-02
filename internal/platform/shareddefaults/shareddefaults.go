@@ -40,6 +40,7 @@ const AccountKey = "account_brand"
 type set struct {
 	forever map[string]any
 	claims  map[string][]string
+	brand   *ForeverBrandDefault // nil until Load: ForeverBrand falls back to the code brief
 }
 
 var loaded atomic.Pointer[set]
@@ -63,6 +64,8 @@ func Load(ctx context.Context, db *ent.Client) {
 		}
 	}
 	_ = json.Unmarshal([]byte(svcconfig.Value(ctx, db, uuid.Nil, KeyClaims)), &s.claims)
+	brand := overlayBrand(codeBrand(), svcconfig.Value(ctx, db, uuid.Nil, KeyForeverBrand))
+	s.brand = &brand
 	loaded.Store(s)
 }
 

@@ -132,6 +132,10 @@ type BrandContext struct {
 	// AdLanguage is the default language of the business's ads, en or sw; empty is English.
 	// The new ad form starts from it and a brief made without a language takes it.
 	AdLanguage string `json:"ad_language,omitempty"`
+	// Inherited names the fields a Forever tenant takes from the shared Forever brand brief
+	// (shareddefaults.ForeverBrand), read only: the screen labels them "Forever default" and a
+	// save never stores them.
+	Inherited []string `json:"inherited,omitempty"`
 }
 
 // MarshalJSON writes every list as a JSON list, never null: a business with no brief yet has no
@@ -304,10 +308,13 @@ func (s *Service) GetBrandContext(ctx context.Context, tenantID uuid.UUID) (Bran
 	if err != nil {
 		return bc, err
 	}
-	if raw, ok := t.Metadata[MetadataKey]; ok {
-		b, _ := json.Marshal(raw)
+	stored, _ := t.Metadata[MetadataKey].(map[string]any)
+	merged, inherited := shareddefaults.MergeBrand(t, stored)
+	if len(merged) > 0 {
+		b, _ := json.Marshal(merged)
 		_ = json.Unmarshal(b, &bc)
 	}
+	bc.Inherited = inherited
 	bc.BannedClaims = shareddefaults.OwnClaims(t.BusinessType, bc.BannedClaims)
 	bc.SharedBannedClaims = shareddefaults.SharedClaims(t.BusinessType)
 	return bc, nil
@@ -330,6 +337,7 @@ func (s *Service) SaveBrandContext(ctx context.Context, tenantID uuid.UUID, bc B
 	}
 	// The shared claims are inherited, so only the business's own are stored.
 	bc.SharedBannedClaims = nil
+	bc.Inherited = nil
 	bc.BannedClaims = shareddefaults.OwnClaims(t.BusinessType, bc.BannedClaims)
 	if err := bc.Validate(); err != nil {
 		return bc, err
@@ -337,22 +345,72 @@ func (s *Service) SaveBrandContext(ctx context.Context, tenantID uuid.UUID, bc B
 	b, _ := json.Marshal(bc)
 	var asMap map[string]any
 	_ = json.Unmarshal(b, &asMap)
+	delete(asMap, "inherited")
+	// A Forever tenant stores only what differs from the shared brief; the rest stays inherited.
+	shareddefaults.StripBrand(t, asMap)
 	if err := s.setKeys(ctx, tenantID, map[string]any{MetadataKey: asMap}); err != nil {
 		return bc, err
 	}
-	bc.SharedBannedClaims = shareddefaults.SharedClaims(t.BusinessType)
-	return bc, nil
+	merged, inherited := shareddefaults.MergeBrand(t, asMap)
+	var out BrandContext
+	mb, _ := json.Marshal(merged)
+	_ = json.Unmarshal(mb, &out)
+	out.Inherited = inherited
+	out.BannedClaims = bc.BannedClaims
+	out.SharedBannedClaims = shareddefaults.SharedClaims(t.BusinessType)
+	return out, nil
 }
 
 // EffectiveContext is the stored brand context (empty when none) with the banned claims that
 // apply: the shared ones and the business's own.
 func EffectiveContext(t *ent.Tenant) map[string]any {
 	stored, _ := t.Metadata[MetadataKey].(map[string]any)
-	out := make(map[string]any, len(stored)+1)
-	for k, v := range stored {
-		out[k] = v
+	// A Forever tenant's empty or copied fields come from the shared Forever brand brief.
+	out, _ := shareddefaults.MergeBrand(t, stored)
+	if shareddefaults.IsFLP(t) {
+		if mr := shareddefaults.ForeverBrand().MarketResearch; mr != "" {
+			if _, own := out["market_research"]; !own {
+				out["market_research"] = mr
+			}
+		}
 	}
 	out["banned_claims"] = shareddefaults.Union(shareddefaults.SharedClaims(t.BusinessType), readList(stored["banned_claims"]))
+	return out
+}
+
+// EffectiveMeta is the tenant's metadata as the competitor scan and the market signals read it.
+// A Forever tenant gets its brand context merged over the shared brief and, while its own
+// competitor list is empty, the shared Forever competitors with their websites. The stored row is
+// not changed.
+func EffectiveMeta(t *ent.Tenant) map[string]any {
+	out := make(map[string]any, len(t.Metadata)+2)
+	for k, v := range t.Metadata {
+		out[k] = v
+	}
+	if !shareddefaults.IsFLP(t) {
+		return out
+	}
+	stored, _ := t.Metadata[MetadataKey].(map[string]any)
+	out[MetadataKey], _ = shareddefaults.MergeBrand(t, stored)
+	shared := shareddefaults.SharedCompetitors(t, readStrings(t.Metadata, CompetitorsKey))
+	if len(shared) == 0 {
+		return out
+	}
+	names := make([]any, 0, len(shared))
+	domains := map[string]any{}
+	if own, ok := t.Metadata[CompetitorDomainsKey].(map[string]any); ok {
+		for k, v := range own {
+			domains[k] = v
+		}
+	}
+	for _, c := range shared {
+		names = append(names, c.Name)
+		if _, set := domains[c.Name]; !set && c.Domain != "" {
+			domains[c.Name] = c.Domain
+		}
+	}
+	out[CompetitorsKey] = names
+	out[CompetitorDomainsKey] = domains
 	return out
 }
 
@@ -593,7 +651,7 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 	if b, err := json.Marshal(effective); err == nil {
 		out.MarketingContext = string(b)
 	}
-	if sig := marketSignals(t.Metadata); !sig.Empty() {
+	if sig := marketSignals(EffectiveMeta(t)); !sig.Empty() {
 		out.MarketSignals = &sig
 	}
 	out.PaymentMethods, out.Glossary = s.glossaryFor(ctx, tenantID)
@@ -606,16 +664,7 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 	if err != nil {
 		return out, err
 	}
-	seen := map[string]bool{}
-	for _, list := range [][]string{titles, brandOffers(t.Metadata)} {
-		for _, v := range list {
-			v = strings.TrimSpace(v)
-			if v != "" && !seen[strings.ToLower(v)] {
-				seen[strings.ToLower(v)] = true
-				out.Offerings = append(out.Offerings, v)
-			}
-		}
-	}
+	out.Offerings = mergeOfferings(t, titles)
 	if out.Members, err = s.TeamOverrides(ctx, tenantID); err != nil {
 		return out, err
 	}
@@ -649,6 +698,29 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 // turns a day, -1 for unlimited, 0 when the plan sets none.
 func planChatTurns(limits map[string]int) int {
 	return limits["chat_turns_daily"]
+}
+
+// mergeOfferings is the tenant's knowledge base items plus its own brand offers, without
+// repeats. A Forever tenant with none of its own gets the shared Forever featured products, so
+// the team always knows what it sells.
+func mergeOfferings(t *ent.Tenant, titles []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(list []string) {
+		for _, v := range list {
+			v = strings.TrimSpace(v)
+			if v != "" && !seen[strings.ToLower(v)] {
+				seen[strings.ToLower(v)] = true
+				out = append(out, v)
+			}
+		}
+	}
+	add(titles)
+	add(brandOffers(t.Metadata))
+	if len(out) == 0 && shareddefaults.IsFLP(t) {
+		add(shareddefaults.FeaturedOfferingNames(t))
+	}
+	return out
 }
 
 func brandOffers(meta map[string]any) []string {

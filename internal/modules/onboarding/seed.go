@@ -147,9 +147,13 @@ func planSeed(in seedInput) seedPlan {
 		website = in.facts.Website
 	}
 
-	// Brand context.
+	// Brand context. A Forever tenant inherits positioning and the featured products from the
+	// shared Forever brand brief, so nothing is copied into its own context (owner, 2026-12-02).
+	isFLP := strings.EqualFold(t.BusinessType, tenant.BusinessTypeFLP)
 	if strings.TrimSpace(cur.Positioning) != "" {
 		p.skip("brand_context", "positioning", "already set")
+	} else if isFLP {
+		p.skip("brand_context", "positioning", sharedForeverBrief)
 	} else if v := str(meta, "bio"); v != "" {
 		p.brand.Positioning = clip(v, 1200)
 		p.fill("brand_context", "positioning", "profile bio", "", p.brand.Positioning)
@@ -168,9 +172,8 @@ func planSeed(in seedInput) seedPlan {
 	} else if len(sug.Offers) > 0 {
 		p.brand.Offers = cap20(sug.Offers)
 		p.fill("brand_context", "offers", offeringSources(in.draft.Offerings), "", strings.Join(p.brand.Offers, "; "))
-	} else if names := featuredNames(meta); strings.EqualFold(t.BusinessType, tenant.BusinessTypeFLP) && len(names) > 0 {
-		p.brand.Offers = names
-		p.fill("brand_context", "offers", "featured Forever products", "", strings.Join(names, "; "))
+	} else if isFLP {
+		p.skip("brand_context", "offers", sharedForeverBrief)
 	} else {
 		p.skip("brand_context", "offers", "no sales, inventory or catalogue items found")
 	}
@@ -355,19 +358,8 @@ func offeringSources(list []Suggestion) string {
 	return strings.Join(out, ", ")
 }
 
-// featuredNames are the names of a tenant's featured products (metadata.offerings).
-func featuredNames(meta map[string]any) []string {
-	list, _ := meta["offerings"].([]any)
-	var out []string
-	for _, raw := range list {
-		if m, ok := raw.(map[string]any); ok {
-			if n, _ := m["name"].(string); strings.TrimSpace(n) != "" && len(out) < 20 {
-				out = append(out, clip(n, itemLen))
-			}
-		}
-	}
-	return out
-}
+// sharedForeverBrief is the seed report's reason for a field a Forever tenant inherits.
+const sharedForeverBrief = "inherited from the shared Forever brand brief"
 
 func (d Draft) hasSource(name string) bool {
 	for _, s := range d.Sources {

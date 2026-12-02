@@ -104,8 +104,14 @@ func TestPlanSeedCopiesNoFLPDefaults(t *testing.T) {
 	if _, ok := p.profile["story"]; ok {
 		t.Fatal("a default is inherited, never copied")
 	}
-	if len(p.brand.Offers) != 1 || p.brand.Offers[0] != "Aloe Vera Gel" {
-		t.Fatalf("Forever offers come from the featured products: %+v", p.brand.Offers)
+	// The shared Forever brand brief covers positioning and offers, so neither is copied.
+	if len(p.brand.Offers) != 0 || p.brand.Positioning != "" {
+		t.Fatalf("Forever brand fields were copied: %+v", p.brand)
+	}
+	for _, f := range p.brandFields {
+		if f == "positioning" || f == "offers" {
+			t.Fatalf("brand field %s planned for a Forever tenant", f)
+		}
 	}
 }
 

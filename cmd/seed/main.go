@@ -18,12 +18,14 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
+	"go.uber.org/zap"
 )
 
 func main() {
@@ -124,6 +126,13 @@ func main() {
 		log.Printf("Run ads: %d platform defaults seeded", seedConfigDefaults(ctx, client, runAdsDefaults))
 		log.Printf("Ads setup: %d platform defaults seeded", seedConfigDefaults(ctx, client, adsSetupDefaults))
 		log.Printf("Lead deals: %d platform defaults seeded", seedConfigDefaults(ctx, client, leadDealDefaults))
+		// Forever tenants follow the shared brand brief: drop the defaults onboarding once copied.
+		fixLog, _ := zap.NewProduction()
+		if n, err := marketingos.CleanForeverBrandCopies(ctx, client, fixLog); err != nil {
+			log.Printf("Forever brand fixup stopped after %d tenants: %v", n, err)
+		} else {
+			log.Printf("Forever brand fixup: %d tenants cleaned", n)
+		}
 	}
 
 	// Phase 4: Default campaign templates — starter lead-gen / recruitment /
@@ -567,14 +576,21 @@ func templateMeta(description, businessType string) map[string]any {
 	return m
 }
 
+// seedsPlatformTemplate: a platform template is seeded for every business type it names, whatever
+// the anchor tenant is. The anchor (codevertex) is not a Forever tenant, and the earlier check on
+// it meant the Forever templates were never seeded (2026-12-02). business_type in the template's
+// metadata already shows each one to the right tenants only.
+func seedsPlatformTemplate(businessType string) bool {
+	return businessType == "" || businessType == flp.BusinessType
+}
+
 func seedCampaignTemplates(ctx context.Context, client *ent.Client, tenantID uuid.UUID, scope string) int {
 	if scope != "platform" {
 		return 0
 	}
-	anchorFLP := flp.TenantIsFLP(ctx, client, tenantID)
 	count := 0
 	for _, t := range defaultCampaignTemplates() {
-		if t.BusinessType == flp.BusinessType && !anchorFLP {
+		if !seedsPlatformTemplate(t.BusinessType) {
 			continue
 		}
 		exists, _ := client.Campaign.Query().
@@ -640,10 +656,9 @@ func seedNurtureSequences(ctx context.Context, client *ent.Client, tenantID uuid
 	if scope != "platform" {
 		return 0
 	}
-	anchorFLP := flp.TenantIsFLP(ctx, client, tenantID)
 	count := 0
 	for _, s := range defaultSequences() {
-		if s.BusinessType == flp.BusinessType && !anchorFLP {
+		if !seedsPlatformTemplate(s.BusinessType) {
 			continue
 		}
 		steps := stepMaps(s.Steps)

@@ -109,7 +109,7 @@ func (s *Service) MarketResearch(ctx context.Context, tenantID uuid.UUID) ([]Res
 	if err != nil {
 		return nil, "", nil, err
 	}
-	return marketResearch(t.Metadata), marketSignals(t.Metadata).Summary, readMarketSuggestions(t.Metadata), nil
+	return marketResearch(t.Metadata), marketSignals(EffectiveMeta(t)).Summary, readMarketSuggestions(t.Metadata), nil
 }
 
 // ScanQuotaUse is one monthly budget as marketflow-ai counts it.
