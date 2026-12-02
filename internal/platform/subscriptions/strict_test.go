@@ -81,3 +81,30 @@ func TestStrictLimit(t *testing.T) {
 		t.Error("not wired is not known")
 	}
 }
+
+// max_leads counts the leads of the tenant's current billing period (owner, 2026-12-01: limits
+// reset when the period ends), so the period start is read from the same snapshot.
+func TestPeriodStart(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/tenants/period-set/subscription":
+			_, _ = w.Write([]byte(`{"features":[],"current_period_start":"2026-11-25T17:12:42Z"}`))
+		case "/api/v1/tenants/period-none/subscription":
+			_, _ = w.Write([]byte(`{"features":[]}`))
+		default:
+			http.Error(w, "down", http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+	c := NewClient(Config{ServiceURL: srv.URL})
+	ctx := context.Background()
+	if at, ok := c.PeriodStart(ctx, "period-set"); !ok || at.Format("2006-01-02T15:04:05Z07:00") != "2026-11-25T17:12:42Z" {
+		t.Fatalf("period start: %v %v", at, ok)
+	}
+	if _, ok := c.PeriodStart(ctx, "period-none"); ok {
+		t.Fatal("a snapshot without a period has no start")
+	}
+	if _, ok := c.PeriodStart(ctx, "period-outage"); ok {
+		t.Fatal("an outage has no start")
+	}
+}

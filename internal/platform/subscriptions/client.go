@@ -40,8 +40,29 @@ type Entitlements struct {
 	Status       string   `json:"status"`
 	BillingMode  string   `json:"billing_mode"`
 	IsDemoBypass bool     `json:"is_demo_bypass"`
+	// Exempt is subscriptions-api's exempt answer. With IsDemoBypass it marks the demo tenant
+	// (the normal path); the older error-path answer carries IsDemoBypass without it, for the
+	// platform owner too, so only the pair is read as the demo.
+	Exempt bool `json:"exempt"`
 	// Limits are the plan's numeric limits (chat_turns_daily, max_leads, ...).
 	Limits map[string]int `json:"limits,omitempty"`
+	// CurrentPeriodStart starts the tenant's billing period; period limits (max_leads) count from it.
+	CurrentPeriodStart time.Time `json:"current_period_start"`
+	// DemoPlan is the free plan laid over a demo snapshot (SetDemoPlan), "" when none was.
+	DemoPlan string `json:"-"`
+}
+
+// PeriodStart is the start of the tenant's current billing period from the cached snapshot.
+// ok is false when the snapshot could not be read or carries no period.
+func (c *Client) PeriodStart(ctx context.Context, tenantID string) (at time.Time, ok bool) {
+	if c == nil || tenantID == "" {
+		return time.Time{}, false
+	}
+	e := c.cachedEntitlements(ctx, tenantID)
+	if e == nil || e.CurrentPeriodStart.IsZero() {
+		return time.Time{}, false
+	}
+	return e.CurrentPeriodStart, true
 }
 
 // GetEntitlements fetches the tenant's subscription snapshot from the S2S endpoint.
@@ -106,7 +127,7 @@ func (c *Client) ConsumerHasFeature(ctx context.Context, tenantID, featureCode s
 	if e == nil {
 		return true // lookup failed → fail open
 	}
-	if e.IsDemoBypass || e.BillingMode == "service_charge" {
+	if e.Bypass() || e.BillingMode == "service_charge" {
 		return true // exempt — mirror IsGatingExempt
 	}
 	for _, f := range e.Features {
@@ -135,6 +156,9 @@ func (c *Client) PlanStatus(ctx context.Context, tenantID string) (status string
 func (c *Client) Snapshot(ctx context.Context, tenantID string, fresh bool) (*Entitlements, time.Time) {
 	if fresh {
 		if e := c.GetEntitlements(ctx, tenantID); e != nil {
+			if !c.applyDemoPlan(ctx, e) {
+				return e, time.Now()
+			}
 			entCacheMu.Lock()
 			entCache[tenantID] = cachedEntitlements{ent: e, fetched: time.Now()}
 			entCacheMu.Unlock()
@@ -162,6 +186,9 @@ func (c *Client) cachedEntitlements(ctx context.Context, tenantID string) *Entit
 	e := c.GetEntitlements(ctx, tenantID)
 	if e == nil {
 		return nil // do not cache failures — retry next event
+	}
+	if !c.applyDemoPlan(ctx, e) {
+		return e // the demo's free plan could not be read: answer, but read it again next time
 	}
 	entCacheMu.Lock()
 	entCache[tenantID] = cachedEntitlements{ent: e, fetched: time.Now()}

@@ -205,6 +205,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// specific CRM projections. consumerFeatureGate mirrors the HTTP-layer gating
 	// contract; cached per tenant; fails open on subscriptions-api outage. Core
 	// customer/contact/tenant identity sync (which MarketFlow owns) is never gated.
+	// The demo tenant follows the free plan wherever the cached snapshot is read (owner, 2026-12-02).
+	subscriptions.SetDemoPlan(cfg.Security.DemoPlanCode)
 	subsClient := subscriptions.NewClient(subscriptions.Config{
 		ServiceURL: cfg.Subscriptions.URL,
 		APIKey:     cfg.Subscriptions.APIKey,
@@ -321,10 +323,24 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 
 	// ── Module Services ───────────────────────────────────────────────────
-	leadService := leads.NewService(entClient, logger)
+	// Plan limits: the numbers are subscriptions-api's, the counts MarketFlow's own rows. Leads and
+	// contacts from forms, ads, bookings and syncs are never lost past a limit: they are kept,
+	// flagged, and the owner is emailed once a billing period (owner, 2026-12-02).
+	planCounters := planroom.Counters(entClient, subsClient.PeriodStart)
+	planCounters[integrations.LimitKey] = func(ctx context.Context, tid uuid.UUID) (int, error) {
+		return integrations.CountConnected(ctx, entClient, tid)
+	}
+	planOverage := &planroom.Overage{
+		DB: entClient, Limit: subsClient.StrictLimit, PeriodStart: subsClient.PeriodStart, Count: planCounters,
+		Claim:  sharedcache.ClaimOnce,
+		Notif:  notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
+		Logger: logger.Named("plan_limits"),
+	}
+
+	leadService := leads.NewService(entClient, logger).WithLeadLimit(planroom.LeadLimit{O: planOverage})
 	leadHandler := leads.NewHandler(leadService, logger)
 
-	contactService := contacts.NewService(entClient, logger)
+	contactService := contacts.NewService(entClient, logger).WithContactLimit(planroom.ContactLimit{O: planOverage})
 	segmentService := segments.NewService(entClient, logger)
 	contactHandler := contacts.NewHandler(contactService, logger,
 		contacts.WithSegmentFilter(segmentService.MemberPredicates),
@@ -904,8 +920,15 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	planGate := &mfmiddleware.PlanGate{
 		HasFeature: subsClient.ConsumerHasFeature,
 		Limit:      subsClient.StrictLimit,
-		Count:      planroom.Counters(entClient),
+		Count:      planCounters,
 		Logger:     logger.Named("plan_gate"),
+	}
+	// A new integration needs room under max_integrations; reconnecting one the tenant has passes.
+	planIntegration := func(route string) func(http.Handler) http.Handler {
+		provider := integrations.AuthorizeProviders[route]
+		return planGate.RoomUnless(integrations.LimitKey, func(ctx context.Context, tid uuid.UUID) bool {
+			return integrations.IsConnected(ctx, entClient, tid, provider)
+		})
 	}
 
 	// Integrations OAuth flow handler. Uses the env encryption key as the HMAC
@@ -1512,6 +1535,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		RequirePlatformOwner: requirePlatformOwner(authMiddleware),
 		PlanFeature:          planGate.Feature,
 		PlanRoom:             planGate.Room,
+		PlanIntegration:      planIntegration,
 		TrackLeadCreated:     usagePub.TrackUsage("leads_captured"),
 		TrackCampaignCreated: usagePub.TrackUsage("campaigns_active"),
 		TrackMeetingBooked:   usagePub.TrackUsage("meetings_booked"),

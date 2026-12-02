@@ -49,6 +49,8 @@ type Service struct {
 	// removeCalendarEvent removes a meeting's Google Calendar event before an erasure (erase.go);
 	// nil leaves the events alone.
 	removeCalendarEvent CalendarEventRemover
+	// contactLimit holds contacts to the plan's max_contacts (WithContactLimit); nil keeps all.
+	contactLimit ContactLimit
 }
 
 // NewService creates a new contact service.
@@ -157,6 +159,13 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 		return existing, nil
 	}
 
+	// A contact typed in by hand never gets here past the limit (the plan gate on POST /contacts);
+	// one from POS, ordering, a lead or a sync is kept, flagged, and the owner is told.
+	keptOver := s.overLimit(ctx, in.TenantID)
+	if keptOver >= 0 {
+		in.Metadata = mergeContactMeta(in.Metadata, map[string]any{MetaOverLimit: "max_contacts"})
+	}
+
 	// The contact and its crm.contact.created event commit together, so an agent
 	// that runs on new contacts never misses one.
 	tx, err := s.client.Tx(ctx)
@@ -222,6 +231,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 		zap.String("id", result.ID.String()),
 		zap.String("tenant_id", in.TenantID.String()),
 	)
+	if keptOver >= 0 {
+		s.contactLimit.Kept(in.TenantID, keptOver)
+	}
 
 	return result, nil
 }

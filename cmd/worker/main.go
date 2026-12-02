@@ -132,6 +132,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
+	subscriptions.SetDemoPlan(cfg.DemoPlanCode)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

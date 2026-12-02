@@ -45,16 +45,37 @@ type BulkImportResult struct {
 	Existing int                   `json:"existing"`
 	Failed   int                   `json:"failed"`
 	Results  []BulkImportRowResult `json:"results"`
+	// Skipped rows were new people past the plan's max_contacts in the user's own import; Limit
+	// and Message then say so (Message is empty when nothing was skipped).
+	Skipped      int    `json:"skipped,omitempty"`
+	LimitReached bool   `json:"limit_reached,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Message      string `json:"message,omitempty"`
 }
+
+// StatusSkippedLimit is a row not imported because the plan's contact limit was reached.
+const StatusSkippedLimit = "skipped_limit"
 
 // BulkImport upserts a batch of contacts for a tenant, deduplicating by phone then email (same
 // rule as Create) so re-running an import is idempotent. Never fails the whole batch for one bad
 // row — each row's outcome is reported independently in the result.
-func (s *Service) BulkImport(ctx context.Context, tenantID uuid.UUID, rows []BulkImportRow) (*BulkImportResult, error) {
+//
+// stopAtLimit is the user's own import: new people past the plan's max_contacts are skipped and
+// the result says how many went in. Without it (a sync or a migration from another service)
+// every row is kept and those past the limit are flagged, and the owner is told once a period.
+func (s *Service) BulkImport(ctx context.Context, tenantID uuid.UUID, rows []BulkImportRow, stopAtLimit bool) (*BulkImportResult, error) {
 	res := &BulkImportResult{Results: make([]BulkImportRowResult, 0, len(rows))}
+	gate := &importGate{limit: -1, stop: stopAtLimit}
+	if s.contactLimit != nil {
+		gate.limit, gate.used = s.contactLimit.Standing(ctx, tenantID)
+	}
 
 	for _, row := range rows {
-		id, status, err := s.upsertOne(ctx, tenantID, row)
+		id, status, err := s.upsertOne(ctx, tenantID, row, gate)
+		if status == StatusSkippedLimit {
+			res.Results = append(res.Results, BulkImportRowResult{ExternalRef: row.ExternalRef, Status: status})
+			continue
+		}
 		rr := BulkImportRowResult{ExternalRef: row.ExternalRef, Status: status}
 		if err != nil {
 			res.Failed++
@@ -73,6 +94,13 @@ func (s *Service) BulkImport(ctx context.Context, tenantID uuid.UUID, rows []Bul
 		}
 		res.Results = append(res.Results, rr)
 	}
+	if gate.skipped > 0 {
+		res.Skipped, res.LimitReached, res.Limit = gate.skipped, true, gate.limit
+		res.Message = LimitMessage(res.Created, gate.limit, gate.skipped)
+	}
+	if gate.flagged > 0 && s.contactLimit != nil {
+		s.contactLimit.Kept(tenantID, gate.limit)
+	}
 
 	return res, nil
 }
@@ -80,7 +108,7 @@ func (s *Service) BulkImport(ctx context.Context, tenantID uuid.UUID, rows []Bul
 // upsertOne applies the same normalized phone-then-email dedup rule as Create (findExistingContact
 // — format-agnostic, not the raw exact-match this used to do), returning the id of the contact
 // that now represents this row (existing or newly created) and which of the two happened.
-func (s *Service) upsertOne(ctx context.Context, tenantID uuid.UUID, row BulkImportRow) (uuid.UUID, string, error) {
+func (s *Service) upsertOne(ctx context.Context, tenantID uuid.UUID, row BulkImportRow, gate *importGate) (uuid.UUID, string, error) {
 	emailNorm := ""
 	if row.Email != nil {
 		emailNorm = normalizeEmail(*row.Email)
@@ -97,6 +125,13 @@ func (s *Service) upsertOne(ctx context.Context, tenantID uuid.UUID, row BulkImp
 			}
 		}
 		return existing.ID, "existing", nil
+	}
+
+	switch gate.next() {
+	case gateSkip:
+		return uuid.Nil, StatusSkippedLimit, nil
+	case gateFlag:
+		row.Metadata = mergeContactMeta(row.Metadata, map[string]any{MetaOverLimit: "max_contacts"})
 	}
 
 	contactType := row.ContactType

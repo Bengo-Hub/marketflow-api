@@ -25,6 +25,8 @@ type Config struct {
 	// Redis (same REDIS_* env as the API; both run in one container) backs the
 	// once-per-period claims that stop every pod's worker repeating scheduled work.
 	Redis config.RedisConfig `envPrefix:"REDIS_"`
+	// DemoPlanCode is the free plan the demo tenant follows (same env as the API's).
+	DemoPlanCode string `env:"MF_SECURITY_DEMO_PLAN_CODE" envDefault:"MARKETFLOW_STARTER"`
 	// AuthServiceURL is auth-api, for S2S lookups (the WhatsApp assistant's by-phone check).
 	AuthServiceURL string `env:"MF_SECURITY_AUTH_SERVICE_URL" envDefault:"https://sso.codevertexafrica.com"`
 	// CrossServiceKey is the S2S key the API pods use for auth-api and the other services.

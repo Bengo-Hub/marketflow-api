@@ -166,6 +166,11 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 		return fail(fmt.Errorf("capture lead: match: %w", err))
 	}
 	if existing == nil {
+		// A new person counts toward max_leads for the period; a known one never does.
+		keptOver, err := s.checkLimit(ctx, &in)
+		if err != nil {
+			return fail(err)
+		}
 		l, err := s.insert(ctx, tx, in)
 		if err != nil {
 			return fail(err)
@@ -175,6 +180,9 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 		}
 		if err := tx.Commit(); err != nil {
 			return CaptureResult{}, fmt.Errorf("capture lead: commit: %w", err)
+		}
+		if keptOver >= 0 {
+			s.leadLimit.Kept(in.TenantID, keptOver)
 		}
 		s.logger.Info("lead created", zap.String("id", l.ID.String()), zap.String("tenant_id", in.TenantID.String()), zap.String("source", in.Source))
 		// A person who came from an ad is reported as a new lead too (owner, 2026-11-30), not only

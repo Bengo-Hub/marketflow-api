@@ -23,6 +23,8 @@ type Service struct {
 	removeMeeting MeetingRemover
 	// dealPricing prices a lead's deal from what the tenant already sells; nil leaves it unquoted.
 	dealPricing *deals.Service
+	// leadLimit holds new leads to the plan's max_leads (WithLeadLimit); nil keeps every lead.
+	leadLimit LeadLimit
 }
 
 // NewService creates a new lead service.
@@ -60,6 +62,9 @@ type CreateInput struct {
 	// profile page, chat widget forms): Capture refuses it without a valid email AND phone
 	// (*ContactError). Other paths are saved and flagged metadata.missing_contact (contact.go).
 	RequireContact bool
+	// Manual marks a lead entered by hand in MarketFlow: at the plan's max_leads it is refused,
+	// where a lead from a form, an ad, a booking or a sync is kept (plan.max_leads.mode).
+	Manual bool
 }
 
 // UpdateInput contains the data to update a lead.

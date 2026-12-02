@@ -113,6 +113,9 @@ type RouterDeps struct {
 	// the codes, PlanRoom while the tenant is under a plan limit. Nil lets everything through.
 	PlanFeature func(codes ...string) func(http.Handler) http.Handler
 	PlanRoom    func(limitKey string) func(http.Handler) http.Handler
+	// PlanIntegration holds a new connection (by its authorize route: google, meta, ...) to
+	// max_integrations; a reconnect of a connected one passes. Nil lets everything through.
+	PlanIntegration func(route string) func(http.Handler) http.Handler
 
 	// Usage tracking middleware (fire-and-forget to subscriptions-api)
 	TrackLeadCreated     func(http.Handler) http.Handler
@@ -889,6 +892,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 		}
 		return deps.PlanRoom(limitKey)
 	}
+	planIntegration := func(route string) func(http.Handler) http.Handler {
+		if deps.PlanIntegration == nil {
+			return passThrough
+		}
+		return deps.PlanIntegration(route)
+	}
 	r := chi.NewRouter()
 	r.Use(httpware.RequestID)
 	// Never chi RealIP: it trusts client-sent True-Client-IP/X-Forwarded-For.
@@ -1037,6 +1046,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			// Lead management
 			r.Route("/leads", func(r chi.Router) {
+				// max_leads is held in the lead service (leads.LeadLimit), for every path at once: a
+				// lead entered by hand is refused at the limit, the others follow plan.max_leads.mode.
 				r.With(deps.TrackLeadCreated).Post("/", deps.LeadHandlers.Create)
 				r.Get("/", deps.LeadHandlers.List)
 				r.Get("/export", deps.LeadHandlers.Export)
@@ -1053,7 +1064,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.With(planRoom("max_contacts")).Post("/", deps.ContactHandlers.Create)
 				r.Get("/", deps.ContactHandlers.List)
 				if deps.ContactHandlers.BulkImport != nil {
-					r.With(planRoom("max_contacts")).Post("/bulk-import", deps.ContactHandlers.BulkImport)
+					// The import itself stops at max_contacts and says how many rows went in.
+					r.Post("/bulk-import", deps.ContactHandlers.BulkImport)
 				}
 				if deps.ContactHandlers.Merge != nil {
 					r.Post("/merge", deps.ContactHandlers.Merge)
@@ -1229,18 +1241,19 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// provider auth URL; the callbacks are public routes (below).
 			r.Route("/integrations", func(r chi.Router) {
 				r.Get("/available", deps.IntegrationsHandlers.AvailableIntegrations)
-				r.Get("/google/authorize", deps.IntegrationsHandlers.GoogleAuthorize)
+				// A new connection needs room under max_integrations; a reconnect passes.
+				r.With(planIntegration("google")).Get("/google/authorize", deps.IntegrationsHandlers.GoogleAuthorize)
 				r.Put("/google/business-hours", deps.IntegrationsHandlers.UpdateGoogleCalendarBusinessHours)
-				r.Get("/meta/authorize", deps.IntegrationsHandlers.MetaAuthorize)
-				r.Get("/tiktok/authorize", deps.IntegrationsHandlers.TikTokAuthorize)
+				r.With(planIntegration("meta")).Get("/meta/authorize", deps.IntegrationsHandlers.MetaAuthorize)
+				r.With(planIntegration("tiktok")).Get("/tiktok/authorize", deps.IntegrationsHandlers.TikTokAuthorize)
 				if deps.IntegrationsHandlers.TikTokCreatorAuthorize != nil {
-					r.Get("/tiktok-creator/authorize", deps.IntegrationsHandlers.TikTokCreatorAuthorize)
+					r.With(planIntegration("tiktok-creator")).Get("/tiktok-creator/authorize", deps.IntegrationsHandlers.TikTokCreatorAuthorize)
 				}
 				if deps.IntegrationsHandlers.YouTubeAuthorize != nil {
-					r.Get("/youtube/authorize", deps.IntegrationsHandlers.YouTubeAuthorize)
+					r.With(planIntegration("youtube")).Get("/youtube/authorize", deps.IntegrationsHandlers.YouTubeAuthorize)
 				}
 				if deps.IntegrationsHandlers.GoogleAdsAuthorize != nil {
-					r.Get("/google-ads/authorize", deps.IntegrationsHandlers.GoogleAdsAuthorize)
+					r.With(planIntegration("google-ads")).Get("/google-ads/authorize", deps.IntegrationsHandlers.GoogleAdsAuthorize)
 				}
 				r.Get("/", deps.IntegrationsHandlers.ListTenant)
 				if deps.IntegrationsHandlers.SetPageWebsite != nil {

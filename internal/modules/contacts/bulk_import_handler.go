@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -85,7 +86,11 @@ func (h *Handler) BulkImport(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	result, err := h.service.BulkImport(r.Context(), tenantID, rows)
+	// A signed-in user's own import stops at the plan's contact limit and says so; a service's
+	// sync or migration (internal route, service key) keeps every row (owner, 2026-12-02).
+	claims, _ := authclient.ClaimsFromContext(r.Context())
+	stopAtLimit := claims == nil || !claims.IsService
+	result, err := h.service.BulkImport(r.Context(), tenantID, rows, stopAtLimit)
 	if err != nil {
 		h.logger.Error("bulk import failed", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "bulk_import_failed", "failed to bulk import contacts", nil)

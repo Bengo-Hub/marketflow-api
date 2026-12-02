@@ -53,9 +53,6 @@ const (
 	supersededTTL = 24 * time.Hour
 	// extendedTTL is a draft's lifetime after its one extension.
 	extendedTTL = 7 * 24 * time.Hour
-	// dailyRenderCap bounds paid renders per tenant per UTC day (text-only
-	// revisions are free and not counted).
-	dailyRenderCap = 20
 	maxPromptLen   = 2000
 	maxCopyLen     = 200
 	maxPhotos      = 4
@@ -457,7 +454,7 @@ func (s *Service) checkDailyCap(ctx context.Context, tenantID uuid.UUID) error {
 	if s.quota == nil {
 		return nil
 	}
-	if res, _ := s.quota.Check(ctx, tenantID.String(), "creative_renders", dailyRenderCap); res != nil && !res.Allowed {
+	if res, _ := s.quota.Check(ctx, tenantID.String(), "creative_renders", RendersDaily(ctx, s.db, tenantID)); res != nil && !res.Allowed {
 		return ErrDailyCap
 	}
 	return nil

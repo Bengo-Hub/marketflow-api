@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"testing"
+	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -67,7 +68,7 @@ func TestCountersCountOnlyLiveOwnRows(t *testing.T) {
 	db.Contact.Create().SetTenantID(other).SetEmail("c@example.com").SaveX(ctx)
 
 	want := map[string]int{MaxCampaigns: 3, MaxFunnels: 2, MaxSequences: 1, MaxContacts: 2}
-	counters := Counters(db)
+	counters := Counters(db, nil)
 	for key, n := range want {
 		got, err := counters[key](ctx, tid)
 		if err != nil {
@@ -76,5 +77,59 @@ func TestCountersCountOnlyLiveOwnRows(t *testing.T) {
 		if got != n {
 			t.Errorf("%s: got %d, want %d", key, got, n)
 		}
+	}
+}
+
+// max_leads counts the leads of the current billing period only, so it starts again when the
+// period rolls over; an unknown period counts nothing (fail open).
+func TestLeadCounterCountsThePeriod(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	tid := uuid.New()
+	if _, err := db.Tenant.Create().SetID(tid).SetName("leads " + tid.String()).SetSlug("leads-" + tid.String()).Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Add(-48 * time.Hour)
+	db.Lead.Create().SetTenantID(tid).SetCreatedAt(start.Add(-time.Hour)).SaveX(ctx) // last period
+	db.Lead.Create().SetTenantID(tid).SetCreatedAt(start.Add(time.Hour)).SaveX(ctx)
+	db.Lead.Create().SetTenantID(tid).SaveX(ctx)
+
+	known := Counters(db, func(context.Context, string) (time.Time, bool) { return start, true })
+	if n, err := known[MaxLeads](ctx, tid); err != nil || n != 2 {
+		t.Fatalf("leads this period: %d %v", n, err)
+	}
+	unknown := Counters(db, func(context.Context, string) (time.Time, bool) { return time.Time{}, false })
+	if n, err := unknown[MaxLeads](ctx, tid); err != nil || n != 0 {
+		t.Fatalf("unknown period counts nothing: %d %v", n, err)
+	}
+}
+
+// Owner, 2026-12-02: plan.max_leads.mode is service_config, the platform row with a tenant
+// override. block_all refuses a public lead at the limit too; warn_public (default) keeps it.
+func TestLeadsModeFromServiceConfig(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	tid, other := uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{tid, other} {
+		if _, err := db.Tenant.Create().SetID(id).SetName("mode " + id.String()).SetSlug("mode-" + id.String()).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o := &Overage{DB: db, Limit: fixedLimit(1, true, true), Count: fixedCount(1, nil)}
+	if got := o.LeadsMode(ctx, tid); got != ModeWarnPublic {
+		t.Fatalf("default mode: %s", got)
+	}
+	if err := db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(KeyLeadsMode).SetConfigValue("block_all").
+		SetConfigType("string").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := o.LeadsMode(ctx, tid); got != ModeBlockAll {
+		t.Fatalf("tenant override: %s", got)
+	}
+	if got := o.LeadsMode(ctx, other); got != ModeWarnPublic {
+		t.Fatalf("another tenant keeps the default: %s", got)
+	}
+	if block, over, _ := (LeadLimit{O: o}).NewLead(ctx, tid, false); !block || !over {
+		t.Fatalf("block_all refuses a public lead at the limit: %v %v", block, over)
 	}
 }

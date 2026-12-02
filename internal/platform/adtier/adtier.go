@@ -92,7 +92,7 @@ func (g *Gate) Has(ctx context.Context, tenantID uuid.UUID, feature string) bool
 	if e == nil {
 		return false
 	}
-	return e.IsDemoBypass || slices.Contains(e.Features, feature)
+	return e.Bypass() || slices.Contains(e.Features, feature)
 }
 
 // Locked lists the ad features the plan lacks, for the campaign page; nil when it has them all.

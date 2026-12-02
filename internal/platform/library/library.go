@@ -113,7 +113,7 @@ func (g *Guard) limits(ctx context.Context, tid uuid.UUID) (files, mb, uploads i
 		return
 	}
 	e := g.Ents(ctx, tid.String())
-	if e == nil || e.IsDemoBypass {
+	if e == nil || e.Bypass() {
 		return
 	}
 	read := func(k string) int64 {

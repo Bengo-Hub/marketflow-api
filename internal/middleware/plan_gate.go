@@ -72,6 +72,12 @@ func (g *PlanGate) Feature(codes ...string) func(http.Handler) http.Handler {
 // key, or with -1, is unlimited. At the limit it answers 402 usage_limit_exceeded with the limit
 // and the count, the body the UI's limit-reached prompt reads.
 func (g *PlanGate) Room(limitKey string) func(http.Handler) http.Handler {
+	return g.RoomUnless(limitKey, nil)
+}
+
+// RoomUnless is Room that lets the request through when already says the tenant has the thing
+// (a reconnect of an integration it has, which takes no new slot).
+func (g *PlanGate) RoomUnless(limitKey string, already func(ctx context.Context, tenantID uuid.UUID) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if g == nil || g.Limit == nil {
@@ -81,6 +87,10 @@ func (g *PlanGate) Room(limitKey string) func(http.Handler) http.Handler {
 			count, ok := g.Count[limitKey]
 			tenantID, err := uuid.Parse(planTenant(r))
 			if !ok || err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if already != nil && already(r.Context(), tenantID) {
 				next.ServeHTTP(w, r)
 				return
 			}

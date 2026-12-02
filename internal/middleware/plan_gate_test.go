@@ -157,3 +157,19 @@ func TestPlanFeatureFollowsThePlan(t *testing.T) {
 		t.Fatalf("a service call is held to the tenant's plan: %d", rec.Code)
 	}
 }
+
+// max_integrations (owner, 2026-12-02): a new connection at the limit is refused; reconnecting an
+// integration the tenant already has takes no new slot and passes.
+func TestPlanRoomUnlessAlreadyConnected(t *testing.T) {
+	tid := uuid.NewString()
+	g := gateFor(map[string]fakePlan{tid: {limits: map[string]int{"max_funnels": 1}}}, map[string]int{tid: 1}, nil)
+	connected := func(have bool) func(context.Context, uuid.UUID) bool {
+		return func(context.Context, uuid.UUID) bool { return have }
+	}
+	if rec := serve(g.RoomUnless("max_funnels", connected(false)), &authclient.Claims{TenantID: tid}, tid); rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("a new connection at the limit: want 402, got %d", rec.Code)
+	}
+	if rec := serve(g.RoomUnless("max_funnels", connected(true)), &authclient.Claims{TenantID: tid}, tid); rec.Code != http.StatusCreated {
+		t.Fatalf("a reconnect passes: got %d", rec.Code)
+	}
+}

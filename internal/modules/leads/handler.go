@@ -2,6 +2,7 @@ package leads
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -107,7 +108,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		Interest:             req.Interest,
 		QualificationAnswers: req.QualificationAnswers,
 		Metadata:             req.Metadata,
+		Manual:               true,
 	})
+	var limitErr *LimitError
+	if errors.As(err, &limitErr) {
+		httpapi.JSON(w, http.StatusPaymentRequired, limitErr.Body())
+		return
+	}
 	if err != nil {
 		h.logger.Error("failed to create lead", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "failed to create lead", nil)
@@ -533,6 +540,11 @@ func (h *Handler) IngestFromService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.service.Capture(r.Context(), in)
+	var limitErr *LimitError
+	if errors.As(err, &limitErr) {
+		httpapi.JSON(w, http.StatusPaymentRequired, limitErr.Body())
+		return
+	}
 	if err != nil {
 		h.logger.Error("failed to ingest service lead", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "ingest_failed", "failed to create lead", nil)

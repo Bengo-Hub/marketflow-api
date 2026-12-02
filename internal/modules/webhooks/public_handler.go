@@ -573,6 +573,12 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 	}
 
 	res, err := h.leadService.Capture(r.Context(), input)
+	var limitErr *leads.LimitError
+	if errors.As(err, &limitErr) {
+		// plan.max_leads.mode block_all: the business takes no new leads until its period renews.
+		httpapi.Error(w, http.StatusServiceUnavailable, "not_accepting", "This business is not taking new sign-ups right now. Please try again later.", nil)
+		return
+	}
 	if err != nil {
 		h.logger.Error("public lead create failed",
 			zap.String("slug", slug), zap.Error(err))
