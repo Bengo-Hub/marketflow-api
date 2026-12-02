@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -64,6 +65,8 @@ type Settings struct {
 	// Competitors are names, domains or Google advertiser ids (AR...) the weekly competitor
 	// scan looks up (Sprint 24), at most MaxCompetitors.
 	Competitors []string `json:"competitors"`
+	// Inherited names the lists shown from the shared Forever market research (read only).
+	Inherited []string `json:"inherited,omitempty"`
 	// ReferenceAds and CustomerComplaints feed the Find, Flip, Fix engine (market_signals.go).
 	ReferenceAds       []ReferenceAd `json:"reference_ads"`
 	CustomerComplaints []string      `json:"customer_complaints"`
@@ -444,6 +447,16 @@ func (s *Service) GetSettings(ctx context.Context, tenantID uuid.UUID) (Settings
 	}
 	out := Settings{DailyBrief: !ok || on, InboxAutoReply: auto, InboxReplyText: text, Competitors: competitors,
 		ReferenceAds: readReferenceAds(t.Metadata), CustomerComplaints: readStrings(t.Metadata, CustomerComplaintsKey)}
+	// A Forever business with no list of its own sees the shared market research (owner,
+	// 2026-12-02): it is shown filled and marked inherited, and saving the same list keeps it shared.
+	if shared := shareddefaults.SharedCompetitorNames(t, out.Competitors); len(shared) > 0 {
+		out.Competitors = shared
+		out.Inherited = append(out.Inherited, CompetitorsKey)
+	}
+	if shared := shareddefaults.SharedComplaints(t, out.CustomerComplaints); len(shared) > 0 {
+		out.CustomerComplaints = shared
+		out.Inherited = append(out.Inherited, CustomerComplaintsKey)
+	}
 	out.ContactEnrichment, out.ContactEnrichmentWeb = ContactEnrichmentSwitches(t.Metadata)
 	readInboxOverrides(t.Metadata, &out)
 	readBoostOTPThreshold(t.Metadata, &out)
@@ -470,6 +483,17 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 		}
 	}
 	in.Competitors = clean
+	in.Inherited = nil
+	// Saving the shared Forever lists unchanged keeps them shared, so a later research update
+	// reaches this business too.
+	if t, terr := s.db.Tenant.Get(ctx, tenantID); terr == nil {
+		if len(in.Competitors) > 0 && slices.Equal(in.Competitors, shareddefaults.SharedCompetitorNames(t, nil)) {
+			in.Competitors = []string{}
+		}
+		if len(in.CustomerComplaints) > 0 && slices.Equal(in.CustomerComplaints, shareddefaults.SharedComplaints(t, nil)) {
+			in.CustomerComplaints = []string{}
+		}
+	}
 	refs, err := cleanReferenceAds(in.ReferenceAds)
 	if err != nil {
 		return in, fmt.Errorf("%w: %v", ErrInvalidSettings, err)

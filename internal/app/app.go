@@ -66,6 +66,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/sequences"
 	"github.com/bengobox/marketflow-api/internal/modules/shortlinks"
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
+	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/testimonials"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
@@ -135,6 +136,9 @@ func tenantExportHandler(db *sql.DB, internalKey string) http.Handler {
 }
 
 func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, error) {
+	if v := strings.TrimSpace(os.Getenv("MF_DEFAULT_PRIVACY_URL")); strings.HasPrefix(v, "https://") {
+		creative.DefaultPrivacyURL = v
+	}
 	// ── Database ──────────────────────────────────────────────────────────
 	entClient, sqlDB, err := database.NewClient(ctx, cfg.Database)
 	if err != nil {
@@ -578,13 +582,24 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			if err != nil {
 				return nil, err
 			}
-			p, err := tenantSyncer.AuthProfile(ctx, t.Slug)
-			if err != nil || p == nil {
-				return nil, err
+			var cands []string
+			if p, perr := tenantSyncer.AuthProfile(ctx, t.Slug); perr == nil && p != nil {
+				cands = append(cands, p.Website, p.Storefront)
+			}
+			// Then the website on the MarketFlow profile; a Forever business's website is its /p
+			// page (owner, 2026-12-02), so it always has one.
+			if socials, ok := t.Metadata["socials"].(map[string]any); ok {
+				w, _ := socials["website"].(string)
+				cands = append(cands, w)
+			}
+			if t.BusinessType == tenant.BusinessTypeFLP {
+				cands = append(cands, (&flp.LinkBuilder{TenantSlug: t.Slug}).ProfileURL())
 			}
 			var sites []string
-			for _, s := range []string{p.Website, p.Storefront} {
-				if s = strings.TrimSpace(s); s != "" {
+			seen := map[string]bool{}
+			for _, s := range cands {
+				if s = strings.TrimSpace(s); s != "" && !seen[s] {
+					seen[s] = true
 					sites = append(sites, s)
 				}
 			}

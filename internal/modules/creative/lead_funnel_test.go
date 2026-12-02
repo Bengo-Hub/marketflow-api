@@ -63,8 +63,9 @@ func TestPostKitMakesTheLeadPageOnce(t *testing.T) {
 		t.Fatalf("a link to an archived page: %+v", p)
 	}
 	db.Tenant.UpdateOneID(tid).SetMetadata(map[string]any{}).ExecX(ctx)
-	if p, _ = k.Preset(ctx, tid, v.ID); p.PrivacyURL != "" || p.PrivacyPrompt == "" {
-		t.Fatalf("no policy must prompt, never borrow one: %+v", p)
+	// No policy of its own: the business inherits Codevertex's general policy (owner, 2026-12-02).
+	if p, _ = k.Preset(ctx, tid, v.ID); p.PrivacyURL != DefaultPrivacyURL || p.PrivacyPrompt != "" {
+		t.Fatalf("no policy of its own inherits the platform's: %+v", p)
 	}
 }
 

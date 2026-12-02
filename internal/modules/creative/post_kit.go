@@ -21,18 +21,24 @@ import (
 // MarketFlow's own pages; auth-api keeps no such link, so MarketFlow owns the setting.
 const PrivacyURLKey = "privacy_url"
 
-// TenantPrivacyURL is the business's own privacy policy link, "" when it has set none. There is no
-// fallback: another business's policy is never used.
+// TenantPrivacyURL is the business's own privacy policy link, else Codevertex's general policy
+// (DefaultPrivacyURL; owner, 2026-12-02). Another business's policy is never used.
 func TenantPrivacyURL(t *ent.Tenant) string {
 	if t == nil {
 		return ""
 	}
 	u := strings.TrimSpace(str(t.Metadata[PrivacyURLKey]))
 	if !strings.HasPrefix(u, "https://") {
-		return ""
+		// A business without its own policy inherits Codevertex's general one (owner, 2026-12-02);
+		// it is never copied into the tenant, so the business's own link replaces it when set.
+		return DefaultPrivacyURL
 	}
 	return u
 }
+
+// DefaultPrivacyURL is the platform's general privacy policy every business inherits until it sets
+// its own; MF_DEFAULT_PRIVACY_URL overrides it at startup (app.go).
+var DefaultPrivacyURL = "https://accounts.codevertexafrica.com/privacy-policy"
 
 // PostKit prepares what a finished video is posted and advertised with (owner, 2026-11-25): its
 // lead page (made when it has none), the links to it, the caption and the contacts. The Studio's

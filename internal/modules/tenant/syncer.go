@@ -138,22 +138,28 @@ func (s *Syncer) SyncTenant(ctx context.Context, slug string) (uuid.UUID, error)
 			upd = upd.SetCountry(remote.Country)
 		}
 
-		// Update WhatsApp if available
+		// Update WhatsApp if available; an empty one takes the sign-up number.
 		if remote.Owner != nil && remote.Owner.Phone != "" {
 			if clean, err := CleanPhone(remote.Owner.Phone); err == nil && clean != "" {
 				upd = upd.SetWhatsappNumber(clean)
+			}
+		} else if existingByID.WhatsappNumber == nil || *existingByID.WhatsappNumber == "" {
+			if wa := signupWhatsApp(remote); wa != "" {
+				upd = upd.SetWhatsappNumber(wa)
 			}
 		}
 
 		// The account's metadata fills only missing keys. The local row's metadata is the base, so a
 		// slug rename never drops profile edits or the Marketing OS brand context.
-		if isFLPTenant(remote.Slug, remote.Metadata) {
-			meta := mergeMissing(existingByID.Metadata, remote.Metadata)
-			upd = upd.SetMetadata(meta)
+		flpTenant := isFLPTenant(remote.Slug, remote.Metadata)
+		meta := existingByID.Metadata
+		if flpTenant {
+			meta = mergeMissing(meta, remote.Metadata)
 			if looksLikeDistribID(remote.Slug) {
 				upd = upd.SetFboDistribID(remote.Slug)
 			}
 		}
+		upd = upd.SetMetadata(withSignupDefaults(meta, remote, remote.Slug, flpTenant || existingByID.BusinessType == BusinessTypeFLP))
 
 		if _, err := upd.Save(ctx); err != nil {
 			s.logger.Warn("tenant update failed", zap.String("slug", slug), zap.Error(err))
@@ -200,13 +206,10 @@ func (s *Syncer) SyncTenant(ctx context.Context, slug string) (uuid.UUID, error)
 		}
 	}
 
-	builder = builder.SetMetadata(meta)
-
-	// Sync owner phone as WhatsApp number (cleaned + validated)
-	if remote.Owner != nil && remote.Owner.Phone != "" {
-		if clean, err := CleanPhone(remote.Owner.Phone); err == nil && clean != "" {
-			builder = builder.SetWhatsappNumber(clean)
-		}
+	// The sign-up's email, WhatsApp number and (Forever) /p page fill the public profile (signup_defaults.go).
+	builder = builder.SetMetadata(withSignupDefaults(meta, remote, remote.Slug, flp))
+	if wa := signupWhatsApp(remote); wa != "" {
+		builder = builder.SetWhatsappNumber(wa)
 	}
 
 	if _, err := builder.Save(ctx); err != nil {
@@ -557,6 +560,7 @@ func (s *Syncer) Refresh(ctx context.Context, slug string) error {
 	s.profiles.Delete(slug)
 	// The owner's platform CRM contact follows auth-api too (new owner email or phone, the link).
 	s.upsertPlatformCustomer(ctx, remote)
+	s.fillSignupDefaults(ctx, id, remote)
 	if err := s.mirrorBrand(ctx, remote); err != nil {
 		return err
 	}

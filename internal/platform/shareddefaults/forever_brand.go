@@ -40,6 +40,9 @@ type ForeverBrandDefault struct {
 	VoiceExamples  []string     `json:"voice_examples"`
 	Competitors    []Competitor `json:"competitors"`
 	MarketResearch string       `json:"market_research"`
+	// Complaints are what customers in this market say goes wrong, in their words, from the
+	// market research; a tenant's own list replaces them.
+	Complaints []string `json:"complaints"`
 }
 
 // BrandTextFields and BrandListFields are the brand context fields the brief fills.
@@ -81,6 +84,7 @@ func overlayBrand(base ForeverBrandDefault, row string) ForeverBrandDefault {
 	for _, p := range []struct{ dst, src *[]string }{
 		{&base.Audience, &over.Audience}, {&base.Offers, &over.Offers}, {&base.Proof, &over.Proof},
 		{&base.Objections, &over.Objections}, {&base.VoiceExamples, &over.VoiceExamples},
+		{&base.Complaints, &over.Complaints},
 	} {
 		if len(*p.src) > 0 {
 			*p.dst = *p.src
@@ -120,6 +124,7 @@ func (b ForeverBrandDefault) bounded() ForeverBrandDefault {
 	b.MarketResearch = cut(b.MarketResearch, brandTextLen)
 	b.Audience, b.Offers, b.Proof = list(b.Audience), list(b.Offers), list(b.Proof)
 	b.Objections, b.VoiceExamples = list(b.Objections), list(b.VoiceExamples)
+	b.Complaints = list(b.Complaints)
 	comps := make([]Competitor, 0, len(b.Competitors))
 	for _, c := range b.Competitors {
 		c.Name, c.Domain = strings.TrimSpace(c.Name), strings.TrimSpace(c.Domain)
@@ -219,11 +224,17 @@ func MergeBrand(t *ent.Tenant, stored map[string]any) (map[string]any, []string)
 	for k, v := range stored {
 		out[k] = v
 	}
+	var inherited []string
+	// A business in a country with a naming default gets it until it picks its own (owner,
+	// 2026-12-02: Kenyan businesses default to a mix of Kenyan names, never blank).
+	if style := regionalActorStyle(t); style != "" && isEmpty(out["actor_name_style"]) {
+		out["actor_name_style"] = style
+		inherited = append(inherited, "actor_name_style")
+	}
 	if t == nil || !isFLP(t) {
-		return out, nil
+		return out, inherited
 	}
 	b := ForeverBrand()
-	var inherited []string
 	for _, f := range append(append([]string{}, BrandTextFields...), BrandListFields...) {
 		v := out[f]
 		if !isEmpty(v) && !IsBrandDefault(f, v) {
@@ -237,6 +248,27 @@ func MergeBrand(t *ent.Tenant, stored map[string]any) (map[string]any, []string)
 		inherited = append(inherited, f)
 	}
 	return out, inherited
+}
+
+// regionalActorStyles is the default naming style for on-screen people by the business's country
+// (marketingos.ActorNameStyles values).
+var regionalActorStyles = map[string]string{"KE": "mixed"}
+
+// regionalActorStyle is the tenant's default naming style: by its country, else by its WhatsApp
+// number's country code; "" when there is none.
+func regionalActorStyle(t *ent.Tenant) string {
+	if t == nil {
+		return ""
+	}
+	if t.Country != nil {
+		if s := regionalActorStyles[strings.ToUpper(strings.TrimSpace(*t.Country))]; s != "" {
+			return s
+		}
+	}
+	if t.WhatsappNumber != nil && strings.HasPrefix(strings.TrimPrefix(*t.WhatsappNumber, "+"), "254") {
+		return regionalActorStyles["KE"]
+	}
+	return ""
 }
 
 // StripBrand removes from a Forever tenant's brand context patch every value equal to the shared
@@ -269,6 +301,24 @@ func SharedCompetitors(t *ent.Tenant, own []string) []Competitor {
 		return nil
 	}
 	return ForeverBrand().Competitors
+}
+
+// SharedCompetitorNames are the shared competitors' names for a Forever tenant with no list of its own.
+func SharedCompetitorNames(t *ent.Tenant, own []string) []string {
+	var out []string
+	for _, c := range SharedCompetitors(t, own) {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// SharedComplaints are the market's customer complaints a Forever tenant inherits while its own
+// list is empty; nil otherwise.
+func SharedComplaints(t *ent.Tenant, own []string) []string {
+	if t == nil || !isFLP(t) || len(own) > 0 {
+		return nil
+	}
+	return append([]string(nil), ForeverBrand().Complaints...)
 }
 
 // IsFLP reports whether the tenant is a Forever distributor.
