@@ -136,6 +136,11 @@ func PermissionFor(method, path string) string {
 	case http.MethodPost:
 		return best + ":add"
 	case http.MethodDelete:
+		// In a module whose record deletes are admin-only, a delete the gate leaves open to members
+		// removes part of a record or a setting (a meeting's busy-time block), so it is a change.
+		if adminDeletes[best] {
+			return best + ":change"
+		}
 		return best + ":delete"
 	}
 	return best + ":change"
