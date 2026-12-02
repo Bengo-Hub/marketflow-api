@@ -509,6 +509,12 @@ func (h *Handler) Promote(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	if lead == nil {
+		// A known customer: no new lead; the message went on their contact as an activity.
+		httpapi.Error(w, http.StatusConflict, "existing_customer",
+			"This person is already a customer. The details were added to their contact's activity instead of a new lead.", nil)
+		return
+	}
 	if err := MergeMetadata(r.Context(), h.db, a.ID, map[string]any{"lead_id": lead.ID.String()}); err != nil {
 		h.logger.Warn("lead link not saved on the inbox item", zap.Error(err))
 	}

@@ -195,6 +195,13 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		defer cancel()
 		tenantSyncer.EnsureWalkInForAllTenants(bgCtx)
 	}()
+	// One-off fixup: normalised dedup keys on older contacts and linked owner contacts in the
+	// platform CRM, so bookings recognise existing customers. One replica, once (idempotent).
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		tenantSyncer.BackfillContactKeys(bgCtx, sharedcache.ClaimOnce)
+	}()
 
 	// ── RBAC ──────────────────────────────────────────────────────────────
 	rbacRepo := rbac.NewEntRepository(entClient)
@@ -385,15 +392,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	meetingHandler := meetings.NewHandler(meetingService, logger).WithBookingGuard(bookingGuard)
 	// A visitor the assistant books is qualified, as on the booking page; a lead already past
 	// contacted (qualified, won, lost) keeps its status.
-	meetingHandler.WithLeadQualifier(func(ctx context.Context, tenantID, leadID uuid.UUID) error {
-		l, err := leadService.Get(ctx, tenantID, leadID)
-		if err != nil || (l.Status != "new" && l.Status != "contacted") {
-			return err
-		}
-		q := "qualified"
-		_, err = leadService.Update(ctx, tenantID, leadID, leads.UpdateInput{Status: &q})
-		return err
-	})
+	meetingHandler.WithLeadQualifier(leadService.QualifyIfOpen)
 	// A lead deleted for good takes its meetings' Google Calendar events with it.
 	leadService.WithMeetingRemover(meetingService.Delete)
 	availabilitySvc := gcal.NewAvailabilityService(entClient, keyProvider, logger)

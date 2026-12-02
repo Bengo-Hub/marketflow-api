@@ -58,17 +58,26 @@ func (h *NewLeadAlertHandler) FlushBookings(ctx context.Context, t *ent.Tenant) 
 		return 0, nil
 	}
 	now := h.nowFn().UTC()
-	rows, err := h.db.ScheduledMeeting.Query().Where(scheduledmeeting.TenantID(t.ID), scheduledmeeting.LeadIDNotNil(),
+	// A known customer's booking has a contact and no lead (owner, 2026-12-02), so it counts too.
+	rows, err := h.db.ScheduledMeeting.Query().Where(scheduledmeeting.TenantID(t.ID),
+		scheduledmeeting.Or(scheduledmeeting.LeadIDNotNil(), scheduledmeeting.ContactIDNotNil()),
 		scheduledmeeting.StatusEQ("scheduled"), scheduledmeeting.CreatedAtGTE(now.Add(-bookingAlertLookback)),
 		scheduledmeeting.CreatedAtLTE(now.Add(-bookingAlertSettle)), metaKeyAbsent(scheduledmeeting.FieldMetadata, bookingAlertKey)).
-		WithLead().Order(ent.Asc(scheduledmeeting.FieldCreatedAt)).Limit(maxLeadsPerAlert).All(ctx)
+		WithLead().WithContact().Order(ent.Asc(scheduledmeeting.FieldCreatedAt)).Limit(maxLeadsPerAlert).All(ctx)
 	if err != nil {
 		return 0, err
 	}
 	var emails []string
 	sent := 0
 	for _, m := range rows {
-		l := m.Edges.Lead
+		l, link := m.Edges.Lead, ""
+		if l != nil {
+			link = h.leadLink(t, l.ID)
+		} else if c := m.Edges.Contact; c != nil {
+			// Only a visitor's booking (it has a reason, or the assistant made it): the team adding
+			// a call with a contact for itself needs no email.
+			l, link = contactAsLead(c, m), h.contactLink(t, c.ID)
+		}
 		if l == nil || !visitorBooked(m, l.Source) || !bookingAlertDue(m, now) {
 			continue
 		}
@@ -77,7 +86,7 @@ func (h *NewLeadAlertHandler) FlushBookings(ctx context.Context, t *ent.Tenant) 
 				return sent, err
 			}
 		}
-		subject, body := bookingAlertText(m, l, t, h.leadLink(t, l.ID))
+		subject, body := bookingAlertText(m, l, t, link)
 		ok := 0
 		for _, email := range emails {
 			if err := h.notif.Send(ctx, t.ID.String(), notifications.Message{
@@ -155,6 +164,15 @@ func bookingAlertText(m *ent.ScheduledMeeting, l *ent.Lead, t *ent.Tenant, leadL
 	subject := "Call booked: " + name + ", " + at.Format("Mon 2 Jan, 15:04")
 	reason := meetingReason(m)
 	lines := []string{name + " booked a call with you.", ""}
+	existing := existingCustomer(m)
+	if existing {
+		subject = "Existing customer call booked: " + name + ", " + at.Format("Mon 2 Jan, 15:04")
+		who := "Existing customer"
+		if s, _ := m.Metadata["linked_tenant_slug"].(string); s != "" {
+			who += " (business " + s + ")"
+		}
+		lines = []string{name + " booked a call with you.", who + ".", ""}
+	}
 	if reason != "" {
 		lines = append(lines, "About: "+reason)
 	}
@@ -183,9 +201,38 @@ func bookingAlertText(m *ent.ScheduledMeeting, l *ent.Lead, t *ent.Tenant, leadL
 	if it.Message != "" {
 		contact = append(contact, "Their note: "+it.Message)
 	}
-	contact = append(contact, "Came in from: "+it.Source+adNote(l), "Open the lead: "+leadLink)
+	if existing && m.LeadID == nil {
+		contact = append(contact, "Open the contact: "+leadLink)
+	} else {
+		contact = append(contact, "Came in from: "+it.Source+adNote(l), "Open the lead: "+leadLink)
+	}
 	body := strings.Join(lines, "\n") + "\n\n" + strings.Join(contact, "\n")
 	return subject, body
+}
+
+// existingCustomer reports whether a known customer booked the meeting.
+func existingCustomer(m *ent.ScheduledMeeting) bool {
+	v, _ := m.Metadata["existing_customer"].(bool)
+	return v
+}
+
+// contactAsLead stands a contact in for the lead the alert text reads from, for a known customer's
+// booking that made no lead.
+func contactAsLead(c *ent.Contact, m *ent.ScheduledMeeting) *ent.Lead {
+	src := ""
+	if existingCustomer(m) {
+		src = "booking"
+	}
+	return &ent.Lead{ID: c.ID, TenantID: c.TenantID, FirstName: c.FirstName, LastName: c.LastName,
+		Email: c.Email, Phone: c.Phone, Source: src, Metadata: map[string]any{}}
+}
+
+// contactLink is the contact's page in the app.
+func (h *NewLeadAlertHandler) contactLink(t *ent.Tenant, id uuid.UUID) string {
+	if t.Slug != "" {
+		return h.appURL + "/" + t.Slug + "/contacts/" + id.String()
+	}
+	return h.appURL + "/contacts/" + id.String()
 }
 
 // meetingReason is the booking reason's label, else the meeting type in words.

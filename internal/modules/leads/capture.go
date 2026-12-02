@@ -14,6 +14,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/outbox"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 )
@@ -123,11 +124,14 @@ func findExisting(ctx context.Context, q *ent.LeadClient, tenantID uuid.UUID, em
 	return found, err
 }
 
-// CaptureResult is what Capture did: a new lead, or a submission recorded on a known one.
+// CaptureResult is what Capture did: a new lead, or a submission recorded on a known one. Lead is
+// nil when a known customer with no lead submitted (the activity is on their contact).
 type CaptureResult struct {
 	Lead       *ent.Lead
 	Created    bool
 	ActivityID uuid.UUID
+	// Match is the CRM contact the person matched (zero when none).
+	Match contacts.Match
 }
 
 // Capture saves a lead submission. A new person becomes a lead (lead.created); a person the
@@ -165,6 +169,41 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 	if err != nil {
 		return fail(fmt.Errorf("capture lead: match: %w", err))
 	}
+	// Someone the CRM already knows as a customer is never a new lead (owner, 2026-12-02), from
+	// any entry point: their submission goes on their lead, or on their contact when they have none,
+	// tagged existing_customer, and nothing that runs on lead.created fires.
+	known := s.matchContact(ctx, in.TenantID, email, phone)
+	if known.IsCustomer {
+		in.Metadata = mergeMetadata(in.Metadata, known.Metadata())
+		in.Metadata["entry_source"] = in.Source
+		if existing != nil {
+			existing.Metadata = mergeMetadata(existing.Metadata, known.Metadata())
+		}
+	}
+	if existing == nil && known.IsCustomer {
+		now := time.Now().UTC()
+		act, err := tx.Activity.Create().
+			SetTenantID(in.TenantID).
+			SetEntityType("contact").
+			SetEntityID(known.ContactID).
+			SetActivityType(ActivitySubmission).
+			SetDirection("inbound").
+			SetSubject("Existing customer submitted via " + strings.ReplaceAll(in.Source, "_", " ")).
+			SetNillableBody(in.Interest).
+			SetSource("system").
+			SetPerformedAt(now).
+			SetMetadata(submissionMetadata(in)).
+			Save(ctx)
+		if err != nil {
+			return fail(fmt.Errorf("capture lead: contact activity: %w", err))
+		}
+		if err := tx.Commit(); err != nil {
+			return CaptureResult{}, fmt.Errorf("capture lead: commit: %w", err)
+		}
+		s.logger.Info("existing customer submission", zap.String("contact_id", known.ContactID.String()),
+			zap.String("tenant_id", in.TenantID.String()), zap.String("source", in.Source))
+		return CaptureResult{ActivityID: act.ID, Match: known}, nil
+	}
 	if existing == nil {
 		// A new person counts toward max_leads for the period; a known one never does.
 		keptOver, err := s.checkLimit(ctx, &in)
@@ -190,11 +229,11 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 		if _, err := adconversions.ReportNewLead(ctx, s.client, l); err != nil {
 			s.logger.Warn("new lead conversion not queued", zap.String("id", l.ID.String()), zap.Error(err))
 		}
-		return CaptureResult{Lead: l, Created: true}, nil
+		return CaptureResult{Lead: l, Created: true, Match: known}, nil
 	}
 
 	now := time.Now().UTC()
-	l, err := fillFrom(ctx, tx, existing, in, now, true)
+	l, err := fillFrom(ctx, tx, existing, in, now, !known.IsCustomer)
 	if err != nil {
 		return fail(err)
 	}
@@ -220,7 +259,18 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 		return CaptureResult{}, fmt.Errorf("capture lead: commit: %w", err)
 	}
 	s.logger.Info("lead submitted again", zap.String("id", l.ID.String()), zap.String("tenant_id", in.TenantID.String()), zap.String("source", in.Source))
-	return CaptureResult{Lead: l, ActivityID: act.ID}, nil
+	return CaptureResult{Lead: l, ActivityID: act.ID, Match: known}, nil
+}
+
+// matchContact is the CRM contact with this email or phone key. A failed lookup is logged and
+// treated as no match, so a lead is never lost to it.
+func (s *Service) matchContact(ctx context.Context, tenantID uuid.UUID, email, phone string) contacts.Match {
+	m, err := contacts.MatchKnown(ctx, s.client, tenantID, email, phone)
+	if err != nil {
+		s.logger.Warn("capture: contact match failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		return contacts.Match{}
+	}
+	return m
 }
 
 // insert writes a new lead row from the input (no event).

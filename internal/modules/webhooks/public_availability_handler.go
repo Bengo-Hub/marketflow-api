@@ -348,21 +348,23 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	if notes := strings.TrimSpace(in.Notes); notes != "" {
 		leadMeta["booking_notes"] = truncateRunes(notes, maxBookingNotes)
 	}
-	lead, err := h.leadService.Create(r.Context(), bookingLead(tenantID, in, email, name, leadMeta))
+	party, err := h.leadService.CaptureBooking(r.Context(), bookingLead(tenantID, in, email, name, leadMeta))
 	if err != nil {
 		h.logger.Error("lead create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create lead", nil)
 		return
 	}
-	leadID := &lead.ID
+	leadID := party.LeadID()
 
 	// Only a known type: the type names the invite's title.
 	meetingType := meetings.BookableMeetingType(in.MeetingType)
 	createInput := meetings.CreateInput{
 		TenantID:      tenantID,
 		LeadID:        leadID,
+		ContactID:     party.ContactID(),
 		ScheduledAt:   slotStart,
 		MeetingType:   &meetingType,
+		Metadata:      party.Match.Metadata(),
 		AttendeeEmail: &in.Email,
 		AttendeeName:  &in.Name,
 	}
@@ -374,13 +376,14 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if leadID != nil {
-		qualified := "qualified"
-		if _, err := h.leadService.Update(r.Context(), tenantID, *leadID, leads.UpdateInput{Status: &qualified}); err != nil {
+		if err := h.leadService.QualifyIfOpen(r.Context(), tenantID, *leadID); err != nil {
 			h.logger.Warn("failed to qualify lead from booking",
 				zap.String("lead_id", leadID.String()), zap.Error(err))
 		}
 	}
 
+	// The same fields whoever booked (no lead id): the page must not tell a known customer's
+	// address from a new one.
 	resp := map[string]any{
 		"meeting_id":   meeting.ID,
 		"scheduled_at": meeting.ScheduledAt,
@@ -390,9 +393,6 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	}
 	if meeting.GoogleEventLink != nil {
 		resp["google_event_link"] = *meeting.GoogleEventLink
-	}
-	if leadID != nil {
-		resp["lead_id"] = *leadID
 	}
 	httpapi.JSON(w, http.StatusCreated, resp)
 }
@@ -442,7 +442,7 @@ func (h *PublicHandler) bookWithSettings(w http.ResponseWriter, r *http.Request,
 	}
 	leadIn := bookingLead(tenantID, in, email, name, leadMeta)
 	leadIn.Interest = &reason.Label
-	lead, err := h.leadService.Create(ctx, leadIn)
+	party, err := h.leadService.CaptureBooking(ctx, leadIn)
 	if err != nil {
 		h.logger.Error("lead create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create lead", nil)
@@ -454,10 +454,13 @@ func (h *PublicHandler) bookWithSettings(w http.ResponseWriter, r *http.Request,
 	if note != "" {
 		md["booking_notes"] = note
 	}
+	for k, v := range party.Match.Metadata() {
+		md[k] = v
+	}
 	minutes := plan.Settings.MinutesFor(reason)
 	meetingType := reason.Key
-	meeting, err := h.meetingService.Create(ctx, meetings.CreateInput{TenantID: tenantID, LeadID: &lead.ID, ScheduledAt: slotStart,
-		DurationMinutes: &minutes, MeetingType: &meetingType, Metadata: md, AttendeeEmail: &email, AttendeeName: &name})
+	meeting, err := h.meetingService.Create(ctx, meetings.CreateInput{TenantID: tenantID, LeadID: party.LeadID(), ContactID: party.ContactID(),
+		ScheduledAt: slotStart, DurationMinutes: &minutes, MeetingType: &meetingType, Metadata: md, AttendeeEmail: &email, AttendeeName: &name})
 	if err != nil {
 		h.logger.Error("meeting create for booking failed", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create booking", nil)
@@ -466,11 +469,13 @@ func (h *PublicHandler) bookWithSettings(w http.ResponseWriter, r *http.Request,
 	if err := tx.Commit(); err != nil {
 		h.logger.Warn("booking lock release", zap.Error(err))
 	}
-	qualified := "qualified"
-	if _, err := h.leadService.Update(ctx, tenantID, lead.ID, leads.UpdateInput{Status: &qualified}); err != nil {
-		h.logger.Warn("failed to qualify lead from booking", zap.String("lead_id", lead.ID.String()), zap.Error(err))
+	if party.Lead != nil {
+		if err := h.leadService.QualifyIfOpen(ctx, tenantID, party.Lead.ID); err != nil {
+			h.logger.Warn("failed to qualify lead from booking", zap.String("lead_id", party.Lead.ID.String()), zap.Error(err))
+		}
 	}
-	resp := map[string]any{"meeting_id": meeting.ID, "scheduled_at": meeting.ScheduledAt, "lead_id": lead.ID,
+	// The same fields whoever booked (no lead id), so the page cannot tell a known customer apart.
+	resp := map[string]any{"meeting_id": meeting.ID, "scheduled_at": meeting.ScheduledAt,
 		"reason": reason.Label, "duration_minutes": minutes}
 	if meeting.MeetingURL != nil {
 		resp["meeting_url"] = *meeting.MeetingURL

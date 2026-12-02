@@ -11,6 +11,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -118,6 +119,12 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Error("failed to create lead", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "failed to create lead", nil)
+		return
+	}
+	if result == nil {
+		// A known customer with no lead: the details went on their contact as an activity.
+		httpapi.Error(w, http.StatusConflict, contacts.MetaExistingCustomer,
+			"This person is already a customer. The details were added to their contact's activity instead of a new lead.", nil)
 		return
 	}
 
@@ -554,7 +561,14 @@ func (h *Handler) IngestFromService(w http.ResponseWriter, r *http.Request) {
 	if res.Created {
 		status = http.StatusCreated
 	}
-	httpapi.JSON(w, status, map[string]any{"lead": res.Lead, "created": res.Created, "submission_id": nilIfZero(res.ActivityID)})
+	out := map[string]any{"lead": res.Lead, "created": res.Created, "submission_id": nilIfZero(res.ActivityID)}
+	// A known customer: lead is their existing one or null (marketflow-ai's book_meeting then books
+	// without a lead id, and the meeting links to the contact by the attendee's email).
+	if res.Match.IsCustomer {
+		out["contact_id"] = res.Match.ContactID
+		out[contacts.MetaExistingCustomer] = true
+	}
+	httpapi.JSON(w, status, out)
 }
 
 func nilIfZero(id uuid.UUID) any {

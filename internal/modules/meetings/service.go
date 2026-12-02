@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
+
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
@@ -126,7 +128,9 @@ type ListInput struct {
 	Search string
 	// Ascending lists the soonest first (upcoming meetings); the default is latest first.
 	Ascending bool
-	Limit     int
+	// Booker is "existing" for meetings an existing customer booked, "new" for the rest.
+	Booker string
+	Limit  int
 	Offset    int
 }
 
@@ -285,6 +289,17 @@ func (s *Service) List(ctx context.Context, in ListInput) ([]*ent.ScheduledMeeti
 	}
 	if in.MeetingType != nil {
 		query = query.Where(scheduledmeeting.MeetingTypeEQ(*in.MeetingType))
+	}
+	// Containment (@>) on the metadata, the form a jsonb GIN index serves.
+	switch in.Booker {
+	case "existing":
+		query = query.Where(func(s *entsql.Selector) {
+			s.Where(entsql.ExprP("COALESCE(" + s.C(scheduledmeeting.FieldMetadata) + `, '{}'::jsonb) @> '{"existing_customer":true}'::jsonb`))
+		})
+	case "new":
+		query = query.Where(func(s *entsql.Selector) {
+			s.Where(entsql.Not(entsql.ExprP("COALESCE(" + s.C(scheduledmeeting.FieldMetadata) + `, '{}'::jsonb) @> '{"existing_customer":true}'::jsonb`)))
+		})
 	}
 	if in.DateFrom != nil {
 		query = query.Where(scheduledmeeting.ScheduledAtGTE(*in.DateFrom))

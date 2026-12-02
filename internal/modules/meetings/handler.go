@@ -13,6 +13,7 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -201,6 +202,24 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			req.Metadata["booking_notes"] = *req.Notes
 			req.Notes = nil
 		}
+		// A visitor the CRM already knows: the meeting links to their contact, and a customer's
+		// meeting is marked so the team sees an existing customer booked (owner, 2026-12-02).
+		if req.ContactID == nil {
+			if m, err := contacts.MatchKnown(r.Context(), h.service.client, tenantID, email, ""); err != nil {
+				h.logger.Warn("booking contact match", zap.Error(err))
+			} else if m.Found() {
+				id := m.ContactID
+				req.ContactID = &id
+				if md := m.Metadata(); md != nil {
+					if req.Metadata == nil {
+						req.Metadata = map[string]any{}
+					}
+					for k, v := range md {
+						req.Metadata[k] = v
+					}
+				}
+			}
+		}
 		// A visitor's booking is always checked against the business's hours, meetings, blocks
 		// and calendar; with no reason named it is the business's first reason.
 		if req.Reason == nil {
@@ -280,6 +299,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // @Param meeting_type query string false "Filter by type: product_demo, business_opportunity, follow_up, onboarding"
 // @Param q query string false "Search attendee name or email (every word must match)"
 // @Param order query string false "asc lists the soonest first; latest first by default"
+// @Param booker query string false "existing: booked by an existing customer; new: everyone else"
 // @Param date_from query string false "Filter meetings from date (RFC3339 or YYYY-MM-DD)"
 // @Param date_to query string false "Filter meetings to date (RFC3339)"
 // @Param limit query int false "Page size (default 20, max 100)"
@@ -304,6 +324,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		TenantID:  tenantID,
 		Search:    r.URL.Query().Get("q"),
 		Ascending: r.URL.Query().Get("order") == "asc",
+		Booker:    r.URL.Query().Get("booker"),
 		Limit:     p.Limit,
 		Offset:    p.Offset,
 	}

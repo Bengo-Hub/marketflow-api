@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/flp"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -268,24 +269,55 @@ func (s *Syncer) upsertPlatformCustomer(ctx context.Context, remote *authTenant)
 		}
 	}
 
-	// Dedup by email or phone within the platform tenant.
-	if owner.Email != "" {
-		if _, e := s.client.Contact.Query().Where(contact.TenantID(platform.ID), contact.EmailEQ(owner.Email)).First(ctx); e == nil {
-			return
-		}
-	}
-	if cleanPhone != "" {
-		if _, e := s.client.Contact.Query().Where(contact.TenantID(platform.ID), contact.PhoneEQ(cleanPhone)).First(ctx); e == nil {
-			return
-		}
+	// The owner is linked to their business, so a booking from them reads as an existing customer
+	// (owner, 2026-12-02).
+	link := map[string]any{contacts.MetaLinkedTenantID: remote.ID, contacts.MetaLinkedTenantSlug: remote.Slug,
+		contacts.MetaPlatformRole: contacts.RoleTenantOwner}
+	emailKey, phoneKey := contacts.NormalizedKeys(owner.Email, cleanPhone)
+	if emailKey == "" && phoneKey == "" {
+		return
 	}
 
-	builder := s.client.Contact.Create().SetTenantID(platform.ID).SetContactType("customer")
+	// Dedup on the normalised keys (any case, last nine digits) within the platform tenant, so an
+	// owner already in the CRM is patched, never copied.
+	people, err := contacts.PersonContacts(ctx, s.client, platform.ID, emailKey, phoneKey)
+	if err != nil {
+		s.logger.Warn("platform CRM: owner contact lookup failed", zap.String("tenant_slug", remote.Slug), zap.Error(err))
+		return
+	}
+	if len(people) == 0 {
+		// Rows saved before the normalised columns were filled match on the raw columns.
+		if emailKey != "" {
+			if c, e := s.client.Contact.Query().Where(contact.TenantID(platform.ID), contact.EmailEqualFold(owner.Email)).First(ctx); e == nil {
+				people = append(people, c)
+			}
+		}
+		if len(people) == 0 && cleanPhone != "" {
+			if c, e := s.client.Contact.Query().Where(contact.TenantID(platform.ID), contact.PhoneEQ(cleanPhone)).First(ctx); e == nil {
+				people = append(people, c)
+			}
+		}
+	}
+	if len(people) > 0 {
+		if err := patchOwnerContact(ctx, s.client, people[0], emailKey, phoneKey, link); err != nil {
+			s.logger.Warn("platform CRM: owner contact patch failed", zap.String("tenant_slug", remote.Slug), zap.Error(err))
+		}
+		return
+	}
+
+	builder := s.client.Contact.Create().SetTenantID(platform.ID).SetContactType("customer").
+		SetLifecycleStage("customer").SetMetadata(link)
 	if owner.Email != "" {
 		builder = builder.SetEmail(owner.Email)
 	}
+	if emailKey != "" {
+		builder = builder.SetEmailNormalized(emailKey)
+	}
 	if cleanPhone != "" {
 		builder = builder.SetPhone(cleanPhone)
+	}
+	if phoneKey != "" {
+		builder = builder.SetPhoneSubscriberDigits(phoneKey)
 	}
 	if owner.FirstName != "" {
 		builder = builder.SetFirstName(owner.FirstName)
@@ -302,9 +334,43 @@ func (s *Syncer) upsertPlatformCustomer(ctx context.Context, remote *authTenant)
 		zap.String("tenant_slug", remote.Slug))
 }
 
+// patchOwnerContact brings an owner contact found in the platform CRM up to date: the missing
+// normalised columns filled (when no other contact holds the key), lifecycle customer unless it is
+// already customer or evangelist, and the tenant link merged into its metadata.
+func patchOwnerContact(ctx context.Context, db *ent.Client, c *ent.Contact, emailKey, phoneKey string, link map[string]any) error {
+	u := db.Contact.UpdateOne(c)
+	if c.EmailNormalized == nil && emailKey != "" && c.Email != nil && strings.EqualFold(strings.TrimSpace(*c.Email), emailKey) {
+		if taken, _ := db.Contact.Query().Where(contact.TenantID(c.TenantID), contact.EmailNormalized(emailKey)).Exist(ctx); !taken {
+			u.SetEmailNormalized(emailKey)
+		}
+	}
+	if c.PhoneSubscriberDigits == nil && phoneKey != "" && c.Phone != nil {
+		if _, k := contacts.NormalizedKeys("", *c.Phone); k == phoneKey {
+			if taken, _ := db.Contact.Query().Where(contact.TenantID(c.TenantID), contact.PhoneSubscriberDigits(phoneKey)).Exist(ctx); !taken {
+				u.SetPhoneSubscriberDigits(phoneKey)
+			}
+		}
+	}
+	if c.LifecycleStage != "customer" && c.LifecycleStage != "evangelist" {
+		u.SetLifecycleStage("customer")
+	}
+	meta := map[string]any{}
+	for k, v := range c.Metadata {
+		meta[k] = v
+	}
+	for k, v := range link {
+		meta[k] = v
+	}
+	return u.SetMetadata(meta).Exec(ctx)
+}
+
 // walkInPhone is the well-known sentinel identifier for the shared per-tenant "Walk-in" customer.
 // pos-api/treasury upsert and look this contact up by this exact phone, so it must stay in sync.
 const walkInPhone = "+000000000000"
+
+// walkInDigits is walkInPhone's dedup key (its last nine digits), so contacts.Service.Create and
+// the walk-in lookups agree on one row.
+const walkInDigits = "000000000"
 
 // createWalkInContactIfMissing seeds a shared "Walk-in Customer" contact for a tenant (idempotent by
 // phone) so transactions that need a customer but have none can be attributed to it. Best-effort.
@@ -319,6 +385,7 @@ func (s *Syncer) createWalkInContactIfMissing(ctx context.Context, tenantID uuid
 		SetFirstName("Walk-in").
 		SetLastName("Customer").
 		SetPhone(walkInPhone).
+		SetPhoneSubscriberDigits(walkInDigits).
 		SetMetadata(map[string]any{"is_default_walkin": true}).
 		Save(ctx); err != nil {
 		s.logger.Warn("CRM: seed walk-in customer failed",
@@ -488,6 +555,8 @@ func (s *Syncer) Refresh(ctx context.Context, slug string) error {
 		return fmt.Errorf("invalid tenant UUID %q: %w", remote.ID, err)
 	}
 	s.profiles.Delete(slug)
+	// The owner's platform CRM contact follows auth-api too (new owner email or phone, the link).
+	s.upsertPlatformCustomer(ctx, remote)
 	if err := s.mirrorBrand(ctx, remote); err != nil {
 		return err
 	}

@@ -585,17 +585,16 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 		httpapi.Error(w, http.StatusInternalServerError, "create_failed", "could not create lead", nil)
 		return
 	}
-	lead := res.Lead
-
 	// A new person emits lead.created through the service's outbox (nurture auto-enrol, alerts);
 	// a person the tenant already has gets the submission as an activity and lead.resubmitted,
-	// so one person stays one lead (owner, 2026-11-24). The answer looks the same either way.
-	httpapi.JSON(w, http.StatusCreated, map[string]any{
-		"id":         lead.ID,
-		"tenant_id":  lead.TenantID,
-		"status":     lead.Status,
-		"created_at": lead.CreatedAt,
-	})
+	// so one person stays one lead (owner, 2026-11-24). A known customer with no lead gets it on
+	// their contact (owner, 2026-12-02). The answer has the same fields every time: for the
+	// contact case the id is the submission's activity and the status "new".
+	body := map[string]any{"id": res.ActivityID, "tenant_id": t.ID, "status": "new", "created_at": time.Now().UTC()}
+	if lead := res.Lead; lead != nil {
+		body = map[string]any{"id": lead.ID, "tenant_id": lead.TenantID, "status": lead.Status, "created_at": lead.CreatedAt}
+	}
+	httpapi.JSON(w, http.StatusCreated, body)
 }
 
 // consentAt is when a consent tick was given, or nil when it was not.
