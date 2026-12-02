@@ -107,11 +107,14 @@ func TestShippedSeedSets(t *testing.T) {
 			if err != nil {
 				t.Fatalf("load: %v", err)
 			}
-			if set.PlatformOnly != (set.SourceKind == SourceKindPlatformSeed) {
-				t.Fatal("only the Codevertex set is platform only; the others keep the run's scope")
+			// The Codevertex set and the shared Forever market research are platform only (one copy
+			// every business reads); the others keep the run's scope.
+			platformOnly := set.SourceKind == SourceKindPlatformSeed || set.SourceKind == SourceKindFLPMarketSeed
+			if set.PlatformOnly != platformOnly {
+				t.Fatal("only the Codevertex set and the Forever market research are platform only")
 			}
-			if set.SourceKind == SourceKindPlatformSeed {
-				return // its legacy titles were superseded, not moved
+			if platformOnly {
+				return // no older create-only seed to account for
 			}
 			titles, codes := map[string]bool{}, map[string]bool{}
 			for _, e := range entries {

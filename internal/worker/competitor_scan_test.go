@@ -20,7 +20,9 @@ func TestCompetitorScanWeekly(t *testing.T) {
 	ctx := context.Background()
 	with := seedTenant(t, db, "cscan")
 	without := seedTenant(t, db, "cscan-none")
-	db.Tenant.UpdateOneID(with).SetMetadata(map[string]any{"competitors": []string{"rival.co.ke"}}).ExecX(ctx)
+	// Generic businesses: a Forever business inherits the shared competitors (forever_brand.go).
+	db.Tenant.UpdateOneID(with).SetBusinessType("generic").SetMetadata(map[string]any{"competitors": []string{"rival.co.ke"}}).ExecX(ctx)
+	db.Tenant.UpdateOneID(without).SetBusinessType("generic").ExecX(ctx)
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -118,7 +120,7 @@ func TestCompetitorScanSendsBrand(t *testing.T) {
 	db := openWorkerTestDB(t)
 	ctx := context.Background()
 	id := seedTenant(t, db, "cscan-brand")
-	db.Tenant.UpdateOneID(id).SetMetadata(map[string]any{
+	db.Tenant.UpdateOneID(id).SetBusinessType("generic").SetMetadata(map[string]any{
 		"competitors":       []string{"rival.co.ke"},
 		"marketing_context": map[string]any{"positioning": "Fresh cakes in Nakuru", "offers": []string{"Birthday cakes"}},
 	}).ExecX(ctx)
