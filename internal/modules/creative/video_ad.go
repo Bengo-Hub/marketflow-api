@@ -124,6 +124,10 @@ type VideoAdInput struct {
 	// problem-agitate-solve, before-after, myth-fact, founder-story, testimonial, comparison,
 	// unboxing-demo; marketflow-ai's library). "" lets marketflow-ai choose from the brief.
 	Approach string `json:"approach"`
+	// Tactics are the marketing moves the owner chose (marketflow-ai GET /os/tactics keys, at most
+	// 4); Remix is the structure and style of a working ad to follow (POST /os/remix), labels only.
+	Tactics []string       `json:"tactics,omitempty"`
+	Remix   map[string]any `json:"remix,omitempty"`
 
 	// Autopilot marks a video an autopilot run makes in veto-window mode (metadata.autopilot,
 	// autopilot_hook.go). Only the worker's run sets it; a request body never can.
@@ -196,6 +200,10 @@ func (in *VideoAdInput) validate(brief *ent.CreativeBrief) error {
 	if in.Approach = strings.ToLower(strings.TrimSpace(in.Approach)); !validApproach(in.Approach) {
 		return invalid("approach is an ad template key such as myth-fact or day-in-the-life")
 	}
+	if in.Tactics = cleanTactics(in.Tactics); len(in.Tactics) > maxTactics {
+		return invalid("choose at most 4 tactics")
+	}
+	in.Remix = cleanRemix(in.Remix)
 	if len(in.PhotoURLs) == 0 {
 		in.PhotoURLs = strs(brief.Offering["photo_urls"])
 	}
@@ -282,6 +290,12 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	}
 	if in.MusicURL != "" {
 		meta["music_licensed_confirmed"] = true
+	}
+	if len(in.Tactics) > 0 {
+		meta[metaTactics] = in.Tactics
+	}
+	if in.Remix != nil {
+		meta[metaRemix] = in.Remix
 	}
 	if len(in.brandKeys) > 0 {
 		meta[metaBrandImageKeys] = in.brandKeys
@@ -592,6 +606,9 @@ type scriptCall struct {
 	ActorPrompt string `json:"actor_prompt,omitempty"`
 	// Series is the ad's place in a teaser series (teaser_series.go); a clue never names the offering.
 	Series map[string]any `json:"series,omitempty"`
+	// Tactics and Remix are the owner's chosen moves and a working ad's style (tactics.go).
+	Tactics []string       `json:"tactics,omitempty"`
+	Remix   map[string]any `json:"remix,omitempty"`
 }
 
 // maxScriptReviews is the most published reviews sent with one script call.
@@ -677,6 +694,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		Delivery: str(meta["delivery"]), Approach: str(meta["approach"]),
 		PresenterSpeaker: briefActorGender(b.Metadata), Reviews: r.publishedReviews(ctx, v.TenantID)}
 	call.Series = seriesScript(SeriesOf(b.Metadata))
+	call.Tactics, call.Remix = tacticsOf(meta, b.Metadata), remixOf(meta, b.Metadata)
 	call.ActorPrompt = excerpt(str(meta["actor_prompt"]), 300)
 	if call.ActorPrompt == "" {
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok {
