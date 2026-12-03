@@ -583,6 +583,42 @@ func (s *Service) RenderVideoAd(ctx context.Context, tenantID, id uuid.UUID) (*e
 	return s.version(ctx, tenantID, id)
 }
 
+// RetryVideoAd tries a failed video ad again on the same version, from the step that failed
+// (owner, 2026-12-03: a failed script had no retry, and one Try again on the failed card serves
+// every step). A failed render goes through RenderVideoAd unchanged; a failed script is written
+// again with the same inputs, after the same credit and live-draft checks as the first press.
+func (s *Service) RetryVideoAd(ctx context.Context, tenantID, id uuid.UUID) (*ent.CreativeVersion, error) {
+	v, err := s.version(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if v.Kind != KindVideoAd || v.Status != StatusFailed {
+		return nil, fmt.Errorf("%w: only a failed video ad can be tried again", ErrConflict)
+	}
+	if stage(v) == StageRender {
+		return s.RenderVideoAd(ctx, tenantID, id)
+	}
+	if err := s.checkCredits(ctx, tenantID); err != nil {
+		return nil, err
+	}
+	meta := copyMap(v.Metadata)
+	meta["stage"] = StageScript
+	delete(meta, "attempts")
+	delete(meta, "job_started_at")
+	delete(meta, "polled_at")
+	n, err := s.db.CreativeVersion.Update().
+		Where(creativeversion.ID(id), creativeversion.TenantID(tenantID), creativeversion.StatusEQ(StatusFailed)).
+		SetStatus(StatusQueued).SetMetadata(meta).ClearError().
+		Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, fmt.Errorf("%w: this video ad is no longer failed", ErrConflict)
+	}
+	return s.version(ctx, tenantID, id)
+}
+
 // scriptCall is marketflow-ai's POST /api/v1/internal/creative/script body.
 type scriptCall struct {
 	TenantID  string `json:"tenant_id"`

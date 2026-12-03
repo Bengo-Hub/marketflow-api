@@ -748,6 +748,39 @@ func (h *Handler) RenderVideoAd(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusAccepted, v)
 }
 
+// RetryVideoAd handles POST /api/v1/creative/versions/{id}/retry: a failed video ad runs again
+// from the step that failed (script or render), on the same version.
+// @Summary Try a failed video ad again from the step that failed
+// @Tags Creative
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Video ad version UUID"
+// @Success 202 {object} map[string]interface{}
+// @Failure 402 {object} httpapi.ErrorResponse
+// @Failure 409 {object} httpapi.ErrorResponse
+// @Failure 429 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /creative/versions/{id}/retry [post]
+func (h *Handler) RetryVideoAd(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	if !h.requireBrandImages(w, r, tid) {
+		return
+	}
+	v, err := h.svc.RetryVideoAd(r.Context(), tid, id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusAccepted, v)
+}
+
 // Extend handles POST /api/v1/creative/versions/{id}/extend.
 // @Summary Keep a draft for 7 days from when it was made (once)
 // @Tags Creative

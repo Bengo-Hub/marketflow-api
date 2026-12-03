@@ -1471,6 +1471,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			CreateVideoAd:     creativeHandler.CreateVideoAd,
 			UpdateScript:      creativeHandler.UpdateScript,
 			RenderVideoAd:     creativeHandler.RenderVideoAd,
+			RetryVideoAd:      creativeHandler.RetryVideoAd,
 			MakeStoryboard:    creativeHandler.MakeStoryboard,
 			ApproveStoryboard: creativeHandler.ApproveStoryboard,
 			ReviseVideoAd:     creativeHandler.ReviseVideoAd,
