@@ -853,6 +853,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	listLinks := brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL)
 	creativeHandler.Assets = creative.NewAssetFinder(entClient, brandImagesSvc, listLinks.Links,
 		sharedcache.New(redisClient, logger), logger).WithOfferings(catalogueOfferings).
+		// The business's own recent Facebook Page and Instagram pictures, read with the tokens it
+		// already connected (plan item 35); read-only Graph calls.
+		WithSocial(meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), keyProvider).
 		// "Make pictures with AI" (plan item 35): marketflow-ai makes them, Brand images keeps them.
 		WithAIPictures(creative.NewAIPictureMaker(entClient, brandImagesSvc, marketingOSService.GetBrandContext,
 			cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).

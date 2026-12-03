@@ -25,9 +25,10 @@ import (
 // found here, the best few already ticked; the owner only removes or adds.
 //
 // The order is the order of trust: the offering's own photos, pictures on the offering's own page,
-// pictures on the business's website or storefront, then the stored brand pictures. Connected
-// Facebook, Instagram and TikTok media and Google Business Profile photos are not gathered yet: no
-// client lists them (open item, plan item 35).
+// pictures on the business's website or storefront, the business's own recent pictures on its
+// connected Facebook Page and Instagram account (asset_social.go), then the stored brand pictures.
+// TikTok covers and Google Business Profile photos are not gathered: the TikTok connection has no
+// video.list scope and there is no Google Business Profile integration (plan item 35).
 
 // Where a picture candidate came from, in the order they are offered.
 const (
@@ -38,11 +39,11 @@ const (
 )
 
 // AssetSourcesNotGathered are sources the picker does not read yet, for the response and the docs.
-var AssetSourcesNotGathered = []string{"facebook", "instagram", "tiktok", "google_business_profile"}
+var AssetSourcesNotGathered = []string{"tiktok", "google_business_profile"}
 
 // AssetCandidatesKey is the svcconfig object that tunes the gathering, platform row with a
 // tenant's fields over it: {"max": 24, "preselect": 4, "cache_hours": 12, "retry_minutes": 15,
-// "read_seconds": 12}.
+// "read_seconds": 12, "social_max": 24, "social_cache_minutes": 60}.
 const AssetCandidatesKey = "creative.asset_candidates"
 
 // assetRules are the gathering limits after svcconfig and the fallbacks below.
@@ -52,9 +53,12 @@ type assetRules struct {
 	CacheFor  time.Duration // how long a brief's page reads are kept
 	RetryFor  time.Duration // how long a brief waits before reading pages that failed again
 	Read      time.Duration // the whole page reading budget of one request
+	Social    int           // most Facebook and Instagram pictures read (0 turns them off)
+	SocialFor time.Duration // how long a tenant's social pictures are kept
 }
 
-var defaultAssetRules = assetRules{Max: 24, Preselect: 4, CacheFor: 12 * time.Hour, RetryFor: 15 * time.Minute, Read: 12 * time.Second}
+var defaultAssetRules = assetRules{Max: 24, Preselect: 4, CacheFor: 12 * time.Hour, RetryFor: 15 * time.Minute, Read: 12 * time.Second,
+	Social: 24, SocialFor: time.Hour}
 
 func assetRulesFrom(obj map[string]any) assetRules {
 	r := defaultAssetRules
@@ -63,6 +67,8 @@ func assetRulesFrom(obj map[string]any) assetRules {
 	r.CacheFor = time.Duration(intIn(obj["cache_hours"], 1, 168, int(r.CacheFor/time.Hour))) * time.Hour
 	r.RetryFor = time.Duration(intIn(obj["retry_minutes"], 1, 1440, int(r.RetryFor/time.Minute))) * time.Minute
 	r.Read = time.Duration(intIn(obj["read_seconds"], 3, 40, int(r.Read/time.Second))) * time.Second
+	r.Social = intIn(obj["social_max"], 0, 60, r.Social)
+	r.SocialFor = time.Duration(intIn(obj["social_cache_minutes"], 5, 1440, int(r.SocialFor/time.Minute))) * time.Minute
 	if r.Preselect > r.Max {
 		r.Preselect = r.Max
 	}
@@ -145,6 +151,10 @@ type AssetFinder struct {
 	offerings *Offerings
 	// ai makes pictures with AI (asset_ai.go); nil leaves "Make pictures with AI" off.
 	ai *AIPictureMaker
+	// social reads the connected Facebook Page's and Instagram account's pictures with tokens
+	// opened by socialKeys (asset_social.go); nil skips them.
+	social     SocialReader
+	socialKeys Decrypter
 }
 
 // WithOfferings lets the finder look an offering up again for its photos and page.
@@ -193,6 +203,8 @@ type pageReads struct {
 	// the brief; both are read from settings and the brief, never cached with the page reads.
 	Official []AssetCandidate `json:"-"`
 	Stock    []StockPhoto     `json:"-"`
+	// Social are the business's own Facebook and Instagram pictures, cached per tenant apart.
+	Social []socialPic `json:"-"`
 }
 
 // brandPic is a stored brand picture offered to the picker.
@@ -232,6 +244,7 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 	}
 	reads.Stock = readStock(b.Metadata)
 	reads.Official = f.officialPhotos(ctx, t, b.Offering)
+	reads.Social = f.socialPictures(ctx, t, rules)
 	brand := f.brandPictures(t.Metadata, tenantID)
 	out := assembleFor(photos, reads, brand, rules, func(keys []string) []string {
 		if f.links == nil {
@@ -302,6 +315,8 @@ func (f *AssetFinder) FindMore(ctx context.Context, tenantID, briefID uuid.UUID)
 	}
 	if f.cache != nil {
 		f.cache.Invalidate(ctx, assetCacheKey(briefID, offeringURL))
+		// The social pictures are read again too ("Find more pictures" pulls the social media).
+		f.cache.Invalidate(ctx, socialCacheKey(tenantID))
 	}
 	out, err := f.Candidates(ctx, tenantID, briefID)
 	if err != nil {
@@ -484,6 +499,10 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	}
 	for _, p := range reads.Website {
 		addPick(p, AssetFromWebsite)
+	}
+	// The business's own recent Facebook and Instagram pictures, judged on their captions.
+	for _, p := range reads.Social {
+		add(socialCandidate(p))
 	}
 	for _, p := range brand {
 		if usedBrand[p.ID] {
