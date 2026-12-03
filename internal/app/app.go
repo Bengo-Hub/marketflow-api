@@ -1024,15 +1024,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// The settings page shows the platform's lead filter words read only (MF_LEAD_FILTER_*).
 	tenantProfileHandler.PlatformLeadFilter = func() map[string][]string { return leads.PlatformLeadFilter().ByKind() }
 	tenantMembersHandler := tenant.NewMembersHandler(rbacService, entClient, cfg.Security.AuthServiceURL, cfg.CrossService.InternalServiceKey, logger)
-	// Register MarketFlow's own SSO roles (marketflow_admin, marketflow_member) so invites can
-	// grant them; in the background, a failure only means the next start tries again.
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := rbac.PushRolesToAuth(ctx, cfg.Security.AuthServiceURL, cfg.CrossService.InternalServiceKey); err != nil {
-			logger.Warn("marketflow SSO roles not registered", zap.Error(err))
-		}
-	}()
+	// Register MarketFlow's own SSO roles (marketflow_admin, marketflow_member, marketflow_reviewer)
+	// so invites can grant them: in the background with bounded retries (internal/rolesync), never
+	// blocking the start; it stops with the app's context.
+	newRoleSync(cfg.Security.AuthServiceURL, cfg.CrossService.InternalServiceKey, logger).Start(ctx)
 
 	// Public handlers
 	publicHandler := webhooks.NewPublicHandler(entClient, funnelService, leadService, meetingService, availabilitySvc, testimonialHandler, tenantSyncer, logger).
