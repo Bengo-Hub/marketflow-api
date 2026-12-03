@@ -881,6 +881,8 @@ type adCall struct {
 	// (decisions log 164).
 	Palette  []string `json:"palette,omitempty"`
 	Audience string   `json:"audience,omitempty"`
+	// OfferingFacts is the brief's offering (offering_facts.go), for the words check.
+	OfferingFacts string `json:"offering_facts,omitempty"`
 }
 
 // startAd starts a claimed video ad's render job in marketflow-ai.
@@ -918,6 +920,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent = str(brand["accent"])
 		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
+		call.OfferingFacts = briefFacts(b)
 	} else {
 		b = nil
 	}

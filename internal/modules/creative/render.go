@@ -247,6 +247,8 @@ type posterCall struct {
 	Points     []string `json:"points,omitempty"`
 	AccentWord string   `json:"accent_word,omitempty"`
 	Audience   string   `json:"audience,omitempty"`
+	// OfferingFacts is the brief's offering (offering_facts.go), for the words check.
+	OfferingFacts string `json:"offering_facts,omitempty"`
 }
 
 // posterReply is its 200 answer.
@@ -297,6 +299,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent, call.Palette = str(brand["accent"]), strs(brand["palette"])
 		call.Audience = excerpt(strings.TrimSpace(b.Audience), 160)
+		call.OfferingFacts = briefFacts(b)
 		if len(call.PhotoURLs) == 0 && len(strs(meta[metaBrandImageKeys])) == 0 {
 			call.PhotoURLs = strs(b.Offering["photo_urls"])
 		}
