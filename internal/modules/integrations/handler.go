@@ -37,6 +37,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	chirouter "github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -767,6 +768,12 @@ func (h *Handler) DisconnectTenant(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "disconnect_failed", err.Error(), nil)
 		return
 	}
+	// Who disconnected what is kept in the activity log (2026-12-03: every Meta account of the
+	// platform tenant was disconnected on 2026-11-29 and nothing said by whom).
+	if tid, perr := uuid.Parse(tenantID); perr == nil {
+		audit.Tenant(r.Context(), h.db, h.logger, tid, auditIntegrationDisconnected, "integration", nil,
+			map[string]any{"provider": provider, "settings": n, "accounts_revoked": revoked})
+	}
 	out := map[string]any{"disconnected": provider, "rows": n, "accounts_revoked": revoked}
 	if provider == providerYouTube || provider == providerGoogleAds || provider == providerGoogleCalendar {
 		out["google_access_removed"] = googleRemoved
@@ -1012,3 +1019,6 @@ func (h *Handler) tiktokPlatform(ctx context.Context) (map[string]string, error)
 	}
 	return h.loadPlatform(ctx, "tiktok_ads", "oauth")
 }
+
+// auditIntegrationDisconnected is the activity log event for a Disconnect on the integrations page.
+const auditIntegrationDisconnected = "integration.disconnected"
