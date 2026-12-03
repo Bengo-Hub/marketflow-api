@@ -124,6 +124,8 @@ type Service struct {
 	brandImagesMin int
 	// hasFeature is the video plan gate's entitlement check (plan_gate.go); nil turns it off.
 	hasFeature func(ctx context.Context, tenantID, feature string) bool
+	// creditBalance refuses paid work at 0 AI credits before it is queued (credits_gate.go); nil turns it off.
+	creditBalance CreditBalanceFunc
 }
 
 // NewService builds the service.
@@ -451,6 +453,10 @@ func (s *Service) CreateVersion(ctx context.Context, tenantID, briefID uuid.UUID
 // ratelimit Quota, Redis day buckets; it fails open when Redis is down). Call
 // it last before the paid render is queued.
 func (s *Service) checkDailyCap(ctx context.Context, tenantID uuid.UUID) error {
+	// No AI credits, no paid render: refused before a render slot is taken.
+	if err := s.checkCredits(ctx, tenantID); err != nil {
+		return err
+	}
 	if s.quota == nil {
 		return nil
 	}

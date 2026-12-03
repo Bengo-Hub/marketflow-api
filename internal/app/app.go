@@ -468,7 +468,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// What an approved agent proposal runs (Sprint 20 #83): the Studio's own brief and script
 	// steps, with their quota, plan and credit checks, and a campaign pause that leaves a campaign
 	// on an ad platform to its boost. Render, post and launch are finished on their own screens.
-	proposalStudio := creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate)
+	// No AI credits, no paid Studio work (owner, 2026-12-03): every Studio service reads the balance
+	// from marketflow-ai before it queues a render, a script or a storyboard.
+	creditBalance := creative.AICreditBalance(cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey)
+	proposalStudio := creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance)
 	customAgentService.SetProposalActions(custom_agents.ProposalActions{
 		Brief: func(ctx context.Context, tenantID uuid.UUID, by *uuid.UUID, args map[string]any) (uuid.UUID, error) {
 			b, err := proposalStudio.CreateBrief(ctx, tenantID, by, custom_agents.BriefInputOf(args))
@@ -643,7 +646,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	canReframe := cfg.CrossService.AIURL != ""
 	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
-		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithFiles(creativeFiles(mediaStore)),
+		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Publish: pubStore,
@@ -671,7 +674,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithUploads(mediaStore).
 		WithLeadFunnels(funnelService.ForAds()).WithBrandImagesMin(brandImagesCfg.Min).
 		// Gate G0: a video is made only when the plan includes that kind of video (plan_gate.go).
-		WithFeatureCheck(consumerFeatureGate),
+		WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance),
 		creative.NewReviews(entClient, encryption.KeyFromEnv(cfg.Security.EncryptionKey)),
 		catalogueOfferings, logger).
 		WithApprover(func(ctx context.Context, tenantID uuid.UUID) bool {

@@ -71,6 +71,9 @@ func (s *Service) MakeStoryboardWith(ctx context.Context, tenantID, id uuid.UUID
 	if err := s.CheckVideoFeature(ctx, tenantID, VideoFeature(KindVideoAd, videoKind(v))); err != nil {
 		return nil, err
 	}
+	if err := s.checkCredits(ctx, tenantID); err != nil {
+		return nil, err
+	}
 	opt.ActorPrompt = strings.TrimSpace(opt.ActorPrompt)
 	if utf8.RuneCountInString(opt.ActorPrompt) > 300 {
 		return nil, invalid("actor_prompt is up to 300 characters")

@@ -151,6 +151,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		writePPBRequired(w, err) // 409 ppb_approval_required (ppb_approval.go)
 	case errors.Is(err, ErrNotInPlan):
 		writeNotInPlan(w, err) // 403 feature_not_in_plan (plan_gate.go)
+	case errors.Is(err, ErrCreditsExhausted):
+		writeCreditsExhausted(w) // 402 credits_exhausted (credits_gate.go)
 	case errors.Is(err, ErrInvalid):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
 	case errors.Is(err, ErrFilesUnavailable):

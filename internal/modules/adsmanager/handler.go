@@ -464,7 +464,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	}
 	switch err := commitBoost(ctx, steps); {
 	case errors.Is(err, errNoCredits):
-		httpapi.Error(w, http.StatusPaymentRequired, "no_credits", fmt.Sprintf("a launch needs %d AI credits; buy a bundle on your billing page", q.LaunchCredits), nil)
+		httpapi.Error(w, http.StatusPaymentRequired, "credits_exhausted", fmt.Sprintf("A launch needs %d AI credits. Buy a bundle on your billing page to keep going.", q.LaunchCredits), nil)
 		return
 	case errors.Is(err, errCreditsUnavailable):
 		httpapi.Error(w, http.StatusServiceUnavailable, "credits_unavailable", "AI credits could not be checked right now, try again shortly", nil)

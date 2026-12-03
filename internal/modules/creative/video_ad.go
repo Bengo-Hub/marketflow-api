@@ -267,6 +267,10 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if err := s.CheckVideoFeature(ctx, tenantID, VideoFeature(KindVideoAd, in.Kind)); err != nil {
 		return nil, err
 	}
+	// The script itself is paid work: refused at 0 AI credits.
+	if err := s.checkCredits(ctx, tenantID); err != nil {
+		return nil, err
+	}
 	if err := s.checkLiveDrafts(ctx, tenantID); err != nil {
 		return nil, err
 	}
