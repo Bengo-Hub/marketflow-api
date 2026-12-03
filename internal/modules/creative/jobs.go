@@ -175,6 +175,13 @@ func (r *Renderer) startJob(ctx context.Context, v *ent.CreativeVersion, meta ma
 		// Not an attempt: back in the queue for the next tick.
 		meta["attempts"] = intOf(meta["attempts"]) - 1
 		_ = r.db.CreativeVersion.UpdateOneID(v.ID).SetStatus(StatusQueued).SetMetadata(meta).Exec(ctx)
+	case err != nil && storyboardRefusal(v, err):
+		// The storyboard's words or settings were refused with a reason for the owner (the words
+		// check's copy_review, a bad setting): back to the script, editable, with the reason. A
+		// failed version's Try again would only meet the same refusal (owner, 2026-12-03).
+		var ae *aiError
+		errors.As(err, &ae)
+		r.failStoryboard(ctx, v.ID, ae.msg)
 	case err != nil:
 		r.failJob(ctx, v.ID, err)
 	case job.Status != "running":
@@ -485,4 +492,14 @@ func (r *Renderer) failJob(ctx context.Context, id uuid.UUID, err error) {
 		// A render that could not start (for example too few credits) is a terminal failure too.
 		r.notifyRenderFailed(ctx, id, msg)
 	}
+}
+
+// storyboardRefusal reports a video ad's storyboard start that marketflow-ai refused with a
+// message for the owner (400 or 422), as opposed to an outage or a credits refusal.
+func storyboardRefusal(v *ent.CreativeVersion, err error) bool {
+	if v.Kind != KindVideoAd || stage(v) != StageStoryboard {
+		return false
+	}
+	var ae *aiError
+	return errors.As(err, &ae) && ae.msg != ""
 }
