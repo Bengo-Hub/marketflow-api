@@ -83,6 +83,12 @@ type Image struct {
 	CampaignID    string `json:"campaign_id,omitempty"`
 	CampaignName  string `json:"campaign_name,omitempty"`
 	GoogleAssetID string `json:"google_asset_id,omitempty"`
+	// LinkedFrom is LinkedSocial or LinkedStock on a copy of a picture the owner ticked from a
+	// provider's link (linked.go), LinkedID the provider's id for it (one copy per id) and Credit a
+	// stock photo's credit.
+	LinkedFrom string  `json:"linked_from,omitempty"`
+	LinkedID   string  `json:"linked_id,omitempty"`
+	Credit     *Credit `json:"credit,omitempty"`
 }
 
 // logoHint matches names and addresses of logo pictures and client strips.
@@ -126,6 +132,10 @@ type View struct {
 	MadeBy       string `json:"made_by,omitempty"`
 	CampaignID   string `json:"campaign_id,omitempty"`
 	CampaignName string `json:"campaign_name,omitempty"`
+	// LinkedFrom marks a kept copy of a Facebook, Instagram or stock picture; Credit is a stock
+	// photo's credit, shown with it.
+	LinkedFrom string  `json:"linked_from,omitempty"`
+	Credit     *Credit `json:"credit,omitempty"`
 }
 
 // origin is where a stored picture came from; empty for an upload.
@@ -135,6 +145,8 @@ type origin struct {
 	Google *GoogleOrigin
 	// AI is set for a picture made with AI (AddMadeWithAI).
 	AI *AIOrigin
+	// Linked is set for a kept copy of a social or stock picture (KeepLinked).
+	Linked *LinkedOrigin
 }
 
 // GoogleOrigin is the campaign and asset a Google-made picture comes from.
@@ -239,7 +251,8 @@ func (s *Service) view(img Image) View {
 	return View{ID: img.ID, URL: link, ContentType: img.ContentType, Width: img.Width, Height: img.Height,
 		Bytes: img.Bytes, Name: img.Name, UploadedAt: img.UploadedAt, Source: img.Source,
 		From: FromLabel(img.Page, img.Section), Kind: img.Kind, Device: img.Device,
-		MadeBy: img.MadeBy, CampaignID: img.CampaignID, CampaignName: img.CampaignName}
+		MadeBy: img.MadeBy, CampaignID: img.CampaignID, CampaignName: img.CampaignName,
+		LinkedFrom: img.LinkedFrom, Credit: img.Credit}
 }
 
 // CheckSize refuses a picture whose short side is below the minimum.
@@ -277,36 +290,45 @@ func (s *Service) add(ctx context.Context, tenantID uuid.UUID, up *objectstore.U
 
 // addKind stores one picture of a kind (kinds.go).
 func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectstore.Upload, from origin, kind KindUpdate) (View, error) {
+	img, err := s.addImage(ctx, tenantID, up, from, kind)
+	if err != nil {
+		return View{}, err
+	}
+	return s.view(img), nil
+}
+
+// addImage stores one picture of a kind and returns the stored entry.
+func (s *Service) addImage(ctx context.Context, tenantID uuid.UUID, up *objectstore.Upload, from origin, kind KindUpdate) (Image, error) {
 	source := from.Source
 	if !s.store.Enabled() {
-		return View{}, ErrUnavailable
+		return Image{}, ErrUnavailable
 	}
 	w, h, err := checkSize(up.Data, s.cfg.minSideOf(kind.Kind))
 	if err != nil {
-		return View{}, err
+		return Image{}, err
 	}
 	t, err := s.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
-		return View{}, err
+		return Image{}, err
 	}
 	if len(OfKind(t.Metadata, tenantID, kind.Kind)) >= s.cfg.maxOf(kind.Kind) {
-		return View{}, ErrFull
+		return Image{}, ErrFull
 	}
 	// The plan's kept-file limits, then the platform's daily storage cap (library.Guard).
 	if s.guard != nil {
 		if err := s.guard.Check(ctx, tenantID, 1, int64(len(up.Data)), true); err != nil {
-			return View{}, err
+			return Image{}, err
 		}
 		if err := s.guard.Reserve(ctx, 1); err != nil {
-			return View{}, err
+			return Image{}, err
 		}
 	}
 	key, err := s.store.NewKey(objectstore.Owner{TenantID: tenantID.String()}, MediaType, up.Ext)
 	if err != nil {
-		return View{}, err
+		return Image{}, err
 	}
 	if err := s.store.Put(ctx, key, up.Data, up.ContentType); err != nil {
-		return View{}, fmt.Errorf("%w: %v", errStore, err)
+		return Image{}, fmt.Errorf("%w: %v", errStore, err)
 	}
 	name := strings.TrimSpace(up.FileName)
 	if len([]rune(name)) > 120 {
@@ -320,6 +342,7 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 		img.Tags = []string{"made_by_google"}
 	}
 	aiMarks(&img, from.AI)
+	linkedMarks(&img, from.Linked)
 	if h, ok := dHash(up.Data); ok {
 		img.Hash = formatHash(h)
 	}
@@ -330,7 +353,8 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 	if err == nil && n == 0 {
 		err = ErrFull
 		// The UPDATE also refuses a Google asset already listed (a run racing this one added it).
-		if img.GoogleAssetID != "" && s.hasGoogleAsset(ctx, tenantID, img.GoogleAssetID) {
+		if (img.GoogleAssetID != "" && s.hasGoogleAsset(ctx, tenantID, img.GoogleAssetID)) ||
+			(img.LinkedID != "" && s.hasLinked(ctx, tenantID, img.LinkedID)) {
 			err = ErrDuplicate
 		}
 	}
@@ -338,9 +362,9 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 		if derr := s.store.Delete(ctx, key); derr != nil {
 			s.logger.Warn("brand image object left after a failed save", zap.String("key", key), zap.Error(derr))
 		}
-		return View{}, err
+		return Image{}, err
 	}
-	return s.view(img), nil
+	return img, nil
 }
 
 // appendImage adds img to the list only while its kind is below the maximum and, for a Google-made
@@ -354,6 +378,9 @@ func (s *Service) appendImage(ctx context.Context, tenantID uuid.UUID, img Image
 	var sameAsset []byte
 	if img.GoogleAssetID != "" {
 		sameAsset, _ = json.Marshal([]map[string]string{{"google_asset_id": img.GoogleAssetID}})
+	} else if img.LinkedID != "" {
+		// A kept copy of a linked picture is listed once per provider id (linked.go).
+		sameAsset = sameLinkedJSON(img.LinkedID)
 	}
 	col := enttenant.FieldMetadata
 	list := "COALESCE(" + col + "->'" + MetadataKey + "', '[]'::jsonb)"

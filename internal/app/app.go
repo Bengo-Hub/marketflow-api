@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/httpapi/handlers"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
@@ -66,7 +67,6 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/sequences"
 	"github.com/bengobox/marketflow-api/internal/modules/shortlinks"
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
-	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/testimonials"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
@@ -77,9 +77,9 @@ import (
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
+	"github.com/bengobox/marketflow-api/internal/platform/planroom"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
-	"github.com/bengobox/marketflow-api/internal/platform/planroom"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/bengobox/marketflow-api/internal/providers"
 	"github.com/bengobox/marketflow-api/internal/worker"
@@ -654,7 +654,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	canReframe := cfg.CrossService.AIURL != ""
 	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
-		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)),
+		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)).WithLinkedPictures(brandImagesSvc),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Publish: pubStore,
@@ -681,6 +681,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// An owner's own video goes straight to the bucket (upload.go).
 		WithUploads(mediaStore).
 		WithLeadFunnels(funnelService.ForAds()).WithBrandImagesMin(brandImagesCfg.Min).
+		// Ticked Facebook, Instagram and stock pictures are kept as copies when an ad uses them (asset_keep.go).
+		WithLinkedPictures(brandImagesSvc).
 		// Gate G0: a video is made only when the plan includes that kind of video (plan_gate.go).
 		// Pictures made with AI and the Studio tools (remix, tactics, teaser series) are new plan
 		// features, allowed until the catalogue lists them.

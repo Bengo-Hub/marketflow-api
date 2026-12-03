@@ -26,8 +26,11 @@ import (
 // first, Unsplash when Pexels has nothing that fits. Both licences allow free commercial use with
 // no permission; Unsplash asks that its photos are shown from its own links (hotlinked, never
 // copied), that the photographer and Unsplash are credited with referral links, and that its
-// download endpoint is called when a photo is used. So stock photos are kept as links with their
-// credit in the brief's metadata, never copied into storage, and the credit shows on the tile.
+// download endpoint is called when a photo is used. So in the picker stock photos are shown from
+// the provider's own links with their credit in the brief's metadata, and the credit shows on the
+// tile. Once a ticked stock photo is used by an ad, a copy is kept in Brand images with its credit
+// (asset_keep.go), as both licences allow for a photo that is used, so the ad does not depend on
+// the provider's link.
 
 // Stock photo providers.
 const (

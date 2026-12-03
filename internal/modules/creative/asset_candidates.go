@@ -212,6 +212,8 @@ type brandPic struct {
 	ID, Key, Source, From string
 	// MadeBy is brandimages.MadeByAI for a picture made with AI, else "".
 	MadeBy string
+	// LinkedID is the provider id of a kept Facebook, Instagram or stock picture (asset_keep.go).
+	LinkedID string
 	// Text is what is known of what it shows (file name, caption, tags, page), for the fit.
 	Text string
 }
@@ -398,7 +400,10 @@ func (f *AssetFinder) brandPictures(meta map[string]any, tenantID uuid.UUID) []b
 		if img.MadeBy == brandimages.MadeByAI {
 			from = aiPictureLabel
 		}
-		out = append(out, brandPic{ID: img.ID, Key: img.Key, Source: img.Source, From: from, MadeBy: img.MadeBy,
+		if l := linkedLabel(img); l != "" {
+			from = l
+		}
+		out = append(out, brandPic{ID: img.ID, Key: img.Key, Source: img.Source, From: from, MadeBy: img.MadeBy, LinkedID: img.LinkedID,
 			Text: strings.Join(append([]string{img.Name, img.Caption, img.Page, img.Section}, img.Tags...), " ")})
 	}
 	return out
@@ -427,6 +432,14 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	for _, p := range brand {
 		if p.Source != "" {
 			stored[sameLink(p.Source)] = p
+		}
+	}
+	// A Facebook, Instagram or stock picture kept when an ad used it is offered once, at its
+	// source's place, as the stored copy (asset_keep.go).
+	linked := map[string]brandPic{} // provider id -> stored copy
+	for _, p := range brand {
+		if p.LinkedID != "" {
+			linked[p.LinkedID] = p
 		}
 	}
 	// Brand keys are signed together, once.
@@ -482,10 +495,20 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 		addPick(p, AssetFromOfferingPage)
 	}
 	// Stock photos found for this ad: free, licensed, credited on the tile.
+	// keptCopy offers the stored copy of a linked picture in its place, when there is one.
+	keptCopy := func(c AssetCandidate, id string) AssetCandidate {
+		if s, ok := linked[id]; ok && id != "" && !usedBrand[s.ID] {
+			if link := signed[s.Key]; link != "" {
+				usedBrand[s.ID] = true
+				c.URL, c.BrandImageID = link, s.ID
+			}
+		}
+		return c
+	}
 	for _, p := range reads.Stock {
-		add(AssetCandidate{URL: p.URL, Source: AssetFromStock, From: stockLabel, StockID: p.ID, text: p.Alt + " " + p.Query,
+		add(keptCopy(AssetCandidate{URL: p.URL, Source: AssetFromStock, From: stockLabel, StockID: p.ID, text: p.Alt + " " + p.Query,
 			Credit: &StockCredit{Photographer: p.Photographer, PhotographerURL: p.PhotographerURL, Provider: p.Provider,
-				PageURL: p.PageURL, Licence: p.Licence, LicenceURL: p.LicenceURL}})
+				PageURL: p.PageURL, Licence: p.Licence, LicenceURL: p.LicenceURL}}, p.ID))
 	}
 	// Pictures made with AI come next: they were made for an ad's offering, never from a website.
 	for _, p := range brand {
@@ -502,7 +525,7 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	}
 	// The business's own recent Facebook and Instagram pictures, judged on their captions.
 	for _, p := range reads.Social {
-		add(socialCandidate(p))
+		add(keptCopy(socialCandidate(p), socialSourceID(p.URL)))
 	}
 	for _, p := range brand {
 		if usedBrand[p.ID] {

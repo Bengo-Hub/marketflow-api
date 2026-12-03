@@ -130,6 +130,9 @@ type Service struct {
 	// studio is the plan gate of the Studio tools (remix, tactics, teaser series; studio_gate.go);
 	// nil turns it off.
 	studio *StudioGate
+	// keeper keeps copies of ticked social and stock pictures when an ad uses them (asset_keep.go);
+	// nil leaves their links.
+	keeper LinkedPictureStore
 }
 
 // NewService builds the service.
@@ -474,6 +477,12 @@ func (s *Service) createPoster(ctx context.Context, tenantID, briefID uuid.UUID,
 			in.PhotoURLs = rest
 			meta[metaBrandImageKeys] = chosen
 		}
+	}
+	// Ticked Facebook, Instagram and stock pictures are kept as copies, used like ticked brand
+	// pictures (asset_keep.go).
+	if rest, kept := s.keepLinkedPictures(ctx, tenantID, brief, in.PhotoURLs); len(kept) > 0 {
+		in.PhotoURLs = rest
+		meta[metaBrandImageKeys] = appendNew(strs(meta[metaBrandImageKeys]), kept)
 	}
 	if len(in.PhotoURLs) > 0 {
 		meta["photo_urls"] = in.PhotoURLs

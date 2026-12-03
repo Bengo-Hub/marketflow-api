@@ -105,7 +105,7 @@ type VideoAdInput struct {
 	ActorPrompt string `json:"actor_prompt"`
 	// FaceID is one of the tenant's live brand faces, the presenter's look (faces.go).
 	FaceID      string   `json:"face_id"`
-	PhotoURLs  []string `json:"photo_urls"`   // default: the offering's photos
+	PhotoURLs   []string `json:"photo_urls"`   // default: the offering's photos
 	FootageURLs []string `json:"footage_urls"` // the owner's clips
 	// The end card's words; empty fields come from the offering.
 	Headline string `json:"headline"`
@@ -248,6 +248,10 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
+	// Ticked Facebook, Instagram and stock pictures are kept as copies first (asset_keep.go); they
+	// are then used like ticked brand pictures.
+	var kept []string
+	in.PhotoURLs, kept = s.keepLinkedPictures(ctx, tenantID, brief, in.PhotoURLs)
 	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
 		in.brandKeys = brandimages.Keys(t.Metadata, tenantID, 0)
 		if s.crossShare != nil && s.crossShare(ctx, tenantID) {
@@ -263,6 +267,12 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 		if rest, chosen := splitBrandLinks(in.PhotoURLs, tenantID, own); len(chosen) > 0 {
 			in.PhotoURLs, in.brandKeys, in.picked = rest, chosen, true
 		}
+	}
+	if len(kept) > 0 {
+		if !in.picked {
+			in.brandKeys = nil
+		}
+		in.brandKeys, in.picked = appendNew(in.brandKeys, kept), true
 	}
 	series := SeriesOf(brief.Metadata)
 	seriesVideoDefaults(&in, series)
