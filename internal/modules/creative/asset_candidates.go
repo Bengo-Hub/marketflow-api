@@ -100,6 +100,10 @@ type AssetCandidate struct {
 	Credit *StockCredit `json:"credit,omitempty"`
 	// StockID is a stock photo's provider id ("pexels:123").
 	StockID string `json:"stock_id,omitempty"`
+	// Kind is "clip" for a video clip (it goes to a video ad's footage_urls); empty is a picture.
+	Kind string `json:"kind,omitempty"`
+	// DurationS is a clip's length in seconds, when known.
+	DurationS float64 `json:"duration_s,omitempty"`
 	// text is what the fit is judged on; never sent.
 	text string
 }
