@@ -162,6 +162,9 @@ func rankByFit(out *AssetCandidates, terms []string, rules assetRules, name stri
 		if c.Source == AssetFromOffering || c.Source == AssetFromOfferingPage {
 			s = 1000 // the offering's own pictures always fit, in their own order
 		}
+		if c.Source == AssetFromAI && s > 0 {
+			s = 500 // made with AI for this offering: right after its own pictures
+		}
 		list[i] = scored{c: c, score: s, order: i}
 	}
 	sort.SliceStable(list, func(i, j int) bool {

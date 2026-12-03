@@ -32,6 +32,9 @@ var ErrNotInPlan = errors.New("not in plan")
 type NotInPlanError struct{ Feature string }
 
 func (e *NotInPlanError) Error() string {
+	if e.Feature == FeatureAIPictures {
+		return "your plan does not include pictures made with AI; upgrade your plan to make them"
+	}
 	return fmt.Sprintf("your plan does not include this kind of video (%s); upgrade your plan to make it", e.Feature)
 }
 

@@ -133,6 +133,8 @@ type origin struct {
 	Source, Page, Section string
 	// Google is set for a picture Google made (AddFromGoogle).
 	Google *GoogleOrigin
+	// AI is set for a picture made with AI (AddMadeWithAI).
+	AI *AIOrigin
 }
 
 // GoogleOrigin is the campaign and asset a Google-made picture comes from.
@@ -314,9 +316,10 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 		Bytes: len(up.Data), Name: name, UploadedAt: s.nowFn().UTC().Format(time.RFC3339), Source: source,
 		Page: from.Page, Section: from.Section}
 	if g := from.Google; g != nil {
-		img.MadeBy, img.CampaignID, img.CampaignName, img.GoogleAssetID = "google", g.CampaignID, g.CampaignName, g.AssetID
+		img.MadeBy, img.CampaignID, img.CampaignName, img.GoogleAssetID = MadeByGoogle, g.CampaignID, g.CampaignName, g.AssetID
 		img.Tags = []string{"made_by_google"}
 	}
+	aiMarks(&img, from.AI)
 	if h, ok := dHash(up.Data); ok {
 		img.Hash = formatHash(h)
 	}

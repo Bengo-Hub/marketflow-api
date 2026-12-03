@@ -682,7 +682,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithUploads(mediaStore).
 		WithLeadFunnels(funnelService.ForAds()).WithBrandImagesMin(brandImagesCfg.Min).
 		// Gate G0: a video is made only when the plan includes that kind of video (plan_gate.go).
-		WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance),
+		// Pictures made with AI need marketflow_ai_pictures, allowed until the catalogue lists it.
+		WithFeatureCheck(creative.NewFeatureGate(consumerFeatureGate, subsClient.FeatureInCatalog)).WithCreditBalance(creditBalance),
 		creative.NewReviews(entClient, encryption.KeyFromEnv(cfg.Security.EncryptionKey)),
 		catalogueOfferings, logger).
 		WithApprover(func(ctx context.Context, tenantID uuid.UUID) bool {
@@ -847,7 +848,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// photos, its own page, the website and the stored brand pictures, gathered for the owner.
 	listLinks := brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL)
 	creativeHandler.Assets = creative.NewAssetFinder(entClient, brandImagesSvc, listLinks.Links,
-		sharedcache.New(redisClient, logger), logger).WithOfferings(catalogueOfferings)
+		sharedcache.New(redisClient, logger), logger).WithOfferings(catalogueOfferings).
+		// "Make pictures with AI" (plan item 35): marketflow-ai makes them, Brand images keeps them.
+		WithAIPictures(creative.NewAIPictureMaker(entClient, brandImagesSvc, marketingOSService.GetBrandContext,
+			cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger))
 	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once
 	// to confirm it; the API previews, starts and records answers, the worker sends.
 	consentHandler := &consentreconfirm.Handler{
@@ -1458,6 +1462,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			LeadPage:          creativeHandler.LeadPage,
 			AssetCandidates:   creativeHandler.AssetCandidates,
 			FindMoreAssets:    creativeHandler.FindMoreAssets,
+			GenerateAssets:    creativeHandler.GenerateAssets,
 			CreateVersion:     creativeHandler.CreateVersion,
 			GetVersion:        creativeHandler.GetVersion,
 			Approve:           creativeHandler.Approve,

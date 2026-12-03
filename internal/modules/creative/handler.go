@@ -71,6 +71,74 @@ func (h *Handler) FindMoreAssets(w http.ResponseWriter, r *http.Request) {
 	h.assets(w, r, true)
 }
 
+// generateAssetsRequest is the body of POST .../assets/generate.
+type generateAssetsRequest struct {
+	// For is the kind of ad: "poster" (default) or "video"; it decides how many pictures it needs.
+	For string `json:"for"`
+	// Count is how many the Studio thinks are needed; only ever a cap, the server counts again.
+	Count int `json:"count"`
+	// Prompt is the owner's optional hint ("show a mother and child").
+	Prompt string `json:"prompt"`
+}
+
+// GenerateAssets handles POST /api/v1/creative/briefs/{id}/assets/generate: starts making the
+// pictures the ad still needs with AI (asset_ai.go) and answers the candidates at once with the job
+// running (202); the Studio reads GET .../assets again until ai_job is done. Paid AI work: the
+// plan must include it and paid credits must cover it (gating exempt people and the platform
+// tenant pass).
+// @Summary Make pictures with AI for a brief
+// @Tags Creative
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Brief UUID"
+// @Param body body generateAssetsRequest false "What the pictures are for"
+// @Success 202 {object} AssetCandidates
+// @Failure 402 {object} httpapi.ErrorResponse
+// @Failure 403 {object} httpapi.ErrorResponse
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /creative/briefs/{id}/assets/generate [post]
+func (h *Handler) GenerateAssets(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	if h.Assets == nil || h.Assets.ai == nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "ai_pictures_unavailable", ErrAIPicturesUnavailable.Error(), nil)
+		return
+	}
+	var req generateAssetsRequest
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "invalid request body", nil)
+			return
+		}
+	}
+	if err := h.svc.CheckVideoFeature(r.Context(), tid, FeatureAIPictures); err != nil {
+		h.fail(w, err)
+		return
+	}
+	if err := h.svc.checkCredits(r.Context(), tid); err != nil {
+		h.fail(w, err)
+		return
+	}
+	out, err := h.Assets.Generate(r.Context(), tid, id, req.For, req.Count, req.Prompt)
+	if err != nil {
+		if errors.Is(err, ErrAIPicturesUnavailable) {
+			httpapi.Error(w, http.StatusServiceUnavailable, "ai_pictures_unavailable", err.Error(), nil)
+			return
+		}
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusAccepted, out)
+}
+
 func (h *Handler) assets(w http.ResponseWriter, r *http.Request, findMore bool) {
 	tid, ok := tenantOf(w, r)
 	if !ok {

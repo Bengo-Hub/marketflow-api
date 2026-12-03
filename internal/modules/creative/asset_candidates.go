@@ -109,6 +109,13 @@ type AssetCandidates struct {
 	NotGathered []string `json:"not_gathered"`
 	// Found says what "Find more pictures" stored, after that action only.
 	Found *int `json:"found,omitempty"`
+	// CanMakeWithAI is true when "Make pictures with AI" can run on this server (asset_ai.go).
+	CanMakeWithAI bool `json:"can_make_with_ai"`
+	// AINeed is how many pictures each kind of ad (poster, video) still needs: its photo limit
+	// minus the pictures that fit. "Make pictures with AI" makes at most that many.
+	AINeed map[string]int `json:"ai_need,omitempty"`
+	// AIJob is the brief's latest "Make pictures with AI" job, when there is one.
+	AIJob *AIPictureJob `json:"ai_job,omitempty"`
 }
 
 // PictureReader is what the finder needs from brandimages.Service.
@@ -129,6 +136,8 @@ type AssetFinder struct {
 	// offerings finds an ad's offering again when its snapshot has no photos or page (briefs made
 	// before the website gave a course its cover photo and page). Nil skips it.
 	offerings *Offerings
+	// ai makes pictures with AI (asset_ai.go); nil leaves "Make pictures with AI" off.
+	ai *AIPictureMaker
 }
 
 // WithOfferings lets the finder look an offering up again for its photos and page.
@@ -178,6 +187,8 @@ type pageReads struct {
 // brandPic is a stored brand picture offered to the picker.
 type brandPic struct {
 	ID, Key, Source, From string
+	// MadeBy is brandimages.MadeByAI for a picture made with AI, else "".
+	MadeBy string
 	// Text is what is known of what it shows (file name, caption, tags, page), for the fit.
 	Text string
 }
@@ -216,7 +227,29 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 		return f.links(tenantID, keys)
 	}, str(b.Offering["name"]), str(b.Offering["description"]))
 	out.CanFindMore = f.pictures != nil && (reads.HasSite || offeringURL != "")
+	out.CanMakeWithAI = f.ai != nil
+	if f.ai != nil {
+		out.AIJob = readAIJob(b.Metadata, f.ai.nowFn())
+	}
+	markJobPictures(&out)
+	out.AINeed = aiNeed(out)
 	return out, nil
+}
+
+// markJobPictures ticks the pictures the latest AI job made: they were made for this ad.
+func markJobPictures(out *AssetCandidates) {
+	if out.AIJob == nil || len(out.AIJob.ImageIDs) == 0 {
+		return
+	}
+	made := map[string]bool{}
+	for _, id := range out.AIJob.ImageIDs {
+		made[id] = true
+	}
+	for i := range out.Candidates {
+		if c := &out.Candidates[i]; c.BrandImageID != "" && made[c.BrandImageID] {
+			c.Fits, c.Preselected = true, true
+		}
+	}
 }
 
 // FindMore runs the website import once for the offering's own page and the business's website
@@ -310,15 +343,20 @@ func (f *AssetFinder) readPages(ctx context.Context, tenantID uuid.UUID, offerin
 }
 
 // brandPictures are the tenant's stored photos that may appear in an ad: never a logo, a
-// screenshot or a picture kept as a person's consent for the presenter.
+// screenshot, a picture kept as a person's consent for the presenter or a picture Google made
+// (those join only on plans that share them). Pictures made with AI are offered, marked so.
 func (f *AssetFinder) brandPictures(meta map[string]any, tenantID uuid.UUID) []brandPic {
 	faces := brandimages.FaceImages(meta)
 	var out []brandPic
 	for _, img := range brandimages.OfKind(meta, tenantID, brandimages.KindPhoto) {
-		if brandimages.NeverFrame(img) || faces[img.ID] || img.MadeBy != "" {
+		if brandimages.NeverFrame(img) || faces[img.ID] || (img.MadeBy != "" && img.MadeBy != brandimages.MadeByAI) {
 			continue
 		}
-		out = append(out, brandPic{ID: img.ID, Key: img.Key, Source: img.Source, From: brandimages.FromLabel(img.Page, img.Section),
+		from := brandimages.FromLabel(img.Page, img.Section)
+		if img.MadeBy == brandimages.MadeByAI {
+			from = aiPictureLabel
+		}
+		out = append(out, brandPic{ID: img.ID, Key: img.Key, Source: img.Source, From: from, MadeBy: img.MadeBy,
 			Text: strings.Join(append([]string{img.Name, img.Caption, img.Page, img.Section}, img.Tags...), " ")})
 	}
 	return out
@@ -398,6 +436,16 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	for _, p := range reads.OfferingPage {
 		addPick(p, AssetFromOfferingPage)
 	}
+	// Pictures made with AI come next: they were made for an ad's offering, never from a website.
+	for _, p := range brand {
+		if p.MadeBy != brandimages.MadeByAI || usedBrand[p.ID] {
+			continue
+		}
+		if link := signed[p.Key]; link != "" {
+			usedBrand[p.ID] = true
+			add(AssetCandidate{URL: link, Source: AssetFromAI, From: aiPictureLabel, BrandImageID: p.ID, text: p.Text})
+		}
+	}
 	for _, p := range reads.Website {
 		addPick(p, AssetFromWebsite)
 	}
@@ -412,7 +460,10 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	}
 	if len(terms) == 0 {
 		for i := range out.Candidates {
-			out.Candidates[i].Preselected = i < rules.Preselect
+			c := &out.Candidates[i]
+			c.Preselected = i < rules.Preselect
+			// With no offering words to judge by, only the offering's own and AI-made pictures fit.
+			c.Fits = c.Source == AssetFromOffering || c.Source == AssetFromOfferingPage || c.Source == AssetFromAI
 		}
 		return out
 	}
