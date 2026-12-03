@@ -23,7 +23,7 @@ import (
 // DeleteVersion steps (removeVersion): files, asset rows, row, audit. An approved poster may go
 // too, unless it is posted, scheduled or running as an ad: a live post points at its file.
 //
-// A moving poster ("Make it move", kind video, decisions log 174) is redrawn the same way through
+// A moving poster ("Make it move", kind video, decisions log 176) is redrawn the same way through
 // the motion path (createMotion) from its source poster: that poster's current scene and words,
 // the same motion, length and quality, with the same in-use and delete rules. It is charged like
 // a new moving poster.
@@ -85,7 +85,7 @@ func (s *Service) Redraw(ctx context.Context, tenantID, id uuid.UUID) (*ent.Crea
 	if motion {
 		// A moving poster is made again from the same source poster and settings through the
 		// normal "Make it move" path (createMotion): the source's current scene and words, the
-		// same motion, length and quality (decisions log 174).
+		// same motion, length and quality (decisions log 176).
 		nv, err = s.createMotion(ctx, tenantID, *old.ParentVersionID, redrawMotionInput(old), map[string]any{"redraw_of": old.ID.String()})
 	} else {
 		nv, err = s.createPoster(ctx, tenantID, old.BriefID, redrawInput(old), redrawCarry(old))

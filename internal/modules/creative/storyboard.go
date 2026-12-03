@@ -270,7 +270,7 @@ type storyboardCall struct {
 	// LocalCues are the local cue rules (creative.local_cues, cues.go).
 	LocalCues *localCues `json:"local_cues,omitempty"`
 	// Palette and Audience name the brand colours and who the offering is for in the still
-	// prompts, as in the clip prompts (decisions log 164 and 175).
+	// prompts, as in the clip prompts (decisions log 164 and 177).
 	Palette  []string `json:"palette,omitempty"`
 	Audience string   `json:"audience,omitempty"`
 }

@@ -9,7 +9,7 @@ import "strings"
 
 // posterLayouts are the layouts the compositor draws besides the default band.
 // combo draws products with callouts and a "How to use" box from the rows; keyword_dm draws a
-// paper note with "DM me the word" and the accent word as the keyword (decisions log 176).
+// paper note with "DM me the word" and the accent word as the keyword (decisions log 178).
 var posterLayouts = map[string]bool{"event": true, "list": true, "benefits": true, "teaser": true, "hero": true,
 	"combo": true, "keyword_dm": true}
 
