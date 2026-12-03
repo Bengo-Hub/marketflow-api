@@ -269,6 +269,9 @@ type CrossServiceConfig struct {
 	// WebsiteURL: codevertex-website's public catalogue and courses, read to pre-fill the
 	// platform tenant's brand context during onboarding.
 	WebsiteURL string `env:"CODEVERTEX_WEBSITE_URL" envDefault:"http://codevertex-website.codevertex.svc.cluster.local"`
+	// WebsitePublicURL: the same website's public address. A course's cover photo and page are
+	// given to the Studio (and to image models) at this address, never the in-cluster one.
+	WebsitePublicURL string `env:"CODEVERTEX_WEBSITE_PUBLIC_URL" envDefault:"https://codevertexafrica.com"`
 }
 
 // AIConfig holds AI/LLM integration settings.

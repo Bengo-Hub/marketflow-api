@@ -25,6 +25,9 @@ type Offering struct {
 	Description string   `json:"description,omitempty"`
 	Price       *float64 `json:"price,omitempty"`
 	PhotoURLs   []string `json:"photo_urls,omitempty"`
+	// URL is the offering's own public page, when it has one (a course's page on the website);
+	// the picture picker reads its pictures first.
+	URL string `json:"url,omitempty"`
 	// A promotion's code and end, for the poster's words.
 	PromoCode string     `json:"promo_code,omitempty"`
 	EndsAt    *time.Time `json:"ends_at,omitempty"`

@@ -35,9 +35,12 @@ func WebsiteOfferings(db *ent.Client, site *WebsiteCatalog, platformSlug string)
 				price := float64(co.Price)
 				off.Price = &price
 			}
-			if strings.HasPrefix(co.CoverImage, "https://") || strings.HasPrefix(co.CoverImage, "http://") {
-				off.PhotoURLs = []string{co.CoverImage}
+			// The courses API gives the cover as a site path ("/images/courses/kids-scratch.jpg");
+			// it was dropped before, so a course never offered its own photo (owner, 2026-12-03).
+			if photo := site.PublicLink(co.CoverImage); photo != "" {
+				off.PhotoURLs = []string{photo}
 			}
+			off.URL = site.CoursePage(co.Slug)
 			out = append(out, off)
 		}
 		for _, group := range []struct {
@@ -46,7 +49,7 @@ func WebsiteOfferings(db *ent.Client, site *WebsiteCatalog, platformSlug string)
 		}{{"PRODUCT", c.Products}, {"SERVICE", c.Services}} {
 			for _, p := range group.list {
 				out = append(out, creative.Offering{Source: "website", SourceID: p.ID, Type: group.kind, Name: p.Name,
-					Description: productLine(p)})
+					Description: productLine(p), URL: site.PublicLink(p.URL)})
 			}
 		}
 		return out, nil

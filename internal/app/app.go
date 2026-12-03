@@ -543,7 +543,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// One cached reader of codevertex-website's catalogue and courses serves both the
 	// onboarding draft and the platform tenant's offering picker.
-	websiteCatalog := onboarding.NewWebsiteCatalog(cfg.CrossService.WebsiteURL, sharedcache.New(redisClient, logger))
+	websiteCatalog := onboarding.NewWebsiteCatalog(cfg.CrossService.WebsiteURL, sharedcache.New(redisClient, logger)).
+		WithPublicURL(cfg.CrossService.WebsitePublicURL)
 	// Every tenant's own offers (public profile and brand context) are included, so a business
 	// without inventory or ordering still has something to advertise (owner, 2026-11-28).
 	catalogueOfferings := dealpricing.Offerings(entClient, dealpricing.Options{
@@ -846,7 +847,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// photos, its own page, the website and the stored brand pictures, gathered for the owner.
 	listLinks := brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL)
 	creativeHandler.Assets = creative.NewAssetFinder(entClient, brandImagesSvc, listLinks.Links,
-		sharedcache.New(redisClient, logger), logger)
+		sharedcache.New(redisClient, logger), logger).WithOfferings(catalogueOfferings)
 	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once
 	// to confirm it; the API previews, starts and records answers, the worker sends.
 	consentHandler := &consentreconfirm.Handler{

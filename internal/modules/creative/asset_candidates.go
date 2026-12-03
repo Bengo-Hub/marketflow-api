@@ -87,6 +87,11 @@ type AssetCandidate struct {
 	// BrandImageID is set for a stored brand picture; its URL is a short-lived link.
 	BrandImageID string `json:"brand_image_id,omitempty"`
 	Preselected  bool   `json:"preselected"`
+	// Fits is true when what is known of the picture (description, file name, page) matches the
+	// ad's offering; pictures that fit come first and only they are ticked.
+	Fits bool `json:"fits"`
+	// text is what the fit is judged on; never sent.
+	text string
 }
 
 // AssetCandidates is the picker's answer.
@@ -121,6 +126,39 @@ type AssetFinder struct {
 	links  func(tenantID uuid.UUID, keys []string) []string
 	cache  *sharedcache.Aside
 	logger *zap.Logger
+	// offerings finds an ad's offering again when its snapshot has no photos or page (briefs made
+	// before the website gave a course its cover photo and page). Nil skips it.
+	offerings *Offerings
+}
+
+// WithOfferings lets the finder look an offering up again for its photos and page.
+func (f *AssetFinder) WithOfferings(o *Offerings) *AssetFinder {
+	f.offerings = o
+	return f
+}
+
+// freshOffering returns the offering's photos and page from the catalogue when the brief's
+// snapshot has neither, matched by source and id. Any failure keeps the snapshot as it is.
+func (f *AssetFinder) freshOffering(ctx context.Context, tenantID uuid.UUID, snap map[string]any, photos []string, page string) ([]string, string) {
+	if f.offerings == nil || len(photos) > 0 || page != "" {
+		return photos, page
+	}
+	src, id, name := str(snap["source"]), str(snap["source_id"]), str(snap["name"])
+	if src == "" || id == "" || name == "" {
+		return photos, page
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	list, err := f.offerings.Search(ctx, tenantID, name, 10)
+	if err != nil {
+		return photos, page
+	}
+	for _, o := range list {
+		if o.Source == src && o.SourceID == id {
+			return o.PhotoURLs, httpLink(o.URL)
+		}
+	}
+	return photos, page
 }
 
 // NewAssetFinder builds the finder; pictures, links and cache may be nil (that source is skipped,
@@ -140,6 +178,8 @@ type pageReads struct {
 // brandPic is a stored brand picture offered to the picker.
 type brandPic struct {
 	ID, Key, Source, From string
+	// Text is what is known of what it shows (file name, caption, tags, page), for the fit.
+	Text string
 }
 
 func assetCacheKey(briefID uuid.UUID, offeringURL string) string {
@@ -159,7 +199,7 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 		return AssetCandidates{}, err
 	}
 	rules := assetRulesFrom(svcconfig.Object(ctx, f.db, tenantID, AssetCandidatesKey))
-	offeringURL := httpLink(str(b.Offering["url"]))
+	photos, offeringURL := f.freshOffering(ctx, tenantID, b.Offering, strs(b.Offering["photo_urls"]), httpLink(str(b.Offering["url"])))
 	reads, err := sharedcache.GetOrSetTTL(ctx, f.cache, assetCacheKey(briefID, offeringURL),
 		func(ctx context.Context) (pageReads, time.Duration, error) {
 			r := f.readPages(ctx, tenantID, offeringURL, rules.Read)
@@ -169,12 +209,12 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 		reads = pageReads{}
 	}
 	brand := f.brandPictures(t.Metadata, tenantID)
-	out := assembleCandidates(strs(b.Offering["photo_urls"]), reads, brand, rules, func(keys []string) []string {
+	out := assembleFor(photos, reads, brand, rules, func(keys []string) []string {
 		if f.links == nil {
 			return nil
 		}
 		return f.links(tenantID, keys)
-	})
+	}, str(b.Offering["name"]), str(b.Offering["description"]))
 	out.CanFindMore = f.pictures != nil && (reads.HasSite || offeringURL != "")
 	return out, nil
 }
@@ -187,7 +227,7 @@ func (f *AssetFinder) FindMore(ctx context.Context, tenantID, briefID uuid.UUID)
 	if err != nil {
 		return AssetCandidates{}, err
 	}
-	offeringURL := httpLink(str(b.Offering["url"]))
+	_, offeringURL := f.freshOffering(ctx, tenantID, b.Offering, strs(b.Offering["photo_urls"]), httpLink(str(b.Offering["url"])))
 	var note string
 	added := 0
 	if f.pictures == nil {
@@ -278,7 +318,8 @@ func (f *AssetFinder) brandPictures(meta map[string]any, tenantID uuid.UUID) []b
 		if brandimages.NeverFrame(img) || faces[img.ID] || img.MadeBy != "" {
 			continue
 		}
-		out = append(out, brandPic{ID: img.ID, Key: img.Key, Source: img.Source, From: brandimages.FromLabel(img.Page, img.Section)})
+		out = append(out, brandPic{ID: img.ID, Key: img.Key, Source: img.Source, From: brandimages.FromLabel(img.Page, img.Section),
+			Text: strings.Join(append([]string{img.Name, img.Caption, img.Page, img.Section}, img.Tags...), " ")})
 	}
 	return out
 }
@@ -287,7 +328,18 @@ func (f *AssetFinder) brandPictures(meta map[string]any, tenantID uuid.UUID) []b
 // picture already stored as a brand picture is offered once, at the website's place, as the
 // stored copy (it does not depend on the website staying up).
 func assembleCandidates(offering []string, reads pageReads, brand []brandPic, rules assetRules, sign func([]string) []string) AssetCandidates {
-	out := AssetCandidates{Candidates: []AssetCandidate{}, Max: rules.Max, Preselect: rules.Preselect,
+	return assembleFor(offering, reads, brand, rules, sign, "", "")
+}
+
+// assembleFor is assembleCandidates for one offering: with a name, website and brand pictures
+// are ranked by how well they fit it (fit.go) and only fitting ones are ticked.
+func assembleFor(offering []string, reads pageReads, brand []brandPic, rules assetRules, sign func([]string) []string, name, desc string) AssetCandidates {
+	terms := offeringTerms(name + " " + desc)
+	gather := rules.Max
+	if len(terms) > 0 {
+		gather = rules.Max * 3 // a fitting picture far down a site is still found, then the list is cut
+	}
+	out :=AssetCandidates{Candidates: []AssetCandidate{}, Max: rules.Max, Preselect: rules.Preselect,
 		Limits:      map[string]int{"video_photos": maxAdPhotos, "video_clips": maxAdFootage, "poster_photos": maxPhotos},
 		Notes:       reads.Notes,
 		NotGathered: AssetSourcesNotGathered}
@@ -314,7 +366,7 @@ func assembleCandidates(offering []string, reads pageReads, brand []brandPic, ru
 	seen := map[string]bool{}
 	usedBrand := map[string]bool{}
 	add := func(c AssetCandidate) {
-		if len(out.Candidates) >= rules.Max || c.URL == "" {
+		if len(out.Candidates) >= gather || c.URL == "" {
 			return
 		}
 		id := sameLink(c.URL)
@@ -331,11 +383,12 @@ func assembleCandidates(offering []string, reads pageReads, brand []brandPic, ru
 		if s, ok := stored[sameLink(p.URL)]; ok {
 			if link := signed[s.Key]; link != "" && !usedBrand[s.ID] {
 				usedBrand[s.ID] = true
-				add(AssetCandidate{URL: link, Source: source, From: brandimages.FromLabel(p.Page, p.Section), BrandImageID: s.ID})
+				add(AssetCandidate{URL: link, Source: source, From: brandimages.FromLabel(p.Page, p.Section), BrandImageID: s.ID,
+					text: pickText(p) + " " + s.Text})
 			}
 			return
 		}
-		add(AssetCandidate{URL: p.URL, Source: source, From: brandimages.FromLabel(p.Page, p.Section)})
+		add(AssetCandidate{URL: p.URL, Source: source, From: brandimages.FromLabel(p.Page, p.Section), text: pickText(p)})
 	}
 	for _, u := range offering {
 		if httpLink(u) != "" {
@@ -354,12 +407,16 @@ func assembleCandidates(offering []string, reads pageReads, brand []brandPic, ru
 		}
 		if link := signed[p.Key]; link != "" {
 			usedBrand[p.ID] = true
-			add(AssetCandidate{URL: link, Source: AssetFromBrand, From: p.From, BrandImageID: p.ID})
+			add(AssetCandidate{URL: link, Source: AssetFromBrand, From: p.From, BrandImageID: p.ID, text: p.Text})
 		}
 	}
-	for i := range out.Candidates {
-		out.Candidates[i].Preselected = i < rules.Preselect
+	if len(terms) == 0 {
+		for i := range out.Candidates {
+			out.Candidates[i].Preselected = i < rules.Preselect
+		}
+		return out
 	}
+	rankByFit(&out, terms, rules, name)
 	return out
 }
 

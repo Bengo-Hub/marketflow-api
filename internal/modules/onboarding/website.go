@@ -15,6 +15,9 @@ import (
 // (/api/courses). The website owns both; onboarding only snapshots them into a draft.
 type WebsiteCatalog struct {
 	baseURL string
+	// publicURL is the site's public address, for photo and page links handed out (the reader
+	// itself may use an in-cluster address). Empty: relative links are dropped.
+	publicURL string
 	http    *http.Client
 	cache   *sharedcache.Aside
 }
@@ -29,6 +32,37 @@ func NewWebsiteCatalog(baseURL string, cache *sharedcache.Aside) *WebsiteCatalog
 		http:    &http.Client{Timeout: 2500 * time.Millisecond},
 		cache:   cache,
 	}
+}
+
+// WithPublicURL sets the site's public address (https only; anything else is ignored).
+func (w *WebsiteCatalog) WithPublicURL(u string) *WebsiteCatalog {
+	if w != nil && strings.HasPrefix(strings.TrimSpace(u), "https://") {
+		w.publicURL = strings.TrimRight(strings.TrimSpace(u), "/")
+	}
+	return w
+}
+
+// PublicLink makes a site link public: an absolute http(s) link is kept, a root-relative one
+// ("/images/courses/kids-scratch.jpg", what the courses API answers) gets the public address.
+// Empty when it cannot be made public.
+func (w *WebsiteCatalog) PublicLink(raw string) string {
+	raw = strings.TrimSpace(raw)
+	switch {
+	case strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://"):
+		return raw
+	case w != nil && w.publicURL != "" && strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//"):
+		return w.publicURL + raw
+	}
+	return ""
+}
+
+// CoursePage is a course's public page (/digitika/{slug}; the website redirects old slugs).
+func (w *WebsiteCatalog) CoursePage(slug string) string {
+	slug = strings.TrimSpace(slug)
+	if slug == "" || strings.ContainsAny(slug, "/?#") {
+		return ""
+	}
+	return w.PublicLink("/digitika/" + slug)
 }
 
 // WebsiteProduct is a Power Suite product or a service line.
