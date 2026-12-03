@@ -273,6 +273,9 @@ type storyboardCall struct {
 	// prompts, as in the clip prompts (decisions log 164 and 177).
 	Palette  []string `json:"palette,omitempty"`
 	Audience string   `json:"audience,omitempty"`
+	// OfferingFacts is the brief's offering (offering_facts.go), for the words check before the
+	// stills are paid for.
+	OfferingFacts string `json:"offering_facts,omitempty"`
 }
 
 // endCardWords are the end card's words, contacts, colour and logo: marketflow-ai composes them
@@ -326,6 +329,7 @@ func (r *Renderer) startStoryboard(ctx context.Context, v *ent.CreativeVersion) 
 		call.endCardWords = r.endCardWordsFor(ctx, v, b, place)
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
+		call.OfferingFacts = briefFacts(b)
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok && str(actor["url"]) != "" {
 			call.Actor = actor
 			if redraw, _ := meta[metaRedrawActor].(bool); redraw {

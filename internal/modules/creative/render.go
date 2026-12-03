@@ -249,6 +249,8 @@ type posterCall struct {
 	Audience   string   `json:"audience,omitempty"`
 	// OfferingFacts is the brief's offering (offering_facts.go), for the words check.
 	OfferingFacts string `json:"offering_facts,omitempty"`
+	// Language is the brief's ad language (en, sw or mix).
+	Language string `json:"language,omitempty"`
 }
 
 // posterReply is its 200 answer.
@@ -300,6 +302,8 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 		call.Accent, call.Palette = str(brand["accent"]), strs(brand["palette"])
 		call.Audience = excerpt(strings.TrimSpace(b.Audience), 160)
 		call.OfferingFacts = briefFacts(b)
+		// The words the compositor adds itself (the DM note's lead) follow the ad's language.
+		call.Language = b.Language
 		if len(call.PhotoURLs) == 0 && len(strs(meta[metaBrandImageKeys])) == 0 {
 			call.PhotoURLs = strs(b.Offering["photo_urls"])
 		}

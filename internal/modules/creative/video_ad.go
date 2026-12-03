@@ -617,6 +617,18 @@ func (s *Service) RetryVideoAd(ctx context.Context, tenantID, id uuid.UUID) (*en
 	}
 	meta := copyMap(v.Metadata)
 	meta["stage"] = StageScript
+	// A storyboard that could not start (the words check, too few credits, marketflow-ai busy) is
+	// started again from the same script: the script and the owner's storyboard choices are kept,
+	// and nothing is written or paid for twice.
+	if stage(v) == StageStoryboard {
+		if _, ok := v.Copy["script"]; ok {
+			if err := s.CheckVideoFeature(ctx, tenantID, VideoFeature(KindVideoAd, videoKind(v))); err != nil {
+				return nil, err
+			}
+			meta["stage"] = StageStoryboard
+			delete(meta, "storyboard_error")
+		}
+	}
 	delete(meta, "attempts")
 	delete(meta, "job_started_at")
 	delete(meta, "polled_at")
