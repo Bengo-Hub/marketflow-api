@@ -2161,15 +2161,27 @@ definitions:
     type: object
   creative.VersionInput:
     properties:
+      accent_word:
+        type: string
       cta:
         type: string
       format:
         type: string
       headline:
         type: string
+      layout:
+        description: |-
+          Layout, Points and AccentWord come from the marketing team's poster brief (poster_layout.go):
+          how the compositor lays the words out, the list, benefit or event rows, and the one headline
+          word drawn in the brand colour.
+        type: string
       parent_version_id:
         type: string
       photo_urls:
+        items:
+          type: string
+        type: array
+      points:
         items:
           type: string
         type: array
@@ -10854,6 +10866,44 @@ paths:
       security:
       - bearerAuth: []
       summary: Quote a video ad's render
+      tags:
+      - Creative
+  /creative/versions/{id}/redraw:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Redraw a poster with the latest design rules
       tags:
       - Creative
   /creative/versions/{id}/render:

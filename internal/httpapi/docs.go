@@ -7315,6 +7315,65 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/versions/{id}/redraw": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Redraw a poster with the latest design rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/versions/{id}/render": {
             "post": {
                 "security": [
@@ -19651,6 +19710,9 @@ const docTemplate = `{
         "creative.VersionInput": {
             "type": "object",
             "properties": {
+                "accent_word": {
+                    "type": "string"
+                },
                 "cta": {
                     "type": "string"
                 },
@@ -19660,10 +19722,20 @@ const docTemplate = `{
                 "headline": {
                     "type": "string"
                 },
+                "layout": {
+                    "description": "Layout, Points and AccentWord come from the marketing team's poster brief (poster_layout.go):\nhow the compositor lays the words out, the list, benefit or event rows, and the one headline\nword drawn in the brand colour.",
+                    "type": "string"
+                },
                 "parent_version_id": {
                     "type": "string"
                 },
                 "photo_urls": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "points": {
                     "type": "array",
                     "items": {
                         "type": "string"

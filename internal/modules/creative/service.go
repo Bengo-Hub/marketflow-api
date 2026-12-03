@@ -378,6 +378,12 @@ type VersionInput struct {
 	CTA             string     `json:"cta"`
 	PhotoURLs       []string   `json:"photo_urls"`
 	ParentVersionID *uuid.UUID `json:"parent_version_id"`
+	// Layout, Points and AccentWord come from the marketing team's poster brief (poster_layout.go):
+	// how the compositor lays the words out, the list, benefit or event rows, and the one headline
+	// word drawn in the brand colour.
+	Layout     string   `json:"layout,omitempty"`
+	Points     []string `json:"points,omitempty"`
+	AccentWord string   `json:"accent_word,omitempty"`
 }
 
 func (in *VersionInput) validate() error {
@@ -411,11 +417,18 @@ func (in *VersionInput) validate() error {
 			return invalid("photo_urls must be http(s) links")
 		}
 	}
+	in.Layout, in.Points, in.AccentWord = cleanPosterLayout(in.Layout, in.Points, in.AccentWord)
 	return nil
 }
 
 // CreateVersion queues a poster version; the worker's Renderer makes it.
 func (s *Service) CreateVersion(ctx context.Context, tenantID, briefID uuid.UUID, in VersionInput) (*ent.CreativeVersion, error) {
+	return s.createPoster(ctx, tenantID, briefID, in, nil)
+}
+
+// createPoster is CreateVersion with metadata carried over from an earlier version (Redraw): the
+// ticked brand pictures, tactics and remix. carry never overrides what the input itself sets.
+func (s *Service) createPoster(ctx context.Context, tenantID, briefID uuid.UUID, in VersionInput, carry map[string]any) (*ent.CreativeVersion, error) {
 	if err := in.validate(); err != nil {
 		return nil, err
 	}
@@ -443,7 +456,11 @@ func (s *Service) CreateVersion(ctx context.Context, tenantID, briefID uuid.UUID
 	}
 	in.Subline = s.ppbPosterLine(ctx, tenantID, briefID, in.Subline)
 	copyFields := map[string]any{"prompt": in.Prompt, "headline": in.Headline, "subline": in.Subline, "price": in.Price, "cta": in.CTA}
+	setPosterLayout(copyFields, in.Layout, in.Points, in.AccentWord)
 	meta := map[string]any{}
+	for k, v := range carry {
+		meta[k] = v
+	}
 	// Brand pictures ticked in the picker arrive as short-lived links and are kept by key; the
 	// render signs them again (render.go).
 	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {

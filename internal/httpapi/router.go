@@ -656,6 +656,7 @@ type CreativeHandlers struct {
 	UpdateScript      http.HandlerFunc
 	RenderVideoAd     http.HandlerFunc
 	RetryVideoAd      http.HandlerFunc // POST /creative/versions/{id}/retry (a failed video ad, any step)
+	Redraw            http.HandlerFunc // POST /creative/versions/{id}/redraw: a poster made again with the latest rules, the old one deleted
 	MakeStoryboard    http.HandlerFunc
 	ApproveStoryboard http.HandlerFunc
 	ReviseVideoAd     http.HandlerFunc
@@ -1532,6 +1533,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/versions/{id}/render", deps.CreativeHandlers.RenderVideoAd)
 					if deps.CreativeHandlers.RetryVideoAd != nil {
 						r.Post("/versions/{id}/retry", deps.CreativeHandlers.RetryVideoAd)
+					}
+					if deps.CreativeHandlers.Redraw != nil {
+						r.Post("/versions/{id}/redraw", deps.CreativeHandlers.Redraw)
 					}
 					r.Post("/versions/{id}/storyboard", deps.CreativeHandlers.MakeStoryboard)
 					r.Post("/versions/{id}/storyboard/approve", deps.CreativeHandlers.ApproveStoryboard)

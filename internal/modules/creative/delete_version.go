@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
@@ -44,6 +45,15 @@ func (s *Service) DeleteVersion(ctx context.Context, tenantID, id uuid.UUID) err
 	if others == 0 {
 		return ErrLastVersion
 	}
+	return s.removeVersion(ctx, tenantID, v, AuditVersionDeleted, nil)
+}
+
+// removeVersion deletes a version's stored files, then its asset rows and its row in one
+// transaction, and records the audit event. DeleteVersion and Redraw (redraw.go) share it; the
+// caller has already checked the version may go. A file that cannot be deleted stops it before
+// any row is removed.
+func (s *Service) removeVersion(ctx context.Context, tenantID uuid.UUID, v *ent.CreativeVersion, event string, extra map[string]any) error {
+	id := v.ID
 	if s.files == nil {
 		return ErrFilesUnavailable
 	}
@@ -67,15 +77,23 @@ func (s *Service) DeleteVersion(ctx context.Context, tenantID, id uuid.UUID) err
 		_ = tx.Rollback()
 		return err
 	}
-	if _, err := tx.CreativeVersion.Delete().Where(creativeversion.ID(id), creativeversion.TenantID(tenantID), creativeversion.ApprovedAtIsNil()).Exec(ctx); err != nil {
+	del := tx.CreativeVersion.Delete().Where(creativeversion.ID(id), creativeversion.TenantID(tenantID))
+	if v.ApprovedAt == nil {
+		// Never-approved when checked: an approval in the meantime keeps the row.
+		del.Where(creativeversion.ApprovedAtIsNil())
+	}
+	if _, err := del.Exec(ctx); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	audit.Tenant(ctx, s.db, s.logger, tenantID, AuditVersionDeleted, "creative_version", &id,
-		map[string]any{"brief_id": v.BriefID.String(), "files": len(assets)})
+	details := map[string]any{"brief_id": v.BriefID.String(), "files": len(assets)}
+	for k, x := range extra {
+		details[k] = x
+	}
+	audit.Tenant(ctx, s.db, s.logger, tenantID, event, "creative_version", &id, details)
 	s.archiveIfDone(ctx, tenantID, v.BriefID)
 	return nil
 }

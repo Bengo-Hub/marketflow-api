@@ -100,6 +100,10 @@ type clipCall struct {
 	LogoPlate logoPlate `json:"logo_plate"`
 	// Encode is service_config media.encode (svcconfig.MediaEncode); omitted when unset.
 	Encode map[string]any `json:"encode,omitempty"`
+	// Palette and Audience name the brand colours and who the offering is for in the clip prompt
+	// (decisions log 164).
+	Palette  []string `json:"palette,omitempty"`
+	Audience string   `json:"audience,omitempty"`
 }
 
 // startClip starts a claimed motion poster's job in marketflow-ai.
@@ -113,6 +117,7 @@ func (r *Renderer) startClip(ctx context.Context, v *ent.CreativeVersion) {
 	if berr == nil {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent = str(brand["accent"])
+		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
 	} else {
 		b = nil
 	}

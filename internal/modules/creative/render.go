@@ -241,6 +241,12 @@ type posterCall struct {
 	// LocalCues are the same local cue rules a video's scenes get (cues.go): trade marks in neutral
 	// words, the realism line and the country's road rule, so a poster scene is held to them too.
 	LocalCues *localCues `json:"local_cues,omitempty"`
+	// Layout, Points and AccentWord pick the compositor's layout (poster_layout.go); Audience is
+	// who the offering is for, shown in the scene (decisions log 164).
+	Layout     string   `json:"layout,omitempty"`
+	Points     []string `json:"points,omitempty"`
+	AccentWord string   `json:"accent_word,omitempty"`
+	Audience   string   `json:"audience,omitempty"`
 }
 
 // posterReply is its 200 answer.
@@ -277,6 +283,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	call := posterCall{TenantID: v.TenantID.String(), VersionID: v.ID.String(), Format: v.Format, Tier: v.Tier,
 		Prompt: str(v.Copy["prompt"]), Headline: str(v.Copy["headline"]), Subline: str(v.Copy["subline"]),
 		Price: str(v.Copy["price"]), CTA: str(v.Copy["cta"]), PhotoURLs: strs(meta["photo_urls"]), Charge: true}
+	call.Layout, call.Points, call.AccentWord = cleanPosterLayout(str(v.Copy["layout"]), strs(v.Copy["points"]), str(v.Copy["accent_word"]))
 	if recompose, _ := meta["recompose"].(bool); recompose {
 		call.SceneURL, call.Charge = str(meta["scene_url"]), false
 	}
@@ -289,6 +296,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	if berr == nil {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent, call.Palette = str(brand["accent"]), strs(brand["palette"])
+		call.Audience = excerpt(strings.TrimSpace(b.Audience), 160)
 		if len(call.PhotoURLs) == 0 && len(strs(meta[metaBrandImageKeys])) == 0 {
 			call.PhotoURLs = strs(b.Offering["photo_urls"])
 		}

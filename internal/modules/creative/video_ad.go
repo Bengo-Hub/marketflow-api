@@ -877,6 +877,10 @@ type adCall struct {
 	// CueWords is the short writing a still carries, by scene, and LocalCues the rules (cues.go).
 	CueWords  map[string]string `json:"cue_words,omitempty"`
 	LocalCues *localCues        `json:"local_cues,omitempty"`
+	// Palette and Audience name the brand colours and who the offering is for in the clip prompts
+	// (decisions log 164).
+	Palette  []string `json:"palette,omitempty"`
+	Audience string   `json:"audience,omitempty"`
 }
 
 // startAd starts a claimed video ad's render job in marketflow-ai.
@@ -913,6 +917,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 	if berr == nil {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent = str(brand["accent"])
+		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
 	} else {
 		b = nil
 	}

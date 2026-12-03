@@ -37,5 +37,10 @@ func cleanPosterSeed(raw any) map[string]any {
 	if f, _ := in["format"].(string); posterSeedFormats[f] {
 		out["format"] = f
 	}
+	// The layout, its rows and the accent word reach the poster form too (decisions log 164).
+	layout, _ := in["layout"].(string)
+	accent, _ := in["accent_word"].(string)
+	l, rows, a := cleanPosterLayout(layout, strs(in["points"]), accent)
+	setPosterLayout(out, l, rows, a)
 	return out
 }
