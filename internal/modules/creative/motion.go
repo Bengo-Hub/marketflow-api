@@ -50,6 +50,12 @@ func (in *MotionInput) validate() error {
 // CreateMotion queues a motion poster of a finished poster: same scene, same
 // words, same format. It is a paid render and counts toward the daily cap.
 func (s *Service) CreateMotion(ctx context.Context, tenantID, sourceID uuid.UUID, in MotionInput) (*ent.CreativeVersion, error) {
+	return s.createMotion(ctx, tenantID, sourceID, in, nil)
+}
+
+// createMotion is CreateMotion with metadata carried from an earlier motion poster (Redraw keeps
+// redraw_of, so the old one is not counted toward the live-drafts limit).
+func (s *Service) createMotion(ctx context.Context, tenantID, sourceID uuid.UUID, in MotionInput, carry map[string]any) (*ent.CreativeVersion, error) {
 	if err := in.validate(); err != nil {
 		return nil, err
 	}
@@ -64,13 +70,17 @@ func (s *Service) CreateMotion(ctx context.Context, tenantID, sourceID uuid.UUID
 	if err := s.CheckVideoFeature(ctx, tenantID, VideoFeature(KindVideo, "")); err != nil {
 		return nil, err
 	}
-	if err := s.checkLiveDrafts(ctx, tenantID); err != nil {
+	if err := s.checkLiveDrafts(ctx, tenantID, replacedVersion(carry)...); err != nil {
 		return nil, err
 	}
 	if err := s.checkDailyCap(ctx, tenantID); err != nil {
 		return nil, err
 	}
-	meta := map[string]any{"scene_url": scene, "seconds": in.Seconds}
+	meta := map[string]any{}
+	for k, v := range carry {
+		meta[k] = v
+	}
+	meta["scene_url"], meta["seconds"] = scene, in.Seconds
 	if in.Prompt != "" {
 		meta["motion_prompt"] = in.Prompt
 	}

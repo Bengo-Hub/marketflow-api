@@ -95,3 +95,66 @@ func TestRedrawPoster(t *testing.T) {
 		t.Fatalf("a queued poster must not be redrawn, got %v", err)
 	}
 }
+
+// A moving poster is redrawn through the motion path from the same source poster with the same
+// motion, length and quality; the old clip is deleted, a scheduled one is kept, and one whose source
+// poster is gone answers a clear 400.
+func TestRedrawMotionPoster(t *testing.T) {
+	db := openDB(t)
+	files := &fakeFiles{}
+	s := NewService(db, zap.NewNop()).WithFiles(files)
+	tid := newTenant(t, db)
+	ctx := context.Background()
+	b := newBrief(t, s, tid)
+	t.Cleanup(func() {
+		_, _ = db.PublishJob.Delete().Where(publishjob.TenantID(tid)).Exec(context.Background())
+		_, _ = db.AuditLog.Delete().Where(auditlog.TenantID(tid)).Exec(context.Background())
+	})
+
+	src := finishedPoster(t, s, tid, b)
+	old, err := s.CreateMotion(ctx, tid, src.ID, MotionInput{Prompt: "steam rising", Seconds: 7, Tier: "premium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.CreativeVersion.UpdateOneID(old.ID).SetStatus(StatusFailed).SetError("clip route down").ExecX(ctx)
+	db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(old.ID).SetKind("video").
+		SetStorageKey("k/old.mp4").SetURL("https://media.example.com/old.mp4").SaveX(ctx)
+
+	nv, err := s.Redraw(ctx, tid, old.ID)
+	if err != nil {
+		t.Fatalf("redraw a failed moving poster: %v", err)
+	}
+	if nv.Kind != KindVideo || nv.Status != StatusQueued || nv.ParentVersionID == nil || *nv.ParentVersionID != src.ID ||
+		nv.Tier != "premium" || intOf(nv.Metadata["seconds"]) != 7 || str(nv.Metadata["motion_prompt"]) != "steam rising" ||
+		str(nv.Metadata["redraw_of"]) != old.ID.String() || str(nv.Metadata["scene_url"]) == "" {
+		t.Fatalf("new moving poster = %+v", nv)
+	}
+	if _, err := db.CreativeVersion.Get(ctx, old.ID); !ent.IsNotFound(err) {
+		t.Fatalf("the old moving poster is still there: %v", err)
+	}
+	if len(files.deleted) != 1 {
+		t.Fatalf("files deleted %v", files.deleted)
+	}
+
+	// A scheduled moving poster stays.
+	db.CreativeVersion.UpdateOneID(nv.ID).SetStatus(StatusApproved).SetApprovedAt(time.Now()).ExecX(ctx)
+	a := db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(nv.ID).SetKind("video").
+		SetStorageKey("k/new.mp4").SetURL("https://media.example.com/new.mp4").SaveX(ctx)
+	db.PublishJob.Create().SetTenantID(tid).SetAssetID(a.ID).SetConnectedAccountID(uuid.New()).
+		SetPlatform("facebook").SetScheduledAt(time.Now().Add(time.Hour)).SetDedupeKey(uuid.NewString()).SaveX(ctx)
+	if _, err := s.Redraw(ctx, tid, nv.ID); !errors.Is(err, ErrPosterInUse) {
+		t.Fatalf("a scheduled moving poster must stay, got %v", err)
+	}
+
+	// The source poster is gone: nothing to make the same clip from.
+	orphan, err := s.CreateMotion(ctx, tid, src.ID, MotionInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.CreativeVersion.UpdateOneID(orphan.ID).SetStatus(StatusFailed).ExecX(ctx)
+	db.CreativeAsset.Delete().Where(creativeasset.VersionID(src.ID)).ExecX(ctx)
+	db.CreativeVersion.DeleteOneID(src.ID).ExecX(ctx)
+	if _, err := s.Redraw(ctx, tid, orphan.ID); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a moving poster without its source: %v", err)
+	}
+}

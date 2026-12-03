@@ -52,6 +52,9 @@ func TestPresenterAdStoryboardRenderRevision(t *testing.T) {
 	if n := len(ai.paths); n != 1 || ai.paths[0] != "/api/v1/internal/creative/storyboard" || ai.started[0]["actor_prompt"] != "a warm Kenyan mother" {
 		t.Fatalf("storyboard start: %v %v", ai.paths, ai.started)
 	}
+	if pal, _ := ai.started[0]["palette"].([]any); len(pal) != 2 || pal[0] != "#1f7a4d" {
+		t.Fatalf("the storyboard call carries the brand colours: %v", ai.started[0]["palette"])
+	}
 	h := NewHandler(s, nil, nil, zap.NewNop()).WithJobs(r)
 	// A render report cannot settle a storyboard.
 	if code := callback(t, h, v.ID, `{"kind":"render","status":"done","result":{"url":"https://x/a.mp4","key":"k"}}`); code != http.StatusNoContent {

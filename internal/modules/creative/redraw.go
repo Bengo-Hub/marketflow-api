@@ -22,6 +22,11 @@ import (
 // It is charged like a new poster. Once the new version is queued the old one is deleted with the
 // DeleteVersion steps (removeVersion): files, asset rows, row, audit. An approved poster may go
 // too, unless it is posted, scheduled or running as an ad: a live post points at its file.
+//
+// A moving poster ("Make it move", kind video, decisions log 174) is redrawn the same way through
+// the motion path (createMotion) from its source poster: that poster's current scene and words,
+// the same motion, length and quality, with the same in-use and delete rules. It is charged like
+// a new moving poster.
 
 // AuditVersionRedrawn is the audit event for the old version a redraw deleted.
 const AuditVersionRedrawn = "creative.version_redrawn"
@@ -47,8 +52,21 @@ func (s *Service) Redraw(ctx context.Context, tenantID, id uuid.UUID) (*ent.Crea
 	if err != nil {
 		return nil, err
 	}
-	if old.Kind != KindPoster {
-		return nil, invalid("only a poster can be redrawn")
+	motion := old.Kind == KindVideo && !isUpload(old)
+	if old.Kind != KindPoster && !motion {
+		return nil, invalid("only a poster or a moving poster can be redrawn")
+	}
+	if motion {
+		// The source poster may have been deleted or redrawn since: then there is nothing to
+		// make the same clip from.
+		if old.ParentVersionID == nil {
+			return nil, invalid(motionSourceGone)
+		}
+		if _, err := s.version(ctx, tenantID, *old.ParentVersionID); ent.IsNotFound(err) {
+			return nil, invalid(motionSourceGone)
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	if old.Status == StatusQueued || old.Status == StatusRendering {
 		return nil, ErrRedrawBusy
@@ -63,7 +81,15 @@ func (s *Service) Redraw(ctx context.Context, tenantID, id uuid.UUID) (*ent.Crea
 	if s.files == nil {
 		return nil, ErrFilesUnavailable // checked first, so the old poster can surely go
 	}
-	nv, err := s.createPoster(ctx, tenantID, old.BriefID, redrawInput(old), redrawCarry(old))
+	var nv *ent.CreativeVersion
+	if motion {
+		// A moving poster is made again from the same source poster and settings through the
+		// normal "Make it move" path (createMotion): the source's current scene and words, the
+		// same motion, length and quality (decisions log 174).
+		nv, err = s.createMotion(ctx, tenantID, *old.ParentVersionID, redrawMotionInput(old), map[string]any{"redraw_of": old.ID.String()})
+	} else {
+		nv, err = s.createPoster(ctx, tenantID, old.BriefID, redrawInput(old), redrawCarry(old))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +109,14 @@ func redrawInput(old *ent.CreativeVersion) VersionInput {
 		PhotoURLs: strs(old.Metadata["photo_urls"]),
 		Layout:    str(c["layout"]), Points: strs(c["points"]), AccentWord: str(c["accent_word"]),
 	}
+}
+
+// motionSourceGone is the 400 text when a moving poster's source poster no longer exists.
+const motionSourceGone = "the poster this moving poster was made from is gone; open the current poster and use Make it move"
+
+// redrawMotionInput is the old moving poster's motion, length and quality.
+func redrawMotionInput(old *ent.CreativeVersion) MotionInput {
+	return MotionInput{Prompt: str(old.Metadata["motion_prompt"]), Seconds: intOf(old.Metadata["seconds"]), Tier: old.Tier}
 }
 
 // redrawCarry is the old poster's metadata the new one keeps: the ticked brand pictures, tactics
@@ -113,9 +147,10 @@ func (s *Service) posterInUse(ctx context.Context, tenantID uuid.UUID, v *ent.Cr
 		Where(publishjob.TenantID(tenantID), publishjob.AssetIDIn(ids...), publishjob.StatusIn(publishLive...)).Exist(ctx)
 }
 
-// Redraw handles POST /api/v1/creative/versions/{id}/redraw: the poster is made again with today's
-// prompts, models and compositor, and the old one is deleted once the new one is queued. 409 when
-// the poster is posted or scheduled; 402 without AI credits; 403 for someone who may not approve.
+// Redraw handles POST /api/v1/creative/versions/{id}/redraw: the poster (or moving poster) is made
+// again with today's prompts, models and compositor, and the old one is deleted once the new one is
+// queued. 409 when it is posted or scheduled; 400 when a moving poster's source poster is gone;
+// 402 without AI credits; 403 for someone who may not approve.
 // @Summary Redraw a poster with the latest design rules
 // @Tags Creative
 // @Produce json

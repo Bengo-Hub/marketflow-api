@@ -269,6 +269,10 @@ type storyboardCall struct {
 	Face *faceRef `json:"face,omitempty"`
 	// LocalCues are the local cue rules (creative.local_cues, cues.go).
 	LocalCues *localCues `json:"local_cues,omitempty"`
+	// Palette and Audience name the brand colours and who the offering is for in the still
+	// prompts, as in the clip prompts (decisions log 164 and 175).
+	Palette  []string `json:"palette,omitempty"`
+	Audience string   `json:"audience,omitempty"`
 }
 
 // endCardWords are the end card's words, contacts, colour and logo: marketflow-ai composes them
@@ -320,6 +324,8 @@ func (r *Renderer) startStoryboard(ctx context.Context, v *ent.CreativeVersion) 
 		place := r.resolvePlace(ctx, v.TenantID, b.Offering, false)
 		call.Brand, call.Place = place.Brand, place.Line()
 		call.endCardWords = r.endCardWordsFor(ctx, v, b, place)
+		brand, _ := b.Metadata["brand"].(map[string]any)
+		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok && str(actor["url"]) != "" {
 			call.Actor = actor
 			if redraw, _ := meta[metaRedrawActor].(bool); redraw {

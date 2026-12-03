@@ -8,7 +8,13 @@ import "strings"
 // layout is dropped, so the poster keeps today's band layout.
 
 // posterLayouts are the layouts the compositor draws besides the default band.
-var posterLayouts = map[string]bool{"event": true, "list": true, "benefits": true, "teaser": true, "hero": true}
+// combo draws products with callouts and a "How to use" box from the rows; keyword_dm draws a
+// paper note with "DM me the word" and the accent word as the keyword (decisions log 176).
+var posterLayouts = map[string]bool{"event": true, "list": true, "benefits": true, "teaser": true, "hero": true,
+	"combo": true, "keyword_dm": true}
+
+// rowLayouts are the layouts that draw the rows.
+var rowLayouts = map[string]bool{"event": true, "list": true, "benefits": true, "combo": true}
 
 const (
 	maxPosterPoints = 5
@@ -20,14 +26,17 @@ const (
 // that appears in nothing longer than 40 characters. Rows are only kept for a layout that draws them.
 func cleanPosterLayout(layout string, points []string, accent string) (string, []string, string) {
 	layout = strings.ToLower(strings.TrimSpace(layout))
-	if layout == "product_hero" {
+	switch layout {
+	case "product_hero":
 		layout = "hero"
+	case "keyword dm", "keyword-dm", "keyworddm", "dm_keyword":
+		layout = "keyword_dm"
 	}
 	if !posterLayouts[layout] {
 		layout = ""
 	}
 	var rows []string
-	if layout == "event" || layout == "list" || layout == "benefits" {
+	if rowLayouts[layout] {
 		for _, p := range points {
 			p = strings.Join(strings.Fields(p), " ")
 			if p == "" {

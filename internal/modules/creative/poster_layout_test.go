@@ -16,6 +16,12 @@ func TestCleanPosterLayout(t *testing.T) {
 	if l, _, _ := cleanPosterLayout("product_hero", nil, ""); l != "hero" {
 		t.Fatalf("product_hero = %q", l)
 	}
+	if l, rows, _ := cleanPosterLayout("combo", []string{"Aloe Vera Gel - gut support", "Use: one capful daily"}, ""); l != "combo" || len(rows) != 2 {
+		t.Fatalf("a combo keeps its products and how-to-use rows: %q %v", l, rows)
+	}
+	if l, rows, a := cleanPosterLayout("Keyword DM", []string{"x"}, "ALOE"); l != "keyword_dm" || rows != nil || a != "ALOE" {
+		t.Fatalf("keyword DM: %q %v %q", l, rows, a)
+	}
 	if l, _, a := cleanPosterLayout("magazine", nil, strings.Repeat("x", 41)); l != "" || a != "" {
 		t.Fatalf("unknown layout or long accent kept: %q %q", l, a)
 	}
