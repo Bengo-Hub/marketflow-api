@@ -104,7 +104,7 @@ var OfficialProductCatalog = []Product{
 	// ── Weight Management Programs ────────────────────────────────────────
 	{ItemCode: "475", Name: "C9 (Clean 9)", Category: "weight_management", CC: 0.0,
 		Description: "9-day cleansing program. Includes: 2x Aloe Vera Gel, Forever Lite Ultra Shake, Garcinia Plus, Forever Fiber, Forever Therm.",
-		Benefits:    "Jump-start your journey to a slimmer, healthier you. Easy-to-follow cleanse program."},
+		Benefits:    "An easy-to-follow 9-day programme to start healthier habits. Results differ from person to person."},
 	{ItemCode: "456", Name: "Vital5", Category: "weight_management", CC: 1.000,
 		Description: "Combines 5 Forever products: Aloe drink, Forever Daily, Active Pro-B, Arctic Sea, ARGI+.",
 		Benefits:    "Bridges nutritional gaps. Provides key nutrients for daily wellness."},
