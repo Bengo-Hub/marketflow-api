@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -300,7 +301,15 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 			Label: "Your competitors' ads that are still running have run for a median of " + strconv.Itoa(d) + " days (your weekly competitor scan)"}
 	}
 	checks := map[string]checkIn{}
-	for _, p := range runads.AllPlatforms {
+	// Each platform's part asks its own ad platform (account, funding, minimum budget, past
+	// results), so the parts run at once: one after another the plan took 5 to 14 seconds to open
+	// (owner, 2026-12-03). A part writes only its own fields of pc (meta and metaMin, google,
+	// tiktok); the plan is assembled after, in the fixed platform order.
+	type platformPart struct {
+		pp PlatformPlan
+		in runads.TierInput
+	}
+	part := func(p string) (PlatformPlan, runads.TierInput) {
 		c := ch.of(p)
 		pp := PlatformPlan{Platform: p, Enabled: settings.On(p), Days: plan.Days, Tier: settings.Tier,
 			Tiers: []runads.Tier{}, Estimates: []runads.Estimate{}, Setup: []PlanStep{}, Steps: []PlanStep{}, Blockers: []string{}, Notes: []string{},
@@ -353,6 +362,29 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		if n, ok := h.convert(ctx, pp.Daily, cur, local); ok && cur != local {
 			pp.LocalDaily, pp.LocalTotal = n, n*int64(pp.Days)
 		}
+		return pp, in
+	}
+	parts := make([]platformPart, len(runads.AllPlatforms))
+	var wg sync.WaitGroup
+	for i, p := range runads.AllPlatforms {
+		wg.Add(1)
+		go func(i int, p string) {
+			defer wg.Done()
+			defer func() {
+				if rec := recover(); rec != nil {
+					h.Logger.Error("run ads plan: platform part failed", zap.String("platform", p), zap.Any("panic", rec))
+					parts[i] = platformPart{pp: PlatformPlan{Platform: p, Days: plan.Days, Tiers: []runads.Tier{}, Estimates: []runads.Estimate{},
+						Setup: []PlanStep{}, Steps: []PlanStep{}, Notes: []string{}, Checklist: []Optimisation{},
+						Blockers: []string{"this platform could not be planned right now; try again"}}}
+				}
+			}()
+			pp, in := part(p)
+			parts[i] = platformPart{pp: pp, in: in}
+		}(i, p)
+	}
+	wg.Wait()
+	for i, p := range runads.AllPlatforms {
+		pp, in := parts[i].pp, parts[i].in
 		if pp.Enabled {
 			plan.Total += pp.Total
 		}
