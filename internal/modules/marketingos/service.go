@@ -132,7 +132,8 @@ type BrandContext struct {
 	// likes; when there are any, the script writer uses only these (actor_names.go).
 	ActorNameStyle string   `json:"actor_name_style,omitempty"`
 	ActorNames     []string `json:"actor_names,omitempty"`
-	// AdLanguage is the default language of the business's ads, en or sw; empty is English.
+	// AdLanguage is the default language of the business's ads: en, sw or mix (the Kenyan mix of both, the
+	// inherited default for Kenyan businesses); empty is English.
 	// The new ad form starts from it and a brief made without a language takes it.
 	AdLanguage string `json:"ad_language,omitempty"`
 	// Inherited names the fields a Forever tenant takes from the shared Forever brand brief
@@ -183,10 +184,21 @@ func (b *BrandContext) Validate() error {
 	}
 	b.Learnings = clean
 	b.AdLanguage = strings.ToLower(strings.TrimSpace(b.AdLanguage))
-	if b.AdLanguage != "" && b.AdLanguage != "en" && b.AdLanguage != "sw" {
-		return fmt.Errorf("ad_language must be en or sw")
+	if b.AdLanguage != "" && b.AdLanguage != "en" && b.AdLanguage != "sw" && b.AdLanguage != "mix" {
+		return fmt.Errorf("ad_language must be en, sw or mix")
 	}
 	return b.validateActorNaming()
+}
+
+// AdLanguageFor is the business's ad language with inherited defaults applied (the Kenyan mix for a
+// Kenyan business that set none); "" means English.
+func AdLanguageFor(t *ent.Tenant) string {
+	if t == nil {
+		return ""
+	}
+	stored, _ := t.Metadata[MetadataKey].(map[string]any)
+	merged, _ := shareddefaults.MergeBrand(t, stored)
+	return AdLanguage(map[string]any{MetadataKey: merged})
 }
 
 // AdLanguage is the business's default ad language from its brand context ("" when unset): a
@@ -197,7 +209,7 @@ func AdLanguage(meta map[string]any) string {
 		return ""
 	}
 	l, _ := raw["ad_language"].(string)
-	if l == "en" || l == "sw" {
+	if l == "en" || l == "sw" || l == "mix" {
 		return l
 	}
 	return ""

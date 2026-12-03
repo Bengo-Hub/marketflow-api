@@ -231,6 +231,12 @@ func MergeBrand(t *ent.Tenant, stored map[string]any) (map[string]any, []string)
 		out["actor_name_style"] = style
 		inherited = append(inherited, "actor_name_style")
 	}
+	// Kenyans mix English and Swahili when they talk, so ads, posts and voice-overs default to that
+	// mix for a Kenyan business until it picks a language (owner, 2026-12-03).
+	if regionalActorStyle(t) == "mixed" && isEmpty(out["ad_language"]) {
+		out["ad_language"] = "mix"
+		inherited = append(inherited, "ad_language")
+	}
 	if t == nil || !isFLP(t) {
 		return out, inherited
 	}

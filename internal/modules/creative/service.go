@@ -60,7 +60,7 @@ const (
 
 var (
 	objectives = map[string]bool{"sales": true, "leads": true, "awareness": true, "traffic": true}
-	languages  = map[string]bool{"en": true, "sw": true}
+	languages  = map[string]bool{"en": true, "sw": true, "mix": true}
 	formats    = map[string]bool{"1920x1080": true, "1080x1080": true, "1080x1350": true, "1080x1920": true}
 	tiers      = map[string]bool{"standard": true, "premium": true}
 )
@@ -170,7 +170,7 @@ func (in *BriefInput) validate(create bool) error {
 		return invalid("objective must be sales, leads, awareness or traffic")
 	}
 	if in.Language != nil && !languages[*in.Language] {
-		return invalid("language must be en or sw")
+		return invalid("language must be en, sw or mix")
 	}
 	if err := in.joinAudiences(); err != nil {
 		return err
@@ -235,7 +235,7 @@ func (s *Service) CreateBrief(ctx context.Context, tenantID uuid.UUID, createdBy
 	// context ad_language); none leaves the schema's default.
 	if in.Language == nil {
 		if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
-			if l := marketingos.AdLanguage(t.Metadata); l != "" {
+			if l := marketingos.AdLanguageFor(t); l != "" {
 				in.Language = &l
 			}
 		}
