@@ -22,6 +22,9 @@ type Source interface {
 	List(ctx context.Context, acc *ent.ConnectedAccount, from, to time.Time) ([]Row, error)
 	Days(ctx context.Context, acc *ent.ConnectedAccount, externalID string, from, to time.Time) ([]Day, error)
 	SetActive(ctx context.Context, acc *ent.ConnectedAccount, externalID string, active bool) error
+	// End stops a campaign for good on its platform (Google remove, Meta ARCHIVED, TikTok
+	// DELETE). There is no undo on any of the three, so the UI confirms first and offers Pause.
+	End(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error
 }
 
 // --- Google Ads ---
@@ -94,6 +97,14 @@ func (s googleSource) SetActive(ctx context.Context, acc *ent.ConnectedAccount, 
 		return err
 	}
 	return ads.SetCampaignStatus(ctx, acc.ExternalID, externalID, active)
+}
+
+func (s googleSource) End(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error {
+	ads, err := s.ads(ctx, acc)
+	if err != nil {
+		return err
+	}
+	return ads.RemoveCampaign(ctx, acc.ExternalID, externalID)
 }
 
 func googleStatus(status, primary string) string {
@@ -189,6 +200,16 @@ func (s metaSource) SetActive(ctx context.Context, acc *ent.ConnectedAccount, ex
 		status = "ACTIVE"
 	}
 	_, err = s.client.UpdateCampaign(ctx, tok, externalID, meta.CampaignInput{Status: status})
+	return err
+}
+
+// End archives the campaign on Meta: it stops delivering and keeps its results for reports.
+func (s metaSource) End(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error {
+	tok, err := s.token(ctx, acc)
+	if err != nil {
+		return err
+	}
+	_, err = s.client.UpdateCampaign(ctx, tok, externalID, meta.CampaignInput{Status: "ARCHIVED"})
 	return err
 }
 
@@ -296,6 +317,16 @@ func (s tiktokSource) SetActive(ctx context.Context, acc *ent.ConnectedAccount, 
 		op = "ENABLE"
 	}
 	return s.client.UpdateCampaignStatus(ctx, acc.ExternalID, tok, externalID, op)
+}
+
+// End deletes the campaign on TikTok (/campaign/status/update/ with DELETE); its past results stay
+// in TikTok's reports.
+func (s tiktokSource) End(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error {
+	tok, err := s.token(ctx, acc)
+	if err != nil {
+		return err
+	}
+	return s.client.UpdateCampaignStatus(ctx, acc.ExternalID, tok, externalID, "DELETE")
 }
 
 func tiktokStatus(c tiktok.AdCampaign) string {

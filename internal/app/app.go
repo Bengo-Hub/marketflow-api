@@ -1506,7 +1506,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,
 			GoogleConversionActions: googleAdsHandler.ConversionActions, GoogleSetMapping: googleAdsHandler.SetMapping,
 			Campaigns: adCampaignsHandler.List, CampaignDetail: adCampaignsHandler.Get,
-			CampaignPause: adCampaignsHandler.Pause, CampaignResume: adCampaignsHandler.Resume,
+			CampaignPause: adCampaignsHandler.Pause, CampaignResume: adCampaignsHandler.Resume, CampaignEnd: adCampaignsHandler.End,
 			CampaignBudget: adCampaignsHandler.GetBudget, CampaignBudgetChange: adCampaignsHandler.ChangeBudget,
 			OSTurnBoostQuote: adsHandler.OSTurnBoostQuote, OSTurnBoost: adsHandler.OSTurnBoost, OSTurnBoostOTP: adsHandler.OSTurnBoostOTP,
 			Plan: adsHandler.Plan, Run: adsHandler.Run, RunOTP: adsHandler.RunOTP, RunDone: adsHandler.TikTokDone,

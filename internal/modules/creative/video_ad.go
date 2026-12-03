@@ -939,6 +939,11 @@ func offeringFacts(o map[string]any) string {
 		}
 		lines = append(lines, "Offer ends: "+e)
 	}
+	// The content planner's hook for this slot (worker plannerOffering): the writer opens with it,
+	// so the approved calendar and the video agree (item 20 audit, 2026-12-03).
+	if h := strings.TrimSpace(str(o["calendar_hook"])); h != "" {
+		lines = append(lines, "Planned hook (from the approved content calendar): "+excerpt(h, 300))
+	}
 	return strings.Join(lines, "\n")
 }
 

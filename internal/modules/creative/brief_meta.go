@@ -24,8 +24,10 @@ import (
 // the person's allowlist too.
 
 // personBriefMetaKeys are the metadata keys a signed-in person may set: the Studio form's
-// Creative Plan (brief_plan.go). Grep marketflow-ui for BriefInput.metadata when adding one.
-var personBriefMetaKeys = map[string]bool{"plan": true}
+// Creative Plan (brief_plan.go) and poster_seed, the marketing team's poster words that open the
+// Studio poster form (cleaned by cleanPosterSeed). Grep marketflow-ui for BriefInput.metadata when
+// adding one.
+var personBriefMetaKeys = map[string]bool{"plan": true, "poster_seed": true}
 
 // systemBriefCaller reports whether the request may set system metadata keys: a service key that
 // acts for no person.
@@ -44,9 +46,17 @@ func personBriefMetadata(meta map[string]any) map[string]any {
 	}
 	out := map[string]any{}
 	for k, v := range meta {
-		if personBriefMetaKeys[k] {
-			out[k] = v
+		if !personBriefMetaKeys[k] {
+			continue
 		}
+		if k == "poster_seed" {
+			seed := cleanPosterSeed(v)
+			if seed == nil {
+				continue
+			}
+			v = seed
+		}
+		out[k] = v
 	}
 	if len(out) == 0 {
 		return nil

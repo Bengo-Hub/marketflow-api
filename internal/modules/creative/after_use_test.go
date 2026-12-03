@@ -30,3 +30,12 @@ func TestAfterUseDue(t *testing.T) {
 		}
 	}
 }
+
+// Item 25 (2026-12-03): a campaign ended from MarketFlow is completed and never holds its video.
+func TestEndedCampaignIsNotBusy(t *testing.T) {
+	for _, s := range adBusyStatuses {
+		if s == "completed" || s == "failed" {
+			t.Fatalf("%s must not keep a video busy", s)
+		}
+	}
+}

@@ -32,7 +32,9 @@ const (
 )
 
 // adBusyStatuses are campaign states whose ad may still need the video: a boost or Run ads still to
-// launch, launching, scheduled, running or paused (owner 2026-11-30: keep while ads use it).
+// launch, launching, scheduled, running or paused (owner 2026-11-30: keep while ads use it). A
+// campaign ended from MarketFlow (adcampaigns End) is completed, failed ones are failed: neither is
+// busy, so an archived video of an ended campaign can be deleted forever (item 25, 2026-12-03).
 var adBusyStatuses = []string{"pending", "launching", "scheduled", "active", "paused"}
 
 // afterUseDue reports whether an approved video has been used and nothing still needs it: every

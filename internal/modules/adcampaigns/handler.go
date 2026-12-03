@@ -113,6 +113,57 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Pause(w http.ResponseWriter, r *http.Request)  { h.setActive(w, r, false) }
 func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) { h.setActive(w, r, true) }
 
+// EndRequest names the campaign for the audit record (optional).
+type EndRequest struct {
+	Name string `json:"name"`
+}
+
+// End handles POST /api/v1/ads/campaigns/{platform}/{account}/{external}/end: the campaign stops
+// for good on its platform (Google remove, Meta archive, TikTok delete; none can be undone),
+// MarketFlow's record of it is completed and the end is audit logged. Owners and admins only
+// (rbac adminAction).
+// @Summary End a platform campaign for good
+// @Tags Ads
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param platform path string true "google, meta or tiktok"
+// @Param account path string true "Connected account id"
+// @Param external path string true "Platform campaign id"
+// @Param request body EndRequest false "Campaign name for the record"
+// @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Failure 502 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /ads/campaigns/{platform}/{account}/{external}/end [post]
+func (h *Handler) End(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	var in EndRequest
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid json", nil)
+			return
+		}
+	}
+	name := strings.TrimSpace(in.Name)
+	if len(name) > 200 {
+		name = name[:200]
+	}
+	err := h.svc.End(r.Context(), tid, chi.URLParam(r, "platform"), chi.URLParam(r, "account"), chi.URLParam(r, "external"), name, actorOf(r))
+	switch {
+	case errors.Is(err, ErrNoAccount):
+		httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
+	case err != nil:
+		h.logger.Warn("campaign end", zap.Error(err))
+		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "the platform did not end the campaign: "+safeErr(err), nil)
+	default:
+		httpapi.JSON(w, http.StatusOK, map[string]any{"status": StatusCompleted})
+	}
+}
+
 // GetBudget handles GET /api/v1/ads/campaigns/{platform}/{account}/{external}/budget: the
 // campaign's daily budget, total limit (and who holds it), spend so far, end date, what can be
 // changed from MarketFlow and the recent budget changes (pending ones first to approve).

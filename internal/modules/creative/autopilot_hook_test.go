@@ -54,6 +54,10 @@ func TestOfferingFactsCarryTheRealDeadline(t *testing.T) {
 	if strings.Contains(offeringFacts(map[string]any{"price": 850.0}), "ends") {
 		t.Fatal("an offering without an end date must not carry one")
 	}
+	// Item 20: the approved content calendar's hook reaches the writer with the facts.
+	if got := offeringFacts(map[string]any{"calendar_hook": "Your skin in 7 days"}); !strings.Contains(got, "Planned hook (from the approved content calendar): Your skin in 7 days") {
+		t.Fatalf("calendar hook missing:\n%s", got)
+	}
 }
 
 // The agent's storyboard approval is kept apart from a person's; the veto window's approval

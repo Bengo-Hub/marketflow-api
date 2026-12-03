@@ -56,6 +56,8 @@ func TestRequiredRoles(t *testing.T) {
 		{"DELETE", "/api/v1/campaigns/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/permanent", admin},
 		{"POST", "/api/v1/ads/campaigns/google/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/24538030746/pause", admin},
 		{"GET", "/api/v1/ads/campaigns", nil},
+		// Item 25 (2026-12-03): ending a campaign on its platform is an admin's.
+		{"POST", "/api/v1/ads/campaigns/tiktok/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/1790000000000/end", admin},
 		// Plan section O (2026-12-01): a running campaign's budget, limit and end date are an admin's.
 		{"POST", "/api/v1/ads/campaigns/meta/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/120210000000/budget", admin},
 		{"GET", "/api/v1/ads/campaigns/meta/7f1c2e3a-0b4d-4e5f-8a6b-9c0d1e2f3a4b/120210000000/budget", nil},

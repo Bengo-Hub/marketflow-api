@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
@@ -26,6 +27,7 @@ type fakeSource struct {
 	rows              []Row
 	err               error
 	toggled           []bool
+	ended             int
 }
 
 func (f *fakeSource) Platform() string    { return f.platform }
@@ -38,6 +40,10 @@ func (f *fakeSource) Days(context.Context, *ent.ConnectedAccount, string, time.T
 }
 func (f *fakeSource) SetActive(_ context.Context, _ *ent.ConnectedAccount, _ string, active bool) error {
 	f.toggled = append(f.toggled, active)
+	return nil
+}
+func (f *fakeSource) End(context.Context, *ent.ConnectedAccount, string) error {
+	f.ended++
 	return nil
 }
 
@@ -119,6 +125,22 @@ func TestListMergesAndSurvivesAFailingAccount(t *testing.T) {
 	}
 	if err := svc.SetActive(ctx, tid, Google, uuid.NewString(), "111", true); !errors.Is(err, ErrNoAccount) {
 		t.Fatalf("another account: %v", err)
+	}
+
+	// Ending it (item 25) completes MarketFlow's record, frees its videos and is audit logged.
+	t.Cleanup(func() { _, _ = db.AuditLog.Delete().Where(auditlog.TenantID(tid)).Exec(ctx) })
+	if err := svc.End(ctx, tid, Google, gAcc.ID.String(), "111", "Run ads", "owner@shop.example"); err != nil {
+		t.Fatal(err)
+	}
+	got := db.Campaign.GetX(ctx, launched.ID)
+	if got.Status != StatusCompleted || g.ended != 1 || got.Metadata["ended_by"] != "owner@shop.example" || got.EndDate == nil {
+		t.Fatalf("ended: status %s ended %d meta %v", got.Status, g.ended, got.Metadata)
+	}
+	if n := db.AuditLog.Query().Where(auditlog.TenantID(tid), auditlog.EventEQ(EventEnded)).CountX(ctx); n != 1 {
+		t.Fatalf("audit rows = %d", n)
+	}
+	if err := svc.End(ctx, tid, Meta, uuid.NewString(), "1", "", ""); !errors.Is(err, ErrNoAccount) {
+		t.Fatalf("unknown account: %v", err)
 	}
 }
 

@@ -308,6 +308,18 @@ func (a Ads) SetCampaignStatus(ctx context.Context, customerID, campaignID strin
 	return err
 }
 
+// RemoveCampaign ends a campaign for good: Google Ads sets REMOVED only through a remove
+// operation (an update to REMOVED is refused). A removed campaign cannot be switched back on.
+func (a Ads) RemoveCampaign(ctx context.Context, customerID, campaignID string) error {
+	if !regexp.MustCompile(`^\d+$`).MatchString(campaignID) {
+		return fmt.Errorf("google ads: %q is not a campaign id", campaignID)
+	}
+	_, err := a.mutate(ctx, customerID, "campaigns", []map[string]any{{
+		"remove": "customers/" + CustomerDigits(customerID) + "/campaigns/" + campaignID,
+	}})
+	return err
+}
+
 // CampaignDay is one campaign's results on one day (the account's time zone).
 type CampaignDay struct {
 	Date time.Time

@@ -235,6 +235,9 @@ type posterCall struct {
 	Place    string    `json:"place,omitempty"`
 	// LogoPlate is how the logo is backed (logo_plate.go).
 	LogoPlate logoPlate `json:"logo_plate"`
+	// LocalCues are the same local cue rules a video's scenes get (cues.go): trade marks in neutral
+	// words, the realism line and the country's road rule, so a poster scene is held to them too.
+	LocalCues *localCues `json:"local_cues,omitempty"`
 }
 
 // posterReply is its 200 answer.
@@ -292,6 +295,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	call.Contacts, call.Brand, call.Place = place.Contacts, place.Brand, place.Line()
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
 	call.LogoPlate = logoPlateFor(ctx, r.db, v.TenantID, b)
+	call.LocalCues = localCuesFor(ctx, r.db, v.TenantID)
 	// A text-only revision reuses its stored scene and needs no photos.
 	if call.SceneURL == "" {
 		if chosen := strs(meta[metaBrandImageKeys]); len(chosen) > 0 {

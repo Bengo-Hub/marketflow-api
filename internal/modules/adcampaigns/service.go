@@ -448,6 +448,51 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 	return nil
 }
 
+// EventEnded is the audit log event of a campaign ended from MarketFlow.
+const EventEnded = "ads.campaign_ended"
+
+// End stops a running campaign for good on its platform (owners and admins only, routed by the
+// rbac gate): Google removes it, Meta archives it, TikTok deletes it. A MarketFlow record that
+// launched it becomes completed, which frees its videos for delete forever (creative
+// adBusyStatuses leaves completed out). The end is written to the audit log with who did it.
+func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, externalID, name, by string) error {
+	acc, src, err := s.account(ctx, tid, platform, accountID)
+	if err != nil {
+		return err
+	}
+	if err := src.End(ctx, acc, externalID); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	locals, _ := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.PlatformEQ(platform)).Limit(500).All(ctx)
+	var ended []string
+	for _, c := range locals {
+		if externalIDOf(c) != externalID {
+			continue
+		}
+		meta := map[string]any{}
+		for k, v := range c.Metadata {
+			meta[k] = v
+		}
+		meta["ended_at"], meta["ended_by"] = now.Format(time.RFC3339), by
+		if err := s.db.Campaign.UpdateOneID(c.ID).SetStatus(StatusCompleted).SetMetadata(meta).SetEndDate(now).Exec(ctx); err != nil {
+			s.logger.Warn("ended campaign record not updated", zap.String("campaign", c.ID.String()), zap.Error(err))
+			continue
+		}
+		ended = append(ended, c.ID.String())
+	}
+	payload := map[string]any{"platform": platform, "account_id": acc.ID.String(), "campaign_id": externalID, "name": name, "by": by}
+	if len(ended) > 0 {
+		payload["marketflow_campaigns"] = ended
+	}
+	if err := s.db.AuditLog.Create().SetTenantID(tid).SetScope("tenant").SetEvent(EventEnded).SetActor(orMF(by)).
+		SetSubjectType("connected_account").SetSubjectID(acc.ID).SetPayload(payload).Exec(ctx); err != nil {
+		s.logger.Warn("campaign end not logged", zap.String("campaign", externalID), zap.Error(err))
+	}
+	s.dropCache(ctx, acc)
+	return nil
+}
+
 func (s *Service) account(ctx context.Context, tid uuid.UUID, platform, accountID string) (*ent.ConnectedAccount, Source, error) {
 	src, ok := s.sources[platform]
 	if !ok {

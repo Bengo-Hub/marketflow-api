@@ -737,6 +737,8 @@ type AdsHandlers struct {
 	CampaignDetail http.HandlerFunc
 	CampaignPause  http.HandlerFunc
 	CampaignResume http.HandlerFunc
+	// CampaignEnd ends a campaign for good on its platform (admins, audit logged).
+	CampaignEnd http.HandlerFunc
 	// CampaignBudget reads a running campaign's budget, total limit and end date;
 	// CampaignBudgetChange changes them (admins; raises wait for approval, plan section O).
 	CampaignBudget       http.HandlerFunc
@@ -1595,6 +1597,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/campaigns/{platform}/{account}/{external}", deps.AdsHandlers.CampaignDetail)
 						r.Post("/campaigns/{platform}/{account}/{external}/pause", deps.AdsHandlers.CampaignPause)
 						r.Post("/campaigns/{platform}/{account}/{external}/resume", deps.AdsHandlers.CampaignResume)
+						if deps.AdsHandlers.CampaignEnd != nil {
+							r.Post("/campaigns/{platform}/{account}/{external}/end", deps.AdsHandlers.CampaignEnd)
+						}
 						if deps.AdsHandlers.CampaignBudget != nil {
 							r.Get("/campaigns/{platform}/{account}/{external}/budget", deps.AdsHandlers.CampaignBudget)
 							r.Post("/campaigns/{platform}/{account}/{external}/budget", deps.AdsHandlers.CampaignBudgetChange)

@@ -62,6 +62,8 @@ func (f *budgetFake) SetActive(_ context.Context, _ *ent.ConnectedAccount, _ str
 	return nil
 }
 
+func (f *budgetFake) End(context.Context, *ent.ConnectedAccount, string) error { return nil }
+
 func budgetDB(t *testing.T) (*ent.Client, uuid.UUID) {
 	t.Helper()
 	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {

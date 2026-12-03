@@ -102,7 +102,7 @@ func (c *Client) UpdateCampaignStatus(ctx context.Context, advertiserID, accessT
 	payload := map[string]any{
 		"advertiser_id":    advertiserID,
 		"campaign_ids":     []string{campaignID},
-		"operation_status": status, // ENABLE or DISABLE
+		"operation_status": status, // ENABLE, DISABLE or DELETE (ends it for good)
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
