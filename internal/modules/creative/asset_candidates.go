@@ -90,6 +90,10 @@ type AssetCandidate struct {
 	// Fits is true when what is known of the picture (description, file name, page) matches the
 	// ad's offering; pictures that fit come first and only they are ticked.
 	Fits bool `json:"fits"`
+	// Credit is a stock photo's photographer, provider and licence, shown on its tile.
+	Credit *StockCredit `json:"credit,omitempty"`
+	// StockID is a stock photo's provider id ("pexels:123").
+	StockID string `json:"stock_id,omitempty"`
 	// text is what the fit is judged on; never sent.
 	text string
 }
@@ -111,6 +115,9 @@ type AssetCandidates struct {
 	Found *int `json:"found,omitempty"`
 	// CanMakeWithAI is true when "Make pictures with AI" can run on this server (asset_ai.go).
 	CanMakeWithAI bool `json:"can_make_with_ai"`
+	// CanFindStock is true when free stock photos are searched before any picture is made with AI
+	// (a Pexels or Unsplash key is set).
+	CanFindStock bool `json:"can_find_stock"`
 	// AINeed is how many pictures each kind of ad (poster, video) still needs: its photo limit
 	// minus the pictures that fit. "Make pictures with AI" makes at most that many.
 	AINeed map[string]int `json:"ai_need,omitempty"`
@@ -182,6 +189,10 @@ type pageReads struct {
 	Website      []brandimages.Pick `json:"website"`
 	Notes        []string           `json:"notes,omitempty"`
 	HasSite      bool               `json:"has_site"`
+	// Official are an FLP offering's official product photos and Stock the stock photos kept for
+	// the brief; both are read from settings and the brief, never cached with the page reads.
+	Official []AssetCandidate `json:"-"`
+	Stock    []StockPhoto     `json:"-"`
 }
 
 // brandPic is a stored brand picture offered to the picker.
@@ -213,12 +224,14 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 	photos, offeringURL := f.freshOffering(ctx, tenantID, b.Offering, strs(b.Offering["photo_urls"]), httpLink(str(b.Offering["url"])))
 	reads, err := sharedcache.GetOrSetTTL(ctx, f.cache, assetCacheKey(briefID, offeringURL),
 		func(ctx context.Context) (pageReads, time.Duration, error) {
-			r := f.readPages(ctx, tenantID, offeringURL, rules.Read)
+			r := f.readPages(ctx, tenantID, offeringURL, rules.Read, flpPages(t)...)
 			return r, readsTTL(r, rules), nil
 		})
 	if err != nil {
 		reads = pageReads{}
 	}
+	reads.Stock = readStock(b.Metadata)
+	reads.Official = f.officialPhotos(ctx, t, b.Offering)
 	brand := f.brandPictures(t.Metadata, tenantID)
 	out := assembleFor(photos, reads, brand, rules, func(keys []string) []string {
 		if f.links == nil {
@@ -228,6 +241,7 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 	}, str(b.Offering["name"]), str(b.Offering["description"]))
 	out.CanFindMore = f.pictures != nil && (reads.HasSite || offeringURL != "")
 	out.CanMakeWithAI = f.ai != nil
+	out.CanFindStock = f.hasStock()
 	if f.ai != nil {
 		out.AIJob = readAIJob(b.Metadata, f.ai.nowFn())
 	}
@@ -238,15 +252,16 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 
 // markJobPictures ticks the pictures the latest AI job made: they were made for this ad.
 func markJobPictures(out *AssetCandidates) {
-	if out.AIJob == nil || len(out.AIJob.ImageIDs) == 0 {
+	if out.AIJob == nil || len(out.AIJob.ImageIDs)+len(out.AIJob.StockIDs) == 0 {
 		return
 	}
 	made := map[string]bool{}
-	for _, id := range out.AIJob.ImageIDs {
+	for _, id := range append(append([]string{}, out.AIJob.ImageIDs...), out.AIJob.StockIDs...) {
 		made[id] = true
 	}
 	for i := range out.Candidates {
-		if c := &out.Candidates[i]; c.BrandImageID != "" && made[c.BrandImageID] {
+		c := &out.Candidates[i]
+		if (c.BrandImageID != "" && made[c.BrandImageID]) || (c.StockID != "" && made[c.StockID]) {
 			c.Fits, c.Preselected = true, true
 		}
 	}
@@ -309,8 +324,10 @@ func readsTTL(r pageReads, rules assetRules) time.Duration {
 }
 
 // readPages reads the offering's own page, then the business's website and storefront, within
-// budget. A failure becomes a note; nothing is retried here beyond the reader's own bounded tries.
-func (f *AssetFinder) readPages(ctx context.Context, tenantID uuid.UUID, offeringURL string, budget time.Duration) pageReads {
+// budget. own are further pages of the business read with its website (an FLP distributor's /p
+// page and Forever shop page). A failure becomes a note; nothing is retried here beyond the
+// reader's own bounded tries.
+func (f *AssetFinder) readPages(ctx context.Context, tenantID uuid.UUID, offeringURL string, budget time.Duration, own ...string) pageReads {
 	var out pageReads
 	if f.pictures == nil {
 		return out
@@ -326,10 +343,20 @@ func (f *AssetFinder) readPages(ctx context.Context, tenantID uuid.UUID, offerin
 		out.OfferingPage = picks
 	}
 	sites, err := f.pictures.SiteAddresses(ctx, tenantID)
-	if err != nil {
-		if !errors.Is(err, brandimages.ErrNoSite) {
-			f.logger.Warn("website addresses not read", zap.Error(err))
+	if err != nil && !errors.Is(err, brandimages.ErrNoSite) {
+		f.logger.Warn("website addresses not read", zap.Error(err))
+	}
+	seen := map[string]bool{}
+	for _, s := range sites {
+		seen[s] = true
+	}
+	for _, s := range own {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			sites = append(sites, s)
 		}
+	}
+	if len(sites) == 0 {
 		return out
 	}
 	out.HasSite = true
@@ -377,7 +404,7 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	if len(terms) > 0 {
 		gather = rules.Max * 3 // a fitting picture far down a site is still found, then the list is cut
 	}
-	out :=AssetCandidates{Candidates: []AssetCandidate{}, Max: rules.Max, Preselect: rules.Preselect,
+	out := AssetCandidates{Candidates: []AssetCandidate{}, Max: rules.Max, Preselect: rules.Preselect,
 		Limits:      map[string]int{"video_photos": maxAdPhotos, "video_clips": maxAdFootage, "poster_photos": maxPhotos},
 		Notes:       reads.Notes,
 		NotGathered: AssetSourcesNotGathered}
@@ -433,8 +460,17 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 			add(AssetCandidate{URL: u, Source: AssetFromOffering, From: "Product photo"})
 		}
 	}
+	for _, c := range reads.Official {
+		add(c)
+	}
 	for _, p := range reads.OfferingPage {
 		addPick(p, AssetFromOfferingPage)
+	}
+	// Stock photos found for this ad: free, licensed, credited on the tile.
+	for _, p := range reads.Stock {
+		add(AssetCandidate{URL: p.URL, Source: AssetFromStock, From: stockLabel, StockID: p.ID, text: p.Alt + " " + p.Query,
+			Credit: &StockCredit{Photographer: p.Photographer, PhotographerURL: p.PhotographerURL, Provider: p.Provider,
+				PageURL: p.PageURL, Licence: p.Licence, LicenceURL: p.LicenceURL}})
 	}
 	// Pictures made with AI come next: they were made for an ad's offering, never from a website.
 	for _, p := range brand {
@@ -463,7 +499,8 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 			c := &out.Candidates[i]
 			c.Preselected = i < rules.Preselect
 			// With no offering words to judge by, only the offering's own and AI-made pictures fit.
-			c.Fits = c.Source == AssetFromOffering || c.Source == AssetFromOfferingPage || c.Source == AssetFromAI
+			c.Fits = c.Source == AssetFromOffering || c.Source == AssetFromOfferingPage || c.Source == AssetFromAI ||
+				c.Source == AssetFromStock || c.Source == AssetFromOfficial
 		}
 		return out
 	}

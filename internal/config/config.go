@@ -25,6 +25,17 @@ type Config struct {
 	Autopilot     AutopilotConfig     `envPrefix:"MF_AUTOPILOT_"`
 	EndpointScan  EndpointScanConfig  `envPrefix:"MF_ENDPOINT_SCAN_"`
 	Money         MoneyConfig         `envPrefix:"MF_MONEY_"`
+	Stock         StockConfig         `envPrefix:""`
+}
+
+// StockConfig holds the free stock photo providers the Studio's picture picker searches before it
+// makes pictures with AI (owner, 2026-12-03: Pexels first, Unsplash when Pexels has nothing that
+// fits). Keys come from the service's secret; a missing key skips that provider.
+type StockConfig struct {
+	PexelsKey   string `env:"PEXELS_API_KEY"`
+	UnsplashKey string `env:"UNSPLASH_ACCESS_KEY"`
+	// UnsplashApp is the application name in Unsplash's required referral links (utm_source).
+	UnsplashApp string `env:"UNSPLASH_APP_NAME" envDefault:"marketflow"`
 }
 
 // MoneyConfig is the platform's currency default and how exchange rates are read. Rates always

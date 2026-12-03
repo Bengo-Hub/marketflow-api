@@ -252,7 +252,7 @@ func TestGenerateMakesWhatTheAdNeeds(t *testing.T) {
 	m.spawn = func(fn func()) { fn() }
 	f := NewAssetFinder(db, nil, nil, nil, zap.NewNop()).WithAIPictures(m)
 
-	if _, err := f.Generate(ctx, tid, b.ID, AINeedPoster, 10, "a jar on a market stall"); err != nil {
+	if _, err := f.Generate(ctx, tid, b.ID, AINeedPoster, 10, "a jar on a market stall", true); err != nil {
 		t.Fatal(err)
 	}
 	if len(asked.Prompts) != 3 || asked.Tier != pictureTier || asked.LocalCues == nil || asked.Format != pictureFormat {
@@ -306,7 +306,7 @@ func TestNewFeatureGateAllowsAFeatureTheCatalogueLacks(t *testing.T) {
 }
 
 func TestGenerateWithoutMakerIsUnavailable(t *testing.T) {
-	if _, err := (&AssetFinder{}).Generate(context.Background(), uuid.New(), uuid.New(), "", 0, ""); !errors.Is(err, ErrAIPicturesUnavailable) {
+	if _, err := (&AssetFinder{}).Generate(context.Background(), uuid.New(), uuid.New(), "", 0, "", false); !errors.Is(err, ErrAIPicturesUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 }

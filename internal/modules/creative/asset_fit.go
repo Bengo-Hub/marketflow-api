@@ -159,11 +159,14 @@ func rankByFit(out *AssetCandidates, terms []string, rules assetRules, name stri
 	list := make([]scored, len(out.Candidates))
 	for i, c := range out.Candidates {
 		s := fitScore(terms, c.text)
-		if c.Source == AssetFromOffering || c.Source == AssetFromOfferingPage {
+		if c.Source == AssetFromOffering || c.Source == AssetFromOfficial || c.Source == AssetFromOfferingPage {
 			s = 1000 // the offering's own pictures always fit, in their own order
 		}
 		if c.Source == AssetFromAI && s > 0 {
 			s = 500 // made with AI for this offering: right after its own pictures
+		}
+		if c.Source == AssetFromStock && s > 0 {
+			s = 450 // a stock photo found for this offering
 		}
 		list[i] = scored{c: c, score: s, order: i}
 	}

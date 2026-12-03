@@ -79,6 +79,8 @@ type RouterDeps struct {
 	AdminEncryptionKeyHandlers AdminEncryptionKeyHandlers
 	// Platform cost and margin report, monthly (platform owner only, Sprint 15).
 	AdminCostReport http.HandlerFunc
+	// Reads the official Forever product photos again, kept at platform scope (platform owner).
+	AdminFLPOfficialPhotos http.Handler
 	// Endpoint discovery (Sprint 25): the owner's approval page plus marketflow-ai's tool list.
 	EndpointHandlers EndpointHandlers
 
@@ -1771,6 +1773,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				// Monthly provider cost against credits charged, per tenant (Sprint 15).
 				if deps.AdminCostReport != nil {
 					r.Get("/platform/cost-report", deps.AdminCostReport)
+				}
+
+				// Official Forever product photos for FLP ads, read from the verified sites (plan item 35).
+				if deps.AdminFLPOfficialPhotos != nil {
+					r.Method(http.MethodPost, "/flp/official-photos/refresh", deps.AdminFLPOfficialPhotos)
 				}
 
 				// Service config CRUD (platform defaults + tenant overrides)

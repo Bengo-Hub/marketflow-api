@@ -108,6 +108,9 @@ type AIPictureJob struct {
 	Note       string   `json:"note,omitempty"`
 	ImageIDs   []string `json:"image_ids,omitempty"`
 	Credits    int      `json:"credits,omitempty"`
+	// Stock is how many free stock photos were found first (asset_stock.go), StockIDs their ids.
+	Stock    int      `json:"stock,omitempty"`
+	StockIDs []string `json:"stock_ids,omitempty"`
 }
 
 // AIPictureStore keeps a made picture as a brand picture (brandimages.Service.AddMadeWithAI).
@@ -129,6 +132,21 @@ type AIPictureMaker struct {
 	nowFn      func() time.Time
 	// spawn runs a job in the background; tests run it inline.
 	spawn func(func())
+	// stock searches free stock photos before any picture is made with AI; nil skips it.
+	stock *StockSearcher
+}
+
+// WithStock turns on the free stock photo search before AI pictures.
+func (m *AIPictureMaker) WithStock(s *StockSearcher) *AIPictureMaker {
+	if m != nil {
+		m.stock = s
+	}
+	return m
+}
+
+// hasStock reports whether free stock photos are searched before AI pictures.
+func (f *AssetFinder) hasStock() bool {
+	return f != nil && f.ai != nil && f.ai.stock != nil
 }
 
 // NewAIPictureMaker builds the maker; nil when marketflow-ai or the store is missing.
@@ -325,6 +343,23 @@ func setAIJob(ctx context.Context, db *ent.Client, briefID uuid.UUID, j AIPictur
 		}).Exec(ctx)
 }
 
+// addStock appends stock photos to the brief's list in one UPDATE that keeps every other key.
+func addStock(ctx context.Context, db *ent.Client, briefID uuid.UUID, list []StockPhoto) error {
+	data, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	col := creativebrief.FieldMetadata
+	return db.CreativeBrief.Update().Where(creativebrief.ID(briefID)).
+		Modify(func(u *sql.UpdateBuilder) {
+			u.Set(col, sql.ExprFunc(func(b *sql.Builder) {
+				b.WriteString("jsonb_set(COALESCE(" + col + ", '{}'::jsonb), '{" + metaStockPictures + "}', COALESCE(" + col + "->'" + metaStockPictures + "', '[]'::jsonb) || ")
+				b.Arg(string(data))
+				b.WriteString("::jsonb)")
+			}))
+		}).Exec(ctx)
+}
+
 // Which ad a picture job is for: a poster takes maxPhotos pictures, a video ad maxAdPhotos.
 const (
 	AINeedPoster = "poster"
@@ -360,8 +395,9 @@ func aiCount(need, asked, most int) int {
 // Generate starts a picture job for the brief and answers the candidates with the job running.
 // kind is AINeedPoster or AINeedVideo; asked is the client's count (a cap only). A job already
 // running is not started again, and nothing is made when the ad already has enough fitting
-// pictures.
-func (f *AssetFinder) Generate(ctx context.Context, tenantID, briefID uuid.UUID, kind string, asked int, hint string) (AssetCandidates, error) {
+// pictures. Free stock photos are looked for first; aiAllowed says whether the rest may be made
+// with AI (the plan and paid credits allow it).
+func (f *AssetFinder) Generate(ctx context.Context, tenantID, briefID uuid.UUID, kind string, asked int, hint string, aiAllowed bool) (AssetCandidates, error) {
 	if f.ai == nil {
 		return AssetCandidates{}, ErrAIPicturesUnavailable
 	}
@@ -390,12 +426,15 @@ func (f *AssetFinder) Generate(ctx context.Context, tenantID, briefID uuid.UUID,
 	if err := setAIJob(ctx, f.db, briefID, job); err != nil {
 		return AssetCandidates{}, err
 	}
-	prompts := picturePrompts(pb, count)
 	cues := localCuesFor(ctx, f.db, tenantID)
+	have := map[string]bool{}
+	for _, p := range readStock(b.Metadata) {
+		have[p.ID] = true
+	}
 	f.ai.spawn(func() {
-		jctx, cancel := context.WithTimeout(context.Background(), aiJobBudget+30*time.Second)
+		jctx, cancel := context.WithTimeout(context.Background(), aiJobBudget+60*time.Second)
 		defer cancel()
-		f.ai.run(jctx, tenantID, briefID, job, pb, prompts, cues)
+		f.ai.fill(jctx, tenantID, briefID, job, pb, cues, have, aiAllowed)
 	})
 	return f.Candidates(ctx, tenantID, briefID)
 }
@@ -476,27 +515,66 @@ type picturesReply struct {
 // errPicturesNoCredits is a 402 from marketflow-ai.
 var errPicturesNoCredits = errors.New("not enough AI credits")
 
-// run asks marketflow-ai for the pictures, keeps each one and records the outcome on the brief.
-func (m *AIPictureMaker) run(ctx context.Context, tenantID, briefID uuid.UUID, job AIPictureJob, pb pictureBrief, prompts []string, cues *localCues) {
-	finish := func(j AIPictureJob) {
-		j.FinishedAt = m.nowFn().UTC().Format(time.RFC3339)
-		if err := setAIJob(context.WithoutCancel(ctx), m.db, briefID, j); err != nil {
-			m.logger.Warn("picture job not recorded", zap.String("job_id", j.JobID), zap.Error(err))
+// fill finds the pictures the ad needs: free stock photos first, then, for what is still missing
+// and only when aiAllowed, pictures made with AI. The outcome is recorded on the brief.
+func (m *AIPictureMaker) fill(ctx context.Context, tenantID, briefID uuid.UUID, job AIPictureJob, pb pictureBrief, cues *localCues, have map[string]bool, aiAllowed bool) {
+	if m.stock != nil {
+		found := m.stock.findStock(ctx, pb, job.Asked, have)
+		if len(found) > 0 {
+			now := m.nowFn().UTC().Format(time.RFC3339)
+			for i := range found {
+				found[i].AddedAt = now
+				m.stock.MarkUsed(ctx, found[i])
+				job.StockIDs = append(job.StockIDs, found[i].ID)
+			}
+			if err := addStock(context.WithoutCancel(ctx), m.db, briefID, found); err != nil {
+				m.logger.Warn("stock photos not kept", zap.String("job_id", job.JobID), zap.Error(err))
+				job.StockIDs = nil
+			}
+			job.Stock = len(job.StockIDs)
 		}
 	}
+	rest := job.Asked - job.Stock
+	var aiNote string
+	switch {
+	case rest > 0 && aiAllowed:
+		aiNote = m.makeAI(ctx, tenantID, &job, pb, picturePrompts(pb, rest), cues)
+	case rest > 0 && job.Stock > 0:
+		aiNote = fmt.Sprintf("Found %d free stock photo%s. Making the rest with AI needs a plan that includes it and bought AI credits.", job.Stock, plural(job.Stock))
+	case rest > 0:
+		aiNote = "No free stock photos fit this ad, and making pictures with AI needs a plan that includes it and bought AI credits."
+	}
+	job.Status = AIJobDone
+	if job.Stock+job.Made == 0 {
+		job.Status = AIJobFailed
+	}
+	job.Note = aiNote
+	job.FinishedAt = m.nowFn().UTC().Format(time.RFC3339)
+	if err := setAIJob(context.WithoutCancel(ctx), m.db, briefID, job); err != nil {
+		m.logger.Warn("picture job not recorded", zap.String("job_id", job.JobID), zap.Error(err))
+	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// makeAI asks marketflow-ai for one picture per prompt and keeps each one; it returns a note for
+// the owner when not every picture was made.
+func (m *AIPictureMaker) makeAI(ctx context.Context, tenantID uuid.UUID, job *AIPictureJob, pb pictureBrief, prompts []string, cues *localCues) string {
 	// The best quality the platform's routes allow (owner, 2026-12-03): the premium poster tier,
 	// one picture per needed slot, no extra variants.
 	reply, err := m.call(ctx, picturesCall{TenantID: tenantID.String(), JobID: job.JobID, Prompts: prompts,
 		Format: pictureFormat, Tier: pictureTier, LocalCues: cues})
 	if err != nil {
-		job.Status = AIJobFailed
-		job.Note = "The pictures could not be made just now. Nothing was charged. Try again in a few minutes."
-		if errors.Is(err, errPicturesNoCredits) {
-			job.Note = creditsUsedUp
-		}
 		m.logger.Warn("pictures not made", zap.String("job_id", job.JobID), zap.Error(err))
-		finish(job)
-		return
+		if errors.Is(err, errPicturesNoCredits) {
+			return creditsUsedUp
+		}
+		return "The pictures could not be made with AI just now. Nothing was charged. Try again in a few minutes."
 	}
 	job.Credits = reply.CreditsCharged
 	full := false
@@ -520,20 +598,17 @@ func (m *AIPictureMaker) run(ctx context.Context, tenantID, briefID uuid.UUID, j
 		job.ImageIDs = append(job.ImageIDs, v.ID)
 	}
 	job.Made = len(job.ImageIDs)
-	job.Status = AIJobDone
 	switch {
 	case job.Made == 0 && full:
-		job.Status = AIJobFailed
-		job.Note = "Your picture library is full. Remove some pictures in Brand images, then try again."
+		return "Your picture library is full. Remove some pictures in Brand images, then try again."
 	case job.Made == 0:
-		job.Status = AIJobFailed
-		job.Note = "The pictures could not be kept just now. Try again in a few minutes."
+		return "The pictures could not be kept just now. Try again in a few minutes."
 	case reply.NotCovered > 0:
-		job.Note = fmt.Sprintf("%d of %d pictures were made. Your AI credits did not cover the rest.", job.Made, job.Asked)
-	case job.Made < job.Asked:
-		job.Note = fmt.Sprintf("%d of %d pictures were made. Nothing was charged for the rest.", job.Made, job.Asked)
+		return fmt.Sprintf("%d of %d pictures were made with AI. Your AI credits did not cover the rest.", job.Made, len(prompts))
+	case job.Made < len(prompts):
+		return fmt.Sprintf("%d of %d pictures were made with AI. Nothing was charged for the rest.", job.Made, len(prompts))
 	}
-	finish(job)
+	return ""
 }
 
 func (m *AIPictureMaker) call(ctx context.Context, body picturesCall) (*picturesReply, error) {

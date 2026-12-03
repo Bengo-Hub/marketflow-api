@@ -119,15 +119,17 @@ func (h *Handler) GenerateAssets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.svc.CheckVideoFeature(r.Context(), tid, FeatureAIPictures); err != nil {
-		h.fail(w, err)
+	// Free stock photos are tried first and need neither the plan feature nor credits; AI pictures
+	// fill what stock leaves only when both allow. Without stock, a refused AI gate is the answer.
+	aiErr := h.svc.CheckVideoFeature(r.Context(), tid, FeatureAIPictures)
+	if aiErr == nil {
+		aiErr = h.svc.checkCredits(r.Context(), tid)
+	}
+	if aiErr != nil && !h.Assets.hasStock() {
+		h.fail(w, aiErr)
 		return
 	}
-	if err := h.svc.checkCredits(r.Context(), tid); err != nil {
-		h.fail(w, err)
-		return
-	}
-	out, err := h.Assets.Generate(r.Context(), tid, id, req.For, req.Count, req.Prompt)
+	out, err := h.Assets.Generate(r.Context(), tid, id, req.For, req.Count, req.Prompt, aiErr == nil)
 	if err != nil {
 		if errors.Is(err, ErrAIPicturesUnavailable) {
 			httpapi.Error(w, http.StatusServiceUnavailable, "ai_pictures_unavailable", err.Error(), nil)

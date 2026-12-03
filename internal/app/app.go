@@ -851,7 +851,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		sharedcache.New(redisClient, logger), logger).WithOfferings(catalogueOfferings).
 		// "Make pictures with AI" (plan item 35): marketflow-ai makes them, Brand images keeps them.
 		WithAIPictures(creative.NewAIPictureMaker(entClient, brandImagesSvc, marketingOSService.GetBrandContext,
-			cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger))
+			cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).
+			// Free stock photos (Pexels first, then Unsplash) before any picture is made with AI;
+			// a provider whose key is not set is skipped.
+			WithStock(creative.NewStockSearcher(cfg.Stock.PexelsKey, cfg.Stock.UnsplashKey, cfg.Stock.UnsplashApp,
+				sharedcache.New(redisClient, logger), logger)))
 	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once
 	// to confirm it; the API previews, starts and records answers, the worker sends.
 	consentHandler := &consentreconfirm.Handler{
@@ -1255,6 +1259,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			List: adminTenantsHandler.List,
 		},
 		AdminCostReport: costReportHandler.CostReport,
+		AdminFLPOfficialPhotos: &creative.OfficialPhotoRefresher{DB: entClient, Pictures: brandImagesSvc,
+			Logger: logger.Named("creative.flp_official_photos")},
 		AdminProviderHandlers: httpapi.AdminProviderHandlers{
 			Configure:   platformProviderHandler.ConfigureProvider,
 			List:        platformProviderHandler.ListProviders,
