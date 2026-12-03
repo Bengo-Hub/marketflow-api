@@ -447,7 +447,9 @@ func (s *Service) createPoster(ctx context.Context, tenantID, briefID uuid.UUID,
 			return nil, invalid("parent_version_id is not a version of this brief")
 		}
 	}
-	if err := s.checkLiveDrafts(ctx, tenantID); err != nil {
+	// A redraw replaces its old poster (deleted once this one is queued), so the old one is not
+	// counted: an owner at the limit can still redraw.
+	if err := s.checkLiveDrafts(ctx, tenantID, replacedVersion(carry)...); err != nil {
 		return nil, err
 	}
 	// Last check before the insert: it consumes one of today's paid renders.
@@ -502,10 +504,14 @@ func (s *Service) checkDailyCap(ctx context.Context, tenantID uuid.UUID) error {
 // checkLiveDrafts refuses a new version when the tenant already has
 // maxLiveDrafts queued, rendering or waiting for review (a video ad's script
 // waiting for the owner counts).
-func (s *Service) checkLiveDrafts(ctx context.Context, tenantID uuid.UUID) error {
-	live, err := s.db.CreativeVersion.Query().
-		Where(creativeversion.TenantID(tenantID), creativeversion.StatusIn(StatusQueued, StatusRendering, StatusReady, StatusScriptReady)).
-		Count(ctx)
+// except leaves out versions about to be replaced (a redraw's old poster).
+func (s *Service) checkLiveDrafts(ctx context.Context, tenantID uuid.UUID, except ...uuid.UUID) error {
+	q := s.db.CreativeVersion.Query().
+		Where(creativeversion.TenantID(tenantID), creativeversion.StatusIn(StatusQueued, StatusRendering, StatusReady, StatusScriptReady))
+	if len(except) > 0 {
+		q = q.Where(creativeversion.IDNotIn(except...))
+	}
+	live, err := q.Count(ctx)
 	if err != nil {
 		return err
 	}

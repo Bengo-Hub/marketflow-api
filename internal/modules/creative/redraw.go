@@ -151,3 +151,11 @@ func (h *Handler) Redraw(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, http.StatusAccepted, v)
 }
+
+// replacedVersion is the version a redraw replaces (carry's redraw_of), for the live-drafts count.
+func replacedVersion(carry map[string]any) []uuid.UUID {
+	if id, err := uuid.Parse(str(carry["redraw_of"])); err == nil {
+		return []uuid.UUID{id}
+	}
+	return nil
+}
