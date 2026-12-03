@@ -510,6 +510,30 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/flp/official-photos/refresh": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin"
+                ],
+                "summary": "Read the official Forever product photos again",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.OfficialPhotoResult"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/platform/cost-report": {
             "get": {
                 "security": [
@@ -2500,6 +2524,84 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/campaigns/{platform}/{account}/{external}/end": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "End a platform campaign for good",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "google, meta or tiktok",
+                        "name": "platform",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id",
+                        "name": "account",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform campaign id",
+                        "name": "external",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Campaign name for the record",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/adcampaigns.EndRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
                     }
                 }
@@ -5440,6 +5542,167 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/briefs/{id}/assets": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Picture candidates for a brief",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brief UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.AssetCandidates"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/briefs/{id}/assets/find": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Find more pictures for a brief",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brief UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.AssetCandidates"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/briefs/{id}/assets/generate": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Make pictures with AI for a brief",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brief UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What the pictures are for",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/creative.generateAssetsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/creative.AssetCandidates"
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/briefs/{id}/lead-page": {
             "post": {
                 "security": [
@@ -5520,6 +5783,65 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/briefs/{id}/text-card": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "The post's words on the brand's colours and logo, drawn without an image model and without a charge. It is a poster version: approve it, then post it to Facebook or Instagram as a picture.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Make a text card for a post with no picture",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brief ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Words (default: the team post's)",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/creative.TextCardInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -7092,6 +7414,65 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/versions/{id}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Try a failed video ad again from the step that failed",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video ad version UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -10800,6 +11181,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "asc lists the soonest first; latest first by default",
                         "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "existing: booked by an existing customer; new: everyone else",
+                        "name": "booker",
                         "in": "query"
                     },
                     {
@@ -15497,6 +15884,121 @@ const docTemplate = `{
                 }
             }
         },
+        "/tenant/profile/lead-scoring": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenant"
+                ],
+                "summary": "Lead scoring rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenant"
+                ],
+                "summary": "Save lead scoring rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenant"
+                ],
+                "summary": "Reset lead scoring rules to the platform's",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/tenant/profile/run-ads": {
             "get": {
                 "security": [
@@ -16545,6 +17047,14 @@ const docTemplate = `{
                 },
                 "pending": {
                     "$ref": "#/definitions/adcampaigns.BudgetRec"
+                }
+            }
+        },
+        "adcampaigns.EndRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -18340,11 +18850,24 @@ const docTemplate = `{
                 "failed": {
                     "type": "integer"
                 },
+                "limit": {
+                    "type": "integer"
+                },
+                "limit_reached": {
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
                 "results": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/contacts.BulkImportRowResult"
                     }
+                },
+                "skipped": {
+                    "description": "Skipped rows were new people past the plan's max_contacts in the user's own import; Limit\nand Message then say so (Message is empty when nothing was skipped).",
+                    "type": "integer"
                 }
             }
         },
@@ -18529,6 +19052,158 @@ const docTemplate = `{
                 }
             }
         },
+        "creative.AIPictureJob": {
+            "type": "object",
+            "properties": {
+                "asked": {
+                    "type": "integer"
+                },
+                "credits": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "image_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "made": {
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "stock": {
+                    "description": "Stock is how many free stock photos were found first (asset_stock.go), StockIDs their ids.",
+                    "type": "integer"
+                },
+                "stock_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "creative.AssetCandidate": {
+            "type": "object",
+            "properties": {
+                "brand_image_id": {
+                    "description": "BrandImageID is set for a stored brand picture; its URL is a short-lived link.",
+                    "type": "string"
+                },
+                "credit": {
+                    "description": "Credit is a stock photo's photographer, provider and licence, shown on its tile.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.StockCredit"
+                        }
+                    ]
+                },
+                "fits": {
+                    "description": "Fits is true when what is known of the picture (description, file name, page) matches the\nad's offering; pictures that fit come first and only they are ticked.",
+                    "type": "boolean"
+                },
+                "from": {
+                    "description": "From says where it was found, in plain words (\"Products page, hero\"), when known.",
+                    "type": "string"
+                },
+                "preselected": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "stock_id": {
+                    "description": "StockID is a stock photo's provider id (\"pexels:123\").",
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.AssetCandidates": {
+            "type": "object",
+            "properties": {
+                "ai_job": {
+                    "description": "AIJob is the brief's latest \"Make pictures with AI\" job, when there is one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.AIPictureJob"
+                        }
+                    ]
+                },
+                "ai_need": {
+                    "description": "AINeed is how many pictures each kind of ad (poster, video) still needs: its photo limit\nminus the pictures that fit. \"Make pictures with AI\" makes at most that many.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "can_find_more": {
+                    "description": "CanFindMore is true when \"Find more pictures\" has a website or offering page to read.",
+                    "type": "boolean"
+                },
+                "can_find_stock": {
+                    "description": "CanFindStock is true when free stock photos are searched before any picture is made with AI\n(a Pexels or Unsplash key is set).",
+                    "type": "boolean"
+                },
+                "can_make_with_ai": {
+                    "description": "CanMakeWithAI is true when \"Make pictures with AI\" can run on this server (asset_ai.go).",
+                    "type": "boolean"
+                },
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.AssetCandidate"
+                    }
+                },
+                "found": {
+                    "description": "Found says what \"Find more pictures\" stored, after that action only.",
+                    "type": "integer"
+                },
+                "limits": {
+                    "description": "Limits are how many photos and clips each kind of ad takes.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "max": {
+                    "type": "integer"
+                },
+                "not_gathered": {
+                    "description": "NotGathered lists sources the picker does not read yet.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "notes": {
+                    "description": "Notes are plain sentences for the owner: a page that could not be read, no website yet.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preselect": {
+                    "type": "integer"
+                }
+            }
+        },
         "creative.BriefInput": {
             "type": "object",
             "properties": {
@@ -18578,6 +19253,27 @@ const docTemplate = `{
                 "tier": {
                     "description": "standard (default) or premium",
                     "type": "string"
+                }
+            }
+        },
+        "creative.OfficialPhotoResult": {
+            "type": "object",
+            "properties": {
+                "kept": {
+                    "description": "Kept is how many product photos are stored now (earlier finds are kept when a page fails).",
+                    "type": "integer"
+                },
+                "matched": {
+                    "type": "integer"
+                },
+                "pages": {
+                    "type": "integer"
+                },
+                "pictures": {
+                    "type": "integer"
+                },
+                "products": {
+                    "type": "integer"
                 }
             }
         },
@@ -18803,6 +19499,29 @@ const docTemplate = `{
                 }
             }
         },
+        "creative.StockCredit": {
+            "type": "object",
+            "properties": {
+                "licence": {
+                    "type": "string"
+                },
+                "licence_url": {
+                    "type": "string"
+                },
+                "page_url": {
+                    "type": "string"
+                },
+                "photographer": {
+                    "type": "string"
+                },
+                "photographer_url": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                }
+            }
+        },
         "creative.TeaserSeriesInput": {
             "type": "object",
             "properties": {
@@ -18852,6 +19571,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waitlist_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.TextCardInput": {
+            "type": "object",
+            "properties": {
+                "cta": {
+                    "type": "string"
+                },
+                "headline": {
+                    "type": "string"
+                },
+                "subline": {
                     "type": "string"
                 }
             }
@@ -19012,6 +19745,10 @@ const docTemplate = `{
                 "price": {
                     "type": "string"
                 },
+                "remix": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
                 "script": {
                     "description": "Script is a script already written and reviewed by the Marketing Manager's team (a\nWhatsApp or chat request, os_turn.go). When set, it is validated like an owner's edit\nand the version starts at script_ready: no script job and no second script charge.",
                     "allOf": [
@@ -19026,6 +19763,13 @@ const docTemplate = `{
                 },
                 "subline": {
                     "type": "string"
+                },
+                "tactics": {
+                    "description": "Tactics are the marketing moves the owner chose (marketflow-ai GET /os/tactics keys, at most\n4); Remix is the structure and style of a working ad to follow (POST /os/remix), labels only.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "tier": {
                     "description": "standard (default) or premium",
@@ -19075,6 +19819,23 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/creative.ScriptScene"
                     }
+                }
+            }
+        },
+        "creative.generateAssetsRequest": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "description": "Count is how many the Studio thinks are needed; only ever a cap, the server counts again.",
+                    "type": "integer"
+                },
+                "for": {
+                    "description": "For is the kind of ad: \"poster\" (default) or \"video\"; it decides how many pictures it needs.",
+                    "type": "string"
+                },
+                "prompt": {
+                    "description": "Prompt is the owner's optional hint (\"show a mother and child\").",
+                    "type": "string"
                 }
             }
         },
@@ -23013,7 +23774,7 @@ const docTemplate = `{
                     }
                 },
                 "ad_language": {
-                    "description": "AdLanguage is the default language of the business's ads, en or sw; empty is English.\nThe new ad form starts from it and a brief made without a language takes it.",
+                    "description": "AdLanguage is the default language of the business's ads: en, sw or mix (the Kenyan mix of both, the\ninherited default for Kenyan businesses); empty is English.\nThe new ad form starts from it and a brief made without a language takes it.",
                     "type": "string"
                 },
                 "audience": {
@@ -23023,6 +23784,13 @@ const docTemplate = `{
                     }
                 },
                 "banned_claims": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "inherited": {
+                    "description": "Inherited names the fields a Forever tenant takes from the shared Forever brand brief\n(shareddefaults.ForeverBrand), read only: the screen labels them \"Forever default\" and a\nsave never stores them.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -23188,6 +23956,13 @@ const docTemplate = `{
                 },
                 "inbox_reply_text": {
                     "type": "string"
+                },
+                "inherited": {
+                    "description": "Inherited names the lists shown from the shared Forever market research (read only).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "reference_ads": {
                     "description": "ReferenceAds and CustomerComplaints feed the Find, Flip, Fix engine (market_signals.go).",

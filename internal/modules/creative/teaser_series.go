@@ -220,6 +220,10 @@ func (s *Service) CreateTeaserSeries(ctx context.Context, tenantID uuid.UUID, cr
 	if err := in.validate(time.Now()); err != nil {
 		return nil, err
 	}
+	// Growth and up (owner, 2026-12-03; studio_gate.go).
+	if err := s.CheckStudioFeature(ctx, tenantID, FeatureTeaserSeries); err != nil {
+		return nil, err
+	}
 	id := uuid.NewString()
 	parts := in.plan(id, seriesLocation)
 	out := make([]*ent.CreativeBrief, 0, len(parts))

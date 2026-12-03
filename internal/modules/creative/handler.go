@@ -282,6 +282,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		writePPBRequired(w, err) // 409 ppb_approval_required (ppb_approval.go)
 	case errors.Is(err, ErrNotInPlan):
 		writeNotInPlan(w, err) // 403 feature_not_in_plan (plan_gate.go)
+	case errors.Is(err, ErrRemixLimit):
+		writeRemixLimit(w, err) // 402 usage_limit_exceeded (studio_gate.go)
 	case errors.Is(err, ErrCreditsExhausted):
 		writeCreditsExhausted(w) // 402 credits_exhausted (credits_gate.go)
 	case errors.Is(err, ErrInvalid):

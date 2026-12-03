@@ -72,7 +72,7 @@ const pictureTier = "premium"
 const FeatureAIPictures = "marketflow_ai_pictures"
 
 // NewFeaturesPending are plan features the Studio checks before every plan may list them.
-var NewFeaturesPending = []string{FeatureAIPictures}
+var NewFeaturesPending = []string{FeatureAIPictures, FeatureAdRemix, FeatureAdTactics, FeatureTeaserSeries}
 
 // NewFeatureGate wraps the plan check: a feature in NewFeaturesPending that no plan in the
 // catalogue lists yet is allowed; once any plan lists it, the tenant's plan decides. inCatalog

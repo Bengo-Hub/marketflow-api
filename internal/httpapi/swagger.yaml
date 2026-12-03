@@ -319,6 +319,11 @@ definitions:
       pending:
         $ref: '#/definitions/adcampaigns.BudgetRec'
     type: object
+  adcampaigns.EndRequest:
+    properties:
+      name:
+        type: string
+    type: object
   admin.SyncModelsRequest:
     properties:
       environment:
@@ -1576,10 +1581,21 @@ definitions:
         type: integer
       failed:
         type: integer
+      limit:
+        type: integer
+      limit_reached:
+        type: boolean
+      message:
+        type: string
       results:
         items:
           $ref: '#/definitions/contacts.BulkImportRowResult'
         type: array
+      skipped:
+        description: |-
+          Skipped rows were new people past the plan's max_contacts in the user's own import; Limit
+          and Message then say so (Message is empty when nothing was skipped).
+        type: integer
     type: object
   contacts.BulkImportRowResult:
     properties:
@@ -1702,6 +1718,123 @@ definitions:
       total_orders:
         type: integer
     type: object
+  creative.AIPictureJob:
+    properties:
+      asked:
+        type: integer
+      credits:
+        type: integer
+      finished_at:
+        type: string
+      image_ids:
+        items:
+          type: string
+        type: array
+      job_id:
+        type: string
+      made:
+        type: integer
+      note:
+        type: string
+      started_at:
+        type: string
+      status:
+        type: string
+      stock:
+        description: Stock is how many free stock photos were found first (asset_stock.go),
+          StockIDs their ids.
+        type: integer
+      stock_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  creative.AssetCandidate:
+    properties:
+      brand_image_id:
+        description: BrandImageID is set for a stored brand picture; its URL is a
+          short-lived link.
+        type: string
+      credit:
+        allOf:
+        - $ref: '#/definitions/creative.StockCredit'
+        description: Credit is a stock photo's photographer, provider and licence,
+          shown on its tile.
+      fits:
+        description: |-
+          Fits is true when what is known of the picture (description, file name, page) matches the
+          ad's offering; pictures that fit come first and only they are ticked.
+        type: boolean
+      from:
+        description: From says where it was found, in plain words ("Products page,
+          hero"), when known.
+        type: string
+      preselected:
+        type: boolean
+      source:
+        type: string
+      stock_id:
+        description: StockID is a stock photo's provider id ("pexels:123").
+        type: string
+      url:
+        type: string
+    type: object
+  creative.AssetCandidates:
+    properties:
+      ai_job:
+        allOf:
+        - $ref: '#/definitions/creative.AIPictureJob'
+        description: AIJob is the brief's latest "Make pictures with AI" job, when
+          there is one.
+      ai_need:
+        additionalProperties:
+          type: integer
+        description: |-
+          AINeed is how many pictures each kind of ad (poster, video) still needs: its photo limit
+          minus the pictures that fit. "Make pictures with AI" makes at most that many.
+        type: object
+      can_find_more:
+        description: CanFindMore is true when "Find more pictures" has a website or
+          offering page to read.
+        type: boolean
+      can_find_stock:
+        description: |-
+          CanFindStock is true when free stock photos are searched before any picture is made with AI
+          (a Pexels or Unsplash key is set).
+        type: boolean
+      can_make_with_ai:
+        description: CanMakeWithAI is true when "Make pictures with AI" can run on
+          this server (asset_ai.go).
+        type: boolean
+      candidates:
+        items:
+          $ref: '#/definitions/creative.AssetCandidate'
+        type: array
+      found:
+        description: Found says what "Find more pictures" stored, after that action
+          only.
+        type: integer
+      limits:
+        additionalProperties:
+          type: integer
+        description: Limits are how many photos and clips each kind of ad takes.
+        type: object
+      max:
+        type: integer
+      not_gathered:
+        description: NotGathered lists sources the picker does not read yet.
+        items:
+          type: string
+        type: array
+      notes:
+        description: 'Notes are plain sentences for the owner: a page that could not
+          be read, no website yet.'
+        items:
+          type: string
+        type: array
+      preselect:
+        type: integer
+    type: object
   creative.BriefInput:
     properties:
       audience:
@@ -1739,6 +1872,21 @@ definitions:
       tier:
         description: standard (default) or premium
         type: string
+    type: object
+  creative.OfficialPhotoResult:
+    properties:
+      kept:
+        description: Kept is how many product photos are stored now (earlier finds
+          are kept when a page fails).
+        type: integer
+      matched:
+        type: integer
+      pages:
+        type: integer
+      pictures:
+        type: integer
+      products:
+        type: integer
     type: object
   creative.PPBApproval:
     properties:
@@ -1907,6 +2055,21 @@ definitions:
       waitlist_url:
         type: string
     type: object
+  creative.StockCredit:
+    properties:
+      licence:
+        type: string
+      licence_url:
+        type: string
+      page_url:
+        type: string
+      photographer:
+        type: string
+      photographer_url:
+        type: string
+      provider:
+        type: string
+    type: object
   creative.TeaserSeriesInput:
     properties:
       audiences:
@@ -1944,6 +2107,15 @@ definitions:
       title:
         type: string
       waitlist_url:
+        type: string
+    type: object
+  creative.TextCardInput:
+    properties:
+      cta:
+        type: string
+      headline:
+        type: string
+      subline:
         type: string
     type: object
   creative.UploadInput:
@@ -2063,6 +2235,9 @@ definitions:
         type: array
       price:
         type: string
+      remix:
+        additionalProperties: {}
+        type: object
       script:
         allOf:
         - $ref: '#/definitions/creative.VideoScript'
@@ -2075,6 +2250,13 @@ definitions:
         type: integer
       subline:
         type: string
+      tactics:
+        description: |-
+          Tactics are the marketing moves the owner chose (marketflow-ai GET /os/tactics keys, at most
+          4); Remix is the structure and style of a working ad to follow (POST /os/remix), labels only.
+        items:
+          type: string
+        type: array
       tier:
         description: standard (default) or premium
         type: string
@@ -2112,6 +2294,20 @@ definitions:
         items:
           $ref: '#/definitions/creative.ScriptScene'
         type: array
+    type: object
+  creative.generateAssetsRequest:
+    properties:
+      count:
+        description: Count is how many the Studio thinks are needed; only ever a cap,
+          the server counts again.
+        type: integer
+      for:
+        description: 'For is the kind of ad: "poster" (default) or "video"; it decides
+          how many pictures it needs.'
+        type: string
+      prompt:
+        description: Prompt is the owner's optional hint ("show a mother and child").
+        type: string
     type: object
   creative.ppbSetRequest:
     properties:
@@ -4906,7 +5102,8 @@ definitions:
         type: array
       ad_language:
         description: |-
-          AdLanguage is the default language of the business's ads, en or sw; empty is English.
+          AdLanguage is the default language of the business's ads: en, sw or mix (the Kenyan mix of both, the
+          inherited default for Kenyan businesses); empty is English.
           The new ad form starts from it and a brief made without a language takes it.
         type: string
       audience:
@@ -4914,6 +5111,14 @@ definitions:
           type: string
         type: array
       banned_claims:
+        items:
+          type: string
+        type: array
+      inherited:
+        description: |-
+          Inherited names the fields a Forever tenant takes from the shared Forever brand brief
+          (shareddefaults.ForeverBrand), read only: the screen labels them "Forever default" and a
+          save never stores them.
         items:
           type: string
         type: array
@@ -5048,6 +5253,12 @@ definitions:
         type: number
       inbox_reply_text:
         type: string
+      inherited:
+        description: Inherited names the lists shown from the shared Forever market
+          research (read only).
+        items:
+          type: string
+        type: array
       reference_ads:
         description: ReferenceAds and CustomerComplaints feed the Find, Flip, Fix
           engine (market_signals.go).
@@ -6295,6 +6506,20 @@ paths:
       security:
       - bearerAuth: []
       summary: Scan service specs for new endpoints now
+      tags:
+      - Admin
+  /admin/flp/official-photos/refresh:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.OfficialPhotoResult'
+      security:
+      - bearerAuth: []
+      summary: Read the official Forever product photos again
       tags:
       - Admin
   /admin/platform/cost-report:
@@ -7569,6 +7794,57 @@ paths:
       security:
       - bearerAuth: []
       summary: Change a running campaign's daily budget, total limit or end date
+      tags:
+      - Ads
+  /ads/campaigns/{platform}/{account}/{external}/end:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: google, meta or tiktok
+        in: path
+        name: platform
+        required: true
+        type: string
+      - description: Connected account id
+        in: path
+        name: account
+        required: true
+        type: string
+      - description: Platform campaign id
+        in: path
+        name: external
+        required: true
+        type: string
+      - description: Campaign name for the record
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/adcampaigns.EndRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: End a platform campaign for good
       tags:
       - Ads
   /ads/campaigns/{platform}/{account}/{external}/pause:
@@ -9449,6 +9725,108 @@ paths:
       summary: Update a creative brief
       tags:
       - Creative
+  /creative/briefs/{id}/assets:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Brief UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.AssetCandidates'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Picture candidates for a brief
+      tags:
+      - Creative
+  /creative/briefs/{id}/assets/find:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Brief UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.AssetCandidates'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Find more pictures for a brief
+      tags:
+      - Creative
+  /creative/briefs/{id}/assets/generate:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Brief UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: What the pictures are for
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/creative.generateAssetsRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/creative.AssetCandidates'
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Make pictures with AI for a brief
+      tags:
+      - Creative
   /creative/briefs/{id}/lead-page:
     post:
       parameters:
@@ -9502,6 +9880,46 @@ paths:
       security:
       - bearerAuth: []
       summary: Whether an ad needs a PPB advert approval reference (pharmacies)
+      tags:
+      - Creative
+  /creative/briefs/{id}/text-card:
+    post:
+      consumes:
+      - application/json
+      description: 'The post''s words on the brand''s colours and logo, drawn without
+        an image model and without a charge. It is a poster version: approve it, then
+        post it to Facebook or Instagram as a picture.'
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Brief ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'Words (default: the team post''s)'
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/creative.TextCardInput'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Make a text card for a post with no picture
       tags:
       - Creative
   /creative/briefs/{id}/versions:
@@ -10504,6 +10922,44 @@ paths:
       security:
       - bearerAuth: []
       summary: Restore a discarded version
+      tags:
+      - Creative
+  /creative/versions/{id}/retry:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Video ad version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Try a failed video ad again from the step that failed
       tags:
       - Creative
   /creative/versions/{id}/review-link:
@@ -12888,6 +13344,10 @@ paths:
       - description: asc lists the soonest first; latest first by default
         in: query
         name: order
+        type: string
+      - description: 'existing: booked by an existing customer; new: everyone else'
+        in: query
+        name: booker
         type: string
       - description: Filter meetings from date (RFC3339 or YYYY-MM-DD)
         in: query
@@ -15914,6 +16374,79 @@ paths:
       security:
       - bearerAuth: []
       summary: Lead response settings
+      tags:
+      - Tenant
+  /tenant/profile/lead-scoring:
+    delete:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Reset lead scoring rules to the platform's
+      tags:
+      - Tenant
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Lead scoring rules
+      tags:
+      - Tenant
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Save lead scoring rules
       tags:
       - Tenant
   /tenant/profile/run-ads:

@@ -24,8 +24,9 @@ const LocalCuesKey = "creative.local_cues"
 const DefaultLocalCues = `{"enabled":true,"max_scenes":1,"cues":[
 {"match":["counter","cashier","checkout"],"object":"a small plain card standing on the counter","text":"LIPA HAPA","countries":["KE","TZ"]},
 {"match":["shop door","shop entrance","shopfront","storefront"],"object":"a small plain sign hanging on the shop door","text":"KARIBU","countries":["KE","TZ"]}],
-"marks":{"lipa na m-pesa":"mobile money","m-pesa":"mobile money","mpesa":"mobile money","airtel money":"mobile money","t-kash":"mobile money","safaricom":"mobile phone","airtel":"mobile phone","visa card":"bank card","mastercard":"bank card","kra etims":"tax","etims":"tax"},
-"realism":"Real photo look: natural skin texture with pores, relaxed natural hands with five fingers, every person with their own face and build, believable everyday crowd, one consistent light direction with matching shadows, true scale and perspective, ordinary wear, dust and creases, no plastic sheen, no perfect symmetry, nothing floating or melting.",
+"marks":{"lipa na m-pesa":"mobile money","m-pesa":"mobile money","mpesa":"mobile money","airtel money":"mobile money","t-kash":"mobile money","safaricom":"mobile phone","airtel":"mobile phone","visa card":"bank card","mastercard":"bank card","kra etims":"tax","etims":"tax",
+"hp laptop":"laptop","hp":"computer","dell laptop":"laptop","dell":"computer","lenovo laptop":"laptop","lenovo thinkpad":"laptop","thinkpad":"laptop","lenovo":"computer","apple macbook":"laptop","macbook":"laptop","apple laptop":"laptop","apple iphone":"smartphone","iphone":"smartphone","ipad":"tablet","imac":"desktop computer","apple watch":"smartwatch","apple logo":"plain lid","samsung galaxy":"smartphone","samsung phone":"smartphone","samsung tv":"television","samsung":"device"},
+"realism":"Real photo look: natural skin texture with pores, relaxed natural hands with five fingers, every person with their own face and build, believable everyday crowd, one consistent light direction with matching shadows, true scale and perspective, ordinary wear, dust and creases, no plastic sheen, no perfect symmetry, nothing floating or melting. Laptops, phones, screens and other devices are plain, with no brand logo or name on them.",
 "streets":{"KE":{"match":["street","road","town","traffic","matatu","bus","car","cars","taxi","boda","boda boda","motorbike","motorcycle","tuk-tuk","tuktuk","parking","highway","stage","junction","roundabout","estate"],
 "line":"Kenyan roads: traffic drives on the left in right-hand-drive vehicles; matatus with bright graffiti art, boda boda motorbikes with riders in reflective vests, Toyota saloons, Probox wagons and pickups. Registration plates follow the Kenyan style, white at the front and yellow at the back, a mix of the older K-two-letters-three-digits-letter style and the newer style, always seen at an angle, motion-blurred, muddy or partly covered so no full registration can be read."}}}`
 
@@ -69,9 +70,17 @@ func localCuesFor(ctx context.Context, db *ent.Client, tenantID uuid.UUID) *loca
 	if c.Cues == nil {
 		c.Cues = base.Cues
 	}
-	if c.Marks == nil {
-		c.Marks = base.Marks
+	// The default marks always apply under the setting's own (a saved setting from before a new
+	// default mark, such as the device brands of 2026-12-03, still gets it); the setting's word
+	// for the same mark wins.
+	marks := make(map[string]string, len(base.Marks)+len(c.Marks))
+	for k, v := range base.Marks {
+		marks[k] = v
 	}
+	for k, v := range c.Marks {
+		marks[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	c.Marks = marks
 	country := ""
 	if t, err := db.Tenant.Get(ctx, tenantID); err == nil && t.Country != nil {
 		country = strings.TrimSpace(*t.Country)

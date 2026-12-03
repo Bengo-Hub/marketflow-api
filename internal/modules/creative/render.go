@@ -228,6 +228,9 @@ type posterCall struct {
 	Charge    bool     `json:"charge"`
 	// SceneURL makes it a text-only revision over that stored scene (free).
 	SceneURL string `json:"scene_url,omitempty"`
+	// TextCard asks for a branded text card: the words on the brand's colours, no image model,
+	// never a charge (text_card.go).
+	TextCard bool `json:"text_card,omitempty"`
 	// Contacts are the real ways to reach the business, drawn with icons (place.go); Brand and
 	// Place tell the self-review whose poster it is and where the business is.
 	Contacts []contact `json:"contacts,omitempty"`
@@ -277,6 +280,11 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	if recompose, _ := meta["recompose"].(bool); recompose {
 		call.SceneURL, call.Charge = str(meta["scene_url"]), false
 	}
+	// A text card is drawn from the brand alone: no scene, no photos, no charge (text_card.go).
+	textCard, _ := meta[MetaTextCard].(bool)
+	if textCard && call.SceneURL == "" {
+		call.TextCard, call.Charge = true, false
+	}
 	b, berr := r.db.CreativeBrief.Query().Where(creativebrief.ID(v.BriefID)).Only(ctx)
 	if berr == nil {
 		brand, _ := b.Metadata["brand"].(map[string]any)
@@ -296,8 +304,8 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
 	call.LogoPlate = logoPlateFor(ctx, r.db, v.TenantID, b)
 	call.LocalCues = localCuesFor(ctx, r.db, v.TenantID)
-	// A text-only revision reuses its stored scene and needs no photos.
-	if call.SceneURL == "" {
+	// A text-only revision reuses its stored scene and needs no photos; nor does a text card.
+	if call.SceneURL == "" && !call.TextCard {
 		if chosen := strs(meta[metaBrandImageKeys]); len(chosen) > 0 {
 			// The owner ticked these brand pictures in the picker: only they are added.
 			if room := maxPhotos - len(call.PhotoURLs); room < len(chosen) {
@@ -317,6 +325,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 		return
 	}
 	p := reply.Poster
+	delete(meta, MetaCopyReview) // the words passed this time
 	meta["route"], meta["cost_usd"], meta["provider_attempts"] = p.Route, p.CostUSD, p.Attempts
 	if len(p.Review) > 0 {
 		meta["review"] = p.Review
@@ -374,6 +383,12 @@ func (r *Renderer) call(ctx context.Context, body posterCall) (*posterReply, err
 		return nil, errNoCredits
 	case resp.StatusCode == http.StatusGone:
 		return nil, errSceneGone
+	case resp.StatusCode == http.StatusUnprocessableEntity:
+		var cr copyReviewError
+		if json.Unmarshal(data, &cr) == nil && cr.Code == "copy_review" && cr.Message != "" {
+			return nil, &cr
+		}
+		return nil, fmt.Errorf("marketflow-ai %d: %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	case resp.StatusCode != http.StatusOK:
 		var e struct {
 			Error string `json:"error"`
@@ -391,11 +406,32 @@ func (r *Renderer) call(ctx context.Context, body posterCall) (*posterReply, err
 	return &out, nil
 }
 
+// copyReviewError is marketflow-ai's 422 copy_review: the poster's words failed the team's
+// marketing-laws review before anything was made or charged (owner, 2026-12-03). The message is
+// shown to the owner as it is; the honest lines are kept on the version for the Studio to offer.
+type copyReviewError struct {
+	Code    string         `json:"code"`
+	Message string         `json:"error"`
+	Claim   string         `json:"claim"`
+	Honest  map[string]any `json:"honest"`
+}
+
+func (e *copyReviewError) Error() string { return e.Message }
+
+// MetaCopyReview is the version metadata key of a failed poster words review: the failing claim
+// and the suggested honest headline, subline and cta.
+const MetaCopyReview = "copy_review"
+
 // fail records why a render did not finish. marketflow-ai already refunded.
 func (r *Renderer) fail(ctx context.Context, id uuid.UUID, meta map[string]any, err error) {
 	msg := "the poster could not be made right now; nothing was charged"
-	if errors.Is(err, errNoCredits) || errors.Is(err, errSceneGone) {
+	var cr *copyReviewError
+	switch {
+	case errors.Is(err, errNoCredits) || errors.Is(err, errSceneGone):
 		msg = err.Error()
+	case errors.As(err, &cr):
+		msg = excerpt(cr.Message, 600)
+		meta[MetaCopyReview] = map[string]any{"claim": cr.Claim, "honest": cr.Honest}
 	}
 	r.logger.Warn("poster failed", zap.String("version_id", id.String()), zap.Error(err))
 	_ = r.db.CreativeVersion.UpdateOneID(id).SetStatus(StatusFailed).SetError(msg).SetMetadata(meta).Exec(ctx)

@@ -682,8 +682,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithUploads(mediaStore).
 		WithLeadFunnels(funnelService.ForAds()).WithBrandImagesMin(brandImagesCfg.Min).
 		// Gate G0: a video is made only when the plan includes that kind of video (plan_gate.go).
-		// Pictures made with AI need marketflow_ai_pictures, allowed until the catalogue lists it.
-		WithFeatureCheck(creative.NewFeatureGate(consumerFeatureGate, subsClient.FeatureInCatalog)).WithCreditBalance(creditBalance),
+		// Pictures made with AI and the Studio tools (remix, tactics, teaser series) are new plan
+		// features, allowed until the catalogue lists them.
+		WithFeatureCheck(creative.NewFeatureGate(consumerFeatureGate, subsClient.FeatureInCatalog)).WithCreditBalance(creditBalance).
+		// Remix (a number a month), tactics and the teaser series by plan (studio_gate.go).
+		WithStudioGate(&creative.StudioGate{Limit: subsClient.StrictLimit,
+			PeriodStart: subsClient.PeriodStart, Exempt: adtier.ExemptTenants(entClient, cfg.Security.PlatformTenant)}),
 		creative.NewReviews(entClient, encryption.KeyFromEnv(cfg.Security.EncryptionKey)),
 		catalogueOfferings, logger).
 		WithApprover(func(ctx context.Context, tenantID uuid.UUID) bool {
@@ -1485,6 +1489,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			CaptionContacts:   creativeHandler.CaptionContacts,
 			PostPreset:        creativeHandler.PostPresetFor,
 			TeaserSeries:      creativeHandler.TeaserSeries,
+			TextCard:          creativeHandler.TextCard,
 			RecomposeEndCard:  creativeHandler.RecomposeEndCardPreview,
 			ResetSettings:     creativeHandler.ResetSettings,
 			JobCallback:       creativeHandler.JobCallback,

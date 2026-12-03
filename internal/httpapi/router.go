@@ -663,6 +663,7 @@ type CreativeHandlers struct {
 	CaptionContacts   http.HandlerFunc
 	PostPreset        http.HandlerFunc // POST /creative/versions/{id}/post-preset: caption, links, privacy link
 	TeaserSeries      http.HandlerFunc // POST /creative/teaser-series: 3 to 5 linked briefs
+	TextCard          http.HandlerFunc // POST /creative/briefs/{id}/text-card: a free card for a post with no picture
 	RecomposeEndCard  http.HandlerFunc
 	ResetSettings     http.HandlerFunc
 	JobCallback       http.HandlerFunc // S2S: POST /internal/creative/jobs/{id} from marketflow-ai
@@ -1506,6 +1507,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					r.Post("/briefs/{id}/versions", deps.CreativeHandlers.CreateVersion)
 					r.Post("/briefs/{id}/video-ads", deps.CreativeHandlers.CreateVideoAd)
+					if deps.CreativeHandlers.TextCard != nil {
+						r.Post("/briefs/{id}/text-card", deps.CreativeHandlers.TextCard)
+					}
 					r.Get("/versions/{id}", deps.CreativeHandlers.GetVersion)
 					if deps.CreativeHandlers.DeleteVersion != nil {
 						r.Delete("/versions/{id}", deps.CreativeHandlers.DeleteVersion)

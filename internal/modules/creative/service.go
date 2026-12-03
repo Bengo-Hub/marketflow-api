@@ -127,6 +127,9 @@ type Service struct {
 	hasFeature func(ctx context.Context, tenantID, feature string) bool
 	// creditBalance refuses paid work at 0 AI credits before it is queued (credits_gate.go); nil turns it off.
 	creditBalance CreditBalanceFunc
+	// studio is the plan gate of the Studio tools (remix, tactics, teaser series; studio_gate.go);
+	// nil turns it off.
+	studio *StudioGate
 }
 
 // NewService builds the service.

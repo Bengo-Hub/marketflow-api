@@ -279,6 +279,10 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if err := s.CheckVideoFeature(ctx, tenantID, VideoFeature(KindVideoAd, in.Kind)); err != nil {
 		return nil, err
 	}
+	// Tactics and a remix are plan tools; a remix also counts against the month (studio_gate.go).
+	if err := s.checkStudioInput(ctx, tenantID, in.Tactics, in.Remix); err != nil {
+		return nil, err
+	}
 	// The script itself is paid work: refused at 0 AI credits.
 	if err := s.checkCredits(ctx, tenantID); err != nil {
 		return nil, err
