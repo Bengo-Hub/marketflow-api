@@ -195,6 +195,9 @@ func (h *PublicHandler) publicProfile(ctx context.Context, slug string) (map[str
 	// White label (owner, 2026-11-12: the Business plan's white_label feature): the public pages
 	// hide "Powered by Codevertex". Checked fail closed, so an outage keeps the badge.
 	profile["white_label"] = h.hasFeature != nil && h.hasFeature(ctx, t.ID.String(), "white_label")
+	// The chat assistant on the business's own website needs ai_chat_agent (Lite and up); on its
+	// MarketFlow /p page it is free on every plan (owner, 2026-12-03). The widget reads this.
+	profile["site_chat"] = h.hasFeature != nil && h.hasFeature(ctx, t.ID.String(), "ai_chat_agent")
 	return profile, nil
 }
 

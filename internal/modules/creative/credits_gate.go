@@ -24,7 +24,7 @@ const CreditsExhaustedCode = "credits_exhausted"
 var ErrCreditsExhausted = errors.New("AI credits are used up; buy a bundle from your billing page to keep going")
 
 // creditsUsedUp is the sentence the owner reads on a credits refusal.
-const creditsUsedUp = "AI credits are used up. Buy a bundle from your billing page to keep going."
+const creditsUsedUp = "Videos, posters and voice-overs need bought AI credits. Buy a bundle from your billing page to keep going."
 
 // CreditBalanceFunc reads a tenant's spendable AI credits: n is -1 when there is no limit, known
 // is false when the balance could not be read.
@@ -80,11 +80,18 @@ func AICreditBalance(aiURL, key string) CreditBalanceFunc {
 		if resp.StatusCode != http.StatusOK {
 			return -1, false
 		}
+		// Studio work uses paid providers (images, video, voice), so it reads paid_balance: on a
+		// trial only bought credits count, never the starter grant (owner, 2026-12-03). An older
+		// marketflow-ai without the field reads balance.
 		var out struct {
-			Balance int `json:"balance"`
+			Balance     int  `json:"balance"`
+			PaidBalance *int `json:"paid_balance"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 			return -1, false
+		}
+		if out.PaidBalance != nil {
+			return *out.PaidBalance, true
 		}
 		return out.Balance, true
 	}
