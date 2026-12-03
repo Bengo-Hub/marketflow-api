@@ -24,7 +24,10 @@ const LocalCuesKey = "creative.local_cues"
 const DefaultLocalCues = `{"enabled":true,"max_scenes":1,"cues":[
 {"match":["counter","cashier","checkout"],"object":"a small plain card standing on the counter","text":"LIPA HAPA","countries":["KE","TZ"]},
 {"match":["shop door","shop entrance","shopfront","storefront"],"object":"a small plain sign hanging on the shop door","text":"KARIBU","countries":["KE","TZ"]}],
-"marks":{"lipa na m-pesa":"mobile money","m-pesa":"mobile money","mpesa":"mobile money","airtel money":"mobile money","t-kash":"mobile money","safaricom":"mobile phone","airtel":"mobile phone","visa card":"bank card","mastercard":"bank card","kra etims":"tax","etims":"tax"}}`
+"marks":{"lipa na m-pesa":"mobile money","m-pesa":"mobile money","mpesa":"mobile money","airtel money":"mobile money","t-kash":"mobile money","safaricom":"mobile phone","airtel":"mobile phone","visa card":"bank card","mastercard":"bank card","kra etims":"tax","etims":"tax"},
+"realism":"Real photo look: natural skin texture with pores, relaxed natural hands with five fingers, every person with their own face and build, believable everyday crowd, one consistent light direction with matching shadows, true scale and perspective, ordinary wear, dust and creases, no plastic sheen, no perfect symmetry, nothing floating or melting.",
+"streets":{"KE":{"match":["street","road","town","traffic","matatu","bus","car","cars","taxi","boda","boda boda","motorbike","motorcycle","tuk-tuk","tuktuk","parking","highway","stage","junction","roundabout","estate"],
+"line":"Kenyan roads: traffic drives on the left in right-hand-drive vehicles; matatus with bright graffiti art, boda boda motorbikes with riders in reflective vests, Toyota saloons, Probox wagons and pickups. Registration plates follow the Kenyan style, white at the front and yellow at the back, a mix of the older K-two-letters-three-digits-letter style and the newer style, always seen at an angle, motion-blurred, muddy or partly covered so no full registration can be read."}}}`
 
 // localCue is one cue; Countries limits it to tenants there (empty: anywhere).
 type localCue struct {
@@ -40,6 +43,18 @@ type localCues struct {
 	MaxScenes int               `json:"max_scenes,omitempty"`
 	Cues      []localCue        `json:"cues,omitempty"`
 	Marks     map[string]string `json:"marks,omitempty"`
+	// Realism is the line every generated scene carries against the tells of AI pictures; Streets
+	// are the road scene rules by country (traffic side, local vehicles, registration plates always
+	// partly hidden so none matches a real one), and Street the one for the tenant's country, which
+	// is what marketflow-ai gets (owner, 2026-12-02). A setting that leaves them out keeps the defaults.
+	Realism string                 `json:"realism,omitempty"`
+	Streets map[string]streetRules `json:"streets,omitempty"`
+	Street  *streetRules           `json:"street,omitempty"`
+}
+
+type streetRules struct {
+	Match []string `json:"match"`
+	Line  string   `json:"line"`
 }
 
 // localCuesFor is the rules in force with the cues of the tenant's country. A setting that leaves
@@ -64,6 +79,19 @@ func localCuesFor(ctx context.Context, db *ent.Client, tenantID uuid.UUID) *loca
 	c.Cues = slices.DeleteFunc(slices.Clone(c.Cues), func(x localCue) bool {
 		return len(x.Countries) > 0 && !slices.ContainsFunc(x.Countries, func(want string) bool { return strings.EqualFold(want, country) })
 	})
+	if c.Realism == "" {
+		c.Realism = base.Realism
+	}
+	if c.Streets == nil {
+		c.Streets = base.Streets
+	}
+	for k, st := range c.Streets {
+		if strings.EqualFold(k, country) && strings.TrimSpace(st.Line) != "" {
+			st := st
+			c.Street = &st
+		}
+	}
+	c.Streets = nil // only the tenant's country is sent
 	return &c
 }
 
