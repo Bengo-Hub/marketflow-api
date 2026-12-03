@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"path"
@@ -82,6 +83,13 @@ func (s *Service) SiteImportEnabled() bool { return s.siteLookup != nil }
 // ImportFromSite links pictures from the tenant's own website and storefront until the tenant has
 // its maximum. Pictures already imported (same address) are not taken twice.
 func (s *Service) ImportFromSite(ctx context.Context, tenantID uuid.UUID) (ImportResult, error) {
+	return s.ImportFromPages(ctx, tenantID, nil)
+}
+
+// ImportFromPages is ImportFromSite with the given pages read before the website and storefront:
+// the Studio's "Find more pictures" passes the advertised offering's own page. It runs once per
+// call; nothing here repeats it.
+func (s *Service) ImportFromPages(ctx context.Context, tenantID uuid.UUID, first []string) (ImportResult, error) {
 	res := ImportResult{Skipped: map[string]int{}, Added: []View{}, Min: s.cfg.Min}
 	if s.siteLookup == nil {
 		return res, ErrNoSite
@@ -89,15 +97,11 @@ func (s *Service) ImportFromSite(ctx context.Context, tenantID uuid.UUID) (Impor
 	if !s.store.Enabled() {
 		return res, ErrUnavailable
 	}
-	sites, err := s.siteLookup(ctx, tenantID)
-	if err != nil {
+	sites, err := s.SiteAddresses(ctx, tenantID)
+	if err != nil && !errors.Is(err, ErrNoSite) {
 		return res, err
 	}
-	for _, site := range sites {
-		if u := normaliseHTTPS(site, nil); u != "" {
-			res.Sites = append(res.Sites, u)
-		}
-	}
+	res.Sites = joinPages(first, sites)
 	if len(res.Sites) == 0 {
 		return res, ErrNoSite
 	}
@@ -123,7 +127,7 @@ func (s *Service) ImportFromSite(ctx context.Context, tenantID uuid.UUID) (Impor
 	readCtx, cancel := context.WithTimeout(ctx, window)
 	defer cancel()
 	names := s.businessNames(ctx, t.ID, t.Name)
-	picks, pagesRead, why := s.sitePictures(readCtx, res.Sites, names, res.Skipped)
+	picks, pagesRead, why := s.sitePictures(readCtx, res.Sites, names, res.Skipped, true)
 	if pagesRead == 0 {
 		return res, fmt.Errorf("%w: %s", ErrSiteUnreadable, why)
 	}
@@ -176,8 +180,9 @@ var ErrSiteUnreadable = errors.New("the website could not be read")
 
 // sitePictures reads each site's home page and its inner pages (services, about, products,
 // projects, blog...) that robots.txt allows, and returns the pictures that show the business, best
-// first, with how many pages were read and, when none was, why.
-func (s *Service) sitePictures(ctx context.Context, sites []string, names Names, skipped map[string]int) ([]Pick, int, string) {
+// first, with how many pages were read and, when none was, why. With inner false only the given
+// pages themselves are read.
+func (s *Service) sitePictures(ctx context.Context, sites []string, names Names, skipped map[string]int, inner bool) ([]Pick, int, string) {
 	rules := s.cfg.Site
 	type pageRead struct {
 		url, body string
@@ -204,17 +209,20 @@ func (s *Service) sitePictures(ctx context.Context, sites []string, names Names,
 		all = append(all, found...)
 		addCounts(skipped, sk)
 
-		var inner []string
+		if !inner {
+			continue
+		}
+		var innerPages []string
 		for _, p := range InnerPages(home, site, rules) {
 			if allowed(p) {
-				inner = append(inner, p)
+				innerPages = append(innerPages, p)
 			} else {
 				skipped["robots"]++
 			}
 		}
-		pages := make([]pageRead, len(inner))
+		pages := make([]pageRead, len(innerPages))
 		var wg sync.WaitGroup
-		for i, p := range inner {
+		for i, p := range innerPages {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
@@ -328,7 +336,56 @@ var errTooLarge = errors.New("picture too large to read")
 // cap, at least 10 MB.
 func maxFetchBytes(capBytes int64) int64 { return max(capBytes*5, 10<<20) }
 
+// pageAttempts is how many times one page is tried. Only a network error or a server error (5xx)
+// is tried again, after a short pause with jitter; a missing page or a refusal is not.
+const pageAttempts = 2
+
+// pageBackoff is the pause before the second try; up to half of it again is added at random, so
+// several pages that failed together are not asked again at the same moment.
+var pageBackoff = 400 * time.Millisecond
+
+// statusError is a page answered with something other than 200 and HTML.
+type statusError struct{ code int }
+
+func (e *statusError) Error() string { return fmt.Sprintf("status %d", e.code) }
+
+// retryable reports whether a failed page read is worth one more try.
+func retryable(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var se *statusError
+	if errors.As(err, &se) {
+		return se.code >= 500
+	}
+	return true
+}
+
+// fetchPage reads one page, tried at most pageAttempts times within the caller's deadline.
 func (s *Service) fetchPage(ctx context.Context, site string) (string, error) {
+	var err error
+	for attempt := 1; attempt <= pageAttempts; attempt++ {
+		if attempt > 1 {
+			pause := pageBackoff + time.Duration(rand.Int64N(int64(pageBackoff)/2+1))
+			select {
+			case <-ctx.Done():
+				return "", err
+			case <-time.After(pause):
+			}
+		}
+		var body string
+		body, err = s.fetchPageOnce(ctx, site)
+		if err == nil {
+			return body, nil
+		}
+		if !retryable(ctx, err) {
+			break
+		}
+	}
+	return "", err
+}
+
+func (s *Service) fetchPageOnce(ctx context.Context, site string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, site, nil)
 	if err != nil {
 		return "", err
@@ -340,8 +397,11 @@ func (s *Service) fetchPage(ctx context.Context, site string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "html") {
-		return "", fmt.Errorf("status %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		return "", &statusError{resp.StatusCode}
+	}
+	if !strings.Contains(resp.Header.Get("Content-Type"), "html") {
+		return "", &statusError{0} // not a web page: never tried again
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxSitePage))
 	return string(b), err

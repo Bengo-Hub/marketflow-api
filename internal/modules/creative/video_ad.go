@@ -136,6 +136,9 @@ type VideoAdInput struct {
 	// brandKeys are the tenant's brand image keys, set by CreateVideoAd; validate keeps as many
 	// as fit after the offering's photos.
 	brandKeys []string
+	// picked is set when the owner chose brand pictures in the picker: the offering's photos are
+	// then not added back by default.
+	picked bool
 }
 
 // metaBrandImageKeys holds a video ad's brand image keys. They are photos after photo_urls
@@ -204,7 +207,7 @@ func (in *VideoAdInput) validate(brief *ent.CreativeBrief) error {
 		return invalid("choose at most 4 tactics")
 	}
 	in.Remix = cleanRemix(in.Remix)
-	if len(in.PhotoURLs) == 0 {
+	if len(in.PhotoURLs) == 0 && !in.picked {
 		in.PhotoURLs = strs(brief.Offering["photo_urls"])
 	}
 	if len(in.PhotoURLs) > maxAdPhotos || len(in.FootageURLs) > maxAdFootage {
@@ -250,6 +253,15 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 		if s.crossShare != nil && s.crossShare(ctx, tenantID) {
 			// Google-made pictures join the Studio's pool for the next ads and posts on every platform.
 			in.brandKeys = brandimages.KeysWithGoogle(t.Metadata, tenantID, 0)
+		}
+		// Brand pictures the owner ticked in the picker arrive as short-lived links: they are kept
+		// by key, and then only the ticked ones are used, in the order chosen.
+		own := map[string]bool{}
+		for _, k := range in.brandKeys {
+			own[k] = true
+		}
+		if rest, chosen := splitBrandLinks(in.PhotoURLs, tenantID, own); len(chosen) > 0 {
+			in.PhotoURLs, in.brandKeys, in.picked = rest, chosen, true
 		}
 	}
 	series := SeriesOf(brief.Metadata)

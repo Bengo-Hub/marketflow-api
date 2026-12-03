@@ -278,7 +278,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	if berr == nil {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent, call.Palette = str(brand["accent"]), strs(brand["palette"])
-		if len(call.PhotoURLs) == 0 {
+		if len(call.PhotoURLs) == 0 && len(strs(meta[metaBrandImageKeys])) == 0 {
 			call.PhotoURLs = strs(b.Offering["photo_urls"])
 		}
 	} else {
@@ -294,7 +294,17 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	call.LogoPlate = logoPlateFor(ctx, r.db, v.TenantID, b)
 	// A text-only revision reuses its stored scene and needs no photos.
 	if call.SceneURL == "" {
-		call.PhotoURLs = r.withBrandPhotos(ctx, v.TenantID, call.PhotoURLs, maxPhotos)
+		if chosen := strs(meta[metaBrandImageKeys]); len(chosen) > 0 {
+			// The owner ticked these brand pictures in the picker: only they are added.
+			if room := maxPhotos - len(call.PhotoURLs); room < len(chosen) {
+				chosen = chosen[:max(room, 0)]
+			}
+			if r.brandLinks != nil {
+				call.PhotoURLs = append(append([]string{}, call.PhotoURLs...), r.brandLinks.Links(v.TenantID, chosen)...)
+			}
+		} else {
+			call.PhotoURLs = r.withBrandPhotos(ctx, v.TenantID, call.PhotoURLs, maxPhotos)
+		}
 	}
 
 	reply, err := r.call(ctx, call)

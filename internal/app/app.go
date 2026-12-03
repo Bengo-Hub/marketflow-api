@@ -842,6 +842,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		cfg.CrossService.PortalURL, logger)}
 	creativeHandler.AfterUse = afterUse
 	autopilotPipeline.AfterUse = afterUse
+	// The Studio's picture picker (owner 2026-12-03: no owner pastes photo links): the offering's
+	// photos, its own page, the website and the stored brand pictures, gathered for the owner.
+	listLinks := brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL)
+	creativeHandler.Assets = creative.NewAssetFinder(entClient, brandImagesSvc, listLinks.Links,
+		sharedcache.New(redisClient, logger), logger)
 	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once
 	// to confirm it; the API previews, starts and records answers, the worker sends.
 	consentHandler := &consentreconfirm.Handler{
@@ -1450,6 +1455,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			GetBrief:          creativeHandler.GetBrief,
 			UpdateBrief:       creativeHandler.UpdateBrief,
 			LeadPage:          creativeHandler.LeadPage,
+			AssetCandidates:   creativeHandler.AssetCandidates,
+			FindMoreAssets:    creativeHandler.FindMoreAssets,
 			CreateVersion:     creativeHandler.CreateVersion,
 			GetVersion:        creativeHandler.GetVersion,
 			Approve:           creativeHandler.Approve,

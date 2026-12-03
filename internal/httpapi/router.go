@@ -637,6 +637,8 @@ type CreativeHandlers struct {
 	GetBrief          http.HandlerFunc
 	UpdateBrief       http.HandlerFunc
 	LeadPage          http.HandlerFunc
+	AssetCandidates   http.HandlerFunc // GET /creative/briefs/{id}/assets (the picture picker)
+	FindMoreAssets    http.HandlerFunc // POST /creative/briefs/{id}/assets/find
 	CreateVersion     http.HandlerFunc
 	GetVersion        http.HandlerFunc
 	Approve           http.HandlerFunc
@@ -1488,6 +1490,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.CreativeHandlers.LeadPage != nil {
 						r.Post("/briefs/{id}/lead-page", deps.CreativeHandlers.LeadPage)
+					}
+					if deps.CreativeHandlers.AssetCandidates != nil {
+						r.Get("/briefs/{id}/assets", deps.CreativeHandlers.AssetCandidates)
+						r.Post("/briefs/{id}/assets/find", deps.CreativeHandlers.FindMoreAssets)
 					}
 					r.Post("/briefs/{id}/versions", deps.CreativeHandlers.CreateVersion)
 					r.Post("/briefs/{id}/video-ads", deps.CreativeHandlers.CreateVideoAd)

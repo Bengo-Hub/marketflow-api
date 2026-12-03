@@ -35,6 +35,67 @@ type Handler struct {
 	// EndShares ends the video shares of an ad's versions when the ad is deleted for good, with a
 	// notice to both businesses (videoshare.Service.EndForVersions); nil skips it.
 	EndShares func(ctx context.Context, source uuid.UUID, versionIDs []uuid.UUID, reason string) int
+	// Assets gathers a brief's picture candidates for the picker (asset_candidates.go); nil
+	// answers 503.
+	Assets *AssetFinder
+}
+
+// AssetCandidates handles GET /api/v1/creative/briefs/{id}/assets: the pictures a poster or video
+// of this brief can use, gathered for the owner, best first, the first few marked preselected.
+// @Summary Picture candidates for a brief
+// @Tags Creative
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Brief UUID"
+// @Success 200 {object} AssetCandidates
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /creative/briefs/{id}/assets [get]
+func (h *Handler) AssetCandidates(w http.ResponseWriter, r *http.Request) {
+	h.assets(w, r, false)
+}
+
+// FindMoreAssets handles POST /api/v1/creative/briefs/{id}/assets/find: reads the offering's own
+// page and the business's website once, keeps the new pictures as brand pictures and answers the
+// refreshed candidates.
+// @Summary Find more pictures for a brief
+// @Tags Creative
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Brief UUID"
+// @Success 200 {object} AssetCandidates
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /creative/briefs/{id}/assets/find [post]
+func (h *Handler) FindMoreAssets(w http.ResponseWriter, r *http.Request) {
+	h.assets(w, r, true)
+}
+
+func (h *Handler) assets(w http.ResponseWriter, r *http.Request, findMore bool) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	if h.Assets == nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "assets_unavailable", "pictures cannot be gathered right now", nil)
+		return
+	}
+	var out AssetCandidates
+	var err error
+	if findMore {
+		out, err = h.Assets.FindMore(r.Context(), tid, id)
+	} else {
+		out, err = h.Assets.Candidates(r.Context(), tid, id)
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, out)
 }
 
 // Downloaded handles POST /api/v1/creative/assets/{id}/downloaded: the client downloaded an

@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -440,6 +441,18 @@ func (s *Service) CreateVersion(ctx context.Context, tenantID, briefID uuid.UUID
 	in.Subline = s.ppbPosterLine(ctx, tenantID, briefID, in.Subline)
 	copyFields := map[string]any{"prompt": in.Prompt, "headline": in.Headline, "subline": in.Subline, "price": in.Price, "cta": in.CTA}
 	meta := map[string]any{}
+	// Brand pictures ticked in the picker arrive as short-lived links and are kept by key; the
+	// render signs them again (render.go).
+	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
+		own := map[string]bool{}
+		for _, k := range brandimages.KeysWithGoogle(t.Metadata, tenantID, 0) {
+			own[k] = true
+		}
+		if rest, chosen := splitBrandLinks(in.PhotoURLs, tenantID, own); len(chosen) > 0 {
+			in.PhotoURLs = rest
+			meta[metaBrandImageKeys] = chosen
+		}
+	}
 	if len(in.PhotoURLs) > 0 {
 		meta["photo_urls"] = in.PhotoURLs
 	}
