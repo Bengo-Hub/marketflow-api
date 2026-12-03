@@ -284,6 +284,12 @@ func (h *Handler) PutSettings(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	// Answer with what GET shows, not what was stored: a Forever business that saves the shared
+	// competitors or complaints unchanged stores an empty list (so it keeps inheriting), and the
+	// page drew that empty list as if the lists were deleted (owner, 2026-12-03).
+	if view, verr := h.svc.GetSettings(r.Context(), tid); verr == nil {
+		saved = view
+	}
 	httpapi.JSON(w, http.StatusOK, saved)
 }
 
