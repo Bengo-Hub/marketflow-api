@@ -2,6 +2,7 @@ package publishing
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -46,6 +47,9 @@ func Preflight(platform string, v Video, p Post, scopes []string, maxSecOverride
 		return []string{fmt.Sprintf("%s is not a publishing platform", platform)}
 	}
 	var out []string
+	if p.Media == MediaPhoto {
+		return photoPreflight(platform, sp, v, p, scopes)
+	}
 	sec := float64(v.DurationMS) / 1000
 	maxSec := sp.MaxSec
 	if maxSecOverride > 0 {
@@ -83,6 +87,41 @@ func Preflight(platform string, v Video, p Post, scopes []string, maxSecOverride
 	}
 	if sp.MaxMentions > 0 && countPrefixed(p.Caption, '@') > sp.MaxMentions {
 		out = append(out, fmt.Sprintf("%s allows at most %d @ mentions", title(platform), sp.MaxMentions))
+	}
+	for _, s := range sp.RequiredScopes {
+		if !slices.Contains(scopes, s) {
+			out = append(out, fmt.Sprintf("the %s connection is missing the %q permission; reconnect it", title(platform), s))
+		}
+	}
+	return out
+}
+
+// photoPreflight checks a picture post: Facebook and Instagram take one, YouTube and TikTok take
+// videos only. Instagram takes a JPEG between 4:5 portrait and 1.91:1 landscape (content
+// publishing guide, image specifications); the caption and permission rules are the video's.
+func photoPreflight(platform string, sp spec, v Video, p Post, scopes []string) []string {
+	if platform != Facebook && platform != Instagram {
+		return []string{title(platform) + " takes videos only; make a short video of this poster to post it there"}
+	}
+	var out []string
+	if platform == Instagram {
+		ext := strings.ToLower(path.Ext(strings.SplitN(v.URL, "?", 2)[0]))
+		if ext != "" && ext != ".jpg" && ext != ".jpeg" {
+			out = append(out, "Instagram takes JPEG pictures only")
+		}
+		if v.Width > 0 && v.Height > 0 {
+			if r := float64(v.Width) / float64(v.Height); r < 0.8-0.01 || r > 1.91+0.01 {
+				out = append(out, "Instagram takes pictures from 4:5 portrait to 1.91:1 landscape; make a square or 4:5 poster for it")
+			}
+		}
+	}
+	if sp.MaxCaption > 0 {
+		if n := utf8.RuneCountInString(p.Caption); n > sp.MaxCaption {
+			out = append(out, fmt.Sprintf("the caption is %d characters; %s allows %d", n, title(platform), sp.MaxCaption))
+		}
+	}
+	if sp.MaxHashtags > 0 && countPrefixed(p.Caption, '#') > sp.MaxHashtags {
+		out = append(out, fmt.Sprintf("%s allows at most %d hashtags", title(platform), sp.MaxHashtags))
 	}
 	for _, s := range sp.RequiredScopes {
 		if !slices.Contains(scopes, s) {

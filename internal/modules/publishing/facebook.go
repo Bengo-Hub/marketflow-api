@@ -141,6 +141,41 @@ func (f *FacebookReels) Status(ctx context.Context, a Account, st UploadState) (
 	return Result{ExternalID: st.ExternalID}, nil
 }
 
+// PostPhoto posts a picture to the Page in one call (Graph API, POST /{page-id}/photos with url
+// and caption; Meta pulls the public file), then reads the post's permalink. A permalink that
+// cannot be read leaves the post published without one.
+func (f *FacebookReels) PostPhoto(ctx context.Context, a Account, v Video, p Post) (Result, error) {
+	form := url.Values{"url": {v.URL}, "caption": {p.Caption}, "published": {"true"}, "access_token": {a.Token}}
+	var out struct {
+		ID     string `json:"id"`
+		PostID string `json:"post_id"`
+	}
+	if err := f.postForm(ctx, f.Graph+"/"+url.PathEscape(a.ExternalID)+"/photos", form, &out); err != nil {
+		return Result{}, fmt.Errorf("facebook photo: %w", err)
+	}
+	id := out.PostID
+	if id == "" {
+		id = out.ID
+	}
+	if id == "" {
+		return Result{}, fmt.Errorf("facebook photo: no post id in the answer")
+	}
+	res := Result{Done: true, Published: true, ExternalID: id}
+	u := f.Graph + "/" + url.PathEscape(id) + "?fields=permalink_url&access_token=" + url.QueryEscape(a.Token)
+	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil); err == nil {
+		var link struct {
+			PermalinkURL string `json:"permalink_url"`
+		}
+		if f.do(req, &link) == nil {
+			res.Permalink = link.PermalinkURL
+			if res.Permalink != "" && !strings.HasPrefix(res.Permalink, "http") {
+				res.Permalink = "https://www.facebook.com" + res.Permalink
+			}
+		}
+	}
+	return res, nil
+}
+
 func (f *FacebookReels) postForm(ctx context.Context, u string, form url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, strings.NewReader(form.Encode()))
 	if err != nil {

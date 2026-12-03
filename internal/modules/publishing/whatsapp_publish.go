@@ -94,7 +94,11 @@ func pickTargets(accounts []*ent.ConnectedAccount, enabled func(platform string)
 		case len(MissingScopes(platform, acc.Scopes)) > 0:
 			skipped = append(skipped, SkippedAccount{DisplayName: acc.DisplayName, Reason: "it needs reconnecting in MarketFlow"})
 		default:
-			if problems := Preflight(platform, AsPosted(platform, video, canReframe), post, acc.Scopes, 0); len(problems) > 0 {
+			posted := video
+			if post.Media != MediaPhoto {
+				posted = AsPosted(platform, video, canReframe)
+			}
+			if problems := Preflight(platform, posted, post, acc.Scopes, 0); len(problems) > 0 {
 				skipped = append(skipped, SkippedAccount{DisplayName: acc.DisplayName, Reason: strings.Join(problems, "; ")})
 				continue
 			}
@@ -160,6 +164,9 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 			"requested_via": "whatsapp"}
 		if plan.BestTime {
 			meta["best_time"] = true
+		}
+		if plan.asset.Kind == "image" {
+			meta["media"] = MediaPhoto
 		}
 		if strings.TrimSpace(in.Sender) != "" {
 			meta[MetaWhatsApp] = map[string]any{"to": strings.TrimSpace(in.Sender), "ref": ref, "user_id": uid.String()}

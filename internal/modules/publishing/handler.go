@@ -208,12 +208,14 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	asset, err := h.Store.DB.CreativeAsset.Query().
-		Where(creativeasset.IDEQ(assetID), creativeasset.TenantIDEQ(owner), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
+		Where(creativeasset.IDEQ(assetID), creativeasset.TenantIDEQ(owner), creativeasset.KindIn("video", "image"), creativeasset.PurgedAtIsNil()).
 		Only(ctx)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
+	// An approved poster posts as a picture to Facebook and Instagram (owner, 2026-12-03).
+	photo := asset.Kind == "image"
 	approved, err := h.Store.DB.CreativeVersion.Query().
 		Where(creativeversion.IDEQ(asset.VersionID), creativeversion.TenantIDEQ(owner), creativeversion.StatusEQ("approved")).
 		Exist(ctx)
@@ -239,6 +241,9 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	// The owner's AI label choice covers posts scheduled by hand too (owner 2026-11-14).
 	post := Post{Caption: strings.TrimSpace(in.Caption), AIGenerated: aiLabelOn(ctx, h.Store.DB, tid), MadeForKids: in.MadeForKids,
 		DisableComments: in.AllowComments != nil && !*in.AllowComments}
+	if photo {
+		post.Media = MediaPhoto
+	}
 	if in.AIGenerated != nil {
 		post.AIGenerated = *in.AIGenerated
 	}
@@ -294,7 +299,11 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		// Each platform's caption carries its own short link and CTA line (owner, 2026-11-29).
 		pp := post
 		pp.Caption = h.Store.CaptionFor(ctx, tid, asset.VersionID, platform, post.Caption)
-		if problems := Preflight(platform, AsPosted(platform, video, h.Store.CanReframe), pp, acc.Scopes, 0); len(problems) > 0 {
+		posted := video
+		if !photo {
+			posted = AsPosted(platform, video, h.Store.CanReframe)
+		}
+		if problems := Preflight(platform, posted, pp, acc.Scopes, 0); len(problems) > 0 {
 			httpapi.Error(w, http.StatusBadRequest, "preflight_failed", title(platform)+": "+strings.Join(problems, "; "), map[string]any{"platform": platform, "problems": problems})
 			return
 		}
@@ -339,6 +348,9 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		if plan != nil {
 			md["best_time"] = true
 		}
+		if photo {
+			md["media"] = MediaPhoto
+		}
 		if share != nil {
 			// The worker reads the source's file through the share and stops the post if the
 			// share has ended before it starts.
@@ -375,7 +387,9 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		out = append(out, view(row))
 	}
 	// A vertical platform's 9:16 copy starts now rather than at the worker's first try.
-	h.prewarm(owner, asset.ID, video)
+	if !photo {
+		h.prewarm(owner, asset.ID, video)
+	}
 	httpapi.JSON(w, http.StatusCreated, map[string]any{"data": out})
 }
 

@@ -140,6 +140,9 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 			Width: asset.Width, Height: asset.Height, FPS: fps},
 	}
 	j.Post.Caption = row.Caption
+	if m, _ := row.Metadata["media"].(string); m == MediaPhoto {
+		j.Post.Media = MediaPhoto
+	}
 	j.Post.AIGenerated, _ = row.Metadata["ai_generated"].(bool)
 	j.Post.MadeForKids, _ = row.Metadata["made_for_kids"].(bool)
 	// Comments stay on unless the person unticked them (jobs from before the tick keep them on).

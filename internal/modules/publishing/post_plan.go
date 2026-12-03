@@ -110,8 +110,13 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	if err != nil {
 		return nil, err
 	}
+	// A video version posts its video; a poster posts its picture (Facebook and Instagram only).
+	kind, media := "video", ""
+	if v.Kind == "poster" {
+		kind, media = "image", MediaPhoto
+	}
 	asset, err := h.Store.DB.CreativeAsset.Query().
-		Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(owner), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
+		Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(owner), creativeasset.KindEQ(kind), creativeasset.PurgedAtIsNil()).
 		First(ctx)
 	if ent.IsNotFound(err) {
 		return nil, &planRefusal{"no_video", "the video file is not available any more"}
@@ -156,7 +161,7 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	}
 	fps, _ := asset.Metadata["fps"].(float64)
 	video := Video{URL: asset.URL, Bytes: asset.Bytes, DurationMS: asset.DurationMs, Width: asset.Width, Height: asset.Height, FPS: fps}
-	targets, skipped := pickTargets(accounts, func(pl string) bool { return h.Store.Enabled(ctx, pl) }, video, Post{Caption: p.Caption, AIGenerated: p.AIGenerated}, h.Store.CanReframe)
+	targets, skipped := pickTargets(accounts, func(pl string) bool { return h.Store.Enabled(ctx, pl) }, video, Post{Media: media, Caption: p.Caption, AIGenerated: p.AIGenerated}, h.Store.CanReframe)
 	if skipped != nil {
 		p.Skipped = skipped
 	}

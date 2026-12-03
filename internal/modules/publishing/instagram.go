@@ -168,6 +168,39 @@ func (g *InstagramReels) Status(ctx context.Context, a Account, st UploadState) 
 	return Result{Done: true, Published: true, ExternalID: st.ExternalID, Permalink: out.Permalink}, nil
 }
 
+// PostPhoto posts a picture (content publishing guide: POST /{ig-user-id}/media image_url and
+// caption, wait until the container is FINISHED, POST media_publish), then reads its permalink.
+func (g *InstagramReels) PostPhoto(ctx context.Context, a Account, v Video, p Post) (Result, error) {
+	left, err := g.QuotaLeft(ctx, a)
+	if err != nil {
+		return Result{}, err
+	}
+	if left <= 0 {
+		return Result{}, fmt.Errorf("this Instagram account has used its posts for the last 24 hours; try again later")
+	}
+	form := url.Values{"image_url": {v.URL}, "caption": {p.Caption}, "access_token": {a.Token}}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := g.fb.postForm(ctx, g.fb.Graph+"/"+url.PathEscape(a.ExternalID)+"/media", form, &out); err != nil {
+		return Result{}, fmt.Errorf("instagram picture: %w", err)
+	}
+	if out.ID == "" {
+		return Result{}, fmt.Errorf("instagram picture: no container id in the answer")
+	}
+	// Finish waits for the container and publishes it, the same as a reel.
+	st, err := g.Finish(ctx, a, p, UploadState{ExternalID: out.ID})
+	if err != nil {
+		return Result{}, err
+	}
+	res, err := g.Status(ctx, a, st)
+	if err != nil {
+		// Published already: the permalink is only a nicety.
+		return Result{Done: true, Published: true, ExternalID: st.ExternalID}, nil
+	}
+	return res, nil
+}
+
 func (g *InstagramReels) containerStatus(ctx context.Context, a Account, container string) (string, error) {
 	u := g.fb.Graph + "/" + url.PathEscape(container) + "?fields=status_code&access_token=" + url.QueryEscape(a.Token)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)

@@ -38,8 +38,16 @@ type Video struct {
 	FPS        float64
 }
 
+// MediaPhoto marks a post of an approved poster (a still picture) instead of a video (owner,
+// 2026-12-03: a poster, or a marketing team post pictured in the Studio, posts like a video).
+// Facebook Pages and Instagram take it; YouTube and TikTok take videos only.
+const MediaPhoto = "photo"
+
 // Post is what one job publishes.
 type Post struct {
+	// Media is "" for a video and MediaPhoto for a picture (job metadata "media"); a photo's file
+	// is the Video's URL, width and height.
+	Media   string
 	Caption string
 	// AIGenerated sets every platform's AI label: is_ai_generated (Facebook, Instagram),
 	// containsSyntheticMedia (YouTube), is_aigc (TikTok). Creative Studio videos always set it.
@@ -119,6 +127,12 @@ type Adapter interface {
 	Finish(ctx context.Context, acct Account, p Post, st UploadState) (UploadState, error)
 	// Status reports processing on the platform after Finish.
 	Status(ctx context.Context, acct Account, st UploadState) (Result, error)
+}
+
+// PhotoPoster is an adapter that can post a still picture in one go (Facebook /photos, an
+// Instagram image container). The picture is pulled by Meta from its public URL.
+type PhotoPoster interface {
+	PostPhoto(ctx context.Context, acct Account, v Video, p Post) (Result, error)
 }
 
 // Account is the connected account a job posts to, with a decrypted token.

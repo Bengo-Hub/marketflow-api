@@ -136,6 +136,10 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		return r.fail(ctx, j, "the connected account is gone or was disconnected; reconnect it and post again")
 	}
 
+	if j.Post.Media == MediaPhoto {
+		return r.stepPhoto(ctx, j, ad, acct)
+	}
+
 	if j.Status == StatusPending {
 		if j.Video.Bytes <= 0 || j.Video.URL == "" {
 			return r.fail(ctx, j, "the video file is missing or its size is unknown; render it again")
@@ -226,6 +230,40 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		return r.fail(ctx, j, "the platform was still processing the video after 2 hours; check the account and post again")
 	}
 	j.ScheduledAt = r.Now().Add(ProcessingPoll)
+	return r.Store.Save(ctx, j)
+}
+
+// stepPhoto posts a picture in one call. The job is marked uploading before the call, so a
+// crash after the platform took it never starts a second post on its own: a job found uploading
+// is failed with a note to check the page, the way a lost video upload is retried by hand.
+func (r *Runner) stepPhoto(ctx context.Context, j *Job, ad Adapter, acct Account) error {
+	pp, ok := ad.(PhotoPoster)
+	if !ok {
+		return r.fail(ctx, j, title(j.Platform)+" takes videos only; make a short video of this poster to post it there")
+	}
+	if j.Status == StatusUploading {
+		return r.fail(ctx, j, "the picture may already be on "+title(j.Platform)+"; check the page before posting it again")
+	}
+	if j.Video.URL == "" {
+		return r.fail(ctx, j, "the picture file is missing; make the poster again")
+	}
+	if problems := Preflight(j.Platform, j.Video, j.Post, acct.Scopes, 0); len(problems) > 0 {
+		return r.fail(ctx, j, strings.Join(problems, "; "))
+	}
+	j.Status = StatusUploading
+	if err := r.Store.Save(ctx, j); err != nil {
+		return err
+	}
+	res, err := pp.PostPhoto(ctx, acct, j.Video, j.Post)
+	if err != nil {
+		// Nothing was posted (the platform refused): try again with backoff, from the start.
+		j.Status = StatusPending
+		return r.retry(ctx, j, err)
+	}
+	if !res.Published {
+		return r.fail(ctx, j, res.Error)
+	}
+	j.Status, j.ExternalID, j.Permalink, j.Error, j.Attempts = StatusPublished, res.ExternalID, res.Permalink, "", 0
 	return r.Store.Save(ctx, j)
 }
 
