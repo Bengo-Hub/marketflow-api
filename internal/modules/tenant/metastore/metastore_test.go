@@ -83,3 +83,40 @@ func TestSetKeysConcurrentWritersKeepEachOthersKeys(t *testing.T) {
 		t.Fatalf("expected 12 keys, got %d: %v", len(ten.Metadata), ten.Metadata)
 	}
 }
+
+// FillEmptyIn fills only missing or blank entries of the nested object and keeps the rest.
+func TestFillEmptyInKeepsTypedValues(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	tid := seed(t, db, map[string]any{"tagline": "t", "socials": map[string]any{
+		"website": "https://mine.example", "facebook": "https://facebook.com/typed", "instagram": "  ",
+	}})
+	err := FillEmptyIn(ctx, db, tid, "socials", map[string]string{
+		"facebook": "https://www.facebook.com/1", "instagram": "https://www.instagram.com/shop",
+		"youtube": "https://www.youtube.com/@shop", "tiktok": "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ten, _ := db.Tenant.Get(ctx, tid)
+	s, _ := ten.Metadata["socials"].(map[string]any)
+	want := map[string]any{"website": "https://mine.example", "facebook": "https://facebook.com/typed",
+		"instagram": "https://www.instagram.com/shop", "youtube": "https://www.youtube.com/@shop"}
+	if len(s) != len(want) || ten.Metadata["tagline"] != "t" {
+		t.Fatalf("metadata = %v", ten.Metadata)
+	}
+	for k, v := range want {
+		if s[k] != v {
+			t.Errorf("%s = %v, want %v", k, s[k], v)
+		}
+	}
+	// No socials object yet: it is created.
+	tid2 := seed(t, db, map[string]any{})
+	if err := FillEmptyIn(ctx, db, tid2, "socials", map[string]string{"tiktok": "https://www.tiktok.com/@a"}); err != nil {
+		t.Fatal(err)
+	}
+	ten2, _ := db.Tenant.Get(ctx, tid2)
+	if s2, _ := ten2.Metadata["socials"].(map[string]any); s2["tiktok"] != "https://www.tiktok.com/@a" {
+		t.Fatalf("metadata = %v", ten2.Metadata)
+	}
+}

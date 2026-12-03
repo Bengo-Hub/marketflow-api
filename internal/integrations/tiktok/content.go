@@ -278,11 +278,27 @@ type User struct {
 	UnionID     string `json:"union_id"`
 	DisplayName string `json:"display_name"`
 	AvatarURL   string `json:"avatar_url"`
+	// Username is the @handle. TikTok returns it only under the user.info.profile scope, which
+	// ConnectScopes does not ask for today, so it is usually empty.
+	Username string `json:"username"`
 }
+
+// ProfileScope lets UserInfo read the username (the public profile link).
+const ProfileScope = "user.info.profile"
 
 // UserInfo reads the account the token acts for (user.info.basic).
 func (o OAuth) UserInfo(ctx context.Context, accessToken string) (User, error) {
-	u := strings.TrimSuffix(or(o.APIBase, OpenAPIBase), "/") + "/v2/user/info/?fields=" + url.QueryEscape("open_id,union_id,avatar_url,display_name")
+	return o.UserInfoFor(ctx, accessToken, nil)
+}
+
+// UserInfoFor is UserInfo that also asks for the username when the grant holds ProfileScope
+// (asking for a field outside the grant fails the whole read).
+func (o OAuth) UserInfoFor(ctx context.Context, accessToken string, scopes []string) (User, error) {
+	fields := "open_id,union_id,avatar_url,display_name"
+	if HasScopes(scopes, []string{ProfileScope}) {
+		fields += ",username"
+	}
+	u := strings.TrimSuffix(or(o.APIBase, OpenAPIBase), "/") + "/v2/user/info/?fields=" + url.QueryEscape(fields)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return User{}, err

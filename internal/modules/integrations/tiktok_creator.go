@@ -41,6 +41,9 @@ func tiktokCreatorAccount(u tiktok.User, tok tiktok.Token, now time.Time) accoun
 	if u.UnionID != "" {
 		md["union_id"] = u.UnionID
 	}
+	if u.Username != "" {
+		md[metaUsername] = u.Username
+	}
 	name := u.DisplayName
 	if name == "" {
 		name = "TikTok account"
@@ -124,7 +127,7 @@ func (h *Handler) TikTokCreatorCallback(w http.ResponseWriter, r *http.Request) 
 		h.failConnect(w, r, connectTikTok, tenantID, "missing_scope", "granted: "+strings.Join(tok.Scopes, ","))
 		return
 	}
-	user, err := h.tiktokOAuth.UserInfo(ctx, tok.Access)
+	user, err := h.tiktokOAuth.UserInfoFor(ctx, tok.Access, tok.Scopes)
 	if err != nil {
 		h.revokeTikTok(ctx, tenantID, app, tok.Access)
 		h.failConnect(w, r, connectTikTok, tenantID, "account_read_failed", err.Error())

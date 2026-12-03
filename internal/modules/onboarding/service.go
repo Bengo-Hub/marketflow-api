@@ -105,7 +105,7 @@ func (s *Service) Checklist(ctx context.Context, tenantID uuid.UUID) (Checklist,
 	}
 	team, _ := s.db.MarketflowUser.Query().Where(marketflowuser.TenantID(tenantID)).Limit(2).Count(ctx)
 
-	planStep, widgetStep, shareStep := s.quickStartSteps(ctx, tenantID, meta)
+	planStep, widgetStep, shareStep := s.quickStartSteps(ctx, tenantID, meta, strings.EqualFold(t.BusinessType, tenant.BusinessTypeFLP))
 	var steps []Step
 	// The plan comes first, as at sign-up: a business starts on its trial and chooses here. A
 	// billing-exempt caller (the platform owner, a sub_exempt tenant) has every feature and no

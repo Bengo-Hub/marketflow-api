@@ -68,7 +68,9 @@ func billingExempt(ctx context.Context) bool {
 }
 
 // quickStartSteps are the plan, widget and share steps of a tenant's checklist.
-func (s *Service) quickStartSteps(ctx context.Context, tenantID uuid.UUID, meta map[string]any) (plan Step, widget Step, share Step) {
+// flp is a Forever tenant: its public /p page carries the chat assistant, so the widget step is
+// done from that fact on every read (never written to the metadata).
+func (s *Service) quickStartSteps(ctx context.Context, tenantID uuid.UUID, meta map[string]any, flp bool) (plan Step, widget Step, share Step) {
 	// A paid plan, or the owner chose to stay on the trial for now.
 	planDone := markedDone(meta, StepPlan)
 	if !planDone && s.planStatus != nil {
@@ -77,7 +79,7 @@ func (s *Service) quickStartSteps(ctx context.Context, tenantID uuid.UUID, meta 
 		}
 	}
 	// A lead from the widget's form proves it is on a live site; the owner can also mark it.
-	widgetDone := markedDone(meta, StepWidget)
+	widgetDone := flp || markedDone(meta, StepWidget)
 	if !widgetDone {
 		widgetDone, _ = s.db.Lead.Query().Where(lead.TenantID(tenantID), lead.Source(widgetLeadSource)).Exist(ctx)
 	}

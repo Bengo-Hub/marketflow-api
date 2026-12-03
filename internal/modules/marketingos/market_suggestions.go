@@ -54,7 +54,10 @@ func (h *Handler) SuggestFromMarketIfNew(ctx context.Context, tid uuid.UUID) {
 	if err != nil {
 		return
 	}
-	if _, done := t.Metadata[MarketSuggestionsKey]; done {
+	// A search refused for credits is tried again on a later brand context save: a trial has no
+	// included AI credits (subscriptions-api grants them from the first payment), so a business
+	// that signs up, pays or buys a bundle later still gets its search once.
+	if prev := readMarketSuggestions(t.Metadata); prev != nil && prev.Status != "no_credits" {
 		return
 	}
 	bc, err := h.svc.GetBrandContext(ctx, tid)

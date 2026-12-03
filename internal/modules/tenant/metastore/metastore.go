@@ -62,3 +62,56 @@ func SetKeys(ctx context.Context, db *ent.Client, tenantID uuid.UUID, values map
 	}
 	return nil
 }
+
+// FillEmptyIn sets entries of the object under metadata[key] (such as "socials") only where the
+// entry is missing or blank, in one UPDATE, so a value the business typed, even one saved a
+// moment ago by another writer, is never overwritten. Empty values in fill are ignored.
+func FillEmptyIn(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string, fill map[string]string) error {
+	set := make(map[string]string, len(fill))
+	for k, v := range fill {
+		if v != "" {
+			set[k] = v
+		}
+	}
+	if key == "" || len(set) == 0 {
+		return nil
+	}
+	patch, err := json.Marshal(set)
+	if err != nil {
+		return fmt.Errorf("encode metadata: %w", err)
+	}
+	col := enttenant.FieldMetadata
+	// cur is the current object (an empty one when missing or not an object). The result is
+	// cur, then the fill on top, then cur's non-blank entries back on top of the fill.
+	cur := func(b *sql.Builder) {
+		b.WriteString("(CASE WHEN jsonb_typeof(" + col + " -> ")
+		b.Arg(key)
+		b.WriteString(") = 'object' THEN " + col + " -> ")
+		b.Arg(key)
+		b.WriteString(" ELSE '{}'::jsonb END)")
+	}
+	value := sql.ExprFunc(func(b *sql.Builder) {
+		b.WriteString("(COALESCE(" + col + ", '{}'::jsonb) || jsonb_build_object(")
+		b.Arg(key)
+		b.WriteString("::text, ")
+		cur(b)
+		b.WriteString(" || ")
+		b.Arg(string(patch))
+		b.WriteString("::jsonb || COALESCE((SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(")
+		cur(b)
+		b.WriteString(") AS e WHERE btrim(e.value #>> '{}') <> ''), '{}'::jsonb)))")
+	})
+	n, err := db.Tenant.Update().
+		Where(enttenant.ID(tenantID)).
+		Modify(func(u *sql.UpdateBuilder) {
+			u.Set(col, value)
+		}).
+		Save(ctx)
+	if err != nil {
+		return fmt.Errorf("update tenant metadata: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("tenant not found")
+	}
+	return nil
+}

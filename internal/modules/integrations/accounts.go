@@ -116,7 +116,7 @@ func (h *Handler) saveAccounts(ctx context.Context, tenantID, authUserID string,
 		}
 		builders = append(builders, b)
 	}
-	return h.db.ConnectedAccount.CreateBulk(builders...).
+	err = h.db.ConnectedAccount.CreateBulk(builders...).
 		OnConflictColumns(
 			connectedaccount.FieldTenantID,
 			connectedaccount.FieldPlatform,
@@ -128,6 +128,12 @@ func (h *Handler) saveAccounts(ctx context.Context, tenantID, authUserID string,
 		// job finds the row due (no expiry) and records the new one on its next run.
 		Update(func(u *ent.ConnectedAccountUpsert) { u.ClearExpiresAt() }).
 		Exec(ctx)
+	if err != nil {
+		return err
+	}
+	// The public profile gets the links of what was just connected, where it has none yet.
+	h.fillProfileLinks(ctx, tid, accounts)
+	return nil
 }
 
 // revokeAccounts marks a platform's accounts revoked and drops their tokens, which are useless

@@ -165,3 +165,28 @@ func TestChecklistHasNoPlanStepForExemptCallers(t *testing.T) {
 		}
 	}
 }
+
+// A Forever tenant's public /p page carries the chat assistant, so its widget step is done on
+// read without a widget lead and without anything written to the metadata.
+func TestWidgetStepDoneForForeverTenant(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	tid := uuid.New()
+	if _, err := db.Tenant.Create().SetID(tid).SetName("FLP " + tid.String()).SetSlug("flpw-" + tid.String()).
+		SetBusinessType("flp").Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Tenant.DeleteOneID(tid).Exec(ctx) })
+	svc := NewService(db, marketingos.NewService(db, nil, zap.NewNop()), nil, nil, nil, "codevertex", zap.NewNop())
+	c, err := svc.Checklist(ctx, tid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !stepDone(c, StepWidget) {
+		t.Fatalf("a Forever tenant's widget step must be done: %+v", c.Steps)
+	}
+	got, _ := db.Tenant.Get(ctx, tid)
+	if _, ok := got.Metadata[StepsMetadataKey]; ok {
+		t.Fatal("the widget step must be computed, not written")
+	}
+}
