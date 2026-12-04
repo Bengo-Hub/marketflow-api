@@ -111,6 +111,26 @@
         {"start_s": 40.5, "end_s": 51.5, "label": "three panels: banner, lab desktops, waving children", "says": "WhatsApp us today and ask about our kids' courses", "tags": ["end", "brand", "triptych"]}
       ],
       "remix": {"platform": "facebook", "format": "AI story with real place footage cut in when the place is named", "hook_type": "a local-language question to parents, spoken to camera", "pacing": "2 to 4 s per picture, the real place lands on the words that name it", "text_style": "no captions, a small logo on every shot", "music_mood": "warm, hopeful", "cta_pattern": "three-panel close with the brand, the room and happy learners", "why": "Real footage of the place, shown when the voice names it, makes an AI story believable", "shot_order": ["parent speaks to camera", "screen time b-roll", "children creating", "projects", "child shows parents", "real hub as the address is said", "three-panel close"]}
+    },
+    {
+      "id": "kisumu-tech-hub-promo-voiceover",
+      "kind": "clip",
+      "file": "codevertex-kisumu-tech-hub-promo-voiceover-127s.mp4",
+      "name": "Codevertex Kisumu tech hub promo, voice-over",
+      "description": "The owner's 127 s promo for adult tech training in Kisumu with an English voice-over over gentle music: why you no longer need to move to Nairobi, real Codevertex classes and the Pioneer House lab, coding, data analytics, digital marketing and ICT certification taught in Kisumu and online, evening and weekend classes, real projects and certificates, and the close 'Pioneer House, Oginga Street, Kisumu, or start online today'. Real footage is mixed with stock clips and course posters.",
+      "offerings": ["coding", "course", "training", "bootcamp", "data analytics", "digital marketing", "icdl", "python", "hub", "pos"],
+      "tags": ["kisumu", "tech hub", "adult learners", "career", "voice-over", "real footage", "classroom", "pioneer house", "oginga odinga street", "online classes", "evening and weekend classes"],
+      "seconds": 127.5, "width": 848, "height": 478, "has_voice": true, "made_by": "owner", "use": ["scene", "remix"],
+      "caution": "Course posters at about 72 to 88 s and 112 to 120 s show prices and intake dates that may be out of date, and several clips are stock footage; use only the real footage scenes below, never a poster frame, as a fact.",
+      "voice": {"language": "en", "speaker": "male narrator", "pace": "calm, about 150 words a minute", "keywords": ["if you're in Kisumu", "you don't have to go to Nairobi", "right here in Kisumu", "skills, not addresses", "walk through these doors", "evenings and weekends, so you don't quit your job", "one click away", "real projects, real portfolio, real certificate", "the hub is here", "built by this town, for this town"], "hook": "names the viewer's town and the belief that tech means moving to Nairobi, then says stop"},
+      "scenes": [
+        {"start_s": 9.7, "end_s": 15.6, "label": "real Codevertex live coding workshop: learners at laptops under the banners", "says": "This is Code Vertex Africa, a fully equipped tech hub right here in Kisumu", "tags": ["classroom", "place named", "real footage", "adult learners"]},
+        {"start_s": 48, "end_s": 52.8, "label": "real class: learners in Codevertex T-shirts at laptops", "says": "can now be learned right here in your own town", "tags": ["classroom", "real footage", "learning"]},
+        {"start_s": 55.9, "end_s": 59.1, "label": "real lab at Pioneer House, room 203A, captioned with the address", "says": "Walk through these doors on any Saturday and you'll see it", "tags": ["pioneer house", "entrance", "lab", "place named", "real footage"]},
+        {"start_s": 59.2, "end_s": 64, "label": "real project building class with Python, JavaScript and AI tools captions", "says": "Students building real projects, kids learning to code", "tags": ["projects", "classroom", "real footage"]},
+        {"start_s": 106.7, "end_s": 112.5, "label": "real rainy street in Kisumu town with shops and traffic", "says": "Come see it for yourself. Pioneer House, Oginga Street, Kisumu", "tags": ["street", "kisumu", "journey", "place named", "real footage"]}
+      ],
+      "remix": {"platform": "facebook", "format": "town-pride voice-over promo with real classroom footage", "hook_type": "names the town and a common belief, then 'stop, let me show you something'", "pacing": "a new picture every 3 to 4 s; the real classroom appears the moment the voice says 'this is Code Vertex Africa'", "text_style": "short white title words over b-roll (KISUMU, NAIROBI, Build Software)", "music_mood": "gentle, hopeful", "cta_pattern": "the address with the street said aloud, an online option, then the website on a logo end card", "why": "It speaks to a local belief and answers it with real footage of the place, and the address is spoken over the street that leads there", "shot_order": ["town aerial with the town name", "the belief (Nairobi)", "real classroom as the brand is named", "skills b-roll", "real lab when the voice says walk through these doors", "students building projects", "online classes for nearby towns", "portfolio and getting hired", "the street when the address is said", "logo and website"]}
     }
   ]
 }
