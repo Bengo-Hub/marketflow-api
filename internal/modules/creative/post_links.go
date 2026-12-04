@@ -66,7 +66,12 @@ func (k *PostKit) platformLink(ctx context.Context, b *ent.CreativeBrief, platfo
 	}
 	shown := target
 	if code, err := k.shortCode(ctx, b, target, "Post on "+platformTitle(platform)); err == nil {
-		shown = bareURL(strings.TrimRight(k.Base, "/") + "/s/" + code)
+		shown = strings.TrimRight(k.Base, "/") + "/s/" + code
+		if !strings.EqualFold(platform, "youtube") {
+			// YouTube makes a link with its scheme clickable in a long video's description
+			// (never in a Short's); elsewhere the bare form is shorter to type.
+			shown = bareURL(shown)
+		}
 	} else {
 		// The full tagged link still works; it is only longer to type.
 		k.Svc.logger.Warn("short link for a post not made", zap.String("brief_id", b.ID.String()), zap.String("platform", platform), zap.Error(err))

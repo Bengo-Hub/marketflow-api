@@ -53,10 +53,10 @@ const (
 
 // aiJobStale is how long a running job may take before it is reported as failed (a replica that
 // stopped mid-job leaves it running).
-const aiJobStale = 5 * time.Minute
+const aiJobStale = 7 * time.Minute
 
-// aiJobBudget bounds one job: marketflow-ai answers within its 120 s internal limit.
-const aiJobBudget = 150 * time.Second
+// aiJobBudget bounds one job: marketflow-ai answers within its 240 s poster budget.
+const aiJobBudget = 270 * time.Second
 
 // pictureFormat is the shape pictures are made in: square crops well into every ad format.
 const pictureFormat = "1080x1080"

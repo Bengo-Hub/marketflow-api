@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// renderTimeout sits above marketflow-ai's own 110s poster budget.
-	renderTimeout = 130 * time.Second
+	// renderTimeout sits above marketflow-ai's own 240 s poster budget.
+	renderTimeout = 270 * time.Second
 	// staleAfter re-queues a version whose renderer died mid-call.
 	staleAfter = 5 * time.Minute
 	// maxAttempts bounds re-queues; the charge key render:<version_id> keeps a
