@@ -311,7 +311,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// configured default).
 	costReportHandler := admin.NewCostReportHandler(entClient, sqlDB, fxRates.KESPerOrDefault, logger).
 		// The platform owner's own spend (no credits) is shown apart.
-		WithPlatformSlug(cfg.Security.PlatformTenant)
+		WithPlatformSlug(cfg.Security.PlatformTenant).
+		// The AI use section: measured AI cost (marketflow-ai's cost ledger in subscriptions-api),
+		// the fixed outputs' unit margins and each plan's worst case (owner, 2026-12-04).
+		WithAIUsage(subsClient, func(ctx context.Context, p subscriptions.PlanSnapshot) float64 {
+			return marketingos.PlatformFreeBudgetKES(ctx, entClient, &p)
+		})
 	serviceConfigHandler := admin.NewServiceConfigHandler(entClient, logger)
 
 	// ── Auth Middleware (JWT via shared auth-client JWKS) ──────────────────

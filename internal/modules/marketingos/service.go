@@ -266,8 +266,11 @@ type OSContext struct {
 	Features         map[string]bool  `json:"features,omitempty"`
 	// ChatTurnsDaily is the plan's free chat turns a day (subscriptions limit chat_turns_daily);
 	// -1 when it is unlimited, 0 when the plan sets none and marketflow-ai keeps its default.
-	ChatTurnsDaily int  `json:"chat_turns_daily,omitempty"`
-	HasPlan        bool `json:"has_plan"`
+	ChatTurnsDaily int `json:"chat_turns_daily,omitempty"`
+	// FreeAIBudgetKES is the AI cost a month the free chat turns may use (free_budget.go); 0 means
+	// no budget (the exempt platform tenant, or the rule off).
+	FreeAIBudgetKES float64 `json:"free_ai_budget_kes,omitempty"`
+	HasPlan         bool    `json:"has_plan"`
 	// Exempt is the platform owner's own tenant only (owner, 2026-11-12): marketflow-ai gives it
 	// every plan level, such as the top video sound level, whatever its feature list says. Demo
 	// tenants are NOT exempt here, unlike other services' gating: their password is public and
@@ -713,6 +716,7 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 				out.Features[f] = true
 			}
 			out.ChatTurnsDaily = planChatTurns(ent.Limits)
+			budgetPlan := ent.PlanCode
 			// A demo tenant has no plan of its own; its password is public, so in the AI work it
 			// gets exactly the free plan's features and limits (owner, 2026-11-12). The platform
 			// owner's own tenant is Exempt instead and keeps every level.
@@ -723,8 +727,10 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 						out.Features[f] = true
 					}
 					out.ChatTurnsDaily = planChatTurns(p.Limits)
+					budgetPlan = s.demoPlan
 				}
 			}
+			out.FreeAIBudgetKES = s.freeBudget(ctx, tenantID, out.Exempt, budgetPlan)
 		}
 	}
 	return out, nil

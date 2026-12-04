@@ -16,6 +16,9 @@ type PlanSnapshot struct {
 	Code     string
 	Features []string
 	Limits   map[string]int
+	// BasePrice is the plan's monthly price in Currency (the free-use budget is a share of it).
+	BasePrice float64
+	Currency  string
 }
 
 // planCacheTTL: plans change only when the seed runs, so an hour is plenty.
@@ -72,6 +75,8 @@ func (c *Client) fetchPlan(ctx context.Context, code string) (*PlanSnapshot, err
 	var body struct {
 		Plan struct {
 			PlanCode   string         `json:"planCode"`
+			BasePrice  float64        `json:"basePrice"`
+			Currency   string         `json:"currency"`
 			TierLimits map[string]any `json:"tierLimits"`
 			Features   []struct {
 				FeatureCode string `json:"featureCode"`
@@ -82,7 +87,7 @@ func (c *Client) fetchPlan(ctx context.Context, code string) (*PlanSnapshot, err
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
 		return nil, err
 	}
-	out := &PlanSnapshot{Code: body.Plan.PlanCode, Limits: map[string]int{}}
+	out := &PlanSnapshot{Code: body.Plan.PlanCode, Limits: map[string]int{}, BasePrice: body.Plan.BasePrice, Currency: body.Plan.Currency}
 	for _, f := range body.Plan.Features {
 		if f.IsIncluded && f.FeatureCode != "" {
 			out.Features = append(out.Features, f.FeatureCode)

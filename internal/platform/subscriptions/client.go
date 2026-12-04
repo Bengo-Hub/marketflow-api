@@ -36,10 +36,12 @@ func NewClient(cfg Config) *Client {
 // GET /api/v1/tenants/{id}/subscription. Only the fields needed for consumer
 // gating are modelled; the endpoint returns these at the top level.
 type Entitlements struct {
-	Features     []string `json:"features"`
-	Status       string   `json:"status"`
-	BillingMode  string   `json:"billing_mode"`
-	IsDemoBypass bool     `json:"is_demo_bypass"`
+	Features []string `json:"features"`
+	Status   string   `json:"status"`
+	// PlanCode is the tenant's plan (its price is read with GetPlan for the free-use budget).
+	PlanCode     string `json:"plan_code"`
+	BillingMode  string `json:"billing_mode"`
+	IsDemoBypass bool   `json:"is_demo_bypass"`
 	// Exempt is subscriptions-api's exempt answer. With IsDemoBypass it marks the demo tenant
 	// (the normal path); the older error-path answer carries IsDemoBypass without it, for the
 	// platform owner too, so only the pair is read as the demo.

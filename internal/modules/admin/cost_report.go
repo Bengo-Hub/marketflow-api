@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 )
 
 // The platform cost and margin report (Sprint 15): for one calendar month, what each tenant's
@@ -31,7 +32,17 @@ import (
 const (
 	defaultFXRate      = 129.0 // KES per USD, the fallback when treasury has no rate
 	defaultMarginFloor = 0.30  // the lowest acceptable margin; lower is flagged
+	// Credit pricing settings: credits = ceil(cost_usd x fx x (1+fx_buffer) x (1+retry) / basis).
+	defaultCreditCostBasis = 5.0
+	defaultFXBuffer        = 0.05
+	defaultRetryOverhead   = 0.15
 )
+
+// defaultOutputCredits are the fixed-credit outputs' prices in marketflow-ai's registry defaults
+// (chat_turn is one credit per block of chatallowance.DefaultTurnsPerCredit turns on the chat page).
+func defaultOutputCredits() map[string]int {
+	return map[string]int{"chat_turn": 1, "copy_batch": 1, "script": 1, "launch_fee": 10}
+}
 
 // defaultBundles are marketflow-ai's default credit bundles (subscriptions-api prices of
 // 2026-11-11). The cheapest per credit is bundle_1000 at KES 10, the same as 100 credits for
@@ -46,7 +57,7 @@ var defaultBundles = []creditBundle{
 // costReportGaps are the costs and revenues this report cannot see yet. The UI shows them so a
 // margin is never read as the whole picture.
 var costReportGaps = []string{
-	"LLM chat and agent cost is not recorded per tenant",
+	"chat, team and help AI cost is in the AI use section (measured since 2026-12-04), not in the media rows",
 	"chat-turn credits live in subscriptions-api",
 }
 
@@ -67,6 +78,12 @@ type registryPricing struct {
 	FXRate      float64
 	MarginFloor float64
 	Bundles     []creditBundle
+	// What one credit may cost in provider fees: CreditCostBasis KES after the FX buffer and the
+	// retry overhead (marketflow-ai registry.CostCredits), and the fixed outputs' credits.
+	CreditCostBasis float64
+	FXBuffer        float64
+	RetryOverhead   float64
+	OutputCredits   map[string]int
 }
 
 // decodeRegistryPricing reads fx_rate, margin_floor and the bundle list from the stored
@@ -75,19 +92,41 @@ type registryPricing struct {
 // these fields are decoded; the rest of the registry belongs to marketflow-ai. An unreadable or
 // implausible value keeps the default, as marketflow-ai keeps its last good registry.
 func decodeRegistryPricing(raw string) (registryPricing, error) {
-	out := registryPricing{FXRate: defaultFXRate, MarginFloor: defaultMarginFloor, Bundles: defaultBundles}
+	out := registryPricing{FXRate: defaultFXRate, MarginFloor: defaultMarginFloor, Bundles: defaultBundles,
+		CreditCostBasis: defaultCreditCostBasis, FXBuffer: defaultFXBuffer, RetryOverhead: defaultRetryOverhead,
+		OutputCredits: defaultOutputCredits()}
 	if strings.TrimSpace(raw) == "" {
 		return out, nil
 	}
 	var over struct {
 		Settings struct {
-			FXRate      *float64 `json:"fx_rate"`
-			MarginFloor *float64 `json:"margin_floor"`
+			FXRate          *float64 `json:"fx_rate"`
+			MarginFloor     *float64 `json:"margin_floor"`
+			CreditCostBasis *float64 `json:"credit_cost_basis"`
+			FXBuffer        *float64 `json:"fx_buffer"`
+			RetryOverhead   *float64 `json:"retry_overhead"`
 		} `json:"settings"`
 		Bundles []creditBundle `json:"bundles"`
+		Outputs map[string]struct {
+			Credits int `json:"credits"`
+		} `json:"outputs"`
 	}
 	if err := json.Unmarshal([]byte(raw), &over); err != nil {
 		return out, fmt.Errorf("registry: %w", err)
+	}
+	if v := over.Settings.CreditCostBasis; v != nil && *v > 0 {
+		out.CreditCostBasis = *v
+	}
+	if v := over.Settings.FXBuffer; v != nil && *v >= 0 && *v < 1 {
+		out.FXBuffer = *v
+	}
+	if v := over.Settings.RetryOverhead; v != nil && *v >= 0 && *v < 2 {
+		out.RetryOverhead = *v
+	}
+	for k, o := range over.Outputs {
+		if _, fixed := out.OutputCredits[k]; fixed && o.Credits > 0 {
+			out.OutputCredits[k] = o.Credits
+		}
 	}
 	if v := over.Settings.FXRate; v != nil && *v > 0 {
 		out.FXRate = *v
@@ -190,6 +229,9 @@ type CostReport struct {
 	Daily         []costDay           `json:"daily"`
 	Monthly       []costDay           `json:"monthly"` // the six months up to this one; day holds YYYY-MM
 	PlatformOwner *platformOwnerLine  `json:"platform_owner,omitempty"`
+	// AIUse is the measured AI cost, the fixed outputs' unit margins and the plan check
+	// (ai_margin.go); absent when it is not wired or could not be read.
+	AIUse *aiUseReport `json:"ai_use,omitempty"`
 }
 
 type costPagination struct {
@@ -335,6 +377,9 @@ type CostReportHandler struct {
 	nowFn  func() time.Time
 	// platformSlug is the platform owner's tenant, shown apart (WithPlatformSlug).
 	platformSlug string
+	// aiUsage and freeBudget add the AI use section (ai_margin.go, WithAIUsage); nil leaves it out.
+	aiUsage    AIUsageSource
+	freeBudget func(ctx context.Context, p subscriptions.PlanSnapshot) float64
 }
 
 // NewCostReportHandler builds the report handler.
@@ -466,6 +511,12 @@ func (h *CostReportHandler) Build(ctx context.Context, label string, start, end 
 	}
 	if o := bd.Owner; o != nil {
 		report.PlatformOwner = &platformOwnerLine{Slug: h.platformSlug, costLine: price(o.Versions, o.Credits, o.CostUSD, fx, creditKES, reg.MarginFloor)}
+	}
+	if ai, err := h.aiUse(ctx, start, end, reg, fx, creditKES); err != nil {
+		h.logger.Warn("ai use not read for the cost report", zap.Error(err))
+		report.Gaps = append(append([]string{}, report.Gaps...), "the measured AI cost could not be read from subscriptions-api")
+	} else {
+		report.AIUse = ai
 	}
 	return report, nil
 }
