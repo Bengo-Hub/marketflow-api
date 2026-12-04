@@ -31,14 +31,17 @@ func NewHandler(svc *Service, logger *zap.Logger) *Handler {
 type listReply struct {
 	Images []View `json:"images"`
 	// Screenshots are the business's own app screens, with their own limits (kinds.go).
-	Screenshots        []View `json:"screenshots"`
+	Screenshots []View `json:"screenshots"`
+	// Shared are the shared pictures the business inherits (shared.go): read only, outside the
+	// maximum and the plan's space.
+	Shared             []View `json:"shared"`
 	MaxScreens         int    `json:"max_screens"`
 	MinScreenShortSide int    `json:"min_screen_short_side"`
 
-	Min         int    `json:"min"`
-	Max          int    `json:"max"`
-	MaxBytes     int64  `json:"max_bytes"`
-	MinShortSide int    `json:"min_short_side"`
+	Min          int   `json:"min"`
+	Max          int   `json:"max"`
+	MaxBytes     int64 `json:"max_bytes"`
+	MinShortSide int   `json:"min_short_side"`
 }
 
 // tenantOf reads the tenant the protected group's tenant check has already verified against the
@@ -71,10 +74,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := h.svc.Config()
-	reply := listReply{Images: []View{}, Screenshots: []View{}, Min: cfg.Min, Max: cfg.Max, MaxBytes: cfg.MaxBytes,
+	reply := listReply{Images: []View{}, Screenshots: []View{}, Shared: []View{}, Min: cfg.Min, Max: cfg.Max, MaxBytes: cfg.MaxBytes,
 		MinShortSide: cfg.MinShortSide, MaxScreens: cfg.MaxScreens, MinScreenShortSide: cfg.MinScreenSide}
 	for _, v := range images {
-		if v.Kind == KindScreenshot {
+		if v.Inherited {
+			reply.Shared = append(reply.Shared, v)
+		} else if v.Kind == KindScreenshot {
 			reply.Screenshots = append(reply.Screenshots, v)
 		} else {
 			reply.Images = append(reply.Images, v)
