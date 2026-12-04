@@ -368,6 +368,15 @@ func (r *Renderer) SettleJob(ctx context.Context, id uuid.UUID, job Job) error {
 			}
 			return nil
 		})
+		if err == nil && settled && r.inputs != nil {
+			// The device uploads this version used are marked used; over the recycle level the
+			// used ones no version still needs are deleted (input_recycle.go).
+			go func(v *ent.CreativeVersion) {
+				ictx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				r.inputs.MarkUsed(ictx, v)
+			}(v)
+		}
 		if err == nil && settled && v.Kind == KindVideoAd {
 			// A WhatsApp turn's video: the finished ad's link goes to the requester.
 			r.notifyOSTurn(ctx, v, OSTurnRenderDone, []string{res.URL}, "")

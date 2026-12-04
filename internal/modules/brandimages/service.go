@@ -89,6 +89,11 @@ type Image struct {
 	LinkedFrom string  `json:"linked_from,omitempty"`
 	LinkedID   string  `json:"linked_id,omitempty"`
 	Credit     *Credit `json:"credit,omitempty"`
+	// UsedAt is when a finished ad last used this device upload as an input, and Keep the owner's
+	// choice to hold it whatever the space (creative input_recycle.go): an upload used as an input
+	// is removed, oldest use first, once uploads fill the plan's recycle level, unless kept.
+	UsedAt string `json:"used_at,omitempty"`
+	Keep   bool   `json:"keep,omitempty"`
 }
 
 // logoHint matches names and addresses of logo pictures and client strips.
@@ -136,6 +141,11 @@ type View struct {
 	// photo's credit, shown with it.
 	LinkedFrom string  `json:"linked_from,omitempty"`
 	Credit     *Credit `json:"credit,omitempty"`
+	// Upload marks a picture uploaded from a device; Keep and UsedAt are its recycling marks
+	// (creative input_recycle.go): kept pictures are never removed to make space.
+	Upload bool   `json:"upload,omitempty"`
+	Keep   bool   `json:"keep,omitempty"`
+	UsedAt string `json:"used_at,omitempty"`
 }
 
 // origin is where a stored picture came from; empty for an upload.
@@ -252,7 +262,7 @@ func (s *Service) view(img Image) View {
 		Bytes: img.Bytes, Name: img.Name, UploadedAt: img.UploadedAt, Source: img.Source,
 		From: FromLabel(img.Page, img.Section), Kind: img.Kind, Device: img.Device,
 		MadeBy: img.MadeBy, CampaignID: img.CampaignID, CampaignName: img.CampaignName,
-		LinkedFrom: img.LinkedFrom, Credit: img.Credit}
+		LinkedFrom: img.LinkedFrom, Credit: img.Credit, Upload: DeviceUpload(img), Keep: img.Keep, UsedAt: img.UsedAt}
 }
 
 // CheckSize refuses a picture whose short side is below the minimum.

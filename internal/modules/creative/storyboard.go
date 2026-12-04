@@ -220,7 +220,7 @@ func (s *Service) ReviseVideoAd(ctx context.Context, tenantID, sourceID uuid.UUI
 	meta := map[string]any{}
 	for _, k := range []string{"seconds", "language", "photo_urls", "footage_urls", "video_kind", "voice", "delivery",
 		"voice_gender", "voice_accent", "actor_prompt", "storyboard", "scene_cache", "music_cache", "findings", "restricted_categories",
-		"music_url", "music_licensed_confirmed", metaBrandImageKeys, metaFootageInfo} {
+		"music_url", "music_licensed_confirmed", metaBrandImageKeys, metaFootageInfo, metaOwnerScenes} {
 		if val, ok := src.Metadata[k]; ok {
 			meta[k] = val
 		}
@@ -242,13 +242,13 @@ func (s *Service) ReviseVideoAd(ctx context.Context, tenantID, sourceID uuid.UUI
 
 // storyboardCall is marketflow-ai's POST /api/v1/internal/creative/storyboard body.
 type storyboardCall struct {
-	TenantID    string         `json:"tenant_id"`
-	VersionID   string         `json:"version_id"`
-	Format      string         `json:"format"`
-	Kind        string         `json:"kind"`
-	Scenes      []ScriptScene  `json:"scenes"`
-	PhotoURLs   []string       `json:"photo_urls"`
-	PhotoInfo   []photoInfo    `json:"photo_info,omitempty"`
+	TenantID  string        `json:"tenant_id"`
+	VersionID string        `json:"version_id"`
+	Format    string        `json:"format"`
+	Kind      string        `json:"kind"`
+	Scenes    []ScriptScene `json:"scenes"`
+	PhotoURLs []string      `json:"photo_urls"`
+	PhotoInfo []photoInfo   `json:"photo_info,omitempty"`
 	// FootageInfo describes the owner's clips and the moments inside them (footage_info.go).
 	FootageInfo []FootageInfo  `json:"footage_info,omitempty"`
 	Actor       map[string]any `json:"actor,omitempty"`

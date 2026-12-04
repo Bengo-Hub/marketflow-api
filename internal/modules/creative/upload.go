@@ -46,7 +46,8 @@ const (
 
 // UploadUses are what an uploaded video is for; it is a video version either way, and the use
 // only says where the Studio offers it first.
-var UploadUses = map[string]bool{"post": true, "scene": true, "testimonial": true}
+// "scene" and "remix" are short clips from a phone or laptop (clip_upload.go).
+var UploadUses = map[string]bool{"post": true, "scene": true, "testimonial": true, "remix": true}
 
 // UploadInput starts an upload. Width and Height are the video's shown size, read by the browser
 // before sending, so the version gets its shape at once.
@@ -58,6 +59,8 @@ type UploadInput struct {
 	Width       int    `json:"width"`
 	Height      int    `json:"height"`
 	Use         string `json:"use"`
+	// DurationMs is the length the browser read; a short clip (scene, remix) must give it.
+	DurationMs int `json:"duration_ms"`
 }
 
 // UploadTicket is where the browser sends the file: one PUT (URL), or the parts of a multipart
@@ -128,7 +131,15 @@ func (s *Service) StartUpload(ctx context.Context, tenantID uuid.UUID, createdBy
 		in.Use = "post"
 	}
 	if !UploadUses[in.Use] {
-		return nil, fmt.Errorf("%w: use must be post, scene or testimonial", ErrInvalid)
+		return nil, fmt.Errorf("%w: use must be post, scene, testimonial or remix", ErrInvalid)
+	}
+	var clip *ClipRules
+	if isClipUse(in.Use) {
+		rules, err := s.checkClip(ctx, tenantID, &in)
+		if err != nil {
+			return nil, err
+		}
+		clip = &rules
 	}
 	ext := strings.ToLower(filepath.Ext(in.Filename))
 	if ext == "" {
@@ -140,6 +151,9 @@ func (s *Service) StartUpload(ctx context.Context, tenantID uuid.UUID, createdBy
 	}
 	ticket := &UploadTicket{}
 	meta := map[string]any{"source": SourceUpload, "source_key": key, "use": in.Use, "source_bytes": in.Size}
+	if clip != nil {
+		meta["max_seconds"] = clip.MaxSeconds // the transcode refuses a longer clip
+	}
 	if in.Size <= uploadSinglePutMax {
 		up, err := s.uploads.UploadURL(ctx, key, in.ContentType, uploadLinkTTL)
 		if err != nil {
@@ -319,7 +333,7 @@ func (h *Handler) ListUploads(w http.ResponseWriter, r *http.Request) {
 	}
 	use := r.URL.Query().Get("use")
 	if use != "" && !UploadUses[use] {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "use must be post, scene or testimonial", nil)
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "use must be post, scene, testimonial or remix", nil)
 		return
 	}
 	list, err := h.svc.ListUploads(r.Context(), tid, use)
@@ -358,6 +372,9 @@ func (r *Renderer) startTranscode(ctx context.Context, v *ent.CreativeVersion) {
 		return
 	}
 	call := map[string]any{"tenant_id": v.TenantID.String(), "version_id": v.ID.String(), "source_url": link, "source_key": key}
+	if n := intOf(meta["max_seconds"]); n > 0 {
+		call["max_seconds"] = n
+	}
 	if enc := svcconfig.MediaEncode(ctx, r.db, v.TenantID); enc != nil {
 		call["encode"] = enc
 	}

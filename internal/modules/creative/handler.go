@@ -165,6 +165,8 @@ func (h *Handler) assets(w http.ResponseWriter, r *http.Request, findMore bool) 
 		h.fail(w, err)
 		return
 	}
+	// Short clips the owner uploaded from a device join as clip tiles (clip_upload.go).
+	out.Candidates = append(out.Candidates, h.svc.DeviceClipCandidates(r.Context(), tid)...)
 	httpapi.JSON(w, http.StatusOK, out)
 }
 

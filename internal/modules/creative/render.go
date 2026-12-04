@@ -62,6 +62,8 @@ type Renderer struct {
 	uploads *objectstore.Store
 	// storage holds new video work while the bucket is over the hold level (storage_hold.go).
 	storage storageGauge
+	// inputs marks a finished version's device uploads used and recycles (input_recycle.go).
+	inputs *InputRecycler
 }
 
 // WithBrandImages lets renders use the tenant's brand images next to an offering's photos.
@@ -376,6 +378,8 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 		return // stays rendering; recoverStale re-queues it and the charge key stops a double charge
 	}
 	r.logger.Info("poster ready", zap.String("version_id", v.ID.String()), zap.String("route", p.Route))
+	// The device uploads the poster used are marked used, and recycled over the level (input_recycle.go).
+	r.inputs.MarkUsed(ctx, v)
 }
 
 func (r *Renderer) call(ctx context.Context, body posterCall) (*posterReply, error) {

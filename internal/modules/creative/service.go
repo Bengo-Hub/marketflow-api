@@ -53,10 +53,10 @@ const (
 	// them is approved.
 	supersededTTL = 24 * time.Hour
 	// extendedTTL is a draft's lifetime after its one extension.
-	extendedTTL = 7 * 24 * time.Hour
-	maxPromptLen   = 2000
-	maxCopyLen     = 200
-	maxPhotos      = 4
+	extendedTTL  = 7 * 24 * time.Hour
+	maxPromptLen = 2000
+	maxCopyLen   = 200
+	maxPhotos    = 4
 )
 
 var (
@@ -111,6 +111,8 @@ type Service struct {
 	// footageDescribers say what an ad's clips show (footage_info.go); none leaves the writer
 	// knowing clips by number only (WithFootageDescriber).
 	footageDescribers []FootageDescriber
+	// inputs recycles device uploads used as generation inputs (input_recycle.go); nil keeps them.
+	inputs *InputRecycler
 	// crossShare reports a plan that shares Google-made pictures with the Studio's ads and posts
 	// for Meta and TikTok (adtier.CrossShare); nil shares none (WithCrossShare).
 	crossShare func(ctx context.Context, tenantID uuid.UUID) bool
@@ -686,7 +688,12 @@ func (s *Service) GetVersion(ctx context.Context, tenantID, id uuid.UUID) (*ent.
 // Approve keeps a ready version: its files stop expiring, and the brief's other
 // drafts waiting for review are superseded (their files go after a day).
 func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, by *uuid.UUID) (*ent.CreativeVersion, error) {
-	return s.decide(ctx, tenantID, id, StatusApproved, by)
+	v, err := s.decide(ctx, tenantID, id, StatusApproved, by)
+	if err == nil {
+		// Its inputs are no longer needed for review: used uploads may now be recycled.
+		s.inputs.recycleLater(tenantID)
+	}
+	return v, err
 }
 
 // Discard rejects a ready or failed version; the next hourly purge deletes its files.
@@ -702,6 +709,7 @@ func (s *Service) Discard(ctx context.Context, tenantID, id uuid.UUID) (*ent.Cre
 		return nil, err
 	}
 	s.archiveIfDone(ctx, tenantID, v.BriefID)
+	s.inputs.recycleLater(tenantID)
 	return v, nil
 }
 

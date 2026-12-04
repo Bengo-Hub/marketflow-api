@@ -493,7 +493,17 @@ func main() {
 		reg.AutopilotLapsed().Set(autopilotPipeline.AutoPublishLapsed)
 		go autopilotPipeline.Run(ctx)
 
+		// Device uploads used as generation inputs are recycled over the plan's level (input_recycle.go).
+		inputGuard := &library.Guard{DB: entClient, BrandImages: brandimages.Usage,
+			Ents: library.EntsOf(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))}
+		var inputFiles creative.FileDeleter
+		if mediaStore != nil && mediaStore.Enabled() {
+			inputFiles = mediaStore
+		}
+		inputs := creative.NewInputRecycler(entClient, inputGuard,
+			brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithGuard(inputGuard), inputFiles, logger)
 		go creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
+			WithInputRecycler(inputs).
 			WithBrandImages(renderLinks).WithFacts(placeFacts.BusinessFacts, crawlerReader).WithCardLink(postKit).
 			// The fallback poll settles jobs too, so it sends a WhatsApp turn's messages as well.
 			WithOSTurn(creative.NewWhatsAppTurnNotifier(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey,

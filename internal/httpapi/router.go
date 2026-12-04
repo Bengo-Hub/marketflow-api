@@ -636,6 +636,8 @@ type CreativeHandlers struct {
 	CreateBrief       http.HandlerFunc
 	StartUpload       http.HandlerFunc // POST /creative/uploads (an owner's own video)
 	ListUploads       http.HandlerFunc // GET /creative/uploads?use= (finished uploads)
+	InputSpace        http.HandlerFunc // GET /creative/inputs (device uploads: space, recycle rule, Keep marks)
+	KeepInput         http.HandlerFunc // PUT /creative/inputs/{kind}/{id}/keep
 	PreviewSettings   http.HandlerFunc // GET and PUT /creative/preview-settings (private previews)
 	CompleteUpload    http.HandlerFunc // POST /creative/uploads/{id}/complete
 	GetBrief          http.HandlerFunc
@@ -1484,6 +1486,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					if deps.CreativeHandlers.StartUpload != nil {
 						r.Post("/uploads", deps.CreativeHandlers.StartUpload)
 						r.Get("/uploads", deps.CreativeHandlers.ListUploads)
+						if deps.CreativeHandlers.InputSpace != nil {
+							r.Get("/inputs", deps.CreativeHandlers.InputSpace)
+							r.Put("/inputs/{kind}/{id}/keep", deps.CreativeHandlers.KeepInput)
+						}
 					}
 					if deps.CreativeHandlers.PreviewSettings != nil {
 						r.Get("/preview-settings", deps.CreativeHandlers.PreviewSettings)

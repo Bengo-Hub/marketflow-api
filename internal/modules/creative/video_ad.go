@@ -75,7 +75,7 @@ var (
 	adFormats    = map[string]bool{"1920x1080": true, "1080x1080": true, "1080x1350": true, "1080x1920": true}
 	adDeliveries = map[string]bool{"": true, "ad": true, "ugc": true, "kids": true, "story": true, "info": true}
 	// adShots are the shots a template ad renders; a presenter ad adds "presenter".
-	adShots    = map[string]bool{"product_clip": true, "b_roll": true, "owner_footage": true, "end_card": true}
+	adShots    = map[string]bool{"product_clip": true, "product_scene": true, "b_roll": true, "owner_footage": true, "end_card": true}
 	videoKinds = map[string]bool{"": true, VideoTemplate: true, VideoPresenter: true, VideoPresenterPremium: true}
 )
 
@@ -131,6 +131,10 @@ type VideoAdInput struct {
 	// RemixFrom is a resource pool item whose ready style the ad follows (GET .../assets lists
 	// them as remixes); used only when Remix is empty, and free of the monthly remix count.
 	RemixFrom string `json:"remix_from,omitempty"`
+	// OwnerScenes makes real scenes from the owner's photos and clips (camera moves, the product
+	// placed in new settings, the clips' best moments) instead of showing them as they are (owner,
+	// 2026-12-03). Unset is on; it costs more and falls back to the plain ad when credits are short.
+	OwnerScenes *bool `json:"owner_scenes,omitempty"`
 
 	// Autopilot marks a video an autopilot run makes in veto-window mode (metadata.autopilot,
 	// autopilot_hook.go). Only the worker's run sets it; a request body never can.
@@ -352,6 +356,7 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if poolRemix != "" {
 		meta[metaRemixSource] = "pool:" + poolRemix
 	}
+	meta[metaOwnerScenes] = in.OwnerScenes == nil || *in.OwnerScenes
 	if len(in.brandKeys) > 0 {
 		meta[metaBrandImageKeys] = in.brandKeys
 	}
@@ -408,7 +413,13 @@ type ScriptScene struct {
 	// StartS is where an owner_footage scene starts inside its clip, in seconds (footage_info.go);
 	// 0 lets marketflow-ai pick the moment.
 	StartS float64 `json:"start_s,omitempty"`
+	// Move is the camera move of a scene made from the owner's photo ("slow orbit"), written by
+	// marketflow-ai's script writer when the ad makes scenes from the owner's media.
+	Move string `json:"move,omitempty"`
 }
+
+// maxSceneMove is marketflow-ai's camera move cap.
+const maxSceneMove = 80
 
 // Script sound, approach and actor limits, the same as marketflow-ai's.
 const (
@@ -480,7 +491,7 @@ func (v *VideoScript) validate(photos, footage int, kind string) error {
 			continue
 		}
 		if !adShots[sc.Shot] {
-			return invalid(fmt.Sprintf("scene %d: shot must be presenter, product_clip, b_roll, owner_footage or end_card", i+1))
+			return invalid(fmt.Sprintf("scene %d: shot must be presenter, product_clip, product_scene, b_roll, owner_footage or end_card", i+1))
 		}
 		if utf8.RuneCountInString(sc.Visual) > maxSceneVisual {
 			return invalid(fmt.Sprintf("scene %d: the visual is up to %d characters", i+1, maxSceneVisual))
@@ -495,6 +506,9 @@ func (v *VideoScript) validate(photos, footage int, kind string) error {
 		cleanStartS(sc, nil)
 		if utf8.RuneCountInString(sc.Voiceover) > maxSceneVoice || utf8.RuneCountInString(sc.Caption) > maxSceneCaption {
 			return invalid(fmt.Sprintf("scene %d: voiceover up to %d characters, caption up to %d", i+1, maxSceneVoice, maxSceneCaption))
+		}
+		if utf8.RuneCountInString(sc.Move) > maxSceneMove {
+			return invalid(fmt.Sprintf("scene %d: the camera move is up to %d characters", i+1, maxSceneMove))
 		}
 		if sc.ID == "" {
 			sc.ID = fmt.Sprintf("s%d", i+1)
@@ -681,16 +695,18 @@ func (s *Service) RetryVideoAd(ctx context.Context, tenantID, id uuid.UUID) (*en
 type scriptCall struct {
 	TenantID  string `json:"tenant_id"`
 	VersionID string `json:"version_id"`
-	Offering  string `json:"offering"`
-	Facts     string `json:"facts"`
-	Objective string `json:"objective"`
-	Audience  string `json:"audience"`
-	Language  string `json:"language"`
-	Seconds   int    `json:"seconds"`
-	Photos    int    `json:"photos"`
-	Footage   int    `json:"footage"`
-	Kind      string `json:"kind"`
-	Charge    bool   `json:"charge"`
+	// OwnerScenes asks the writer to plan real scenes around the owner's photos and clips.
+	OwnerScenes bool   `json:"owner_scenes,omitempty"`
+	Offering    string `json:"offering"`
+	Facts       string `json:"facts"`
+	Objective   string `json:"objective"`
+	Audience    string `json:"audience"`
+	Language    string `json:"language"`
+	Seconds     int    `json:"seconds"`
+	Photos      int    `json:"photos"`
+	Footage     int    `json:"footage"`
+	Kind        string `json:"kind"`
+	Charge      bool   `json:"charge"`
 	// Format is the ad's format, so the writer knows its shape.
 	Format string `json:"format,omitempty"`
 	// BrandPhotos is how many of the photos (the last ones) are pictures of the business itself
@@ -809,6 +825,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 	call.Series = seriesScript(SeriesOf(b.Metadata))
 	call.Tactics, call.Remix = tacticsOf(meta, b.Metadata), remixOf(meta, b.Metadata)
 	call.FootageInfo = footageInfoOf(meta)
+	call.OwnerScenes = ownerScenes(v)
 	call.ActorPrompt = excerpt(str(meta["actor_prompt"]), 300)
 	if call.ActorPrompt == "" {
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok {
@@ -879,8 +896,10 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 
 // adCall is marketflow-ai's POST /api/v1/internal/creative/ad body.
 type adCall struct {
-	TenantID    string        `json:"tenant_id"`
-	VersionID   string        `json:"version_id"`
+	TenantID  string `json:"tenant_id"`
+	VersionID string `json:"version_id"`
+	// Enhance makes real scenes from the owner's photos and clips (marketflow-ai owner_media.go).
+	Enhance     bool          `json:"enhance,omitempty"`
 	Format      string        `json:"format"`
 	Tier        string        `json:"tier"`
 	Voice       string        `json:"voice,omitempty"`
@@ -974,6 +993,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		Charge: charge, Kind: videoKind(v), MusicURL: str(meta["music_url"]), Mood: script.Mood,
 		AILabel: TenantAILabelText(ctx, r.db, v.TenantID)}
 	call.CueWords, call.LocalCues = cueWords(v), localCuesFor(ctx, r.db, v.TenantID)
+	call.Enhance = ownerScenes(v)
 	b, berr := r.db.CreativeBrief.Query().Where(creativebrief.ID(v.BriefID)).Only(ctx)
 	if berr == nil {
 		brand, _ := b.Metadata["brand"].(map[string]any)

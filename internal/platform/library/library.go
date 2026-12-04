@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
@@ -131,6 +133,17 @@ func (g *Guard) limits(ctx context.Context, tid uuid.UUID) (files, mb, uploads i
 	return
 }
 
+// LimitMB is the plan's max_library_mb (-1: no limit, also for the bypass and an unread plan).
+func (g *Guard) LimitMB(ctx context.Context, tid uuid.UUID) int64 {
+	_, mb, _, _ := g.limits(ctx, tid)
+	return mb
+}
+
+// ClipUses are the uses of an uploaded video that make it a short clip kept as a generation input
+// (a scene or a remix reference; creative clip uploads). Such a clip counts toward the space
+// from the moment it is ready, not only once approved.
+var ClipUses = []string{"scene", "remix"}
+
 // UsageOf is the tenant's kept files, space and uploads today against its plan.
 func (g *Guard) UsageOf(ctx context.Context, tid uuid.UUID) (Usage, error) {
 	var u Usage
@@ -158,6 +171,28 @@ func (g *Guard) UsageOf(ctx context.Context, tid uuid.UUID) (Usage, error) {
 		u.Files.Used += agg[0].Count
 		if agg[0].Sum != nil {
 			u.bytes += *agg[0].Sum
+		}
+	}
+	// Short clips uploaded from a device for a scene or a remix count once ready (approved ones
+	// are counted above).
+	var clips []struct {
+		Count int64  `json:"count"`
+		Sum   *int64 `json:"sum"`
+	}
+	err = g.DB.CreativeAsset.Query().
+		Where(creativeasset.TenantIDEQ(tid), creativeasset.PurgedAtIsNil(), creativeasset.KindEQ("video"),
+			creativeasset.HasVersionWith(creativeversion.StatusEQ("ready"), func(s *sql.Selector) {
+				s.Where(sqljson.ValueEQ(creativeversion.FieldMetadata, "upload", sqljson.Path("source")))
+				s.Where(sqljson.ValueIn(creativeversion.FieldMetadata, []any{ClipUses[0], ClipUses[1]}, sqljson.Path("use")))
+			})).
+		Aggregate(ent.Count(), ent.Sum(creativeasset.FieldBytes)).Scan(ctx, &clips)
+	if err != nil {
+		return u, err
+	}
+	if len(clips) > 0 {
+		u.Files.Used += clips[0].Count
+		if clips[0].Sum != nil {
+			u.bytes += *clips[0].Sum
 		}
 	}
 	u.Megabytes.Used = (u.bytes + (1<<20 - 1)) >> 20

@@ -673,7 +673,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	autopilotPipeline.Kit = postKit
 	// Each platform's post carries its own short link and CTA line (owner, 2026-11-29).
 	pubStore.PlatformCaption = postKit.PlatformCaption
+	// Device uploads used as generation inputs are recycled over the plan's level (input_recycle.go).
+	inputRecycler := creative.NewInputRecycler(entClient, libraryGuard, brandImagesSvc, creativeFiles(mediaStore), logger)
 	creativeHandler := creative.NewHandler(creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).
+		WithInputRecycler(inputRecycler).
 		// A version deleted permanently loses its stored files at once (delete_version.go).
 		WithFiles(creativeFiles(mediaStore)).
 		// Approvals keep files within the plan; Google-made pictures join the Studio on plans that share them (M2, M3).
@@ -702,6 +705,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// "unsupported protocol scheme" (fixed 2026-11-19). Run is never started here, so this
 		// instance does not poll the queue.
 		WithJobs(creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
+			WithInputRecycler(inputRecycler).
 			// The address, contacts and website pages for the setting brief and the end card (place.go).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader).WithCardLink(postKit).
 			// A video made from a WhatsApp turn: marketflow-ai writes the storyboard and finished-ad
@@ -1467,6 +1471,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			CreateBrief:       creativeHandler.CreateBrief,
 			StartUpload:       creativeHandler.StartUpload,
 			ListUploads:       creativeHandler.ListUploads,
+			InputSpace:        creativeHandler.InputSpace,
+			KeepInput:         creativeHandler.KeepInput,
 			PreviewSettings:   creativeHandler.PreviewSettings,
 			CompleteUpload:    creativeHandler.CompleteUpload,
 			GetBrief:          creativeHandler.GetBrief,
