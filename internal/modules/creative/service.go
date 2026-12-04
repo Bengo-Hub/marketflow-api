@@ -140,7 +140,12 @@ type Service struct {
 
 // NewService builds the service.
 func NewService(db *ent.Client, logger *zap.Logger) *Service {
-	return &Service{db: db, logger: logger.Named("creative"), nowFn: time.Now}
+	s := &Service{db: db, logger: logger.Named("creative"), nowFn: time.Now}
+	// Clips from a brand resource pool are always described to the script writer.
+	if db != nil {
+		s.footageDescribers = []FootageDescriber{poolFootage(db)}
+	}
+	return s
 }
 
 // WithQuota turns on the per-tenant daily cap on paid renders (shared ratelimit,

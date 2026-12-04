@@ -128,6 +128,9 @@ type VideoAdInput struct {
 	// 4); Remix is the structure and style of a working ad to follow (POST /os/remix), labels only.
 	Tactics []string       `json:"tactics,omitempty"`
 	Remix   map[string]any `json:"remix,omitempty"`
+	// RemixFrom is a resource pool item whose ready style the ad follows (GET .../assets lists
+	// them as remixes); used only when Remix is empty, and free of the monthly remix count.
+	RemixFrom string `json:"remix_from,omitempty"`
 
 	// Autopilot marks a video an autopilot run makes in veto-window mode (metadata.autopilot,
 	// autopilot_hook.go). Only the worker's run sets it; a request body never can.
@@ -289,8 +292,27 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if err := s.CheckVideoFeature(ctx, tenantID, VideoFeature(KindVideoAd, in.Kind)); err != nil {
 		return nil, err
 	}
+	// A style from the business's resource pool (resource_pool.go) is a ready preset: it is used
+	// when no other remix is given, and it is free of the plan's monthly remix count.
+	poolRemix := ""
+	if in.Remix == nil && strings.TrimSpace(in.RemixFrom) != "" {
+		t, err := s.db.Tenant.Get(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		r, ok := poolRemixByID(ctx, s.db, t, in.RemixFrom)
+		if !ok {
+			return nil, invalid("that style is not in your resource pool")
+		}
+		poolRemix = strings.TrimSpace(in.RemixFrom)
+		in.Remix = r
+	}
 	// Tactics and a remix are plan tools; a remix also counts against the month (studio_gate.go).
-	if err := s.checkStudioInput(ctx, tenantID, in.Tactics, in.Remix); err != nil {
+	studioRemix := in.Remix
+	if poolRemix != "" {
+		studioRemix = nil
+	}
+	if err := s.checkStudioInput(ctx, tenantID, in.Tactics, studioRemix); err != nil {
 		return nil, err
 	}
 	// The script itself is paid work: refused at 0 AI credits.
@@ -326,6 +348,9 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	}
 	if in.Remix != nil {
 		meta[metaRemix] = in.Remix
+	}
+	if poolRemix != "" {
+		meta[metaRemixSource] = "pool:" + poolRemix
 	}
 	if len(in.brandKeys) > 0 {
 		meta[metaBrandImageKeys] = in.brandKeys

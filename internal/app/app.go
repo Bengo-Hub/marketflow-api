@@ -1270,6 +1270,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdminCostReport: costReportHandler.CostReport,
 		AdminFLPOfficialPhotos: &creative.OfficialPhotoRefresher{DB: entClient, Pictures: brandImagesSvc,
 			Logger: logger.Named("creative.flp_official_photos")},
+		AdminResourcePools: poolAdminRoutes(&creative.PoolAdmin{DB: entClient, Store: mediaStore,
+			PlatformSlug: cfg.Security.PlatformTenant, Logger: logger.Named("creative.resource_pools")}),
 		AdminProviderHandlers: httpapi.AdminProviderHandlers{
 			Configure:   platformProviderHandler.ConfigureProvider,
 			List:        platformProviderHandler.ListProviders,

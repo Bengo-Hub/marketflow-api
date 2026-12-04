@@ -161,7 +161,9 @@ func (s *Service) RemixesUsed(ctx context.Context, tenantID uuid.UUID) (int, err
 		Where(creativeversion.TenantIDEQ(tenantID),
 			creativeversion.CreatedAtGTE(s.remixPeriodStart(ctx, tenantID)),
 			func(sel *sql.Selector) {
-				sel.Where(sqljson.HasKey(creativeversion.FieldMetadata, sqljson.Path(metaRemix)))
+				// A ready style from a resource pool is free (metadata.remix_source, resource_pool.go).
+				sel.Where(sql.And(sqljson.HasKey(creativeversion.FieldMetadata, sqljson.Path(metaRemix)),
+					sql.Not(sqljson.HasKey(creativeversion.FieldMetadata, sqljson.Path(metaRemixSource)))))
 			}).
 		Count(ctx)
 }

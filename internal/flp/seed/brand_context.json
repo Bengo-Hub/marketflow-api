@@ -43,14 +43,17 @@
     "Can I take it with my medicine or while pregnant? We are sellers, not health workers. Please ask your doctor or pharmacist first, and we will share the full label and ingredient list.",
     "Joining sounds like a lot of pressure. Joining is optional. If you are interested we share the real costs and effort, and we do not promise any earnings."
   ],
-  "voice": "Warm, practical and honest, like a trusted neighbour who uses the products. We write in short sentences, mix English with simple Swahili and a little Sheng when it fits the audience, and always explain before we sell. We share how we and our customers use a product, never medical promises, before-and-after pictures, weight-loss guarantees or income claims. Every post ends with one clear, friendly next step, usually a WhatsApp message to order or ask a question.",
+  "voice": "Warm, practical and honest, like a trusted neighbour who uses the products. We write in short sentences, mix English with simple Swahili and a little Sheng when it fits the audience, and always explain before we sell. We share how we and our customers use a product, never medical promises, before-and-after pictures, weight-loss guarantees or income claims. Every post ends with one clear, friendly next step, usually a WhatsApp message to order or ask a question. Spoken, we sound like a distributor explaining at a stall or in a WhatsApp voice note: open with a short Swahili or Sheng question about the buyer's everyday problem, explain each product in simple English with Swahili tags (inasaidia, vizuri sana, kumanisha), say what each one is for and how they fit one routine, give the price when we know it, and close warmly with Karibu or Karibuni. Easy conversational pace, warm and sure, never shouting.",
   "voice_examples": [
     "Asubuhi yetu huanza na glass ya Forever Aloe Vera Gel. Simple routine, no stress. Ungependa kujaribu? Tuma 'ALOE' kwa WhatsApp tukuletee.",
     "Forever Bright Toothgel: aloe and bee propolis for daily brushing. The whole family uses it at home. Order yako tunaleta same day ndani ya Nairobi.",
     "Aloe Lips ni ile kitu ndogo inakaa kwa bag yako kila siku. Gift poa kwa msupa ama mathe. DM tukuwekee.",
     "Worried about fake products? We show you the sealed pack and batch number before you pay. Uliza swali lolote, tuko hapa.",
     "Not sure which product fits you? Tell us what you are looking for and we will explain honestly. For any health condition, please talk to your doctor first.",
-    "Umetoka gym ama siku ndefu kazini? Aloe Heat Lotion ni favourite ya customers wetu kwa massage. Order kwa WhatsApp, lipa na M-Pesa."
+    "Umetoka gym ama siku ndefu kazini? Aloe Heat Lotion ni favourite ya customers wetu kwa massage. Order kwa WhatsApp, lipa na M-Pesa.",
+    "Kama tumbo inakusumbua mara kwa mara, nakusema ukweli, haifurahishi. This is the pack I recommend: Forever Aloe Vera Gel na Active Pro-B, one simple routine ya kila siku. Niulize vile utaanza. Karibuni sana.",
+    "Glass moja ya Aloe Berry Nectar asubuhi: aloe with cranberry and apple, refreshing kwa familia nzima. Tuma 'NECTAR' kwa WhatsApp tukuletee.",
+    "Try Forever Bright just once: aloe and bee propolis for the whole family's daily brushing. Brushing time inakuwa rahisi tena. Order yako iko WhatsApp."
   ],
   "competitors": [
     {"name": "Herbalife", "domain": "herbalife.com"},

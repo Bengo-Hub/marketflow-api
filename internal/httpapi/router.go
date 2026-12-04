@@ -81,6 +81,8 @@ type RouterDeps struct {
 	AdminCostReport http.HandlerFunc
 	// Reads the official Forever product photos again, kept at platform scope (platform owner).
 	AdminFLPOfficialPhotos http.Handler
+	// AdminResourcePools lists the brand resource pools and stores their files (platform owner).
+	AdminResourcePools struct{ List, StoreFile http.HandlerFunc }
 	// Endpoint discovery (Sprint 25): the owner's approval page plus marketflow-ai's tool list.
 	EndpointHandlers EndpointHandlers
 
@@ -1786,6 +1788,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				// Official Forever product photos for FLP ads, read from the verified sites (plan item 35).
 				if deps.AdminFLPOfficialPhotos != nil {
 					r.Method(http.MethodPost, "/flp/official-photos/refresh", deps.AdminFLPOfficialPhotos)
+				}
+				// Brand resource pools: the shared Forever pool and the platform owner's own (resource_pool.go).
+				if deps.AdminResourcePools.List != nil {
+					r.Get("/resource-pools", deps.AdminResourcePools.List)
+					r.Post("/resource-pools/{pool}/items/{id}/file", deps.AdminResourcePools.StoreFile)
 				}
 
 				// Service config CRUD (platform defaults + tenant overrides)

@@ -150,6 +150,9 @@ func pickText(p brandimages.Pick) string {
 // rankByFit orders the candidates: the offering's own photos and page first, then pictures that fit
 // the offering (best first), then the rest; cuts the list to the maximum and ticks only fitting
 // pictures. When nothing fits, a note says so in plain words.
+// maxPreselectClips is how many fitting clips are ticked at first.
+const maxPreselectClips = 1
+
 func rankByFit(out *AssetCandidates, terms []string, rules assetRules, name string) {
 	type scored struct {
 		c     AssetCandidate
@@ -168,6 +171,9 @@ func rankByFit(out *AssetCandidates, terms []string, rules assetRules, name stri
 		if c.Source == AssetFromStock && s > 0 {
 			s = 450 // a stock photo found for this offering
 		}
+		if c.pinned > 0 {
+			s = c.pinned // the source knows it shows this offering (a pool item of the same product)
+		}
 		list[i] = scored{c: c, score: s, order: i}
 	}
 	sort.SliceStable(list, func(i, j int) bool {
@@ -180,13 +186,21 @@ func rankByFit(out *AssetCandidates, terms []string, rules assetRules, name stri
 		list = list[:rules.Max]
 	}
 	out.Candidates = out.Candidates[:0]
-	ticked := 0
+	ticked, clips := 0, 0
 	for _, s := range list {
 		c := s.c
 		c.Fits = s.score > 0
-		c.Preselected = c.Fits && ticked < rules.Preselect
-		if c.Preselected {
-			ticked++
+		// A clip never takes a picture's place: at most one fitting clip is ticked, apart.
+		if c.Kind == "clip" {
+			c.Preselected = c.Fits && clips < maxPreselectClips
+			if c.Preselected {
+				clips++
+			}
+		} else {
+			c.Preselected = c.Fits && ticked < rules.Preselect
+			if c.Preselected {
+				ticked++
+			}
 		}
 		out.Candidates = append(out.Candidates, c)
 	}

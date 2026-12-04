@@ -14,6 +14,8 @@ import (
 const (
 	metaTactics = "tactics"
 	metaRemix   = "remix"
+	// metaRemixSource marks a remix taken from a resource pool ("pool:<item id>").
+	metaRemixSource = "remix_source"
 	maxTactics  = 4
 )
 

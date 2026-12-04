@@ -106,6 +106,9 @@ type AssetCandidate struct {
 	DurationS float64 `json:"duration_s,omitempty"`
 	// text is what the fit is judged on; never sent.
 	text string
+	// pinned is a fit score fixed by the source (a pool item that shows the ad's own product,
+	// resource_pool.go); 0 lets the words decide. Never sent.
+	pinned int
 }
 
 // AssetCandidates is the picker's answer.
@@ -133,6 +136,9 @@ type AssetCandidates struct {
 	AINeed map[string]int `json:"ai_need,omitempty"`
 	// AIJob is the brief's latest "Make pictures with AI" job, when there is one.
 	AIJob *AIPictureJob `json:"ai_job,omitempty"`
+	// Remixes are ready styles from the business's resource pools a video ad may follow
+	// (resource_pool.go); the one made for the ad's own product is preselected.
+	Remixes []PoolRemix `json:"remixes,omitempty"`
 }
 
 // PictureReader is what the finder needs from brandimages.Service.
@@ -206,7 +212,9 @@ type pageReads struct {
 	// Official are an FLP offering's official product photos and Stock the stock photos kept for
 	// the brief; both are read from settings and the brief, never cached with the page reads.
 	Official []AssetCandidate `json:"-"`
-	Stock    []StockPhoto     `json:"-"`
+	// Pool are the business's resource pool items (its own and, for FLP, the shared Forever pool).
+	Pool  []AssetCandidate `json:"-"`
+	Stock []StockPhoto     `json:"-"`
 	// Social are the business's own Facebook and Instagram pictures, cached per tenant apart.
 	Social []socialPic `json:"-"`
 }
@@ -250,6 +258,7 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 	}
 	reads.Stock = readStock(b.Metadata)
 	reads.Official = f.officialPhotos(ctx, t, b.Offering)
+	reads.Pool = f.poolCandidates(ctx, t, b.Offering)
 	reads.Social = f.socialPictures(ctx, t, rules)
 	brand := f.brandPictures(t.Metadata, tenantID)
 	out := assembleFor(photos, reads, brand, rules, func(keys []string) []string {
@@ -266,6 +275,7 @@ func (f *AssetFinder) Candidates(ctx context.Context, tenantID, briefID uuid.UUI
 	}
 	markJobPictures(&out)
 	out.AINeed = aiNeed(out)
+	out.Remixes = poolRemixes(poolsFor(ctx, f.db, t), b.Offering)
 	return out, nil
 }
 
@@ -495,6 +505,9 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 	for _, c := range reads.Official {
 		add(c)
 	}
+	for _, c := range reads.Pool {
+		add(c)
+	}
 	for _, p := range reads.OfferingPage {
 		addPick(p, AssetFromOfferingPage)
 	}
@@ -546,7 +559,7 @@ func assembleFor(offering []string, reads pageReads, brand []brandPic, rules ass
 			c.Preselected = i < rules.Preselect
 			// With no offering words to judge by, only the offering's own and AI-made pictures fit.
 			c.Fits = c.Source == AssetFromOffering || c.Source == AssetFromOfferingPage || c.Source == AssetFromAI ||
-				c.Source == AssetFromStock || c.Source == AssetFromOfficial
+				c.Source == AssetFromStock || c.Source == AssetFromOfficial || c.pinned > 0
 		}
 		return out
 	}

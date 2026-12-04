@@ -1,0 +1,169 @@
+{
+  "source": "Owner's FLP resource files reviewed 2026-12-03 (flp-resources folder, renamed; originals stay outside git). Transcripts by the platform's speech-to-text (fal ElevenLabs Scribe v2).",
+  "items": [
+    {
+      "id": "aloe-berry-nectar-outdoor-pour",
+      "kind": "clip",
+      "file": "aloe-berry-nectar-outdoor-pour-benefits-list-24s.mp4",
+      "name": "Aloe Berry Nectar poured outdoors",
+      "description": "Aloe Berry Nectar bottle on a sunny garden wall next to a cut-glass tumbler; a hand opens the cap and pours the drink, ending on the full glass beside the bottle. Birdsong only, no voice. A typed benefits list in red-edged captions covers the top third from second 2.",
+      "products": ["034"],
+      "tags": ["aloe berry nectar", "drink", "pour", "glass", "outdoor", "garden", "sunlight", "morning", "routine", "real footage", "phone filmed"],
+      "seconds": 24.1, "width": 576, "height": 1024, "has_voice": false,
+      "made_by": "distributor", "use": ["scene", "remix"],
+      "caution": "The burned-in benefits list includes claims beyond the official product text (urinary, reproductive and hormonal health). Use the first 2 seconds as a scene or crop below the list; otherwise use it for its structure only.",
+      "remix": {"platform": "tiktok", "format": "single-take product demo on a real outdoor ledge", "hook_type": "product name card over the bottle in the first second", "pacing": "slow, one continuous take, the pour is the payoff", "text_style": "white boxes with a red bracket, one item per line, top third", "music_mood": "ambient birdsong, no music", "cta_pattern": "none on screen; the caption carries it", "why": "Natural light and a real pour make it believable and easy to copy with a phone", "shot_order": ["bottle and empty glass, name card", "hand opens cap", "pour into glass", "full glass beside bottle"]}
+    },
+    {
+      "id": "aloe-vera-gel-ai-bathroom-pour",
+      "kind": "clip",
+      "file": "aloe-vera-gel-ai-made-bathroom-pour-10s.mp4",
+      "name": "Aloe Vera Gel, AI-made bright bathroom pour",
+      "description": "AI-generated warm bathroom shelf with plants and towels: Aloe Vera Gel bottle beside a glass of gel juice, macro of cut aloe leaves dripping clear gel, slow push-ins on the bottle and glass, sun flare. Music only. The bottle's small label text is garbled by the AI model.",
+      "products": ["015"],
+      "tags": ["aloe vera gel", "drink", "aloe leaf", "macro", "gel drip", "bathroom", "morning light", "plants", "ai made"],
+      "seconds": 10.1, "width": 576, "height": 1024, "has_voice": false,
+      "made_by": "ai", "use": ["remix"],
+      "caution": "AI-made: the label's small print is wrong, so it is never used as the product itself; copy its lighting and shot order.",
+      "remix": {"platform": "instagram", "format": "AI product beauty loop", "hook_type": "sunlit hero shot of bottle and glass", "pacing": "about 1.5 s per shot, slow push-ins", "text_style": "no on-screen words", "music_mood": "calm, airy", "cta_pattern": "none", "why": "The cut-leaf gel drip shows where the product comes from in one image", "shot_order": ["bottle and glass on a sunlit shelf", "macro cut aloe leaves dripping gel", "push-in on the label", "glass close-up", "bottle in sun flare"]}
+    },
+    {
+      "id": "argi-plus-stadium-track",
+      "kind": "clip",
+      "file": "argi-plus-stadium-track-athlete-brand-ad-17s.mp4",
+      "name": "ARGI+ on a stadium running track",
+      "description": "Forever brand ad: ARGI+ pouch and stick packs on a red running track at dusk with stadium lights, macro of a stick pack on the track grain, a runner in a grey vest jogging towards camera, then the Forever 'What Matters Most' end card on black. Short centred captions ('Supports nitric oxide production', 'Helps support the cardiovascular system', 'Promotes athletic performance') with the FDA disclaimer line under each. Music only.",
+      "products": ["375"],
+      "tags": ["argi+", "argi", "l-arginine", "sports", "athlete", "running", "track", "stadium", "fitness", "energy", "brand ad", "end card"],
+      "seconds": 16.9, "width": 478, "height": 850, "has_voice": false,
+      "made_by": "forever", "use": ["scene", "remix"],
+      "remix": {"platform": "instagram", "format": "brand product film with one lifestyle cut", "hook_type": "product hero in a setting that says who it is for", "pacing": "about 2 s per shot, one benefit caption per shot", "text_style": "two-line centred caption, white, lower third, small disclaimer under it", "music_mood": "driving, motivational", "cta_pattern": "brand end card", "why": "The setting carries the message: a running track says sport without a word", "shot_order": ["pack on track, caption 1", "macro stick pack, caption 2", "pack at sunset, caption 3", "runner towards camera", "pack again", "brand end card"]}
+    },
+    {
+      "id": "aloe-vera-gel-pro-b-gym",
+      "kind": "clip",
+      "file": "aloe-vera-gel-and-active-pro-b-gym-treadmill-13s.mp4",
+      "name": "Aloe Vera Gel and Active Pro-B at the gym",
+      "description": "Phone-filmed, slightly handheld: a 1 litre Aloe Vera Gel bottle and a Forever Active Pro-B tube standing on a treadmill console by a window, cars parked outside. Gym background noise, no voice, no words on screen.",
+      "products": ["015", "374"],
+      "tags": ["aloe vera gel", "active pro-b", "probiotic", "gym", "treadmill", "fitness", "workout", "combo", "real footage", "phone filmed", "b-roll"],
+      "seconds": 13.4, "width": 576, "height": 768, "has_voice": false,
+      "made_by": "distributor", "use": ["scene"]
+    },
+    {
+      "id": "gut-pack-sheng-voiceover",
+      "kind": "clip",
+      "file": "aloe-gel-gallon-active-pro-b-gut-pack-sheng-voiceover-67s.mp4",
+      "name": "Gut pack talk: Aloe Vera Gel gallon and Active Pro-B (Sheng voice-over)",
+      "description": "One static shot: the 4 litre Aloe Vera Gel jug and an Active Pro-B tube on a sunny stone ledge with soft green garden behind. A distributor talks over it for 67 s, opening in Swahili and Sheng, explaining each product in English with Swahili tags, giving both prices and closing with 'Karibuni sana'.",
+      "products": ["015", "374"],
+      "tags": ["aloe vera gel", "active pro-b", "probiotic", "gut", "digestion", "tumbo", "combo", "pack", "voice-over", "sheng", "swahili", "testimonial", "explainer", "outdoor", "real footage"],
+      "seconds": 66.8, "width": 464, "height": 832, "has_voice": true,
+      "made_by": "distributor", "use": ["scene", "remix"],
+      "caution": "The spoken words include health effects beyond the official product text (acidity, oxidative stress, waste elimination). Reuse the picture, the structure and the phrasing style; never reuse those claims.",
+      "transcript_keywords": ["Kama unasumbuka na issues za tumbo", "nakusema ukweli", "zikijirudia rudia", "This is the pack that I can highly, highly recommend", "inasaidia", "vizuri sana", "kumanisha", "prebiotic and a probiotic in one", "good bacteria", "six strains", "goes for", "Karibuni, karibuni sana"],
+      "voice": {"language": "English with Swahili and Sheng openers and tags", "pace_wpm": 194, "pitch_hz": "about 135 to 185, wide and lively", "tone": "warm, sure, teacherly, a neighbour who knows the products", "pauses": "no long pauses; one 'uh' as a natural filler"},
+      "remix": {"platform": "whatsapp", "format": "static product shot with a distributor's voice-over", "hook_type": "problem hook in Swahili: if this keeps bothering you", "pacing": "one take, talk carries it, about 3 words a second", "text_style": "no on-screen words", "music_mood": "none, natural outdoor sound", "cta_pattern": "price of each product, then 'Karibuni'", "why": "Local language opener and a plain how-it-works explanation build trust before the price", "shot_order": ["products on ledge (held for the whole talk)"]}
+    },
+    {
+      "id": "aloe-berry-nectar-fruit-splash",
+      "kind": "clip",
+      "file": "aloe-berry-nectar-fruit-splash-brand-ad-14s.mp4",
+      "name": "Aloe Berry Nectar fruit splash (Forever brand film)",
+      "description": "Forever brand film on black: apples and cranberries splashing through water in slow motion, macro of the wet bottle label ('Berry-Apple flavored aloe vera gel', 'No added preservatives'), the bottle turning in water, then two hero bottles and the black Forever eagle animating on yellow. Music only.",
+      "products": ["034"],
+      "tags": ["aloe berry nectar", "cranberry", "apple", "fruit", "splash", "water", "slow motion", "macro", "label", "brand ad", "logo end card", "dark background"],
+      "seconds": 14.2, "width": 576, "height": 1024, "has_voice": false,
+      "made_by": "forever", "use": ["scene", "remix"],
+      "remix": {"platform": "instagram", "format": "ingredient splash film", "hook_type": "slow-motion fruit splash in the first frame", "pacing": "fast cuts under 1.5 s, then a held hero shot", "text_style": "no captions; the label is read in macro", "music_mood": "upbeat, fresh", "cta_pattern": "logo end card on brand yellow", "why": "Ingredients first, then the pack: the viewer sees what is inside before the product", "shot_order": ["apple splash", "falling apple", "macro label", "cranberries in water", "bottle turning", "two hero bottles", "logo on yellow"]}
+    },
+    {
+      "id": "bright-toothgel-ai-family-skit",
+      "kind": "clip",
+      "file": "forever-bright-toothgel-ai-family-skit-voiceover-8s.mp4",
+      "name": "Forever Bright Toothgel family skit (AI-made, voiced)",
+      "description": "AI-made 8 s skit in a white bathroom: a girl holding her cheek frowns at her toothbrush, her grandmother hands her Forever Bright Toothgel, the gel is squeezed onto the brush, the girl brushes and grins, then a packshot with aloe leaves and honeycomb under YouTube like and subscribe stickers. Three short voiced lines.",
+      "products": ["067"],
+      "tags": ["forever bright toothgel", "toothgel", "family", "kids", "grandmother", "bathroom", "brushing", "smile", "skit", "problem solution", "voice-over", "ai made"],
+      "seconds": 8.0, "width": 576, "height": 1024, "has_voice": true,
+      "made_by": "ai", "use": ["remix"],
+      "caution": "AI-made with YouTube stickers, and the line 'Now brushing doesn't hurt' implies pain relief. Copy the problem to solution structure only, with honest lines such as 'Brushing time is easy again'.",
+      "transcript_keywords": ["Try Forever Bright just once", "It helps with aloe and propolis"],
+      "remix": {"platform": "youtube", "format": "8 s family problem to solution skit", "hook_type": "a child's unhappy face at the sink", "pacing": "under 2 s per beat, three spoken lines by three voices", "text_style": "no captions; stickers at the end", "music_mood": "light, cheerful", "cta_pattern": "'Try it just once' from a trusted elder", "why": "A relatable family moment sells a daily product faster than a list of features", "shot_order": ["child unhappy at sink", "grandmother offers the tube", "gel onto brush", "child brushing, smiling", "packshot with aloe and honey"]}
+    },
+    {
+      "id": "aloe-vera-gelly-texture-swatch",
+      "kind": "clip",
+      "file": "aloe-vera-gelly-texture-hand-swatch-triptych-7s.mp4",
+      "name": "Aloe Vera Gelly texture and hand swatch (three-panel)",
+      "description": "Three stacked panels in hard window light with leaf shadows: clear gel pushing out of the open Aloe Vera Gelly cap, a finger spreading the gel across the back of a hand, and the tube lying on white linen. Music only, no words.",
+      "products": ["061"],
+      "tags": ["aloe vera gelly", "gelly", "skin", "texture", "swatch", "hand", "skincare", "soothing", "split screen", "triptych", "aesthetic", "shadows"],
+      "seconds": 7.3, "width": 576, "height": 1024, "has_voice": false,
+      "made_by": "distributor", "use": ["scene", "remix"],
+      "remix": {"platform": "instagram", "format": "three-panel texture reel", "hook_type": "gel oozing from the cap in the top panel", "pacing": "three panels play together, loops in 7 s", "text_style": "no words", "music_mood": "soft, calm", "cta_pattern": "none; the caption carries it", "why": "Texture in hard light is satisfying to watch and shows exactly how the product feels", "shot_order": ["gel from cap", "swatch on back of hand", "tube on linen"]}
+    },
+    {
+      "id": "aloe-vera-gel-bottle-cutout",
+      "kind": "photo",
+      "file": "forever-aloe-vera-gel-1l-bottle-white-background.jpg",
+      "name": "Forever Aloe Vera Gel 1 litre bottle on white",
+      "description": "Front packshot of the 1 litre Forever Aloe Vera Gel bottle (sugar free, no added preservatives) on a plain white background, square.",
+      "products": ["015"],
+      "tags": ["aloe vera gel", "bottle", "packshot", "white background", "cutout", "product photo", "official pack"],
+      "width": 1200, "height": 1200, "made_by": "forever", "use": ["scene"]
+    },
+    {
+      "id": "bright-toothgel-mint-poster",
+      "kind": "photo",
+      "file": "forever-bright-toothgel-poster-aloe-mint-green.jpg",
+      "name": "Forever Bright Toothgel key visual, aloe and mint",
+      "description": "Forever key visual: the Bright Toothgel tube upright among cut aloe leaves, fresh mint and ice cubes on a deep green misty background with light rays, a bamboo brush with a swirl of green gel, Forever logo top right.",
+      "products": ["067"],
+      "tags": ["forever bright toothgel", "toothgel", "aloe", "mint", "ice", "green", "fresh", "key visual", "poster", "product photo"],
+      "width": 1024, "height": 1024, "made_by": "forever", "use": ["scene", "style"]
+    },
+    {
+      "id": "aloe-vera-gelly-hands",
+      "kind": "photo",
+      "file": "aloe-vera-gelly-hands-squeeze-lifestyle.jpg",
+      "name": "Aloe Vera Gelly squeezed into a palm",
+      "description": "Forever lifestyle photo: a hand squeezes clear Aloe Vera Gelly from the tube into another open palm, against a white and blue patterned dress in warm daylight.",
+      "products": ["061"],
+      "tags": ["aloe vera gelly", "gelly", "skin", "hands", "lifestyle", "texture", "warm light", "product in use", "product photo"],
+      "width": 851, "height": 851, "made_by": "forever", "use": ["scene"]
+    },
+    {
+      "id": "aloe-vera-gelly-copy-poster",
+      "kind": "photo",
+      "file": "aloe-vera-gelly-skin-care-poster-with-copy.jpg",
+      "name": "Aloe Vera Gelly brochure page with question headline",
+      "description": "Forever brochure page: the hands photo on top, then a blue two-weight headline 'Does your skin need a little extra care?', a short paragraph and 'Aloe Vera Gelly | Code 061' with the logo at the bottom.",
+      "products": ["061"],
+      "tags": ["aloe vera gelly", "gelly", "skin", "poster", "brochure", "question headline", "layout", "copy"],
+      "width": 1134, "height": 1600, "made_by": "forever", "use": ["style"],
+      "caution": "Its paragraph mentions use on sensitive tissue; keep the layout (question headline, short paragraph, product code), not the wording."
+    },
+    {
+      "id": "arctic-sea-citrus",
+      "kind": "photo",
+      "file": "forever-arctic-sea-omega-3-poster-citrus-softgels.jpg",
+      "name": "Forever Arctic Sea with citrus and softgels",
+      "description": "Forever product photo: the Arctic Sea 120 softgel bottle on light marble with half a lemon and a lime and a few golden softgels, handwritten 'Omega-3 fatty acids' headline top right, logo bottom left.",
+      "products": ["376"],
+      "tags": ["forever arctic sea", "arctic sea", "omega-3", "fish oil", "softgels", "lemon", "lime", "citrus", "marble", "product photo", "script headline"],
+      "width": 1080, "height": 1059, "made_by": "forever", "use": ["scene", "style"]
+    },
+    {
+      "id": "arctic-sea-seashells",
+      "kind": "photo",
+      "file": "forever-arctic-sea-poster-brain-heart-eyes-seashells.jpg",
+      "name": "Forever Arctic Sea poster with shells and water splash",
+      "description": "Forever poster: the Arctic Sea bottle in a blue water and milk splash with seashells, starfish and twine on white, condensed headline at the top and logo bottom right.",
+      "products": ["376"],
+      "tags": ["forever arctic sea", "arctic sea", "omega-3", "sea", "shells", "starfish", "splash", "blue", "poster"],
+      "width": 1080, "height": 1080, "made_by": "forever", "use": ["style"],
+      "caution": "Its headline ('Keep your brain, heart and eyes healthy') reads as a health promise; reuse the look with 'supports' wording."
+    }
+  ]
+}
