@@ -53,7 +53,8 @@ func TestPlanRoutePatchMerges(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, set[k], v)
 		}
 	}
-	if strings.Join(del, ",") != "media.route.voice_fal_standard,media.route.voice_fal_standard.previous" {
+	// A model change clears that route's time cap and fallback flag (media_route_tuning.go).
+	if strings.Join(del, ",") != "media.route.timeout_s.fal/nano-banana-pro,media.route.fallback.fal/nano-banana-pro,media.route.voice_fal_standard,media.route.voice_fal_standard.previous" {
 		t.Fatalf("del %v", del)
 	}
 	if _, ok := set["media.route.video_standard"]; ok {
