@@ -68,6 +68,9 @@ type Handler struct {
 	TikTokInfo TikTokCreatorInfoFunc
 	// YouTubeAPIBase is the Data API base for the playlists list; "" is YouTube's own (tests set it).
 	YouTubeAPIBase string
+	// UploadCharge prices and charges posting an owner's own upload (upload_charge.go); nil
+	// charges nothing.
+	UploadCharge *UploadCharge
 	// now is the clock of the TikTok webhook signature check (tests set it).
 	now func() time.Time
 }
@@ -210,21 +213,25 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	asset, err := h.Store.DB.CreativeAsset.Query().
 		Where(creativeasset.IDEQ(assetID), creativeasset.TenantIDEQ(owner), creativeasset.KindIn("video", "image"), creativeasset.PurgedAtIsNil()).
 		Only(ctx)
+	if ent.IsNotFound(err) && uploadMediaDeleted(ctx, h.Store.DB, owner, assetID) {
+		httpapi.Error(w, http.StatusGone, "media_deleted", mediaDeletedText, nil)
+		return
+	}
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	// An approved poster posts as a picture to Facebook and Instagram (owner, 2026-12-03).
 	photo := asset.Kind == "image"
-	approved, err := h.Store.DB.CreativeVersion.Query().
+	version, err := h.Store.DB.CreativeVersion.Query().
 		Where(creativeversion.IDEQ(asset.VersionID), creativeversion.TenantIDEQ(owner), creativeversion.StatusEQ("approved")).
-		Exist(ctx)
-	if err != nil {
-		h.fail(w, err)
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		httpapi.Error(w, http.StatusConflict, "not_approved", "approve the video before posting it", nil)
 		return
 	}
-	if !approved {
-		httpapi.Error(w, http.StatusConflict, "not_approved", "approve the video before posting it", nil)
+	if err != nil {
+		h.fail(w, err)
 		return
 	}
 	if err := brandimages.CheckUse(ctx, h.Store.DB, owner, asset.VersionID); err != nil {
@@ -311,6 +318,15 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(targets) == 0 {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "no valid connected_account_ids", nil)
+		return
+	}
+	// An owner's own upload costs AI credits per platform on a plan without it (upload_charge.go),
+	// charged once every account has passed its checks and before any post is written.
+	platforms := make([]string, 0, len(targets))
+	for _, t := range targets {
+		platforms = append(platforms, t.platform)
+	}
+	if !h.chargeUpload(w, ctx, tid, version, asset.ID, platforms) {
 		return
 	}
 

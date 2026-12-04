@@ -873,7 +873,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// the admins are emailed the link first.
 	afterUse := &creative.AfterUse{DB: entClient, Logger: logger, Notify: creative.EmailAfterUse(entClient,
 		notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
-		cfg.CrossService.PortalURL, logger)}
+		cfg.CrossService.PortalURL, logger),
+		// An owner's upload is deleted as soon as its posts are out (owner, 2026-12-05).
+		Files: creativeFiles(mediaStore)}
 	creativeHandler.AfterUse = afterUse
 	autopilotPipeline.AfterUse = afterUse
 	// The Studio's picture picker (owner 2026-12-03: no owner pastes photo links): the offering's
@@ -931,6 +933,13 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// publish dialog opens, through the worker's own reframer.
 	if canReframe {
 		publishingHandler.Reframer = &publishing.EntReframer{DB: entClient, AIURL: cfg.CrossService.AIURL, ServiceKey: cfg.CrossService.InternalServiceKey}
+	}
+	// Posting an owner's own upload costs AI credits per platform on a plan without it (owner,
+	// 2026-12-05; publishing.upload_post), spent through marketflow-ai's charge route.
+	publishingHandler.UploadCharge = &publishing.UploadCharge{DB: entClient, HasFeature: consumerFeatureGate, InCatalog: subsClient.FeatureInCatalog,
+		Balance: creditBalance, Logger: logger.Named("publishing.upload_charge")}
+	if strings.TrimSpace(cfg.CrossService.AIURL) != "" {
+		publishingHandler.UploadCharge.Charge = adsmanager.AICharge(cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey)
 	}
 	publishingHandler.LeadPage = postKit.LeadPageOf
 	publishingHandler.Caption = func(ctx context.Context, tenantID, versionID uuid.UUID) (string, error) {
@@ -1602,6 +1611,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			TikTokWebhook:      publishingHandler.TikTokWebhook,
 			BestTimes:          publishingHandler.BestTimes,
 			SaveBestTimes:      publishingHandler.SaveBestTimes,
+			UploadQuote:        publishingHandler.UploadQuote,
 		},
 		SegmentHandlers: httpapi.SegmentHandlers{
 			Create:   segmentHandler.Create,

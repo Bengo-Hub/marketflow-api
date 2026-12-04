@@ -475,6 +475,10 @@ func main() {
 		placeFacts := marketingos.NewService(entClient, nil, logger).WithPageReader(crawlerReader).
 			WithAccountFacts(tenant.NewSyncer(entClient, logger).AccountFacts)
 		afterUse := &creative.AfterUse{DB: entClient, Notify: creative.EmailAfterUse(entClient, tokenNotif, cfg.API.PortalURL, logger), Logger: logger}
+		// An owner's upload is deleted as soon as its posts are out (owner, 2026-12-05).
+		if mediaStore != nil && mediaStore.Enabled() {
+			afterUse.Files = mediaStore
+		}
 		autopilotStudio := creative.NewService(entClient, logger)
 		if rdb != nil {
 			autopilotStudio = autopilotStudio.WithQuota(ratelimit.NewQuota(rdb))

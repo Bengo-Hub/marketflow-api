@@ -820,6 +820,8 @@ type PublishingHandlers struct {
 	// /publishing/best-times).
 	BestTimes     http.HandlerFunc
 	SaveBestTimes http.HandlerFunc
+	// UploadQuote is GET /publishing/upload-quote: what posting an owner's own upload costs.
+	UploadQuote http.HandlerFunc
 }
 
 // CustomAgentHandlers groups custom agent HTTP handlers.
@@ -1714,6 +1716,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.PublishingHandlers.PostPlan != nil {
 						r.Get("/post-plan", deps.PublishingHandlers.PostPlan)
+					}
+					if deps.PublishingHandlers.UploadQuote != nil {
+						r.Get("/upload-quote", deps.PublishingHandlers.UploadQuote)
 					}
 					if deps.PublishingHandlers.BestTimes != nil {
 						r.Get("/best-times", deps.PublishingHandlers.BestTimes)

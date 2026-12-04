@@ -72,6 +72,9 @@ type PostPlan struct {
 	PlaylistName string     `json:"playlist_name,omitempty"`
 	SeriesAt     *time.Time `json:"series_at,omitempty"`
 	SeriesLabel  string     `json:"series_label,omitempty"`
+	// UploadPost is what posting this upload to the planned platforms costs (an owner's own video
+	// or poster on a plan that does not include posting it; upload_charge.go); nil for a made ad.
+	UploadPost *UploadPostQuote `json:"upload_post,omitempty"`
 
 	targets []target
 	asset   *ent.CreativeAsset
@@ -118,6 +121,9 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	asset, err := h.Store.DB.CreativeAsset.Query().
 		Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(owner), creativeasset.KindEQ(kind), creativeasset.PurgedAtIsNil()).
 		First(ctx)
+	if ent.IsNotFound(err) && versionMediaDeleted(v) {
+		return nil, &planRefusal{"media_deleted", mediaDeletedText}
+	}
 	if ent.IsNotFound(err) {
 		return nil, &planRefusal{"no_video", "the video file is not available any more"}
 	}
@@ -183,6 +189,14 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 			post.Note = tiktokNote
 		}
 		p.Posts = append(p.Posts, post)
+	}
+	if h.UploadCharge != nil && IsUploadVersion(v) {
+		platforms := make([]string, 0, len(targets))
+		for _, tg := range targets {
+			platforms = append(platforms, tg.platform)
+		}
+		q := h.UploadCharge.Quote(ctx, tid, &asset.ID, platforms)
+		p.UploadPost = &q
 	}
 	p.Fingerprint = postFingerprint(p)
 	return p, nil
@@ -261,6 +275,9 @@ func PostPlanText(p *PostPlan) string {
 		b.WriteString("\nMade with AI label: on")
 	} else {
 		b.WriteString("\nMade with AI label: off")
+	}
+	if q := p.UploadPost; q != nil && !q.Included && q.Credits > 0 {
+		fmt.Fprintf(&b, "\nCost: %s (%s for each platform)", creditsWord(q.Credits), creditsWord(q.CreditsPerPlatform))
 	}
 	return b.String()
 }

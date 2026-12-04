@@ -109,6 +109,9 @@ type AfterUse struct {
 	Notify AfterUseNotifier
 	Logger *zap.Logger
 	Now    func() time.Time
+	// Files deletes an uploaded version's files the moment its posts are all out (owner,
+	// 2026-12-05); nil leaves them to the countdown and the hourly purge.
+	Files FileDeleter
 }
 
 func (u *AfterUse) now() time.Time {
@@ -156,17 +159,26 @@ func (u *AfterUse) CheckJob(ctx context.Context, jobID string) {
 // only applies while expires_at is still empty, and only that writer notifies.
 func (u *AfterUse) Check(ctx context.Context, assetID uuid.UUID) error {
 	a, err := u.DB.CreativeAsset.Query().
-		Where(creativeasset.ID(assetID), creativeasset.KindEQ("video"), creativeasset.ExpiresAtIsNil(), creativeasset.PurgedAtIsNil()).
+		Where(creativeasset.ID(assetID), creativeasset.KindIn(AssetVideo, AssetImage), creativeasset.ExpiresAtIsNil(), creativeasset.PurgedAtIsNil()).
 		Only(ctx)
 	if ent.IsNotFound(err) {
-		return nil // not a kept video: a draft already counting down, purged, or an image
+		return nil // not a kept file: a draft already counting down, or purged
 	}
 	if err != nil {
 		return err
 	}
-	approved, err := u.DB.CreativeVersion.Query().Where(creativeversion.ID(a.VersionID), creativeversion.StatusEQ(StatusApproved)).Exist(ctx)
-	if err != nil || !approved {
+	v, err := u.DB.CreativeVersion.Query().Where(creativeversion.ID(a.VersionID), creativeversion.StatusEQ(StatusApproved)).Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
 		return err
+	}
+	if isUpload(v) {
+		return u.checkUpload(ctx, a, v)
+	}
+	if a.Kind != AssetVideo {
+		return nil // a made poster's picture is kept as before
 	}
 	// Another business holds a live share of this video: its file stays while the share lasts
 	// (the hourly sweep checks it again once the share ends).

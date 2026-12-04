@@ -28,7 +28,10 @@ import (
 // once the way video sites deliver (a media job of the version, settled by SettleJob like any
 // render) and deletes the original as soon as the copy is stored. The result is a video version
 // in the Studio, so it is posted, boosted, used as an ad scene or as a testimonial like any
-// other. Uploading and encoding cost no credits.
+// other. Uploading and encoding cost no credits. A premade poster picture takes the same route
+// to a poster version (poster_upload.go). Posting an upload costs AI credits per platform on a plan
+// that does not include it, and its files are deleted once every post is out (owner, 2026-12-05;
+// publishing/upload_charge.go and after_use.go).
 const (
 	// StatusUploading is a version whose file the browser is still sending.
 	StatusUploading = "uploading"
@@ -117,8 +120,12 @@ func (s *Service) StartUpload(ctx context.Context, tenantID uuid.UUID, createdBy
 	if in.Title == "" || len([]rune(in.Title)) > 160 {
 		return nil, fmt.Errorf("%w: a title of 1 to 160 characters is needed", ErrInvalid)
 	}
+	// A premade poster (owner, 2026-12-05) is a picture uploaded to post (poster_upload.go).
+	if isImageUpload(in.ContentType) {
+		return s.startPosterUpload(ctx, tenantID, createdBy, in)
+	}
 	if !strings.HasPrefix(in.ContentType, "video/") {
-		return nil, fmt.Errorf("%w: only video files can be uploaded here", ErrInvalid)
+		return nil, fmt.Errorf("%w: upload a video or a poster picture (JPEG, PNG or WebP)", ErrInvalid)
 	}
 	mt, ok := objectstore.Lookup(objectstore.TypeVideoSources)
 	if !ok {
@@ -203,6 +210,9 @@ func (s *Service) CompleteUpload(ctx context.Context, tenantID, versionID uuid.U
 		Only(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if v.Kind == KindPoster {
+		return s.completePosterUpload(ctx, v)
 	}
 	key := str(v.Metadata["source_key"])
 	if id := str(v.Metadata["upload_id"]); id != "" {
@@ -382,7 +392,7 @@ func (r *Renderer) startTranscode(ctx context.Context, v *ent.CreativeVersion) {
 }
 
 // StartUpload handles POST /api/v1/creative/uploads: the links to send an owner's own video to.
-// @Summary Start uploading your own video (compressed for posting, free)
+// @Summary Start uploading your own video or premade poster (prepared for posting, free)
 // @Tags Creative
 // @Accept json
 // @Produce json

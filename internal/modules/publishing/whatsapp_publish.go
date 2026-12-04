@@ -134,6 +134,14 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 			"text": PostPlanText(plan), "caption": plan.Caption, "fingerprint": plan.Fingerprint})
 		return
 	}
+	// An owner's own upload costs AI credits per platform on a plan without it (upload_charge.go).
+	platforms := make([]string, 0, len(plan.targets))
+	for _, t := range plan.targets {
+		platforms = append(platforms, t.platform)
+	}
+	if !h.chargeUpload(w, ctx, tid, plan.version, plan.asset.ID, platforms) {
+		return
+	}
 	// Approve only once something can be posted, so a refusal above leaves the draft as it was.
 	if plan.version.Status != "approved" {
 		if err := h.WhatsApp.Approve(ctx, tid, vid, uid); err != nil {
