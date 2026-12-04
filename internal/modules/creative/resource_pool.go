@@ -114,6 +114,9 @@ type PoolFile struct {
 	Bytes       int64  `json:"bytes,omitempty"`
 	ContentType string `json:"content_type,omitempty"`
 	StoredAt    string `json:"stored_at,omitempty"`
+	// SHA256 is the stored bytes' hash (hex), so a tenant's copy of the same file is recognised and
+	// linked instead of stored again (shared_files.go).
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // ResourcePool is one pool with its stored files.

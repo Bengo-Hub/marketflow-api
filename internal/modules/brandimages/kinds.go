@@ -51,7 +51,7 @@ func NeverFrame(img Image) bool { return img.Kind == KindScreenshot || LooksLike
 func OfKind(meta map[string]any, tenantID uuid.UUID, kind string) []Image {
 	var out []Image
 	for _, img := range Read(meta) {
-		if img.Kind == kind && Owned(img.Key, tenantID) {
+		if img.Kind == kind && Usable(img.Key, tenantID) {
 			out = append(out, img)
 		}
 	}

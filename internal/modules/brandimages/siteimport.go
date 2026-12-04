@@ -268,6 +268,25 @@ func (s *Service) storePick(ctx context.Context, tenantID uuid.UUID, c Pick, raw
 		res.Skipped[skipReason(err)]++
 		return nil
 	}
+	// A shared file (a featured product picture, an official Forever photo, a pool file) is linked,
+	// never copied: every business that shows it points at the one file (shared.go).
+	if sf, ok := s.sharedFor(ctx, c.URL, raw); ok {
+		img, err := s.linkShared(ctx, tenantID, sf, raw, origin{Source: c.URL, Page: c.Page, Section: c.Section}, KindUpdate{})
+		switch {
+		case errors.Is(err, ErrDuplicate):
+			res.Skipped["duplicate"]++
+		case errors.Is(err, ErrFull):
+			res.Total = s.cfg.Max
+		case errors.Is(err, ErrTooSmall):
+			res.Skipped["too_small"]++
+		case err != nil:
+			return err
+		default:
+			res.Added = append(res.Added, s.view(img))
+			res.Total++
+		}
+		return nil
+	}
 	// A picture that is largely see-through is a logo or a cut-out mark, not a photo of the business.
 	if mostlyTransparent(raw) {
 		res.Skipped["logo"]++

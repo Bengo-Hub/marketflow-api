@@ -167,7 +167,7 @@ func (a *PoolAdmin) store(ctx context.Context, pool ResourcePool, item PoolItem,
 		if err != nil && res.Path == "" {
 			return PoolFile{}, err
 		}
-		file = PoolFile{Key: key, Bytes: res.Size, ContentType: "video/mp4"}
+		file = PoolFile{Key: key, Bytes: res.Size, ContentType: "video/mp4", SHA256: fileSHA256(res.Path)}
 	} else {
 		raw, err := os.ReadFile(tmp.Name())
 		if err != nil {
@@ -187,11 +187,26 @@ func (a *PoolAdmin) store(ctx context.Context, pool ResourcePool, item PoolItem,
 		if err := a.Store.Put(ctx, key, up.Data, up.ContentType); err != nil {
 			return PoolFile{}, err
 		}
-		file = PoolFile{Key: key, Bytes: int64(len(up.Data)), ContentType: up.ContentType}
+		sum := sha256.Sum256(up.Data)
+		file = PoolFile{Key: key, Bytes: int64(len(up.Data)), ContentType: up.ContentType, SHA256: hex.EncodeToString(sum[:])}
 	}
 	file.URL, file.StoredAt = a.Store.URL(file.Key), storedNow(a.now())
 	pool.Files[item.ID] = file
 	return file, a.saveFiles(ctx, pool)
+}
+
+// fileSHA256 is the hex SHA-256 of a file ("" when it cannot be read).
+func fileSHA256(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // saveFiles keeps the pool's files setting: the platform row for the shared pool, the owning

@@ -94,6 +94,9 @@ type Image struct {
 	// is removed, oldest use first, once uploads fill the plan's recycle level, unless kept.
 	UsedAt string `json:"used_at,omitempty"`
 	Keep   bool   `json:"keep,omitempty"`
+	// Shared is set on a link to a file kept once for many tenants (shared.go): SharedPool,
+	// SharedOfficial, SharedFeatured or SharedStock. Its Key is the file's public address.
+	Shared string `json:"shared,omitempty"`
 }
 
 // logoHint matches names and addresses of logo pictures and client strips.
@@ -109,7 +112,7 @@ func LooksLikeLogo(img Image) bool {
 func ByKey(meta map[string]any, tenantID uuid.UUID) map[string]Image {
 	out := map[string]Image{}
 	for _, img := range Read(meta) {
-		if Owned(img.Key, tenantID) {
+		if Usable(img.Key, tenantID) {
 			out[img.Key] = img
 		}
 	}
@@ -146,6 +149,11 @@ type View struct {
 	Upload bool   `json:"upload,omitempty"`
 	Keep   bool   `json:"keep,omitempty"`
 	UsedAt string `json:"used_at,omitempty"`
+	// Shared marks a link to a file kept once for many businesses (pool, official, featured, stock).
+	Shared string `json:"shared,omitempty"`
+	// Inherited marks a shared picture the business inherits without an entry of its own (a
+	// Forever business's featured, pool and official pictures): shown, never deleted.
+	Inherited bool `json:"inherited,omitempty"`
 }
 
 // origin is where a stored picture came from; empty for an upload.
@@ -217,6 +225,10 @@ type Service struct {
 	faceEnded func(ctx context.Context, tenantID uuid.UUID, faceID string) error
 	// guard keeps adds within the plan's kept-file limits and the platform's daily cap; nil none.
 	guard *library.Guard
+	// shared recognises files kept once for many tenants, which are linked, never copied (shared.go).
+	shared SharedLookup
+	// inherited lists the shared files a business inherits without entries (shared.go).
+	inherited InheritedLookup
 }
 
 // WithGuard sets the kept-file limits checked on every add.
@@ -243,11 +255,13 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID) ([]View, error) 
 	}
 	out := []View{}
 	for _, img := range Read(t.Metadata) {
-		if !Owned(img.Key, tenantID) {
+		if !Usable(img.Key, tenantID) {
 			continue
 		}
 		out = append(out, s.view(img))
 	}
+	// The shared pictures the business inherits, shown after its own (read only).
+	out = append(out, s.inheritedViews(ctx, t)...)
 	return out, nil
 }
 
@@ -262,7 +276,7 @@ func (s *Service) view(img Image) View {
 		Bytes: img.Bytes, Name: img.Name, UploadedAt: img.UploadedAt, Source: img.Source,
 		From: FromLabel(img.Page, img.Section), Kind: img.Kind, Device: img.Device,
 		MadeBy: img.MadeBy, CampaignID: img.CampaignID, CampaignName: img.CampaignName,
-		LinkedFrom: img.LinkedFrom, Credit: img.Credit, Upload: DeviceUpload(img), Keep: img.Keep, UsedAt: img.UsedAt}
+		LinkedFrom: img.LinkedFrom, Credit: img.Credit, Upload: DeviceUpload(img), Keep: img.Keep, UsedAt: img.UsedAt, Shared: img.Shared}
 }
 
 // CheckSize refuses a picture whose short side is below the minimum.
@@ -310,6 +324,10 @@ func (s *Service) addKind(ctx context.Context, tenantID uuid.UUID, up *objectsto
 // addImage stores one picture of a kind and returns the stored entry.
 func (s *Service) addImage(ctx context.Context, tenantID uuid.UUID, up *objectstore.Upload, from origin, kind KindUpdate) (Image, error) {
 	source := from.Source
+	// The same bytes as a shared file (an owner uploading a featured or pool picture): a link, no copy.
+	if sf, ok := s.sharedFor(ctx, source, up.Data); ok {
+		return s.linkShared(ctx, tenantID, sf, up.Data, from, kind)
+	}
 	if !s.store.Enabled() {
 		return Image{}, ErrUnavailable
 	}
@@ -435,7 +453,7 @@ func (s *Service) Delete(ctx context.Context, tenantID uuid.UUID, id string) err
 			break
 		}
 	}
-	if found == nil || !Owned(found.Key, tenantID) {
+	if found == nil || !Usable(found.Key, tenantID) {
 		return ErrNotFound
 	}
 	col := enttenant.FieldMetadata
@@ -457,7 +475,8 @@ func (s *Service) Delete(ctx context.Context, tenantID uuid.UUID, id string) err
 	s.endFacesAfter(ctx, tenantID, id)
 	// Hard delete (owner, 2026-11-14): the stored file goes too. A failed delete is recorded and
 	// retried by the daily sweep, so the file never stays in storage.
-	if s.store.Enabled() {
+	// A link to a shared file (shared.go) has no object of the tenant's: only the entry goes.
+	if s.store.Enabled() && Owned(found.Key, tenantID) {
 		if err := s.store.Delete(ctx, found.Key); err != nil && !errors.Is(err, objectstore.ErrNotFound) {
 			s.logger.Warn("brand image object not deleted; queued for retry", zap.String("key", found.Key), zap.Error(err))
 			s.rememberOrphan(ctx, tenantID, found.Key)
@@ -486,7 +505,7 @@ func (l *Linker) Links(tenantID uuid.UUID, keys []string) []string {
 	}
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
-		if !Owned(k, tenantID) {
+		if !Usable(k, tenantID) {
 			continue
 		}
 		u, err := l.store.DownloadURL(k, "", l.ttl)

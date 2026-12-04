@@ -50,12 +50,22 @@ type Service struct {
 	planStatus func(ctx context.Context, tenantID string) (string, bool)
 	// seed wires the seed defaults run (seed.go); an empty value runs only the draft parts.
 	seed SeedDeps
+	// inherited counts shared pictures the business inherits (WithInheritedPictures); nil none.
+	inherited func(ctx context.Context, t *ent.Tenant) int
 }
 
 // NewService wires the sources; auth, top and website may be nil (that source is skipped).
 func NewService(db *ent.Client, brand BrandStore, auth *tenant.Syncer, top *creative.TopOfferings, website *WebsiteCatalog, platformSlug string, logger *zap.Logger) *Service {
 	return &Service{db: db, brand: brand, auth: auth, top: top, website: website, platformSlug: platformSlug,
 		logger: logger.Named("onboarding"), minBrandImages: brandimages.DefaultConfig().Min}
+}
+
+// WithInheritedPictures counts the shared pictures a business inherits without copies (a Forever
+// business's featured, pool and official pictures; a business's own pool) toward the brand_images
+// step, so it ticks itself when they reach the minimum.
+func (s *Service) WithInheritedPictures(f func(ctx context.Context, t *ent.Tenant) int) *Service {
+	s.inherited = f
+	return s
 }
 
 // WithBrandImagesMin sets how many brand images complete the brand_images step.
@@ -131,7 +141,7 @@ func (s *Service) Checklist(ctx context.Context, tenantID uuid.UUID) (Checklist,
 		{Key: "brand_context", Done: strings.TrimSpace(bc.Positioning) != "" && len(bc.Audience) > 0 && len(bc.Offers) > 0},
 		// Pictures of the business itself (brandimages), which posters and video ads use next to
 		// an offering's own photos.
-		{Key: "brand_images", Done: len(brandimages.Keys(meta, tenantID, 0)) >= s.minBrandImages},
+		{Key: "brand_images", Done: s.brandPictures(ctx, t, meta) >= s.minBrandImages},
 		{Key: "channels", Done: hasChannel},
 		{Key: "lead_capture", Done: hasCapture},
 		// Quick start (Sprint 6): the chat widget on the business's site and the public page shared.
@@ -154,6 +164,15 @@ func (s *Service) Checklist(ctx context.Context, tenantID uuid.UUID) (Checklist,
 		_, out.Dismissed = state["dismissed_at"].(string)
 	}
 	return out, nil
+}
+
+// brandPictures is the business's own brand photos plus the shared pictures it inherits.
+func (s *Service) brandPictures(ctx context.Context, t *ent.Tenant, meta map[string]any) int {
+	n := len(brandimages.Keys(meta, t.ID, 0))
+	if s.inherited != nil {
+		n += s.inherited(ctx, t)
+	}
+	return n
 }
 
 // SetDismissed hides (or brings back) the setup prompt on the dashboard.

@@ -54,7 +54,7 @@ func LinkedCopy(meta map[string]any, tenantID uuid.UUID, sourceID string) (Image
 		return Image{}, false
 	}
 	for _, img := range Read(meta) {
-		if img.LinkedID == sourceID && Owned(img.Key, tenantID) {
+		if img.LinkedID == sourceID && Usable(img.Key, tenantID) {
 			return img, true
 		}
 	}
@@ -78,6 +78,18 @@ func (s *Service) KeepLinked(ctx context.Context, tenantID uuid.UUID, link strin
 	}
 	if !s.store.Enabled() {
 		return "", ErrUnavailable
+	}
+	// A shared file (pool, official, featured) is linked, never copied; a stock photo is kept once at
+	// platform scope by its provider id and linked by every business that uses it (shared.go).
+	if sf, ok := s.sharedFor(ctx, link, nil); ok {
+		return s.keptLink(ctx, tenantID, sf, nil, o)
+	}
+	if o.From == LinkedStock {
+		if sf, data, err := s.sharedStock(ctx, link, o); err == nil && IsSharedKey(sf.URL) {
+			return s.keptLink(ctx, tenantID, sf, data, o)
+		} else if err != nil {
+			return "", err
+		}
 	}
 	if s.web == nil {
 		s.web = publicweb.Client(15*time.Second, 3)
@@ -103,6 +115,19 @@ func (s *Service) KeepLinked(ctx context.Context, tenantID uuid.UUID, link strin
 				return have.Key, nil
 			}
 		}
+	}
+	if err != nil {
+		return "", err
+	}
+	return img.Key, nil
+}
+
+// keptLink lists a shared file as the tenant's kept picture and returns its key (the shared
+// address); a use racing this one that listed it first wins.
+func (s *Service) keptLink(ctx context.Context, tenantID uuid.UUID, sf SharedFile, raw []byte, o LinkedOrigin) (string, error) {
+	img, err := s.linkShared(ctx, tenantID, sf, raw, origin{Linked: &o}, KindUpdate{Kind: KindPhoto})
+	if errors.Is(err, ErrDuplicate) {
+		return sf.URL, nil // already listed, by id or by address
 	}
 	if err != nil {
 		return "", err

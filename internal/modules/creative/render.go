@@ -90,7 +90,7 @@ func (r *Renderer) withBrandPhotos(ctx context.Context, tenantID uuid.UUID, phot
 		if len(photos)+len(keys) >= limit {
 			break
 		}
-		if brandimages.Owned(img.Key, tenantID) && !brandimages.NeverFrame(img) && !faces[img.ID] {
+		if brandimages.Usable(img.Key, tenantID) && !brandimages.NeverFrame(img) && !faces[img.ID] {
 			keys = append(keys, img.Key)
 		}
 	}

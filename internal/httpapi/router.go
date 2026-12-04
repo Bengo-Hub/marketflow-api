@@ -83,6 +83,8 @@ type RouterDeps struct {
 	AdminFLPOfficialPhotos http.Handler
 	// AdminResourcePools lists the brand resource pools and stores their files (platform owner).
 	AdminResourcePools struct{ List, StoreFile http.HandlerFunc }
+	// AdminBrandImagesLinkShared turns stored copies of shared files into links (dry run by default).
+	AdminBrandImagesLinkShared http.HandlerFunc
 	// Endpoint discovery (Sprint 25): the owner's approval page plus marketflow-ai's tool list.
 	EndpointHandlers EndpointHandlers
 
@@ -1799,6 +1801,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.AdminResourcePools.List != nil {
 					r.Get("/resource-pools", deps.AdminResourcePools.List)
 					r.Post("/resource-pools/{pool}/items/{id}/file", deps.AdminResourcePools.StoreFile)
+				}
+				if deps.AdminBrandImagesLinkShared != nil {
+					r.Post("/brand-images/link-shared", deps.AdminBrandImagesLinkShared)
 				}
 
 				// Service config CRUD (platform defaults + tenant overrides)

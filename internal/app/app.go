@@ -584,7 +584,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	libraryGuard := &library.Guard{DB: entClient, Ents: library.EntsOf(subsClient), Incr: library.RedisIncr(redisClient),
 		BrandImages: brandimages.Usage}
 	brandImagesSvc := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).
-		WithFaceEnded(creative.NewPurger(entClient, mediaStore, logger).EndFace).WithGuard(libraryGuard)
+		WithFaceEnded(creative.NewPurger(entClient, mediaStore, logger).EndFace).WithGuard(libraryGuard).
+		// Shared files (pool, official Forever photos, featured products, stock) are linked, never
+		// copied per business (owner, 2026-12-04).
+		WithShared(creative.SharedFiles(entClient, cfg.CrossService.PortalURL)).
+		WithInherited(creative.InheritedPictures(entClient, cfg.CrossService.PortalURL))
 	// Website pictures first (owner, 2026-11-14): a business that already shows itself on its own
 	// site (auth-api website and storefront) gets those pictures linked; it uploads only the rest.
 	if tenantSyncer != nil {
@@ -636,6 +640,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	onboardingHandler := onboarding.NewHandler(onboarding.NewService(entClient, marketingOSService, tenantSyncer,
 		creative.NewTopOfferings(catalogueOfferings, cfg.CrossService.POSURL, cfg.CrossService.InternalServiceKey, logger),
 		websiteCatalog, cfg.Security.PlatformTenant, logger).WithBrandImagesMin(brandImagesCfg.Min).WithPlanStatus(subsClient.PlanStatus).
+		// Shared pictures a business inherits (Forever: featured, pool, official) count for the step.
+		WithInheritedPictures(func(ctx context.Context, t *ent.Tenant) int { return len(brandImagesSvc.Inherited(ctx, t)) }).
 		// Seed defaults (platform owner): marketingos stays the only brand context writer, and the
 		// knowledge base keeps drafted answers as pending suggestions.
 		WithSeed(onboarding.SeedDeps{
@@ -1274,6 +1280,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdminCostReport: costReportHandler.CostReport,
 		AdminFLPOfficialPhotos: &creative.OfficialPhotoRefresher{DB: entClient, Pictures: brandImagesSvc,
 			Logger: logger.Named("creative.flp_official_photos")},
+		AdminBrandImagesLinkShared: brandImagesSvc.LinkSharedHandler,
 		AdminResourcePools: poolAdminRoutes(&creative.PoolAdmin{DB: entClient, Store: mediaStore,
 			PlatformSlug: cfg.Security.PlatformTenant, Logger: logger.Named("creative.resource_pools")}),
 		AdminProviderHandlers: httpapi.AdminProviderHandlers{
