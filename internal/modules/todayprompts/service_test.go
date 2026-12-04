@@ -82,6 +82,27 @@ func TestSeedsBySetAndSeason(t *testing.T) {
 	}
 }
 
+func TestSeedsUseTheBusinessesOwnTown(t *testing.T) {
+	kisumu := &ent.Tenant{Slug: "codevertex", BusinessType: "saas", Metadata: map[string]any{"business_city": "Kisumu"}}
+	got := Seeds(kisumu, "codevertex", time.December)
+	if !strings.Contains(got[0].Prompt, "parents in Kisumu") || !strings.Contains(got[0].Audience, "in Kisumu") {
+		t.Errorf("town not filled: %+v", got[0])
+	}
+	none := Seeds(&ent.Tenant{Slug: "codevertex", BusinessType: "saas"}, "codevertex", time.December)
+	if strings.Contains(none[0].Prompt, "{{place}}") || strings.Contains(none[0].Prompt, " in .") || !strings.Contains(none[0].Prompt, "Speak to parents.") {
+		t.Errorf("no town should leave the phrase out: %s", none[0].Prompt)
+	}
+	for set, list := range seedSets {
+		for _, p := range list {
+			for _, town := range []string{"Nairobi", "Kisumu", "Mombasa", "Nakuru", "Eldoret"} {
+				if strings.Contains(p.Prompt+p.Audience+p.Title, town) {
+					t.Errorf("%s seed %q names %s; use {{place}}", set, p.Title, town)
+				}
+			}
+		}
+	}
+}
+
 func TestEverySeedFitsAndIsHonest(t *testing.T) {
 	for set, list := range seedSets {
 		for _, p := range list {

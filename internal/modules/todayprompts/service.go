@@ -341,7 +341,7 @@ func (s *Service) Generate(ctx context.Context, t *ent.Tenant, cfg Config, p Pla
 		if err != nil {
 			return err
 		}
-		d = Today{Source: "shared", Items: Fill(shared, t.Name)}
+		d = Today{Source: "shared", Items: Fill(shared, t)}
 	} else {
 		items, err := s.write(ctx, t, cfg, p, date)
 		if err != nil {
@@ -415,7 +415,7 @@ func (s *Service) write(ctx context.Context, t *ent.Tenant, cfg Config, p Plan, 
 		class = cfg.FreeModelClass // a free plan's single idea
 	}
 	body := map[string]any{"tenant_id": t.ID.String(), "date": date, "count": p.Count, "model_class": class,
-		"business_type": t.BusinessType, "offerings": offers, "language": s.language(t)}
+		"business_type": t.BusinessType, "offerings": offers, "language": s.language(t), "place": Place(t)}
 	return s.call(ctx, body)
 }
 
@@ -585,10 +585,18 @@ func Seeds(t *ent.Tenant, platformSlug string, month time.Month) []Prompt {
 			out = append(out, p)
 		}
 	}
-	if set == "flp" {
-		out = Fill(out, t.Name)
+	return Fill(out, t)
+}
+
+// Place is the business's own town (the profile's business_city, creative.MetaBusinessCity), ""
+// when it set none. A seed or an idea never names a town the business did not give (owner
+// 2026-12-05: Digitika is in Kisumu, a seed said Nairobi).
+func Place(t *ent.Tenant) string {
+	if t == nil {
+		return ""
 	}
-	return out
+	s, _ := t.Metadata[creative.MetaBusinessCity].(string)
+	return strings.TrimSpace(s)
 }
 
 func containsMonth(list []int, m int) bool {
@@ -600,16 +608,27 @@ func containsMonth(list []int, m int) bool {
 	return false
 }
 
-// Fill writes the distributor's business name into a shared set.
-func Fill(list []Prompt, business string) []Prompt {
-	business = strings.TrimSpace(business)
+// Fill writes the business's own name and town into a seed or the shared Forever set. With no
+// town the phrase is left out ("parents in {{place}}" reads "parents").
+func Fill(list []Prompt, t *ent.Tenant) []Prompt {
+	business := ""
+	if t != nil {
+		business = strings.TrimSpace(t.Name)
+	}
 	if business == "" {
 		business = "us"
 	}
+	place := Place(t)
+	fill := func(s string) string {
+		s = strings.ReplaceAll(s, "{{business}}", business)
+		if place == "" {
+			s = strings.ReplaceAll(s, " in {{place}}", "")
+		}
+		return strings.ReplaceAll(s, "{{place}}", place)
+	}
 	out := make([]Prompt, 0, len(list))
 	for _, p := range list {
-		p.Prompt = strings.ReplaceAll(p.Prompt, "{{business}}", business)
-		p.Title = strings.ReplaceAll(p.Title, "{{business}}", business)
+		p.Prompt, p.Title, p.Audience = fill(p.Prompt), fill(p.Title), fill(p.Audience)
 		out = append(out, p)
 	}
 	return out

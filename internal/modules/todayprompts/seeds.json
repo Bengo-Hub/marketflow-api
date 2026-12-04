@@ -53,9 +53,9 @@
       "format": "video",
       "offering": "Tech Explorers: Digital Creativity & Coding (Ages 6-10)",
       "angle": "screen time made productive",
-      "audience": "parents of children aged 6 to 10 in Nairobi",
+      "audience": "parents of children aged 6 to 10 in {{place}}",
       "why_today": "Schools are closed for the long holiday and children are at home.",
-      "prompt": "Make a 30 second vertical video ad for Tech Explorers: Digital Creativity & Coding (Ages 6-10) at the Digitika Hub. Open on a child on a phone at home during the school holiday and ask parents: what if this screen time made something? Show children aged 6 to 10 building a simple game and animation with a tutor, then the Digitika Hub. Speak to parents in Nairobi. End with: Book a holiday seat on WhatsApp.",
+      "prompt": "Make a 30 second vertical video ad for Tech Explorers: Digital Creativity & Coding (Ages 6-10) at the Digitika Hub. Open on a child on a phone at home during the school holiday and ask parents: what if this screen time made something? Show children aged 6 to 10 building a simple game and animation with a tutor, then the Digitika Hub. Speak to parents in {{place}}. End with: Book a holiday seat on WhatsApp.",
       "months": [
         11,
         12,
