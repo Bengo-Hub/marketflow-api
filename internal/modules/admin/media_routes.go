@@ -166,6 +166,18 @@ func planRoutePatch(patch, routes, legacy, fal map[string]string) (set map[strin
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
+		if _, kind, ok := tuningKey(k); ok {
+			v := strings.TrimSpace(patch[k])
+			if v == "" {
+				del = append(del, k)
+				continue
+			}
+			if err := checkTuningValue(kind, v); err != nil {
+				return nil, nil, err
+			}
+			set[k] = strings.ToLower(v)
+			continue
+		}
 		s, ok := routeSlot(k)
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: unknown key %s", errRouteValue, k)
@@ -173,6 +185,7 @@ func planRoutePatch(patch, routes, legacy, fal map[string]string) (set map[strin
 		v := strings.TrimSpace(patch[k])
 		if v == "" {
 			del = append(del, k, k+previousSuffix)
+			resetTuning(patch, k, &del)
 			continue
 		}
 		if err := checkRouteValue(s, v, fal); err != nil {
@@ -183,9 +196,20 @@ func planRoutePatch(patch, routes, legacy, fal map[string]string) (set map[strin
 			if s.Kind != "flag" {
 				set[k+previousSuffix] = old
 			}
+			resetTuning(patch, k, &del)
 		}
 	}
 	return set, del, nil
+}
+
+// resetTuning deletes a tier's route tuning when its model changes (media_route_tuning.go), except
+// a tuning key the same patch sets on purpose.
+func resetTuning(patch map[string]string, slot string, del *[]string) {
+	for _, tk := range tuningResetKeys(slot) {
+		if strings.TrimSpace(patch[tk]) == "" {
+			*del = append(*del, tk)
+		}
+	}
 }
 
 // routeSettings reads the media/routes row.
@@ -293,7 +317,8 @@ func (h *PlatformProviderHandler) GetMediaRoutes(w http.ResponseWriter, r *http.
 		httpapi.Error(w, http.StatusInternalServerError, "query_failed", "failed to read the media routes", nil)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"routes": rows})
+	routes, _ := h.routeSettings(r.Context(), "production")
+	httpapi.JSON(w, http.StatusOK, map[string]any{"routes": rows, "tuning": routeTuningRows(routes)})
 }
 
 func (h *PlatformProviderHandler) mediaRouteRows(ctx context.Context, env, card string) ([]MediaRouteRow, error) {
@@ -360,7 +385,8 @@ func (h *PlatformProviderHandler) PatchMediaRoutes(w http.ResponseWriter, r *htt
 	}
 	h.auditRoutes(ctx, "admin.media_routes_updated", req.Settings)
 	rows, _ := h.mediaRouteRows(ctx, req.Environment, "")
-	httpapi.JSON(w, http.StatusOK, map[string]any{"routes": rows, "checked_against_fal": checked})
+	saved, _ := h.routeSettings(ctx, req.Environment)
+	httpapi.JSON(w, http.StatusOK, map[string]any{"routes": rows, "tuning": routeTuningRows(saved), "checked_against_fal": checked})
 }
 
 // needsFalCheck reports whether a patch sets a fal id.
