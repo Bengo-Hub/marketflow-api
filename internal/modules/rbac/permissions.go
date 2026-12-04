@@ -39,7 +39,8 @@ var modules = []module{
 	{code: "tasks", label: "Task", paths: []string{"/tasks"}},
 	{code: "segments", label: "Segment", paths: []string{"/segments"}},
 	{code: "custom_fields", label: "Custom Field", paths: []string{"/custom-fields"}},
-	{code: "creative", label: "Studio Ad", paths: []string{"/creative"}},
+	// "Made for you today" ideas start a Studio ad, so they read with the Studio permission.
+	{code: "creative", label: "Studio Ad", paths: []string{"/creative", "/tenant/today-prompts"}},
 	{code: "publishing", label: "Post", paths: []string{"/publishing"}},
 	{code: "inbox", label: "Inbox", paths: []string{"/inbox"}},
 	// Boosts and Run ads.
