@@ -279,6 +279,7 @@ func (h *Handler) ImportCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	httpapi.AllowSlowUpload(w, httpapi.UploadReadWindow)
 	if err := r.ParseMultipartForm(10 << 20); err != nil { // 10 MB limit
 		httpapi.Error(w, http.StatusBadRequest, "parse_form_failed", "failed to parse multipart form", nil)
 		return

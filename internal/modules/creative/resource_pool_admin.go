@@ -108,6 +108,7 @@ func (a *PoolAdmin) StoreFile(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "item_not_found", "no such item in this pool", nil)
 		return
 	}
+	httpapi.AllowSlowUpload(w, httpapi.UploadReadWindow)
 	r.Body = http.MaxBytesReader(w, r.Body, maxPoolUpload+1<<20)
 	file, _, err := r.FormFile("file")
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // MaxJSONBody is the largest JSON body a handler reads (audit M3).
@@ -64,4 +65,18 @@ func ClientIP(r *http.Request) string {
 // UserAgent returns the request user agent string.
 func UserAgent(r *http.Request) string {
 	return r.Header.Get("User-Agent")
+}
+
+// UploadReadWindow is how long an upload route may take to receive its body. The server's
+// ReadTimeout (READ_TIMEOUT, 5 s by default) suits JSON, but a photo or clip sent from a phone on
+// a slow connection, or a resource pool file, needs longer (2026-12-04: a 17 MB pool file and
+// large phone photos were cut off).
+const UploadReadWindow = 5 * time.Minute
+
+// AllowSlowUpload extends this request's read deadline (and write deadline, for the answer) to d
+// from now, before the handler reads a multipart body. Call it first thing in an upload handler.
+func AllowSlowUpload(w http.ResponseWriter, d time.Duration) {
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(d))
+	_ = rc.SetWriteDeadline(time.Now().Add(d + time.Minute))
 }

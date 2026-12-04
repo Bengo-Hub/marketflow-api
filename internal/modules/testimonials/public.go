@@ -192,6 +192,7 @@ func (h *Handler) PublicSubmit(w http.ResponseWriter, r *http.Request) {
 	mfmiddleware.SetUsageTenant(r.Context(), t.ID.String())
 
 	// The whole form is size capped; a file is optional (a testimonial without a photo or video).
+	httpapi.AllowSlowUpload(w, httpapi.UploadReadWindow)
 	r.Body = http.MaxBytesReader(w, r.Body, maxMediaBytes+(1<<20))
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") || r.ParseMultipartForm(8<<20) != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "send the form as multipart/form-data, with a file of at most 40 MB", nil)

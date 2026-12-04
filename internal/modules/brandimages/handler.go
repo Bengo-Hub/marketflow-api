@@ -112,6 +112,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusServiceUnavailable, "storage_unavailable", "File storage is not configured", nil)
 		return
 	}
+	httpapi.AllowSlowUpload(w, httpapi.UploadReadWindow)
 	up, err := objectstore.ReadUpload(w, r, "file", MediaType)
 	if err != nil {
 		if objectstore.IsUploadError(err) {
