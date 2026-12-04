@@ -220,7 +220,7 @@ func (s *Service) ReviseVideoAd(ctx context.Context, tenantID, sourceID uuid.UUI
 	meta := map[string]any{}
 	for _, k := range []string{"seconds", "language", "photo_urls", "footage_urls", "video_kind", "voice", "delivery",
 		"voice_gender", "voice_accent", "actor_prompt", "storyboard", "scene_cache", "music_cache", "findings", "restricted_categories",
-		"music_url", "music_licensed_confirmed", metaBrandImageKeys} {
+		"music_url", "music_licensed_confirmed", metaBrandImageKeys, metaFootageInfo} {
 		if val, ok := src.Metadata[k]; ok {
 			meta[k] = val
 		}
@@ -249,6 +249,8 @@ type storyboardCall struct {
 	Scenes      []ScriptScene  `json:"scenes"`
 	PhotoURLs   []string       `json:"photo_urls"`
 	PhotoInfo   []photoInfo    `json:"photo_info,omitempty"`
+	// FootageInfo describes the owner's clips and the moments inside them (footage_info.go).
+	FootageInfo []FootageInfo  `json:"footage_info,omitempty"`
 	Actor       map[string]any `json:"actor,omitempty"`
 	ActorPrompt string         `json:"actor_prompt,omitempty"`
 	Charge      bool           `json:"charge"`
@@ -319,6 +321,7 @@ func (r *Renderer) startStoryboard(ctx context.Context, v *ent.CreativeVersion) 
 		Scenes: script.Scenes, PhotoURLs: photos, PhotoInfo: info, Charge: true, Delivery: str(meta["delivery"]),
 		// The owner's description wins; the script writer's one-line actor is the fallback.
 		ActorPrompt: excerpt(firstNonEmpty(str(meta["actor_prompt"]), script.Actor), 300)}
+	call.FootageInfo = footageInfoOf(meta)
 	call.PreviousStills = previousStills(meta)
 	call.Branding = brandingFor(ctx, r.db, v.TenantID)
 	call.Screens, call.Screenshots = r.screensFor(ctx, v.TenantID)

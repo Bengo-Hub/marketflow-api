@@ -108,6 +108,9 @@ const (
 type Service struct {
 	// library keeps approvals within the plan's kept files; nil checks nothing (WithLibrary).
 	library *library.Guard
+	// footageDescribers say what an ad's clips show (footage_info.go); none leaves the writer
+	// knowing clips by number only (WithFootageDescriber).
+	footageDescribers []FootageDescriber
 	// crossShare reports a plan that shares Google-made pictures with the Studio's ads and posts
 	// for Meta and TikTok (adtier.CrossShare); nil shares none (WithCrossShare).
 	crossShare func(ctx context.Context, tenantID uuid.UUID) bool

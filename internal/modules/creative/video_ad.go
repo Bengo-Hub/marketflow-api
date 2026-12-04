@@ -330,6 +330,9 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if len(in.brandKeys) > 0 {
 		meta[metaBrandImageKeys] = in.brandKeys
 	}
+	if fi := footageInfoMeta(describeFootage(ctx, tenantID, in.FootageURLs, s.footageDescribers)); fi != nil {
+		meta[metaFootageInfo] = fi
+	}
 	// Set in the insert itself, so the Renderer's first read of the version already carries it.
 	if len(in.Autopilot) > 0 {
 		meta[MetaAutopilot] = in.Autopilot
@@ -377,6 +380,9 @@ type ScriptScene struct {
 	// Speaker is who reads the line in a two-voice UGC ad: "male", "female" or "" (one voice).
 	// marketflow-ai reads two voices only for the ugc delivery.
 	Speaker string `json:"speaker,omitempty"`
+	// StartS is where an owner_footage scene starts inside its clip, in seconds (footage_info.go);
+	// 0 lets marketflow-ai pick the moment.
+	StartS float64 `json:"start_s,omitempty"`
 }
 
 // Script sound, approach and actor limits, the same as marketflow-ai's.
@@ -461,6 +467,7 @@ func (v *VideoScript) validate(photos, footage int, kind string) error {
 		if sc.Asset < 0 || sc.Asset > limit || (sc.Shot == "owner_footage" && footage == 0) || (sc.Shot != "owner_footage" && photos == 0) {
 			return invalid(fmt.Sprintf("scene %d uses a photo or clip this ad does not have", i+1))
 		}
+		cleanStartS(sc, nil)
 		if utf8.RuneCountInString(sc.Voiceover) > maxSceneVoice || utf8.RuneCountInString(sc.Caption) > maxSceneCaption {
 			return invalid(fmt.Sprintf("scene %d: voiceover up to %d characters, caption up to %d", i+1, maxSceneVoice, maxSceneCaption))
 		}
@@ -687,6 +694,9 @@ type scriptCall struct {
 	// Tactics and Remix are the owner's chosen moves and a working ad's style (tactics.go).
 	Tactics []string       `json:"tactics,omitempty"`
 	Remix   map[string]any `json:"remix,omitempty"`
+	// FootageInfo describes the clips (and the moments inside them) when a source knows them, so
+	// the writer can put a real place or moment on the beat the voice-over names it (footage_info.go).
+	FootageInfo []FootageInfo `json:"footage_info,omitempty"`
 }
 
 // maxScriptReviews is the most published reviews sent with one script call.
@@ -773,6 +783,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		PresenterSpeaker: briefActorGender(b.Metadata), Reviews: r.publishedReviews(ctx, v.TenantID)}
 	call.Series = seriesScript(SeriesOf(b.Metadata))
 	call.Tactics, call.Remix = tacticsOf(meta, b.Metadata), remixOf(meta, b.Metadata)
+	call.FootageInfo = footageInfoOf(meta)
 	call.ActorPrompt = excerpt(str(meta["actor_prompt"]), 300)
 	if call.ActorPrompt == "" {
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok {
@@ -856,6 +867,7 @@ type adCall struct {
 	PhotoURLs   []string      `json:"photo_urls"`
 	PhotoInfo   []photoInfo   `json:"photo_info,omitempty"`
 	FootageURLs []string      `json:"footage_urls,omitempty"`
+	FootageInfo []FootageInfo `json:"footage_info,omitempty"`
 	Accent      string        `json:"accent,omitempty"`
 	LogoURL     string        `json:"logo_url,omitempty"`
 	MusicURL    string        `json:"music_url,omitempty"`
@@ -932,7 +944,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 	call := adCall{TenantID: v.TenantID.String(), VersionID: v.ID.String(), Format: v.Format, Tier: v.Tier,
 		Voice: str(meta["voice"]), Delivery: str(meta["delivery"]), VoiceGender: str(meta["voice_gender"]),
 		VoiceAccent: str(meta["voice_accent"]), Language: str(meta["language"]), Scenes: script.Scenes,
-		PhotoURLs: photos, PhotoInfo: info, FootageURLs: strs(meta["footage_urls"]),
+		PhotoURLs: photos, PhotoInfo: info, FootageURLs: strs(meta["footage_urls"]), FootageInfo: footageInfoOf(meta),
 		Headline: str(card["headline"]), Subline: str(card["subline"]), Price: str(card["price"]), CTA: str(card["cta"]),
 		Charge: charge, Kind: videoKind(v), MusicURL: str(meta["music_url"]), Mood: script.Mood,
 		AILabel: TenantAILabelText(ctx, r.db, v.TenantID)}
