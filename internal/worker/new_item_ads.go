@@ -32,6 +32,14 @@ type NewItemAdsHandler struct {
 	logger *zap.Logger
 	now    func() time.Time
 	claim  func(ctx context.Context, key string, ttl time.Duration) bool
+	// onChange runs when a sellable item joins a catalogue (todayprompts.Invalidate); nil does nothing.
+	onChange func(ctx context.Context, tenantID uuid.UUID)
+}
+
+// WithChangeHook sets what runs when a sellable item joins a business's catalogue.
+func (h *NewItemAdsHandler) WithChangeHook(f func(ctx context.Context, tenantID uuid.UUID)) *NewItemAdsHandler {
+	h.onChange = f
+	return h
 }
 
 func NewNewItemAdsHandler(db *ent.Client, runner *AutopilotRunner, logger *zap.Logger) *NewItemAdsHandler {
@@ -99,6 +107,9 @@ func (h *NewItemAdsHandler) process(ctx context.Context, ev itemCreatedEvent) er
 	tid, err := uuid.Parse(ev.TenantID)
 	if err != nil {
 		return err
+	}
+	if h.onChange != nil {
+		h.onChange(ctx, tid) // the day's ideas are written again with the new item
 	}
 	agents, err := h.db.CustomAgent.Query().
 		Where(customagent.TenantID(tid), customagent.IsActive(true), func(s *entsql.Selector) {

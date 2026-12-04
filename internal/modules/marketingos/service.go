@@ -299,6 +299,22 @@ type Service struct {
 	platformSlug string
 	// demoPlan is the free plan a demo tenant follows in the AI work (DEMO_PLAN_CODE).
 	demoPlan string
+	// onChange runs after a brand context or settings save (the "Made for you today" ideas are
+	// written again from the new context); nil does nothing.
+	onChange func(ctx context.Context, tenantID uuid.UUID)
+}
+
+// WithChangeHook sets what runs after the brand context or the settings (competitors, reference
+// ads, complaints) are saved.
+func (s *Service) WithChangeHook(f func(ctx context.Context, tenantID uuid.UUID)) *Service {
+	s.onChange = f
+	return s
+}
+
+func (s *Service) changed(ctx context.Context, tenantID uuid.UUID) {
+	if s.onChange != nil {
+		s.onChange(ctx, tenantID)
+	}
 }
 
 // NewService builds the service; subs may be nil (no plan information).
@@ -369,6 +385,7 @@ func (s *Service) SaveBrandContext(ctx context.Context, tenantID uuid.UUID, bc B
 	if err := s.setKeys(ctx, tenantID, map[string]any{MetadataKey: asMap}); err != nil {
 		return bc, err
 	}
+	s.changed(ctx, tenantID)
 	merged, inherited := shareddefaults.MergeBrand(t, asMap)
 	var out BrandContext
 	mb, _ := json.Marshal(merged)
@@ -540,7 +557,11 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	if err := s.queueProfileClear(ctx, tenantID, in, values); err != nil {
 		return in, err
 	}
-	return in, s.setKeys(ctx, tenantID, values)
+	if err := s.setKeys(ctx, tenantID, values); err != nil {
+		return in, err
+	}
+	s.changed(ctx, tenantID)
+	return in, nil
 }
 
 // queueProfileClear adds the clear marker to values when a save switches the contact enricher

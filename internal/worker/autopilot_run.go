@@ -227,6 +227,13 @@ func (r *AutopilotRunner) run(ctx context.Context, a *ent.CustomAgent, only map[
 	if err != nil {
 		return AutopilotResult{}, err
 	}
+	if only == nil && cfg.UseTodaySuggestions {
+		// The day's "Made for you today" video idea about one of the agent's offerings, if any.
+		if o := todayOffering(todayIdeas(ctx, r.db, a.TenantID, r.now()), offerings, n); o != nil {
+			id, _ := o["source_id"].(string)
+			cfg.OfferingIDs, offerings = []string{id}, []map[string]any{o}
+		}
+	}
 	b, err := custom_agents.NextBrief(a.ID.String(), cfg, offerings, n, r.now())
 	if err != nil {
 		return AutopilotResult{}, err

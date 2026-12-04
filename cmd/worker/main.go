@@ -61,6 +61,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/onboarding"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
@@ -279,7 +280,11 @@ func main() {
 			cfg.API.PortalURL, logger).WithForecast(custom_agents.NewCreditForecaster(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey)).
 			WithAutoPublishGate(worker.AutopilotGate(cfg, entClient)).WithLapsedHook(reg.AutopilotLapsed()).
 			WithAdFunds(worker.AdFunds(entClient, keys))
-		reg.Add(worker.NewNewItemAdsHandler(entClient, ruleRunner, logger))
+		// "Made for you today" (plan item 55): autopilot runs read the day's ideas from Redis, and
+		// a new catalogue item or a research scan drops the cached set so it is written again.
+		worker.SetTodayIdeas(rdb)
+		todayChanged := func(ctx context.Context, tenantID uuid.UUID) { todayprompts.Invalidate(ctx, rdb, tenantID) }
+		reg.Add(worker.NewNewItemAdsHandler(entClient, ruleRunner, logger).WithChangeHook(todayChanged))
 		reg.Add(worker.NewTestimonialAdsHandler(entClient, ruleRunner, logger))
 		// A customer's testimonial waits for review: email the admins, WhatsApp the business.
 		reg.Add(worker.NewTestimonialReceivedHandler(entClient,
@@ -568,7 +573,8 @@ func main() {
 			Run(ctx)
 
 		// Competitor ad intel (Sprint 24): each tenant's competitors scanned once a week.
-		go worker.NewCompetitorScan(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).Run(ctx)
+		go worker.NewCompetitorScan(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
+			WithChangeHook(func(ctx context.Context, tenantID uuid.UUID) { todayprompts.Invalidate(ctx, rdb, tenantID) }).Run(ctx)
 		// The auto-optimiser (owner, 2026-11-30): each Google Ads account's free fixes once per
 		// ads.auto_optimise.interval (cross-replica claim, backoff, logged with Undo).
 		autoSetup := &adsetup.Handler{DB: entClient, Keys: keys,

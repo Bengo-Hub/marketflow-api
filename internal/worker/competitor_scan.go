@@ -34,6 +34,8 @@ type CompetitorScan struct {
 	// feed carries the week's findings into the complaint report, the "Market research"
 	// knowledge entry and the brand suggestions (marketingos/research_feed.go); nil skips it.
 	feed *marketingos.ResearchFeed
+	// onChange runs after a business's research is saved; nil does nothing.
+	onChange func(ctx context.Context, tenantID uuid.UUID)
 }
 
 // feedBudget bounds the research feed after one tenant's scan.
@@ -180,7 +182,16 @@ func (c *CompetitorScan) scan(ctx context.Context, t *ent.Tenant) (bool, error) 
 		c.feed.Run(fctx, t.ID)
 		cancel()
 	}
+	if err == nil && c.onChange != nil {
+		c.onChange(ctx, t.ID) // the day's ideas are written again from the new research
+	}
 	return out.QuotaUsed, err
+}
+
+// WithChangeHook sets what runs after a business's research is saved (todayprompts.Invalidate).
+func (c *CompetitorScan) WithChangeHook(f func(ctx context.Context, tenantID uuid.UUID)) *CompetitorScan {
+	c.onChange = f
+	return c
 }
 
 // competitorDomainsKey is tenant metadata {name: domain}: websites the owner confirmed or corrected.

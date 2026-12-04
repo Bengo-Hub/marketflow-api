@@ -59,6 +59,10 @@ type AutopilotConfig struct {
 	// next best-time window after the veto window, spaced from its other posts. Off keeps the
 	// old behaviour: every run posts to every platform when the veto window ends.
 	FollowCadence bool `json:"follow_cadence,omitempty"`
+	// UseTodaySuggestions makes each run draft the day's "Made for you today" video idea about one
+	// of the agent's offerings, with the idea as the script's angle (todayprompts, plan item 55);
+	// a day with no such idea rotates the offerings as usual.
+	UseTodaySuggestions bool `json:"use_today_suggestions,omitempty"`
 }
 
 var (

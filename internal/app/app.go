@@ -69,6 +69,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/testimonials"
+	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
@@ -640,6 +641,16 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			}
 		}()
 	}
+	// "Made for you today" (plan item 55): the day's video and poster ideas per business, cached in
+	// Redis for the day and written again when the brand context or research changes. Paying plans
+	// are written ahead once a day (ClaimOnce per business and day, fleet-wide).
+	todayPrompts := todayprompts.New(entClient, redisClient, subsClient,
+		creative.NewTopOfferings(catalogueOfferings, cfg.CrossService.POSURL, cfg.CrossService.InternalServiceKey, logger),
+		cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.Security.PlatformTenant, logger).
+		WithLanguage(marketingos.AdLanguageFor)
+	marketingOSService.WithChangeHook(todayPrompts.Invalidate)
+	go todayPrompts.RunDaily(ctx)
+	todayPromptsHandler := todayprompts.NewHandler(todayPrompts, logger)
 	brandImagesHandler := brandimages.NewHandler(brandImagesSvc, logger)
 	brandLinks := brandimages.NewLinker(mediaStore, brandImagesCfg.RenderLinkTTL)
 	onboardingHandler := onboarding.NewHandler(onboarding.NewService(entClient, marketingOSService, tenantSyncer,
@@ -1469,6 +1480,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			ListBrandSuggestions:   marketingOSHandler.ListBrandSuggestions,
 			ApproveBrandSuggestion: marketingOSHandler.ApproveBrandSuggestion,
 			DismissBrandSuggestion: marketingOSHandler.DismissBrandSuggestion,
+
+			TodayPrompts: todayPromptsHandler.Get,
 		},
 		LearningHandlers: httpapi.LearningHandlers{
 			Phrases: learningHandler.Phrases,

@@ -1071,6 +1071,14 @@ func offeringFacts(o map[string]any) string {
 	if h := strings.TrimSpace(str(o["calendar_hook"])); h != "" {
 		lines = append(lines, "Planned hook (from the approved content calendar): "+excerpt(h, 300))
 	}
+	// The day's "Made for you today" idea an autopilot run took (worker todayOffering): the angle,
+	// audience and hook the marketing team chose for today.
+	if a := strings.TrimSpace(str(o["today_angle"])); a != "" {
+		lines = append(lines, "Today's idea from the marketing team (follow its angle and hook): "+excerpt(a, 600))
+		if w := strings.TrimSpace(str(o["today_why"])); w != "" {
+			lines = append(lines, "Why today: "+excerpt(w, 220))
+		}
+	}
 	return strings.Join(lines, "\n")
 }
 

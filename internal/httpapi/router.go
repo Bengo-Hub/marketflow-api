@@ -591,6 +591,8 @@ type MarketingOSHandlers struct {
 	PutCompetitorDomain http.HandlerFunc
 	// Brand context suggestions from the weekly research: list, approve, dismiss.
 	ListBrandSuggestions   http.HandlerFunc
+	// TodayPrompts is "Made for you today": the day's suggested video and poster requests.
+	TodayPrompts http.HandlerFunc
 	ApproveBrandSuggestion http.HandlerFunc
 	DismissBrandSuggestion http.HandlerFunc
 }
@@ -1468,6 +1470,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.MarketingOSHandlers.PutCompetitorDomain != nil {
 					r.Put("/tenant/market-research/domain", deps.MarketingOSHandlers.PutCompetitorDomain)
+				}
+				if deps.MarketingOSHandlers.TodayPrompts != nil {
+					r.Get("/tenant/today-prompts", deps.MarketingOSHandlers.TodayPrompts)
 				}
 				if deps.MarketingOSHandlers.ListBrandSuggestions != nil {
 					r.Get("/tenant/marketing-context/suggestions", deps.MarketingOSHandlers.ListBrandSuggestions)

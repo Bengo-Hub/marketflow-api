@@ -1,0 +1,177 @@
+{
+  "flp": [
+    {
+      "title": "Aloe Vera Gel: a morning routine",
+      "format": "video",
+      "offering": "Forever Aloe Vera Gel",
+      "angle": "daily routine moment",
+      "audience": "busy adults building a simple morning routine",
+      "why_today": "A short routine idea suits a busy season.",
+      "prompt": "Make a 20 second vertical video ad for Forever Aloe Vera Gel from {{business}}. Open on a busy morning in a Kenyan kitchen, show a person pouring a glass of Aloe Vera Gel as part of their morning routine, then the bottle and label clearly. Speak to busy adults who want a simple daily habit. Make no health or cure claims. End with: Order from {{business}} on WhatsApp."
+    },
+    {
+      "title": "Aloe Berry Nectar for the family table",
+      "format": "poster",
+      "offering": "Aloe Berry Nectar",
+      "angle": "festive family table",
+      "audience": "families hosting relatives over the holidays",
+      "why_today": "Families are hosting relatives during the December holiday.",
+      "prompt": "Make a poster for Aloe Berry Nectar from {{business}} for families hosting relatives this holiday season. Show the Aloe Berry Nectar bottle on a festive family table with glasses and fruit, warm December light, the product label readable. Headline about sharing something different at the family table. Make no health claims. Call to action: Order on WhatsApp from {{business}}.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "Combo: Aloe Vera Gel with Active Pro-B",
+      "format": "poster",
+      "offering": "Forever Aloe Vera Gel",
+      "angle": "two-product combo",
+      "audience": "existing customers who already take Aloe Vera Gel",
+      "why_today": "Month end is when most people are paid and plan their monthly buy.",
+      "prompt": "Make a combo poster from {{business}} showing Forever Aloe Vera Gel together with Forever Active Pro-B as a pair people buy together. Show both products side by side with their labels readable, clean light background in the Forever colours. Speak to customers who already take Aloe Vera Gel. State no price or discount unless I give one, and make no health claims. Call to action: Ask {{business}} for the pair on WhatsApp."
+    },
+    {
+      "title": "Forever Kids for the school holiday",
+      "format": "video",
+      "offering": "Forever Kids",
+      "angle": "school holiday at home",
+      "audience": "parents with children at home for the holiday",
+      "why_today": "Kenyan schools are on the long end-of-year holiday and children are at home.",
+      "prompt": "Make a 15 second vertical video ad for Forever Kids from {{business}} for parents whose children are at home for the school holiday. Open on a parent and child at the breakfast table on a holiday morning, show the Forever Kids pack and label clearly, keep it light and warm. Make no health, growth or cure claims. End with: Ask {{business}} about Forever Kids on WhatsApp.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    }
+  ],
+  "platform": [
+    {
+      "title": "Holiday coding for ages 6 to 10",
+      "format": "video",
+      "offering": "Tech Explorers: Digital Creativity & Coding (Ages 6-10)",
+      "angle": "screen time made productive",
+      "audience": "parents of children aged 6 to 10 in Nairobi",
+      "why_today": "Schools are closed for the long holiday and children are at home.",
+      "prompt": "Make a 30 second vertical video ad for Tech Explorers: Digital Creativity & Coding (Ages 6-10) at the Digitika Hub. Open on a child on a phone at home during the school holiday and ask parents: what if this screen time made something? Show children aged 6 to 10 building a simple game and animation with a tutor, then the Digitika Hub. Speak to parents in Nairobi. End with: Book a holiday seat on WhatsApp.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "Teens: game development and Python",
+      "format": "poster",
+      "offering": "Young Innovators: Game Development & Python (Ages 10-16)",
+      "angle": "build your own game",
+      "audience": "parents of teens aged 10 to 16 and the teens themselves",
+      "why_today": "Teens are home for weeks during the end-of-year holiday.",
+      "prompt": "Make a poster for Young Innovators: Game Development & Python (Ages 10-16) at the Digitika Hub for the school holiday. Show a teen at a laptop with a game they built on screen, a tutor beside them, bright modern classroom. Headline: Build your own game this holiday. List what they learn (Python basics, game design) only from the course details. Call to action: Book a seat on WhatsApp.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "POS for the festive rush",
+      "format": "video",
+      "offering": "POS System",
+      "angle": "festive sales rush",
+      "audience": "retail shop owners in Kenya",
+      "why_today": "December is the busiest sales month for shops; owners need faster checkout and stock control.",
+      "prompt": "Make a 30 second vertical video ad for the Codevertex POS System for retail shop owners getting ready for the festive sales. Open on a long queue at a shop counter in December, then show a cashier selling fast on the POS with a receipt printing and stock updating. Make no claims about numbers or savings. End with: Ask for a demo on WhatsApp before the rush.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    }
+  ],
+  "hadia": [
+    {
+      "title": "December weddings: one gift link",
+      "format": "video",
+      "offering": "Gift registry",
+      "angle": "one link for every guest",
+      "audience": "couples planning a December wedding or ruracio",
+      "why_today": "December is a peak month for weddings and ruracios in Kenya.",
+      "prompt": "Make a 30 second vertical video ad for the Hadia Africa gift registry for couples planning a December wedding or ruracio. Open on a couple answering the same question from many relatives: what should we bring? Show them sharing one Hadia link, guests reserving a gift or giving by M-Pesa, and a WhatsApp receipt. Say creating a registry is free. End with: Create your registry on Hadia today.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "Graduation and holiday parties",
+      "format": "poster",
+      "offering": "Cash funds",
+      "angle": "a fund with a target",
+      "audience": "parents planning a graduation or birthday party over the holidays",
+      "why_today": "The end-of-year holiday brings graduations, birthdays and family parties.",
+      "prompt": "Make a poster for Hadia Africa cash funds for parents planning a graduation or holiday party. Show a happy graduate with family and a phone screen showing a fund with a target and progress bar. Headline about letting family near and abroad contribute by M-Pesa. Say every shilling is held in escrow until the owner withdraws. Call to action: Start your free registry on Hadia.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "Relatives abroad can give at home",
+      "format": "video",
+      "offering": "Gift registry",
+      "angle": "family abroad",
+      "audience": "Kenyans abroad with relatives celebrating at home",
+      "why_today": "Christmas is when Kenyans abroad think of celebrations at home.",
+      "prompt": "Make a 20 second vertical video ad for Hadia Africa for relatives abroad who want to give to a celebration at home this Christmas. Show someone abroad opening a Hadia link on their phone, giving through their Kenyan M-Pesa line, and the family at home getting the message. Make no claims beyond the registry's features. End with: Share your Hadia link with family abroad.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    }
+  ],
+  "generic": [
+    {
+      "title": "Best seller for the festive season",
+      "format": "video",
+      "offering": "",
+      "angle": "festive buyer moment",
+      "audience": "your regular customers",
+      "why_today": "December is the festive season, when people shop for family and gifts.",
+      "prompt": "Make a 20 second vertical video ad for our best selling product or service for the festive season. Open on a real December moment for our customers, show the product clearly in use, say who it is for, and end with how to order on WhatsApp. Use only prices and offers I have given.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "Gift idea poster",
+      "format": "poster",
+      "offering": "",
+      "angle": "gift idea",
+      "audience": "people shopping for Christmas gifts",
+      "why_today": "Christmas is coming and people look for gift ideas.",
+      "prompt": "Make a poster that presents one of our products as a Christmas gift idea. Show it wrapped or on a festive table with the label readable, a short headline about the person it is for, and a call to action to order on WhatsApp. Use only prices and offers I have given.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "Answer a buyer's question",
+      "format": "video",
+      "offering": "",
+      "angle": "a question buyers ask",
+      "audience": "people comparing options before buying",
+      "why_today": "Buyers compare more before spending in the festive season.",
+      "prompt": "Make a 30 second vertical video ad that answers the question our customers ask most before buying, using one of our best sellers. Open with the question in the buyer's words, show the answer with the product, and end with how to order on WhatsApp. Make no claim the facts do not support."
+    }
+  ]
+}
