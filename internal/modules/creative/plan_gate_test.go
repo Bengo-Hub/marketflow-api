@@ -166,3 +166,22 @@ func TestVideoPlanGateHandlers(t *testing.T) {
 		t.Fatalf("template script: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A poster needs ai_static_ads in the plan; without it nothing is queued and the owner is told.
+func TestPosterNeedsStaticAds(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	plan := map[string]bool{}
+	s := NewService(db, zap.NewNop()).WithFeatureCheck(func(_ context.Context, _, feature string) bool { return plan[feature] })
+	tid := newTenant(t, db)
+	b := newBrief(t, s, tid)
+	_, err := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "jar on linen"})
+	var nip *NotInPlanError
+	if !errors.As(err, &nip) || nip.Feature != FeatureStaticAds || !strings.Contains(err.Error(), "AI posters") {
+		t.Fatalf("poster without ai_static_ads: %v", err)
+	}
+	plan[FeatureStaticAds] = true
+	if _, err := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "jar on linen"}); err != nil {
+		t.Fatalf("poster with ai_static_ads: %v", err)
+	}
+}

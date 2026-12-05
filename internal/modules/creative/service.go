@@ -449,6 +449,11 @@ func (s *Service) createPoster(ctx context.Context, tenantID, briefID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	// A poster is paid AI work the plan must include (ai_static_ads; exempt accounts and a
+	// subscriptions-api outage pass, as for videos).
+	if err := s.CheckVideoFeature(ctx, tenantID, FeatureStaticAds); err != nil {
+		return nil, err
+	}
 	if in.ParentVersionID != nil {
 		ok, err := s.db.CreativeVersion.Query().
 			Where(creativeversion.ID(*in.ParentVersionID), creativeversion.BriefID(briefID), creativeversion.TenantID(tenantID)).

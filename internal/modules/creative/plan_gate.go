@@ -19,6 +19,8 @@ const (
 	FeatureVideoTemplate         = "ai_video_template"
 	FeatureVideoPresenter        = "ai_video_presenter"
 	FeatureVideoPresenterPremium = "ai_video_presenter_premium"
+	// FeatureStaticAds is posters and static ads made with AI (every MarketFlow plan includes it).
+	FeatureStaticAds = "ai_static_ads"
 
 	// planUpgradePath is where the owner changes plan, as the Autopilot plan gate answers.
 	planUpgradePath = "/settings/billing"
@@ -32,6 +34,9 @@ var ErrNotInPlan = errors.New("not in plan")
 type NotInPlanError struct{ Feature string }
 
 func (e *NotInPlanError) Error() string {
+	if e.Feature == FeatureStaticAds {
+		return "your plan does not include AI posters; upgrade your plan to make them"
+	}
 	if e.Feature == FeatureAIPictures {
 		return "your plan does not include pictures made with AI; upgrade your plan to make them"
 	}

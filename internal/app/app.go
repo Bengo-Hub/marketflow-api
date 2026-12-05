@@ -1504,6 +1504,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			ListBriefs:        creativeHandler.ListBriefs,
 			SearchOfferings:   creativeHandler.SearchOfferings,
 			AdTemplates:       creativeHandler.AdTemplates,
+			VideoDefaults:     creativeHandler.VideoDefaults,
 			CreateBrief:       creativeHandler.CreateBrief,
 			StartUpload:       creativeHandler.StartUpload,
 			ListUploads:       creativeHandler.ListUploads,

@@ -590,9 +590,9 @@ type MarketingOSHandlers struct {
 	// PutCompetitorDomain sets the website the scan searches for a competitor name.
 	PutCompetitorDomain http.HandlerFunc
 	// Brand context suggestions from the weekly research: list, approve, dismiss.
-	ListBrandSuggestions   http.HandlerFunc
+	ListBrandSuggestions http.HandlerFunc
 	// TodayPrompts is "Made for you today": the day's suggested video and poster requests.
-	TodayPrompts http.HandlerFunc
+	TodayPrompts           http.HandlerFunc
 	ApproveBrandSuggestion http.HandlerFunc
 	DismissBrandSuggestion http.HandlerFunc
 }
@@ -637,6 +637,7 @@ type CreativeHandlers struct {
 	ListBriefs        http.HandlerFunc
 	SearchOfferings   http.HandlerFunc
 	AdTemplates       http.HandlerFunc // GET /creative/ad-templates (the Studio's template picker)
+	VideoDefaults     http.HandlerFunc // GET /creative/video-defaults (the size a video ad gets when left alone)
 	CreateBrief       http.HandlerFunc
 	StartUpload       http.HandlerFunc // POST /creative/uploads (an owner's own video)
 	ListUploads       http.HandlerFunc // GET /creative/uploads?use= (finished uploads)
@@ -1490,6 +1491,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Get("/offerings", deps.CreativeHandlers.SearchOfferings)
 					if deps.CreativeHandlers.AdTemplates != nil {
 						r.Get("/ad-templates", deps.CreativeHandlers.AdTemplates)
+					}
+					if deps.CreativeHandlers.VideoDefaults != nil {
+						r.Get("/video-defaults", deps.CreativeHandlers.VideoDefaults)
 					}
 					r.Post("/briefs", deps.CreativeHandlers.CreateBrief)
 					if deps.CreativeHandlers.StartUpload != nil {
