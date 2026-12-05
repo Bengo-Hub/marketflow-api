@@ -330,7 +330,7 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	if name == "" {
 		name = brief.Title
 	}
-	card := map[string]any{"headline": firstNonEmpty(in.Headline, name), "subline": in.Subline,
+	card := map[string]any{"headline": firstNonEmpty(in.Headline, shortHeadline(name)), "subline": in.Subline,
 		"price": firstNonEmpty(in.Price, offeringPrice(brief.Offering), s.catalogPrice(ctx, tenantID, brief.Offering)), "cta": in.CTA}
 	if series != nil && series.Stage == SeriesClueStage {
 		card["price"] = "" // a clue never shows what the product costs
@@ -817,7 +817,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		name = b.Title
 	}
 	call := scriptCall{TenantID: v.TenantID.String(), VersionID: v.ID.String(), Offering: excerpt(name, 300),
-		Facts: offeringFacts(b.Offering), Objective: b.Objective, Audience: b.Audience, Language: str(meta["language"]),
+		Facts: withOwnerRequest(offeringFacts(b.Offering), b.Metadata), Objective: b.Objective, Audience: b.Audience, Language: str(meta["language"]),
 		Seconds: intOf(meta["seconds"]), Photos: adPhotoCount(meta), Footage: len(strs(meta["footage_urls"])),
 		Kind: videoKind(v), Charge: true, BrandPhotos: len(strs(meta[metaBrandImageKeys])), Format: v.Format,
 		Delivery: str(meta["delivery"]), Approach: str(meta["approach"]),
@@ -1051,6 +1051,10 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 // snapshot, nothing generated.
 func offeringFacts(o map[string]any) string {
 	var lines []string
+	// A service has no pack to put on a shelf: the writer shows people using it (2026-12-04).
+	if strings.EqualFold(strings.TrimSpace(str(o["type"])), "SERVICE") {
+		lines = append(lines, "It is a service, not a boxed product: show people using it or being served, never the service as an object on a shelf.")
+	}
 	if p := offeringPrice(o); p != "" {
 		lines = append(lines, "Price: "+p)
 	}

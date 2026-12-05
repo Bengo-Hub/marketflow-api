@@ -27,8 +27,9 @@ import (
 // Creative Plan (brief_plan.go), poster_seed, the marketing team's poster words that open the
 // Studio poster form (cleaned by cleanPosterSeed), and post_seed, one team post opened in the
 // Studio to picture and schedule (cleaned by cleanPostSeed). Grep marketflow-ui for
-// BriefInput.metadata when adding one.
-var personBriefMetaKeys = map[string]bool{"plan": true, "poster_seed": true, "post_seed": true}
+// BriefInput.metadata when adding one. request is the owner's own words from the Studio box
+// (owner_request.go).
+var personBriefMetaKeys = map[string]bool{"plan": true, "poster_seed": true, "post_seed": true, metaRequest: true}
 
 // systemBriefCaller reports whether the request may set system metadata keys: a service key that
 // acts for no person.
@@ -49,6 +50,13 @@ func personBriefMetadata(meta map[string]any) map[string]any {
 	for k, v := range meta {
 		if !personBriefMetaKeys[k] {
 			continue
+		}
+		if k == metaRequest {
+			req, ok := cleanRequest(v)
+			if !ok {
+				continue
+			}
+			v = req
 		}
 		if k == "poster_seed" || k == "post_seed" {
 			clean := cleanPosterSeed

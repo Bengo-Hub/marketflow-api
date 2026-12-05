@@ -62,7 +62,7 @@ func (r *Renderer) ResetSettings(ctx context.Context, v *ent.CreativeVersion) (*
 		name = b.Title
 	}
 	call := settingsCall{TenantID: v.TenantID.String(), VersionID: v.ID.String(), Offering: excerpt(name, 300),
-		Facts: offeringFacts(b.Offering), Objective: b.Objective, Audience: b.Audience, Language: str(v.Metadata["language"]),
+		Facts: withOwnerRequest(offeringFacts(b.Offering), b.Metadata), Objective: b.Objective, Audience: b.Audience, Language: str(v.Metadata["language"]),
 		Format: v.Format, Scenes: script.Scenes}
 	if p := r.resolvePlace(ctx, v.TenantID, b.Offering, true); p.Facts.Address != "" || len(p.Facts.Pages) > 0 || len(p.Facts.Pictures) > 0 {
 		call.Place = &p.Facts
