@@ -100,6 +100,8 @@ type VideoAdInput struct {
 	VoiceAccent string `json:"voice_accent"` // e.g. african, kenyan, nigerian
 	// Kind is the video type: template (default), presenter or presenter_premium.
 	Kind string `json:"kind"`
+	// AudioMode is music (no narrator, the default) or music_voice (audio_mode.go).
+	AudioMode string `json:"audio_mode"`
 	// ActorPrompt describes the presenter for a new actor (presenter types); the brief's
 	// actor is kept once it exists.
 	ActorPrompt string `json:"actor_prompt"`
@@ -199,6 +201,11 @@ func (in *VideoAdInput) validate(brief *ent.CreativeBrief) error {
 	if in.Kind == VideoPresenterPremium {
 		in.Tier = "premium"
 	}
+	mode, ok := cleanAudioMode(in.AudioMode, in.Script != nil)
+	if !ok {
+		return invalid("audio_mode must be music or music_voice")
+	}
+	in.AudioMode = mode
 	if len([]rune(in.ActorPrompt)) > 300 {
 		return invalid("actor_prompt is up to 300 characters")
 	}
@@ -346,7 +353,7 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 		card["price"] = "" // a clue never shows what the product costs
 	}
 	meta := map[string]any{"stage": StageScript, "seconds": in.Seconds, "language": in.Language,
-		"photo_urls": in.PhotoURLs, "footage_urls": in.FootageURLs, "video_kind": in.Kind}
+		"photo_urls": in.PhotoURLs, "footage_urls": in.FootageURLs, "video_kind": in.Kind, metaAudioMode: in.AudioMode}
 	for k, v := range map[string]string{"voice": in.Voice, "delivery": in.Delivery, "voice_gender": in.VoiceGender,
 		"voice_accent": in.VoiceAccent, "actor_prompt": strings.TrimSpace(in.ActorPrompt), "music_url": in.MusicURL,
 		"approach": in.Approach, metaFaceID: in.FaceID} {
@@ -460,7 +467,9 @@ func validApproach(a string) bool {
 	return true
 }
 
-func (v *VideoScript) validate(photos, footage int, kind string) error {
+// validate checks a script; in a music-only ad (musicOnly) the narrator's lines may all be empty,
+// since the captions carry the message.
+func (v *VideoScript) validate(photos, footage int, kind string, musicOnly bool) error {
 	if len(v.Scenes) < 2 || len(v.Scenes) > maxAdScenes {
 		return invalid(fmt.Sprintf("a script has 2 to %d scenes", maxAdScenes))
 	}
@@ -528,7 +537,7 @@ func (v *VideoScript) validate(photos, footage int, kind string) error {
 		}
 		chars += utf8.RuneCountInString(sc.Voiceover)
 	}
-	if chars == 0 || chars > maxAdVoiceChars {
+	if (chars == 0 && !musicOnly) || chars > maxAdVoiceChars {
 		return invalid(fmt.Sprintf("the voice-over is 1 to %d characters in all (about 60 seconds)", maxAdVoiceChars))
 	}
 	return nil
@@ -547,7 +556,7 @@ func (s *Service) UpdateScript(ctx context.Context, tenantID, id uuid.UUID, in S
 	}
 	copyFields := copyMap(v.Copy)
 	if in.Script != nil {
-		if err := in.Script.validate(adPhotoCount(v.Metadata), len(strs(v.Metadata["footage_urls"])), videoKind(v)); err != nil {
+		if err := in.Script.validate(adPhotoCount(v.Metadata), len(strs(v.Metadata["footage_urls"])), videoKind(v), audioModeOf(v.Metadata) == AudioModeMusic); err != nil {
 			return nil, err
 		}
 		copyFields["script"] = toMap(in.Script)
@@ -712,11 +721,13 @@ type scriptCall struct {
 	// own key, so a script written again after a refunded failure is paid for.
 	Attempt int `json:"attempt,omitempty"`
 	// OwnerScenes asks the writer to plan real scenes around the owner's photos and clips.
-	OwnerScenes bool   `json:"owner_scenes,omitempty"`
-	Offering    string `json:"offering"`
-	Facts       string `json:"facts"`
-	Objective   string `json:"objective"`
-	Audience    string `json:"audience"`
+	OwnerScenes bool `json:"owner_scenes,omitempty"`
+	// AudioMode is music (no narrator: the writer makes the captions the message) or music_voice.
+	AudioMode string `json:"audio_mode"`
+	Offering  string `json:"offering"`
+	Facts     string `json:"facts"`
+	Objective string `json:"objective"`
+	Audience  string `json:"audience"`
 	// People is the brand market's people, so every actor and scene person is cast from it (cast_look.go).
 	People   string `json:"people,omitempty"`
 	Language string `json:"language"`
@@ -846,6 +857,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 	call.Tactics, call.Remix = tacticsOf(meta, b.Metadata), remixOf(meta, b.Metadata)
 	call.FootageInfo = footageInfoOf(meta)
 	call.OwnerScenes = ownerScenes(v)
+	call.AudioMode = audioModeOf(meta)
 	call.ActorPrompt = excerpt(str(meta["actor_prompt"]), 300)
 	if call.ActorPrompt == "" {
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok {
@@ -960,12 +972,16 @@ type adCall struct {
 	FootageInfo []FootageInfo `json:"footage_info,omitempty"`
 	Accent      string        `json:"accent,omitempty"`
 	LogoURL     string        `json:"logo_url,omitempty"`
-	MusicURL    string        `json:"music_url,omitempty"`
-	Headline    string        `json:"headline,omitempty"`
-	Subline     string        `json:"subline,omitempty"`
-	Price       string        `json:"price,omitempty"`
-	CTA         string        `json:"cta,omitempty"`
-	Charge      bool          `json:"charge"`
+	// LogoURLs are the fallback logos tried in order when logo_url cannot be read (audio_mode.go).
+	LogoURLs []string `json:"logo_urls,omitempty"`
+	// AudioMode is music or music_voice; always sent (a version without one is music_voice).
+	AudioMode string `json:"audio_mode"`
+	MusicURL  string `json:"music_url,omitempty"`
+	Headline  string `json:"headline,omitempty"`
+	Subline   string `json:"subline,omitempty"`
+	Price     string `json:"price,omitempty"`
+	CTA       string `json:"cta,omitempty"`
+	Charge    bool   `json:"charge"`
 	// Presenter ads: the approved storyboard's actor and stills, and the scene cache of
 	// the version this one revises.
 	Kind       string            `json:"kind,omitempty"`
@@ -1064,6 +1080,8 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 	place := r.resolvePlace(ctx, v.TenantID, offering, false)
 	call.Contacts, call.Brand, call.Place = r.cardContacts(ctx, v, place), place.Brand, place.Line()
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
+	call.LogoURLs = brandLogoFallbacks(ctx, r.db, v.TenantID, call.LogoURL, b)
+	call.AudioMode = audioModeOf(meta)
 	call.LogoPlate, call.LogoEveryScene = logoPlateFor(ctx, r.db, v.TenantID, b), logoEveryScene(ctx, r.db, v.TenantID)
 	call.VideoIntro = videoIntro(ctx, r.db, v.TenantID)
 	call.Encode = svcconfig.MediaEncode(ctx, r.db, v.TenantID)

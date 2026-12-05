@@ -38,7 +38,7 @@ func TestVideoScriptSpeakersAndApproach(t *testing.T) {
 		}}
 	}
 	v := script()
-	if err := v.validate(1, 0, VideoTemplate); err != nil {
+	if err := v.validate(1, 0, VideoTemplate, false); err != nil {
 		t.Fatalf("a two-voice script was refused: %v", err)
 	}
 	if v.Scenes[0].Speaker != "female" || v.Approach != "myth-fact" {
@@ -46,17 +46,17 @@ func TestVideoScriptSpeakersAndApproach(t *testing.T) {
 	}
 	bad := script()
 	bad.Scenes[1].Speaker = "robot"
-	if err := bad.validate(1, 0, VideoTemplate); err == nil || !strings.Contains(err.Error(), "speaker") {
+	if err := bad.validate(1, 0, VideoTemplate, false); err == nil || !strings.Contains(err.Error(), "speaker") {
 		t.Fatalf("an unknown speaker must be refused: %v", err)
 	}
 	bad = script()
 	bad.Approach = "myth fact; drop"
-	if err := bad.validate(1, 0, VideoTemplate); err == nil {
+	if err := bad.validate(1, 0, VideoTemplate, false); err == nil {
 		t.Fatal("an approach that is not a template key must be refused")
 	}
 	bad = script()
 	bad.Actor = strings.Repeat("a", maxScriptActor+1)
-	if err := bad.validate(1, 0, VideoTemplate); err == nil {
+	if err := bad.validate(1, 0, VideoTemplate, false); err == nil {
 		t.Fatal("an over-long actor line must be refused")
 	}
 }

@@ -54,7 +54,7 @@ const osTurnNotifyTimeout = 110 * time.Second
 // spent. The storyboard, render quote, render charge and daily cap all stay as in Studio.
 func (s *Service) insertScriptedVideoAd(ctx context.Context, tenantID uuid.UUID, brief *ent.CreativeBrief, in VideoAdInput,
 	copyFields, meta map[string]any) (*ent.CreativeVersion, error) {
-	if err := in.Script.validate(adPhotoCount(meta), len(in.FootageURLs), in.Kind); err != nil {
+	if err := in.Script.validate(adPhotoCount(meta), len(in.FootageURLs), in.Kind, in.AudioMode == AudioModeMusic); err != nil {
 		return nil, err
 	}
 	copyFields["script"] = toMap(in.Script)
