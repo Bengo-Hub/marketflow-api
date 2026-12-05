@@ -216,6 +216,9 @@ func (r *Renderer) recoverStale(ctx context.Context) {
 type posterCall struct {
 	TenantID  string   `json:"tenant_id"`
 	VersionID string   `json:"version_id"`
+	// Attempt is this version's poster attempt: marketflow-ai charges a later attempt under its
+	// own key, so a poster made again after a refunded failure is paid for.
+	Attempt int `json:"attempt,omitempty"`
 	Prompt    string   `json:"prompt"`
 	PhotoURLs []string `json:"photo_urls,omitempty"`
 	Format    string   `json:"format"`
@@ -290,7 +293,8 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 
 	call := posterCall{TenantID: v.TenantID.String(), VersionID: v.ID.String(), Format: v.Format, Tier: v.Tier,
 		Prompt: str(v.Copy["prompt"]), Headline: str(v.Copy["headline"]), Subline: str(v.Copy["subline"]),
-		Price: str(v.Copy["price"]), CTA: str(v.Copy["cta"]), PhotoURLs: strs(meta["photo_urls"]), Charge: true}
+		Price: str(v.Copy["price"]), CTA: str(v.Copy["cta"]), PhotoURLs: strs(meta["photo_urls"]), Charge: true,
+		Attempt: intOf(meta["attempts"])}
 	call.Layout, call.Points, call.AccentWord = cleanPosterLayout(str(v.Copy["layout"]), strs(v.Copy["points"]), str(v.Copy["accent_word"]))
 	if recompose, _ := meta["recompose"].(bool); recompose {
 		call.SceneURL, call.Charge = str(meta["scene_url"]), false

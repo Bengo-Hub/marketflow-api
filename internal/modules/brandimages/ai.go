@@ -35,6 +35,17 @@ func (s *Service) AddMadeWithAI(ctx context.Context, tenantID uuid.UUID, data []
 	return s.addKind(ctx, tenantID, up, origin{AI: &o}, KindUpdate{Kind: KindPhoto})
 }
 
+// PhotoRoom is how many more photos the tenant's library takes before ErrFull (ok false when it
+// cannot be read). Pictures made with AI are asked for only up to it, so a full library never
+// pays for pictures it then throws away (hadia, 2026-12-05: 20 credits for 4 pictures not kept).
+func (s *Service) PhotoRoom(ctx context.Context, tenantID uuid.UUID) (int, bool) {
+	t, err := s.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return 0, false
+	}
+	return max(0, s.cfg.maxOf(KindPhoto)-len(OfKind(t.Metadata, tenantID, KindPhoto))), true
+}
+
 // aiMarks applies an AI origin to a new image.
 func aiMarks(img *Image, o *AIOrigin) {
 	if o == nil {

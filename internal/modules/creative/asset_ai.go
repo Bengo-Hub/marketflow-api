@@ -565,6 +565,20 @@ func plural(n int) string {
 // makeAI asks marketflow-ai for one picture per prompt and keeps each one; it returns a note for
 // the owner when not every picture was made.
 func (m *AIPictureMaker) makeAI(ctx context.Context, tenantID uuid.UUID, job *AIPictureJob, pb pictureBrief, prompts []string, cues *localCues) string {
+	// Only as many pictures as the library can keep are made and paid for: a picture made into a
+	// full library was charged and then thrown away (hadia, 2026-12-05).
+	if r, ok := m.store.(interface {
+		PhotoRoom(ctx context.Context, tenantID uuid.UUID) (int, bool)
+	}); ok {
+		if room, known := r.PhotoRoom(ctx, tenantID); known {
+			if room == 0 {
+				return "Your picture library is full. Remove some pictures in Brand images, then try again. Nothing was charged."
+			}
+			if room < len(prompts) {
+				prompts = prompts[:room]
+			}
+		}
+	}
 	// The best quality the platform's routes allow (owner, 2026-12-03): the premium poster tier,
 	// one picture per needed slot, no extra variants.
 	reply, err := m.call(ctx, picturesCall{TenantID: tenantID.String(), JobID: job.JobID, Prompts: prompts,

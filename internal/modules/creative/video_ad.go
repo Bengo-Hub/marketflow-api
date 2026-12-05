@@ -708,6 +708,9 @@ func (s *Service) RetryVideoAd(ctx context.Context, tenantID, id uuid.UUID) (*en
 type scriptCall struct {
 	TenantID  string `json:"tenant_id"`
 	VersionID string `json:"version_id"`
+	// Attempt is this version's script attempt: marketflow-ai charges a later attempt under its
+	// own key, so a script written again after a refunded failure is paid for.
+	Attempt int `json:"attempt,omitempty"`
 	// OwnerScenes asks the writer to plan real scenes around the owner's photos and clips.
 	OwnerScenes bool   `json:"owner_scenes,omitempty"`
 	Offering    string `json:"offering"`
@@ -838,6 +841,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		Delivery: str(meta["delivery"]), Approach: str(meta["approach"]),
 		PresenterSpeaker: briefActorGender(b.Metadata), Reviews: r.publishedReviews(ctx, v.TenantID)}
 	call.People = castLookFor(ctx, r.db, v.TenantID)
+	call.Attempt = intOf(meta["attempts"])
 	call.Series = seriesScript(SeriesOf(b.Metadata))
 	call.Tactics, call.Remix = tacticsOf(meta, b.Metadata), remixOf(meta, b.Metadata)
 	call.FootageInfo = footageInfoOf(meta)
