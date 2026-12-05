@@ -2,6 +2,7 @@ package tenant
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -27,15 +28,52 @@ func (s *Syncer) mirrorBrand(ctx context.Context, remote *authTenant) error {
 		return err
 	}
 	logo := remote.LogoURL
-	if !LogoOwned(t, s.platformTenantSlug, logo) {
+	if !LogoOwnedFor(t, s.platformTenantSlug, logo, remote.Website) {
 		logo = ""
 	}
 	colour, _ := remote.BrandColors["primary"].(string)
-	next, changed := shareddefaults.ReadAccount(t.Metadata).Next(logo, colour)
-	if !changed {
+	keys := map[string]any{}
+	if next, changed := shareddefaults.ReadAccount(t.Metadata).Next(logo, colour); changed {
+		keys[shareddefaults.AccountKey] = next
+	}
+	// The profile's logo follows the account's when it is only an older copy from the account folder
+	// (2026-12-05: hadia's lead page showed a broken logo after the account moved its logo to its own
+	// website). A logo the owner chose in MarketFlow is never replaced.
+	if cur, _ := t.Metadata["logo_url"].(string); logo != "" && cur != logo && accountFolderLogo(t, cur) {
+		keys["logo_url"] = logo
+	}
+	if len(keys) == 0 {
 		return nil
 	}
-	return metastore.SetKeys(ctx, s.client, id, map[string]any{shareddefaults.AccountKey: next})
+	return metastore.SetKeys(ctx, s.client, id, keys)
+}
+
+// accountFolderLogo reports a logo link stored in the tenant's own account folder of the media store.
+func accountFolderLogo(t *ent.Tenant, u string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(u)), "https://media.codevertexafrica.com/auth/"+t.ID.String()+"/")
+}
+
+// LogoOwnedFor is LogoOwned that also takes a logo on the business's own website domain (or a
+// subdomain of it), as the account records it.
+func LogoOwnedFor(t *ent.Tenant, platformSlug, logo, website string) bool {
+	if LogoOwned(t, platformSlug, logo) {
+		return true
+	}
+	lh, wh := hostOf(logo), strings.TrimPrefix(hostOf(website), "www.")
+	if lh == "" || wh == "" || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(logo)), "https://") || isCodevertexLogo(logo) {
+		return false
+	}
+	lh = strings.TrimPrefix(lh, "www.")
+	return lh == wh || strings.HasSuffix(lh, "."+wh)
+}
+
+// hostOf is a link's host, lower case; "" when it has none.
+func hostOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // LogoOwned reports whether an account logo is clearly this tenant's own: an upload stored under
