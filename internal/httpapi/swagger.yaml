@@ -1225,6 +1225,21 @@ definitions:
       state:
         type: string
     type: object
+  brandimages.Credit:
+    properties:
+      licence:
+        type: string
+      licence_url:
+        type: string
+      page_url:
+        type: string
+      photographer:
+        type: string
+      photographer_url:
+        type: string
+      provider:
+        type: string
+    type: object
   brandimages.Face:
     properties:
       end_reason:
@@ -1303,6 +1318,27 @@ definitions:
           phone numbers, payments or other data. Required for a screenshot and kept with it.
         type: boolean
     type: object
+  brandimages.LinkSharedReport:
+    properties:
+      by_bytes:
+        type: integer
+      by_source:
+        type: integer
+      bytes_freed:
+        type: integer
+      checked:
+        type: integer
+      dry_run:
+        type: boolean
+      in_use:
+        type: integer
+      linked:
+        type: integer
+      objects_deleted:
+        type: integer
+      tenants:
+        type: integer
+    type: object
   brandimages.View:
     properties:
       bytes:
@@ -1313,6 +1349,8 @@ definitions:
         type: string
       content_type:
         type: string
+      credit:
+        $ref: '#/definitions/brandimages.Credit'
       device:
         type: string
       from:
@@ -1323,8 +1361,20 @@ definitions:
         type: integer
       id:
         type: string
+      inherited:
+        description: |-
+          Inherited marks a shared picture the business inherits without an entry of its own (a
+          Forever business's featured, pool and official pictures): shown, never deleted.
+        type: boolean
+      keep:
+        type: boolean
       kind:
         description: Kind and Device mark a screenshot of the business's app.
+        type: string
+      linked_from:
+        description: |-
+          LinkedFrom marks a kept copy of a Facebook, Instagram or stock picture; Credit is a stock
+          photo's credit, shown with it.
         type: string
       made_by:
         description: MadeBy, CampaignID and CampaignName mark a picture Google made
@@ -1332,12 +1382,23 @@ definitions:
         type: string
       name:
         type: string
+      shared:
+        description: Shared marks a link to a file kept once for many businesses (pool,
+          official, featured, stock).
+        type: string
       source:
         description: Source is set when the picture came from the business's website.
         type: string
+      upload:
+        description: |-
+          Upload marks a picture uploaded from a device; Keep and UsedAt are its recycling marks
+          (creative input_recycle.go): kept pictures are never removed to make space.
+        type: boolean
       uploaded_at:
         type: string
       url:
+        type: string
+      used_at:
         type: string
       width:
         type: integer
@@ -1410,6 +1471,13 @@ definitions:
       screenshots:
         description: Screenshots are the business's own app screens, with their own
           limits (kinds.go).
+        items:
+          $ref: '#/definitions/brandimages.View'
+        type: array
+      shared:
+        description: |-
+          Shared are the shared pictures the business inherits (shared.go): read only, outside the
+          maximum and the plan's space.
         items:
           $ref: '#/definitions/brandimages.View'
         type: array
@@ -1760,6 +1828,9 @@ definitions:
         - $ref: '#/definitions/creative.StockCredit'
         description: Credit is a stock photo's photographer, provider and licence,
           shown on its tile.
+      duration_s:
+        description: DurationS is a clip's length in seconds, when known.
+        type: number
       fits:
         description: |-
           Fits is true when what is known of the picture (description, file name, page) matches the
@@ -1768,6 +1839,10 @@ definitions:
       from:
         description: From says where it was found, in plain words ("Products page,
           hero"), when known.
+        type: string
+      kind:
+        description: Kind is "clip" for a video clip (it goes to a video ad's footage_urls);
+          empty is a picture.
         type: string
       preselected:
         type: boolean
@@ -1834,6 +1909,13 @@ definitions:
         type: array
       preselect:
         type: integer
+      remixes:
+        description: |-
+          Remixes are ready styles from the business's resource pools a video ad may follow
+          (resource_pool.go); the one made for the ad's own product is preselected.
+        items:
+          $ref: '#/definitions/creative.PoolRemix'
+        type: array
     type: object
   creative.BriefInput:
     properties:
@@ -1860,6 +1942,59 @@ definitions:
         type: string
       title:
         type: string
+    type: object
+  creative.ClipRules:
+    properties:
+      max_mb:
+        type: integer
+      max_seconds:
+        type: integer
+    type: object
+  creative.InputItem:
+    properties:
+      bytes:
+        type: integer
+      id:
+        description: the brand image id, or the clip's version id
+        type: string
+      in_use:
+        description: InUse is true while a version still needs it (it is never recycled
+          then).
+        type: boolean
+      keep:
+        type: boolean
+      kind:
+        description: picture or clip
+        type: string
+      name:
+        type: string
+      used_at:
+        type: string
+    type: object
+  creative.InputSpace:
+    properties:
+      clip:
+        allOf:
+        - $ref: '#/definitions/creative.ClipRules'
+        description: Clip is the short clip upload limits (clip_upload.go), for the
+          upload button.
+      items:
+        items:
+          $ref: '#/definitions/creative.InputItem'
+        type: array
+      limit_mb:
+        description: '-1: no limit'
+        type: integer
+      recycle_at_mb:
+        type: integer
+      recycles:
+        type: boolean
+      rule:
+        type: string
+      threshold_pct:
+        type: integer
+      used_mb:
+        type: integer
     type: object
   creative.MotionInput:
     properties:
@@ -1925,6 +2060,119 @@ definitions:
           promotional versions are held until one is entered, availability posts are not.
         type: boolean
     type: object
+  creative.PoolFile:
+    properties:
+      bytes:
+        type: integer
+      content_type:
+        type: string
+      key:
+        type: string
+      sha256:
+        description: |-
+          SHA256 is the stored bytes' hash (hex), so a tenant's copy of the same file is recognised and
+          linked instead of stored again (shared_files.go).
+        type: string
+      stored_at:
+        type: string
+      url:
+        type: string
+    type: object
+  creative.PoolItem:
+    properties:
+      caution:
+        type: string
+      description:
+        type: string
+      file:
+        type: string
+      has_voice:
+        type: boolean
+      height:
+        type: integer
+      hidden:
+        type: boolean
+      id:
+        type: string
+      kind:
+        description: clip | photo
+        type: string
+      made_by:
+        type: string
+      name:
+        type: string
+      offerings:
+        items:
+          type: string
+        type: array
+      products:
+        items:
+          type: string
+        type: array
+      remix:
+        additionalProperties: {}
+        type: object
+      scenes:
+        items:
+          $ref: '#/definitions/creative.PoolScene'
+        type: array
+      seconds:
+        type: number
+      tags:
+        items:
+          type: string
+        type: array
+      transcript_keywords:
+        items:
+          type: string
+        type: array
+      use:
+        items:
+          type: string
+        type: array
+      voice:
+        additionalProperties: {}
+        type: object
+      width:
+        type: integer
+    type: object
+  creative.PoolRemix:
+    properties:
+      caution:
+        type: string
+      fits:
+        description: Fits is true when the item shows the ad's own product; the best
+          fitting one is Preselected.
+        type: boolean
+      id:
+        type: string
+      label:
+        type: string
+      name:
+        type: string
+      pool:
+        type: string
+      preselected:
+        type: boolean
+      remix:
+        additionalProperties: {}
+        type: object
+    type: object
+  creative.PoolScene:
+    properties:
+      end_s:
+        type: number
+      label:
+        type: string
+      says:
+        type: string
+      start_s:
+        type: number
+      tags:
+        items:
+          type: string
+        type: array
+    type: object
   creative.PostPreset:
     properties:
       ad_url:
@@ -1974,6 +2222,27 @@ definitions:
       words:
         type: string
     type: object
+  creative.ResourcePool:
+    properties:
+      files:
+        additionalProperties:
+          $ref: '#/definitions/creative.PoolFile'
+        type: object
+      items:
+        items:
+          $ref: '#/definitions/creative.PoolItem'
+        type: array
+      label:
+        type: string
+      name:
+        description: Name is "flp" for the shared Forever pool, else the owning tenant's
+          slug.
+        type: string
+      owner:
+        type: string
+      source:
+        type: string
+    type: object
   creative.ReviseInput:
     properties:
       cta:
@@ -2003,6 +2272,11 @@ definitions:
         type: number
       id:
         type: string
+      move:
+        description: |-
+          Move is the camera move of a scene made from the owner's photo ("slow orbit"), written by
+          marketflow-ai's script writer when the ad makes scenes from the owner's media.
+        type: string
       setting:
         description: Setting is where the scene happens, from the setting brief (marketflow-ai
           team/setting_brief.go).
@@ -2018,6 +2292,11 @@ definitions:
           Speaker is who reads the line in a two-voice UGC ad: "male", "female" or "" (one voice).
           marketflow-ai reads two voices only for the ugc delivery.
         type: string
+      start_s:
+        description: |-
+          StartS is where an owner_footage scene starts inside its clip, in seconds (footage_info.go);
+          0 lets marketflow-ai pick the moment.
+        type: number
       visual:
         type: string
       voiceover:
@@ -2122,6 +2401,10 @@ definitions:
     properties:
       content_type:
         type: string
+      duration_ms:
+        description: DurationMs is the length the browser read; a short clip (scene,
+          remix) must give it.
+        type: integer
       filename:
         type: string
       height:
@@ -2207,6 +2490,12 @@ definitions:
           problem-agitate-solve, before-after, myth-fact, founder-story, testimonial, comparison,
           unboxing-demo; marketflow-ai's library). "" lets marketflow-ai choose from the brief.
         type: string
+      auto_storyboard:
+        description: |-
+          AutoStoryboard draws the storyboard as soon as the Studio writer's script is ready
+          (metadata.auto_storyboard). A WhatsApp request has no Studio page to press in, so
+          marketflow-ai sets it and the storyboard_ready message follows (os_turn.go).
+        type: boolean
       cta:
         type: string
       delivery:
@@ -2240,6 +2529,12 @@ definitions:
           MusicURL is an optional music bed under the voice. MusicLicensed is the owner's
           confirmation that the track may be used in ads; a link without it is refused.
         type: string
+      owner_scenes:
+        description: |-
+          OwnerScenes makes real scenes from the owner's photos and clips (camera moves, the product
+          placed in new settings, the clips' best moments) instead of showing them as they are (owner,
+          2026-12-03). Unset is on; it costs more and falls back to the plain ad when credits are short.
+        type: boolean
       photo_urls:
         description: 'default: the offering''s photos'
         items:
@@ -2250,6 +2545,11 @@ definitions:
       remix:
         additionalProperties: {}
         type: object
+      remix_from:
+        description: |-
+          RemixFrom is a resource pool item whose ready style the ad follows (GET .../assets lists
+          them as remixes); used only when Remix is empty, and free of the monthly remix count.
+        type: string
       script:
         allOf:
         - $ref: '#/definitions/creative.VideoScript'
@@ -2279,6 +2579,17 @@ definitions:
         description: e.g. african, kenyan, nigerian
         type: string
       voice_gender:
+        type: string
+    type: object
+  creative.VideoDefaults:
+    properties:
+      format:
+        type: string
+      tactics:
+        items:
+          type: string
+        type: array
+      voice_accent:
         type: string
     type: object
   creative.VideoScript:
@@ -2462,6 +2773,12 @@ definitions:
       time:
         description: HH:MM, tenant time
         type: string
+      use_today_suggestions:
+        description: |-
+          UseTodaySuggestions makes each run draft the day's "Made for you today" video idea about one
+          of the agent's offerings, with the idea as the script's angle (todayprompts, plan item 55);
+          a day with no such idea rotates the offerings as usual.
+        type: boolean
       veto_hours:
         description: auto-publish heads-up window
         type: integer
@@ -5686,6 +6003,12 @@ definitions:
         type: array
       timezone:
         type: string
+      upload_post:
+        allOf:
+        - $ref: '#/definitions/publishing.UploadPostQuote'
+        description: |-
+          UploadPost is what posting this upload to the planned platforms costs (an owner's own video
+          or poster on a plan that does not include posting it; upload_charge.go); nil for a made ad.
       version_id:
         type: string
     type: object
@@ -5761,6 +6084,31 @@ definitions:
           brand").'
         type: boolean
       privacy_level:
+        type: string
+    type: object
+  publishing.UploadPostQuote:
+    properties:
+      balance:
+        description: Balance is the spendable AI credits, -1 when there is no limit
+          or it could not be read.
+        type: integer
+      credits:
+        type: integer
+      credits_per_platform:
+        type: integer
+      enough:
+        type: boolean
+      included:
+        description: 'Included: the plan includes posting uploads, so nothing is charged.'
+        type: boolean
+      platforms:
+        description: Platforms are the platforms still to be charged (one already
+          posted to costs nothing again).
+        items:
+          type: string
+        type: array
+      upgrade_path:
+        description: UpgradePath is where a plan that includes posting is chosen.
         type: string
     type: object
   publishing.YouTubeOptions:
@@ -5920,6 +6268,50 @@ definitions:
         type: boolean
       rating:
         type: integer
+    type: object
+  todayprompts.Prompt:
+    properties:
+      angle:
+        type: string
+      audience:
+        type: string
+      format:
+        description: video | poster
+        type: string
+      months:
+        description: Months limits a seed to its season (1-12); empty is any month.
+          Generated ideas have none.
+        items:
+          type: integer
+        type: array
+      offering:
+        type: string
+      prompt:
+        type: string
+      title:
+        type: string
+      why_today:
+        type: string
+    type: object
+  todayprompts.Today:
+    properties:
+      date:
+        type: string
+      enabled:
+        type: boolean
+      generated_at:
+        type: string
+      generating:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/todayprompts.Prompt'
+        type: array
+      source:
+        description: |-
+          Source is generated, shared (the Forever set) or seed (written ahead by us, while the day's
+          set is not ready).
+        type: string
     type: object
   videoshare.ApproveInput:
     properties:
@@ -6471,6 +6863,25 @@ paths:
       summary: List platform audit events
       tags:
       - Admin - Audit
+  /admin/brand-images/link-shared:
+    post:
+      parameters:
+      - description: false applies the change
+        in: query
+        name: dry_run
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/brandimages.LinkSharedReport'
+      security:
+      - bearerAuth: []
+      summary: Turn stored copies of shared files into links (dry run by default)
+      tags:
+      - Admin
   /admin/endpoints:
     get:
       responses:
@@ -6923,6 +7334,49 @@ paths:
       summary: Test a platform provider
       tags:
       - Admin - Providers
+  /admin/resource-pools:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/creative.ResourcePool'
+            type: array
+      security:
+      - bearerAuth: []
+      summary: The brand resource pools and which files are stored
+      tags:
+      - Admin
+  /admin/resource-pools/{pool}/items/{id}/file:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: flp or the platform owner's slug
+        in: path
+        name: pool
+        required: true
+        type: string
+      - description: item id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.PoolFile'
+      security:
+      - bearerAuth: []
+      summary: Store an optimised copy of a pool item's file
+      tags:
+      - Admin
   /admin/service-config/tenant/{tenantId}/{key}:
     delete:
       parameters:
@@ -10017,6 +10471,60 @@ paths:
       summary: 'Start a video ad: the script is written first, for review'
       tags:
       - Creative
+  /creative/inputs:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.InputSpace'
+      security:
+      - bearerAuth: []
+      summary: Your uploads' space and when used uploads are deleted
+      tags:
+      - Creative
+  /creative/inputs/{kind}/{id}/keep:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: picture or clip
+        in: path
+        name: kind
+        required: true
+        type: string
+      - description: Brand image id or clip version id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Keep an upload whatever the space, or let it be deleted once used
+      tags:
+      - Creative
   /creative/offerings:
     get:
       parameters:
@@ -10518,7 +11026,8 @@ paths:
             $ref: '#/definitions/httpapi.ErrorResponse'
       security:
       - bearerAuth: []
-      summary: Start uploading your own video (compressed for posting, free)
+      summary: Start uploading your own video or premade poster (prepared for posting,
+        free)
       tags:
       - Creative
   /creative/uploads/{id}/complete:
@@ -11275,6 +11784,30 @@ paths:
       security:
       - bearerAuth: []
       summary: Approve a video ad's storyboard
+      tags:
+      - Creative
+  /creative/video-defaults:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: sales, leads, awareness or traffic
+        in: query
+        name: objective
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.VideoDefaults'
+      security:
+      - bearerAuth: []
+      summary: The video ad defaults for this business
       tags:
       - Creative
   /custom-fields/defs:
@@ -14886,6 +15419,34 @@ paths:
       summary: What a finished video is posted with
       tags:
       - Publishing
+  /publishing/upload-quote:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version UUID
+        in: query
+        name: version_id
+        type: string
+      - description: Comma separated platforms
+        in: query
+        name: platforms
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/publishing.UploadPostQuote'
+      security:
+      - bearerAuth: []
+      summary: What posting your own upload costs
+      tags:
+      - Publishing
   /segments:
     get:
       parameters:
@@ -16571,6 +17132,31 @@ paths:
       summary: Sync one setting from its source
       tags:
       - Tenant
+  /tenant/today-prompts:
+    get:
+      description: Written once a day per business by the Marketing Manager with the
+        Research Analyst and the Strategist, from the brand context, knowledge base,
+        market research, best sellers and the season; cached for the day. While the
+        day's set is being written, the seeded ideas come back with generating true.
+        Tapping one fills the chat box; nothing is sent or charged.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/todayprompts.Today'
+      security:
+      - bearerAuth: []
+      summary: '"Made for you today": the day''s suggested video and poster requests'
+      tags:
+      - MarketingOS
   /testimonials:
     get:
       parameters:

@@ -429,6 +429,38 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/brand-images/link-shared": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin"
+                ],
+                "summary": "Turn stored copies of shared files into links (dry run by default)",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "false applies the change",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/brandimages.LinkSharedReport"
+                        }
+                    }
+                }
+            }
+        },
         "/admin/endpoints": {
             "get": {
                 "security": [
@@ -1133,6 +1165,76 @@ const docTemplate = `{
                             "additionalProperties": {
                                 "type": "string"
                             }
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/resource-pools": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin"
+                ],
+                "summary": "The brand resource pools and which files are stored",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/creative.ResourcePool"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/resource-pools/{pool}/items/{id}/file": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin"
+                ],
+                "summary": "Store an optimised copy of a pool item's file",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "flp or the platform owner's slug",
+                        "name": "pool",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "item id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.PoolFile"
                         }
                     }
                 }
@@ -5978,6 +6080,92 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/inputs": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Your uploads' space and when used uploads are deleted",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.InputSpace"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/inputs/{kind}/{id}/keep": {
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Keep an upload whatever the space, or let it be deleted once used",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "picture or clip",
+                        "name": "kind",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brand image id or clip version id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/offerings": {
             "get": {
                 "security": [
@@ -6739,7 +6927,7 @@ const docTemplate = `{
                 "tags": [
                     "Creative"
                 ],
-                "summary": "Start uploading your own video (compressed for posting, free)",
+                "summary": "Start uploading your own video or premade poster (prepared for posting, free)",
                 "parameters": [
                     {
                         "type": "string",
@@ -7948,6 +8136,45 @@ const docTemplate = `{
                         "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/video-defaults": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "The video ad defaults for this business",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "sales, leads, awareness or traffic",
+                        "name": "objective",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.VideoDefaults"
                         }
                     }
                 }
@@ -13531,6 +13758,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/publishing/upload-quote": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Publishing"
+                ],
+                "summary": "What posting your own upload costs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version UUID",
+                        "name": "version_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma separated platforms",
+                        "name": "platforms",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/publishing.UploadPostQuote"
+                        }
+                    }
+                }
+            }
+        },
         "/segments": {
             "get": {
                 "security": [
@@ -16173,6 +16445,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/tenant/today-prompts": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Written once a day per business by the Marketing Manager with the Research Analyst and the Strategist, from the brand context, knowledge base, market research, best sellers and the season; cached for the day. While the day's set is being written, the seeded ideas come back with generating true. Tapping one fills the chat box; nothing is sent or charged.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MarketingOS"
+                ],
+                "summary": "\"Made for you today\": the day's suggested video and poster requests",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/todayprompts.Today"
+                        }
+                    }
+                }
+            }
+        },
         "/testimonials": {
             "get": {
                 "security": [
@@ -18392,6 +18698,29 @@ const docTemplate = `{
                 }
             }
         },
+        "brandimages.Credit": {
+            "type": "object",
+            "properties": {
+                "licence": {
+                    "type": "string"
+                },
+                "licence_url": {
+                    "type": "string"
+                },
+                "page_url": {
+                    "type": "string"
+                },
+                "photographer": {
+                    "type": "string"
+                },
+                "photographer_url": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                }
+            }
+        },
         "brandimages.Face": {
             "type": "object",
             "properties": {
@@ -18504,6 +18833,38 @@ const docTemplate = `{
                 }
             }
         },
+        "brandimages.LinkSharedReport": {
+            "type": "object",
+            "properties": {
+                "by_bytes": {
+                    "type": "integer"
+                },
+                "by_source": {
+                    "type": "integer"
+                },
+                "bytes_freed": {
+                    "type": "integer"
+                },
+                "checked": {
+                    "type": "integer"
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "in_use": {
+                    "type": "integer"
+                },
+                "linked": {
+                    "type": "integer"
+                },
+                "objects_deleted": {
+                    "type": "integer"
+                },
+                "tenants": {
+                    "type": "integer"
+                }
+            }
+        },
         "brandimages.View": {
             "type": "object",
             "properties": {
@@ -18519,6 +18880,9 @@ const docTemplate = `{
                 "content_type": {
                     "type": "string"
                 },
+                "credit": {
+                    "$ref": "#/definitions/brandimages.Credit"
+                },
                 "device": {
                     "type": "string"
                 },
@@ -18532,8 +18896,19 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "inherited": {
+                    "description": "Inherited marks a shared picture the business inherits without an entry of its own (a\nForever business's featured, pool and official pictures): shown, never deleted.",
+                    "type": "boolean"
+                },
+                "keep": {
+                    "type": "boolean"
+                },
                 "kind": {
                     "description": "Kind and Device mark a screenshot of the business's app.",
+                    "type": "string"
+                },
+                "linked_from": {
+                    "description": "LinkedFrom marks a kept copy of a Facebook, Instagram or stock picture; Credit is a stock\nphoto's credit, shown with it.",
                     "type": "string"
                 },
                 "made_by": {
@@ -18543,14 +18918,25 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "shared": {
+                    "description": "Shared marks a link to a file kept once for many businesses (pool, official, featured, stock).",
+                    "type": "string"
+                },
                 "source": {
                     "description": "Source is set when the picture came from the business's website.",
                     "type": "string"
+                },
+                "upload": {
+                    "description": "Upload marks a picture uploaded from a device; Keep and UsedAt are its recycling marks\n(creative input_recycle.go): kept pictures are never removed to make space.",
+                    "type": "boolean"
                 },
                 "uploaded_at": {
                     "type": "string"
                 },
                 "url": {
+                    "type": "string"
+                },
+                "used_at": {
                     "type": "string"
                 },
                 "width": {
@@ -18657,6 +19043,13 @@ const docTemplate = `{
                 },
                 "screenshots": {
                     "description": "Screenshots are the business's own app screens, with their own limits (kinds.go).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/brandimages.View"
+                    }
+                },
+                "shared": {
+                    "description": "Shared are the shared pictures the business inherits (shared.go): read only, outside the\nmaximum and the plan's space.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/brandimages.View"
@@ -19171,12 +19564,20 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "duration_s": {
+                    "description": "DurationS is a clip's length in seconds, when known.",
+                    "type": "number"
+                },
                 "fits": {
                     "description": "Fits is true when what is known of the picture (description, file name, page) matches the\nad's offering; pictures that fit come first and only they are ticked.",
                     "type": "boolean"
                 },
                 "from": {
                     "description": "From says where it was found, in plain words (\"Products page, hero\"), when known.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is \"clip\" for a video clip (it goes to a video ad's footage_urls); empty is a picture.",
                     "type": "string"
                 },
                 "preselected": {
@@ -19260,6 +19661,13 @@ const docTemplate = `{
                 },
                 "preselect": {
                     "type": "integer"
+                },
+                "remixes": {
+                    "description": "Remixes are ready styles from the business's resource pools a video ad may follow\n(resource_pool.go); the one made for the ad's own product is preselected.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.PoolRemix"
+                    }
                 }
             }
         },
@@ -19295,6 +19703,84 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "creative.ClipRules": {
+            "type": "object",
+            "properties": {
+                "max_mb": {
+                    "type": "integer"
+                },
+                "max_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
+        "creative.InputItem": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "the brand image id, or the clip's version id",
+                    "type": "string"
+                },
+                "in_use": {
+                    "description": "InUse is true while a version still needs it (it is never recycled then).",
+                    "type": "boolean"
+                },
+                "keep": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "picture or clip",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "used_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.InputSpace": {
+            "type": "object",
+            "properties": {
+                "clip": {
+                    "description": "Clip is the short clip upload limits (clip_upload.go), for the upload button.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.ClipRules"
+                        }
+                    ]
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.InputItem"
+                    }
+                },
+                "limit_mb": {
+                    "description": "-1: no limit",
+                    "type": "integer"
+                },
+                "recycle_at_mb": {
+                    "type": "integer"
+                },
+                "recycles": {
+                    "type": "boolean"
+                },
+                "rule": {
+                    "type": "string"
+                },
+                "threshold_pct": {
+                    "type": "integer"
+                },
+                "used_mb": {
+                    "type": "integer"
                 }
             }
         },
@@ -19386,6 +19872,170 @@ const docTemplate = `{
                 }
             }
         },
+        "creative.PoolFile": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer"
+                },
+                "content_type": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "description": "SHA256 is the stored bytes' hash (hex), so a tenant's copy of the same file is recognised and\nlinked instead of stored again (shared_files.go).",
+                    "type": "string"
+                },
+                "stored_at": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.PoolItem": {
+            "type": "object",
+            "properties": {
+                "caution": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "file": {
+                    "type": "string"
+                },
+                "has_voice": {
+                    "type": "boolean"
+                },
+                "height": {
+                    "type": "integer"
+                },
+                "hidden": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "clip | photo",
+                    "type": "string"
+                },
+                "made_by": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "offerings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "remix": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "scenes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.PoolScene"
+                    }
+                },
+                "seconds": {
+                    "type": "number"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "transcript_keywords": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "use": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "voice": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "width": {
+                    "type": "integer"
+                }
+            }
+        },
+        "creative.PoolRemix": {
+            "type": "object",
+            "properties": {
+                "caution": {
+                    "type": "string"
+                },
+                "fits": {
+                    "description": "Fits is true when the item shows the ad's own product; the best fitting one is Preselected.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pool": {
+                    "type": "string"
+                },
+                "preselected": {
+                    "type": "boolean"
+                },
+                "remix": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            }
+        },
+        "creative.PoolScene": {
+            "type": "object",
+            "properties": {
+                "end_s": {
+                    "type": "number"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "says": {
+                    "type": "string"
+                },
+                "start_s": {
+                    "type": "number"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "creative.PostPreset": {
             "type": "object",
             "properties": {
@@ -19447,6 +20097,36 @@ const docTemplate = `{
                 }
             }
         },
+        "creative.ResourcePool": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/creative.PoolFile"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.PoolItem"
+                    }
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is \"flp\" for the shared Forever pool, else the owning tenant's slug.",
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
         "creative.ReviseInput": {
             "type": "object",
             "properties": {
@@ -19491,6 +20171,10 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "move": {
+                    "description": "Move is the camera move of a scene made from the owner's photo (\"slow orbit\"), written by\nmarketflow-ai's script writer when the ad makes scenes from the owner's media.",
+                    "type": "string"
+                },
                 "setting": {
                     "description": "Setting is where the scene happens, from the setting brief (marketflow-ai team/setting_brief.go).",
                     "type": "string"
@@ -19505,6 +20189,10 @@ const docTemplate = `{
                 "speaker": {
                     "description": "Speaker is who reads the line in a two-voice UGC ad: \"male\", \"female\" or \"\" (one voice).\nmarketflow-ai reads two voices only for the ugc delivery.",
                     "type": "string"
+                },
+                "start_s": {
+                    "description": "StartS is where an owner_footage scene starts inside its clip, in seconds (footage_info.go);\n0 lets marketflow-ai pick the moment.",
+                    "type": "number"
                 },
                 "visual": {
                     "type": "string"
@@ -19654,6 +20342,10 @@ const docTemplate = `{
                 "content_type": {
                     "type": "string"
                 },
+                "duration_ms": {
+                    "description": "DurationMs is the length the browser read; a short clip (scene, remix) must give it.",
+                    "type": "integer"
+                },
                 "filename": {
                     "type": "string"
                 },
@@ -19766,6 +20458,10 @@ const docTemplate = `{
                     "description": "Approach is the ad template the script follows (educate, day-in-the-life, routine,\nproblem-agitate-solve, before-after, myth-fact, founder-story, testimonial, comparison,\nunboxing-demo; marketflow-ai's library). \"\" lets marketflow-ai choose from the brief.",
                     "type": "string"
                 },
+                "auto_storyboard": {
+                    "description": "AutoStoryboard draws the storyboard as soon as the Studio writer's script is ready\n(metadata.auto_storyboard). A WhatsApp request has no Studio page to press in, so\nmarketflow-ai sets it and the storyboard_ready message follows (os_turn.go).",
+                    "type": "boolean"
+                },
                 "cta": {
                     "type": "string"
                 },
@@ -19807,6 +20503,10 @@ const docTemplate = `{
                     "description": "MusicURL is an optional music bed under the voice. MusicLicensed is the owner's\nconfirmation that the track may be used in ads; a link without it is refused.",
                     "type": "string"
                 },
+                "owner_scenes": {
+                    "description": "OwnerScenes makes real scenes from the owner's photos and clips (camera moves, the product\nplaced in new settings, the clips' best moments) instead of showing them as they are (owner,\n2026-12-03). Unset is on; it costs more and falls back to the plain ad when credits are short.",
+                    "type": "boolean"
+                },
                 "photo_urls": {
                     "description": "default: the offering's photos",
                     "type": "array",
@@ -19820,6 +20520,10 @@ const docTemplate = `{
                 "remix": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "remix_from": {
+                    "description": "RemixFrom is a resource pool item whose ready style the ad follows (GET .../assets lists\nthem as remixes); used only when Remix is empty, and free of the monthly remix count.",
+                    "type": "string"
                 },
                 "script": {
                     "description": "Script is a script already written and reviewed by the Marketing Manager's team (a\nWhatsApp or chat request, os_turn.go). When set, it is validated like an owner's edit\nand the version starts at script_ready: no script job and no second script charge.",
@@ -19856,6 +20560,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "voice_gender": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.VideoDefaults": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "type": "string"
+                },
+                "tactics": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "voice_accent": {
                     "type": "string"
                 }
             }
@@ -20096,6 +20817,10 @@ const docTemplate = `{
                 "time": {
                     "description": "HH:MM, tenant time",
                     "type": "string"
+                },
+                "use_today_suggestions": {
+                    "description": "UseTodaySuggestions makes each run draft the day's \"Made for you today\" video idea about one\nof the agent's offerings, with the idea as the script's angle (todayprompts, plan item 55);\na day with no such idea rotates the offerings as usual.",
+                    "type": "boolean"
                 },
                 "veto_hours": {
                     "description": "auto-publish heads-up window",
@@ -24641,6 +25366,14 @@ const docTemplate = `{
                 "timezone": {
                     "type": "string"
                 },
+                "upload_post": {
+                    "description": "UploadPost is what posting this upload to the planned platforms costs (an owner's own video\nor poster on a plan that does not include posting it; upload_charge.go); nil for a made ad.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/publishing.UploadPostQuote"
+                        }
+                    ]
+                },
                 "version_id": {
                     "type": "string"
                 }
@@ -24734,6 +25467,39 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "privacy_level": {
+                    "type": "string"
+                }
+            }
+        },
+        "publishing.UploadPostQuote": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "description": "Balance is the spendable AI credits, -1 when there is no limit or it could not be read.",
+                    "type": "integer"
+                },
+                "credits": {
+                    "type": "integer"
+                },
+                "credits_per_platform": {
+                    "type": "integer"
+                },
+                "enough": {
+                    "type": "boolean"
+                },
+                "included": {
+                    "description": "Included: the plan includes posting uploads, so nothing is charged.",
+                    "type": "boolean"
+                },
+                "platforms": {
+                    "description": "Platforms are the platforms still to be charged (one already posted to costs nothing again).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "upgrade_path": {
+                    "description": "UpgradePath is where a plan that includes posting is chosen.",
                     "type": "string"
                 }
             }
@@ -24968,6 +25734,67 @@ const docTemplate = `{
                 },
                 "rating": {
                     "type": "integer"
+                }
+            }
+        },
+        "todayprompts.Prompt": {
+            "type": "object",
+            "properties": {
+                "angle": {
+                    "type": "string"
+                },
+                "audience": {
+                    "type": "string"
+                },
+                "format": {
+                    "description": "video | poster",
+                    "type": "string"
+                },
+                "months": {
+                    "description": "Months limits a seed to its season (1-12); empty is any month. Generated ideas have none.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "offering": {
+                    "type": "string"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "why_today": {
+                    "type": "string"
+                }
+            }
+        },
+        "todayprompts.Today": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "generating": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/todayprompts.Prompt"
+                    }
+                },
+                "source": {
+                    "description": "Source is generated, shared (the Forever set) or seed (written ahead by us, while the day's\nset is not ready).",
+                    "type": "string"
                 }
             }
         },
