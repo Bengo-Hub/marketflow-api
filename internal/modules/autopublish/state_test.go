@@ -22,6 +22,10 @@ func TestNextStep(t *testing.T) {
 	}{
 		{"storyboard first", func(s *snapshot) {}, stepStoryboard},
 		{"a template ad renders straight from its script", func(s *snapshot) { s.Presenter = false }, stepRender},
+		{"a template ad with a made-up scene makes the storyboard first", func(s *snapshot) { s.Presenter, s.NeedsStills = false, true }, stepStoryboard},
+		{"then approves it", func(s *snapshot) {
+			s.Presenter, s.NeedsStills, s.Storyboard = false, true, true
+		}, stepApproveStoryboard},
 		{"a template ad is still held when flagged", func(s *snapshot) { s.Presenter, s.Flags = false, []string{"x"} }, stepHold},
 		{"the agent approves the stills", func(s *snapshot) { s.Storyboard = true }, stepApproveStoryboard},
 		{"render once approved", func(s *snapshot) { s.Storyboard, s.StoryboardApproved = true, true }, stepRender},

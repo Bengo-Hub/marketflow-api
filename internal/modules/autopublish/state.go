@@ -122,8 +122,11 @@ func withStep(raw map[string]any, entry map[string]any) []any {
 
 // snapshot is what the next step depends on, read from the version, the agent and the tenant.
 type snapshot struct {
-	Status             string
-	Presenter          bool // presenter kinds keep the storyboard; template ads skip it
+	Status    string
+	Presenter bool // presenter kinds keep the storyboard; template ads skip it
+	// NeedsStills: a template ad with a made-up scene needs that scene's storyboard picture before
+	// it can render, so it takes the storyboard steps too.
+	NeedsStills        bool
 	HasScript          bool
 	Storyboard         bool
 	StoryboardApproved bool
@@ -162,8 +165,9 @@ func nextStep(s snapshot) (string, string) {
 	switch {
 	case !s.HasScript:
 		return stepHold, "the draft has no script"
-	case !s.Presenter:
-		// Owner 2026-11-14: a template ad goes from its script straight to the render.
+	case !s.Presenter && !s.NeedsStills:
+		// Owner 2026-11-14: a template ad goes from its script straight to the render, unless a
+		// made-up scene needs its storyboard picture first (2026-12-05).
 		return stepRender, ""
 	case s.StoryboardError != "":
 		return stepHold, "the storyboard could not be made (" + s.StoryboardError + ")"

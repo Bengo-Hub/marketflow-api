@@ -35,8 +35,8 @@ type Deps struct {
 	// Kit writes the post's caption with its contacts and lead page link; nil keeps the words only.
 	Kit    *creative.PostKit
 	AppURL string
-	Config   config.AutopilotConfig
-	Logger   *zap.Logger
+	Config config.AutopilotConfig
+	Logger *zap.Logger
 }
 
 // Pipeline carries veto-window videos on. It implements creative.AutopilotHook.
@@ -75,7 +75,7 @@ func (p *Pipeline) Settled(ctx context.Context, tenantID, versionID uuid.UUID, e
 func (p *Pipeline) Advance(ctx context.Context, tenantID, id uuid.UUID) error {
 	// One plan and terms answer per tenant per sweep (or per call, outside a sweep).
 	ctx = withGateCache(ctx)
-	v, err :=p.DB.CreativeVersion.Query().Where(creativeversion.ID(id), creativeversion.TenantID(tenantID)).Only(ctx)
+	v, err := p.DB.CreativeVersion.Query().Where(creativeversion.ID(id), creativeversion.TenantID(tenantID)).Only(ctx)
 	if err != nil {
 		return err
 	}
@@ -115,6 +115,15 @@ func (p *Pipeline) Advance(ctx context.Context, tenantID, id uuid.UUID) error {
 		snap.StoryboardApproved = at != ""
 	}
 	snap.StoryboardError, _ = v.Metadata["storyboard_error"].(string)
+	// A template draft with a script and no storyboard yet: does a made-up scene need its picture?
+	// A failed check leaves NeedsStills false, and the render quote then counts it as a quote error.
+	if !snap.Presenter && snap.HasScript && !snap.Storyboard && v.Status == creative.StatusScriptReady && p.Quoter != nil {
+		if need, err := p.Quoter.NeedsStoryboardStill(ctx, v); err == nil {
+			snap.NeedsStills = need
+		} else {
+			p.logger.Warn("autopilot still check failed", zap.String("version_id", v.ID.String()), zap.Error(err))
+		}
+	}
 	if t, err := p.DB.Tenant.Get(ctx, tenantID); err == nil {
 		// The tenant's "Always ask me first for" list: its categories and words, and the restricted
 		// categories it keeps, matched on the offering's own text too (owner 2026-11-14).
@@ -601,7 +610,7 @@ func (p *Pipeline) AutoPublishLapsed(ctx context.Context, tenantID uuid.UUID) {
 // whose agent or tenant no longer allows the post is cancelled now.
 func (p *Pipeline) advanceWaiting(ctx context.Context, tenantID uuid.UUID, what string, where ...func(*entsql.Selector)) {
 	ctx = withGateCache(ctx)
-	q :=p.DB.CreativeVersion.Query().
+	q := p.DB.CreativeVersion.Query().
 		Where(creativeversion.TenantID(tenantID), creativeversion.KindEQ(creative.KindVideoAd),
 			creativeversion.CreatedAtGT(p.now().AddDate(0, 0, -30)), autopilotStateIn(StateScheduled))
 	for _, w := range where {

@@ -109,6 +109,20 @@ func (r *Renderer) QuoteRenderCredits(ctx context.Context, v *ent.CreativeVersio
 	return q, nil
 }
 
+// NeedsStoryboardStill reports whether a video ad's plan has a made-up scene still waiting for its
+// storyboard picture: a template ad with such a scene needs the storyboard before it can render,
+// like a presenter ad (2026-12-05: the Codevertex autopilot's first draft stopped at its script).
+func (r *Renderer) NeedsStoryboardStill(ctx context.Context, v *ent.CreativeVersion) (bool, error) {
+	data, status, err := r.QuoteVideoAd(ctx, v)
+	if err != nil {
+		return false, err
+	}
+	if status != http.StatusOK {
+		return false, aiStatusError(status, data)
+	}
+	return missingStill(data) != "", nil
+}
+
 // ApproveAfterVeto approves an autopilot video whose veto window passed without a veto. The
 // evidence channel is veto_window_elapsed and no user is recorded, so it never reads as a
 // person's approval. A version a person already approved is returned as it is.
