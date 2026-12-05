@@ -38,7 +38,7 @@ func TestVideoAdScriptEditRender(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	v, err := s.CreateVideoAd(ctx, tid, b.ID, VideoAdInput{Delivery: "ugc", VoiceAccent: "kenyan", CTA: "Order on WhatsApp",
+	v, err := s.CreateVideoAd(ctx, tid, b.ID, VideoAdInput{Delivery: "ugc", VoiceAccent: "kenyan", CTA: "Order on WhatsApp", AudioMode: AudioModeMusicVoice,
 		MusicURL: "https://media.example/bed.mp3", MusicLicensed: true})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestVideoAdScriptEditRender(t *testing.T) {
 		t.Fatalf("script calls: %d", len(ai.scripts))
 	}
 	sc := ai.scripts[0]
-	if sc["offering"] != "Shea butter 250g" || sc["photos"] != float64(1) || sc["seconds"] != float64(30) || sc["language"] != "en" || sc["charge"] != true {
+	if sc["offering"] != "Shea butter 250g" || sc["photos"] != float64(1) || sc["seconds"] != float64(30) || sc["language"] != "en" || sc["charge"] != true || sc["audio_mode"] != AudioModeMusicVoice {
 		t.Fatalf("script call: %v", sc)
 	}
 	got, _ := s.GetVersion(ctx, tid, v.ID)
