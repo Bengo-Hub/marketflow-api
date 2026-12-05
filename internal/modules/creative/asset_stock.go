@@ -67,9 +67,12 @@ var stockLicence = map[string][2]string{
 // StockSearcher searches the configured providers, cached, within their rate limits.
 type StockSearcher struct {
 	pexelsKey, unsplashKey, app string
-	hc                          *http.Client
-	cache                       *sharedcache.Aside
-	logger                      *zap.Logger
+	// saved reads a provider's key saved in the platform's Providers page (stock_keys.go); it wins over
+	// the env key. nil uses the env keys only.
+	saved  func(provider string) string
+	hc     *http.Client
+	cache  *sharedcache.Aside
+	logger *zap.Logger
 	// base addresses, overridden by tests.
 	pexelsBase, unsplashBase string
 	cacheFor                 time.Duration
@@ -81,9 +84,7 @@ type StockSearcher struct {
 // NewStockSearcher builds the searcher; nil when no provider key is set.
 func NewStockSearcher(pexelsKey, unsplashKey, app string, cache *sharedcache.Aside, logger *zap.Logger) *StockSearcher {
 	pexelsKey, unsplashKey = strings.TrimSpace(pexelsKey), strings.TrimSpace(unsplashKey)
-	if pexelsKey == "" && unsplashKey == "" {
-		return nil
-	}
+	// Built even with no env key: keys saved in the platform's Providers page turn it on (WithSavedKeys).
 	if strings.TrimSpace(app) == "" {
 		app = "marketflow"
 	}
@@ -98,10 +99,10 @@ func (s *StockSearcher) Providers() []string {
 		return nil
 	}
 	var out []string
-	if s.pexelsKey != "" {
+	if s.key(StockPexels) != "" {
 		out = append(out, StockPexels)
 	}
-	if s.unsplashKey != "" {
+	if s.key(StockUnsplash) != "" {
 		out = append(out, StockUnsplash)
 	}
 	return out
@@ -152,22 +153,22 @@ func (s *StockSearcher) search(ctx context.Context, provider, query string, n in
 	var err error
 	switch provider {
 	case StockPexels:
-		if s.pexelsKey == "" {
+		if s.key(StockPexels) == "" {
 			return nil, nil
 		}
 		q := url.Values{"query": {query}, "per_page": {strconv.Itoa(min(n, 30))}}
 		req, err = http.NewRequestWithContext(ctx, http.MethodGet, s.pexelsBase+"/v1/search?"+q.Encode(), nil)
 		if err == nil {
-			req.Header.Set("Authorization", s.pexelsKey)
+			req.Header.Set("Authorization", s.key(StockPexels))
 		}
 	case StockUnsplash:
-		if s.unsplashKey == "" {
+		if s.key(StockUnsplash) == "" {
 			return nil, nil
 		}
 		q := url.Values{"query": {query}, "per_page": {strconv.Itoa(min(n, 30))}, "content_filter": {"high"}}
 		req, err = http.NewRequestWithContext(ctx, http.MethodGet, s.unsplashBase+"/search/photos?"+q.Encode(), nil)
 		if err == nil {
-			req.Header.Set("Authorization", "Client-ID "+s.unsplashKey)
+			req.Header.Set("Authorization", "Client-ID "+s.key(StockUnsplash))
 			req.Header.Set("Accept-Version", "v1")
 		}
 	default:
@@ -319,7 +320,7 @@ func referral(link, app string) string {
 // MarkUsed tells Unsplash a photo was used (its API guidelines: call the photo's download
 // location when it is chosen). Pexels asks for nothing. A failure is logged, never retried.
 func (s *StockSearcher) MarkUsed(ctx context.Context, p StockPhoto) {
-	if p.Provider != StockUnsplash || p.DownloadLocation == "" || s.unsplashKey == "" {
+	if p.Provider != StockUnsplash || p.DownloadLocation == "" || s.key(StockUnsplash) == "" {
 		return
 	}
 	u, err := url.Parse(p.DownloadLocation)
@@ -335,7 +336,7 @@ func (s *StockSearcher) MarkUsed(ctx context.Context, p StockPhoto) {
 	if err != nil {
 		return
 	}
-	req.Header.Set("Authorization", "Client-ID "+s.unsplashKey)
+	req.Header.Set("Authorization", "Client-ID "+s.key(StockUnsplash))
 	resp, err := s.hc.Do(req)
 	if err != nil {
 		s.logger.Info("unsplash download not recorded", zap.String("photo", p.ID), zap.Error(err))
@@ -459,4 +460,32 @@ func readStock(meta map[string]any) []StockPhoto {
 	var out []StockPhoto
 	_ = json.Unmarshal(b, &out)
 	return out
+}
+
+// WithSavedKeys reads the providers' keys saved in the platform's Providers page; a saved key
+// wins over the env key.
+func (s *StockSearcher) WithSavedKeys(saved func(provider string) string) *StockSearcher {
+	if s != nil {
+		s.saved = saved
+	}
+	return s
+}
+
+// key is a provider's key: the saved one, else the env one; "" when neither is set.
+func (s *StockSearcher) key(provider string) string {
+	if s == nil {
+		return ""
+	}
+	if s.saved != nil {
+		if k := strings.TrimSpace(s.saved(provider)); k != "" {
+			return k
+		}
+	}
+	switch provider {
+	case StockPexels:
+		return s.pexelsKey
+	case StockUnsplash:
+		return s.unsplashKey
+	}
+	return ""
 }

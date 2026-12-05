@@ -894,7 +894,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			// Free stock photos (Pexels first, then Unsplash) before any picture is made with AI;
 			// a provider whose key is not set is skipped.
 			WithStock(creative.NewStockSearcher(cfg.Stock.PexelsKey, cfg.Stock.UnsplashKey, cfg.Stock.UnsplashApp,
-				sharedcache.New(redisClient, logger), logger)))
+				sharedcache.New(redisClient, logger), logger).
+				// Keys saved in the platform's Providers page win over the env keys (stock_keys.go).
+				WithSavedKeys(creative.SavedStockKeys(entClient, keyProvider))))
 	// Video ads made without the picker (WhatsApp, agent proposals) start from the picker's own choice.
 	creativeHandler.UsePickerForUnpickedAds(proposalStudio)
 	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once

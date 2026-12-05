@@ -146,7 +146,7 @@ func (m *AIPictureMaker) WithStock(s *StockSearcher) *AIPictureMaker {
 
 // hasStock reports whether free stock photos are searched before AI pictures.
 func (f *AssetFinder) hasStock() bool {
-	return f != nil && f.ai != nil && f.ai.stock != nil
+	return f != nil && f.ai != nil && f.ai.stock != nil && len(f.ai.stock.Providers()) > 0
 }
 
 // NewAIPictureMaker builds the maker; nil when marketflow-ai or the store is missing.

@@ -102,8 +102,18 @@ func testSearcher(base string, pexels, unsplash string) *StockSearcher {
 }
 
 func TestStockSearcherKeysDecideProviders(t *testing.T) {
-	if NewStockSearcher("", " ", "", nil, zap.NewNop()) != nil {
-		t.Fatal("no keys must mean no searcher")
+	// No env key: no provider, until a key is saved in the Providers page (it wins over the env).
+	none := NewStockSearcher("", " ", "", nil, zap.NewNop())
+	if len(none.Providers()) != 0 {
+		t.Fatal("no keys must mean no provider")
+	}
+	saved := map[string]string{StockPexels: "saved-p"}
+	none.WithSavedKeys(func(p string) string { return saved[p] })
+	if got := none.Providers(); len(got) != 1 || got[0] != StockPexels || none.key(StockPexels) != "saved-p" {
+		t.Fatalf("a saved key turns its provider on: %v", got)
+	}
+	if k := NewStockSearcher("env-p", "", "", nil, zap.NewNop()).WithSavedKeys(func(p string) string { return saved[p] }).key(StockPexels); k != "saved-p" {
+		t.Fatalf("the saved key wins over the env key: %q", k)
 	}
 	if got := NewStockSearcher("", "u", "", nil, zap.NewNop()).Providers(); len(got) != 1 || got[0] != StockUnsplash {
 		t.Fatalf("only Unsplash keyed: %v", got)
