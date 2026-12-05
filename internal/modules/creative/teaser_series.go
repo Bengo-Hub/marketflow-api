@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 )
 
 // Teaser series (owner, 2026-11-30): a Studio ad type for every business. 3 to 5 linked short
@@ -205,15 +206,6 @@ func partTitle(title string, p SeriesPart) string {
 	return fmt.Sprintf("%s: clue %d of %d", title, p.Index, p.Total-1)
 }
 
-// seriesLocation is East Africa Time for the "next" lines (the business's own zone is not stored
-// per brief; MarketFlow's businesses are in Kenya).
-var seriesLocation = func() *time.Location {
-	if l, err := time.LoadLocation("Africa/Nairobi"); err == nil {
-		return l
-	}
-	return time.FixedZone("EAT", 3*3600)
-}()
-
 // CreateTeaserSeries makes the briefs of a series, in order. The clues are awareness ads; the
 // reveal asks for the one next step (leads when there is a waitlist).
 func (s *Service) CreateTeaserSeries(ctx context.Context, tenantID uuid.UUID, createdBy *uuid.UUID, in TeaserSeriesInput) ([]*ent.CreativeBrief, error) {
@@ -225,7 +217,12 @@ func (s *Service) CreateTeaserSeries(ctx context.Context, tenantID uuid.UUID, cr
 		return nil, err
 	}
 	id := uuid.NewString()
-	parts := in.plan(id, seriesLocation)
+	// The "next" lines ("Clue 2 on Friday 18:00") are in the business's own time zone.
+	var tenant *ent.Tenant
+	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
+		tenant = t
+	}
+	parts := in.plan(id, leadresponse.TenantLocation(tenant))
 	out := make([]*ent.CreativeBrief, 0, len(parts))
 	for _, p := range parts {
 		title, objective := partTitle(in.Title, p), "awareness"
@@ -290,7 +287,7 @@ func seriesScript(s *SeriesPart) map[string]any {
 		return nil
 	}
 	return map[string]any{"index": s.Index, "total": s.Total, "stage": s.Stage, "clue": s.Clue, "next": s.Next,
-		"launch": s.Launch, "tagline": s.Tagline, "cta": firstNonEmpty(s.CTA, s.Waitlist)}
+		"launch": s.Launch, "tagline": s.Tagline, "cta": firstNonEmpty(s.CTA, s.Waitlist), "teaser": s.Teaser}
 }
 
 // TeaserSeries handles POST /api/v1/creative/teaser-series: the briefs of a new teaser series,
