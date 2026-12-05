@@ -1,6 +1,7 @@
 package publishing
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -69,12 +70,74 @@ func (f *FacebookReels) Upload(ctx context.Context, a Account, v Video, st Uploa
 		Success bool `json:"success"`
 	}
 	if err := f.do(req, &out); err != nil {
-		return st, fmt.Errorf("facebook upload: %w", err)
+		if !metaCouldNotFetch(err) {
+			return st, fmt.Errorf("facebook upload: %w", err)
+		}
+		// Meta could not pull the file (2026-12-05: our media host's robots.txt, Cloudflare's
+		// managed AI-bot list, blocks meta-externalagent), so we send the bytes ourselves to the
+		// same upload session (the local-file upload of the same guides).
+		return f.uploadBytes(ctx, a, v, st)
 	}
 	if !out.Success {
 		return st, fmt.Errorf("facebook upload: not accepted")
 	}
 	st.Offset = v.Bytes
+	return st, nil
+}
+
+// maxUploadBytes caps a video we send to Meta ourselves (Reels allow 1 GB; ours are far smaller).
+const maxUploadBytes = 1 << 30
+
+// metaCouldNotFetch reports a hosted-file upload Meta refused because it could not download the
+// file (blocked by robots.txt, a 403 or 404 from our host).
+func metaCouldNotFetch(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "fileurlprocessingerror") || strings.Contains(m, "unable to fetch media") || strings.Contains(m, "robots.txt")
+}
+
+// uploadBytes reads the video from our storage and posts its bytes to the upload session with
+// offset 0 and file_size, as the guides' local-file upload does.
+func (f *FacebookReels) uploadBytes(ctx context.Context, a Account, v Video, st UploadState) (UploadState, error) {
+	client := &http.Client{Timeout: 10 * time.Minute, Transport: f.HTTP.Transport}
+	get, err := http.NewRequestWithContext(ctx, http.MethodGet, v.URL, nil)
+	if err != nil {
+		return st, err
+	}
+	// Our own storage: a plain client, never the Graph proof transport.
+	src, err := (&http.Client{Timeout: 10 * time.Minute}).Do(get)
+	if err != nil {
+		return st, fmt.Errorf("facebook upload: read the video: %w", err)
+	}
+	defer src.Body.Close()
+	if src.StatusCode != http.StatusOK {
+		return st, fmt.Errorf("facebook upload: read the video: status %d", src.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(src.Body, maxUploadBytes+1))
+	if err != nil {
+		return st, fmt.Errorf("facebook upload: read the video: %w", err)
+	}
+	if len(data) == 0 || len(data) > maxUploadBytes {
+		return st, fmt.Errorf("facebook upload: the video is empty or over 1 GB")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, st.SessionURI, bytes.NewReader(data))
+	if err != nil {
+		return st, err
+	}
+	req.Header.Set("Authorization", "OAuth "+a.Token)
+	req.Header.Set("offset", "0")
+	req.Header.Set("file_size", strconv.Itoa(len(data)))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	var out struct {
+		Success bool `json:"success"`
+	}
+	up := &FacebookReels{Graph: f.Graph, HTTP: client}
+	if err := up.do(req, &out); err != nil {
+		return st, fmt.Errorf("facebook upload (bytes): %w", err)
+	}
+	if !out.Success {
+		return st, fmt.Errorf("facebook upload (bytes): not accepted")
+	}
+	st.Offset = int64(len(data))
 	return st, nil
 }
 
