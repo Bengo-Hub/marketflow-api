@@ -23,7 +23,7 @@ func NewHandler(svc *Service, logger *zap.Logger) *Handler {
 
 // Get handles GET /api/v1/tenant/today-prompts.
 // @Summary "Made for you today": the day's suggested video and poster requests
-// @Description Written once a day per business by the Marketing Manager with the Research Analyst and the Strategist, from the brand context, knowledge base, market research, best sellers and the season; cached for the day. While the day's set is being written, the seeded ideas come back with generating true. Tapping one fills the chat box; nothing is sent or charged.
+// @Description Written once a day per business by the Marketing Manager with the Research Analyst and the Strategist, from the brand context, knowledge base, market research, best sellers and the season; cached for the day. While the day's set is being written, the seeded ideas come back with generating true. Tapping one fills the chat box; nothing is sent or charged. A plan with marketflow_story_ideas also gets story ideas (format story), each carrying the whole Story series form in story.
 // @Tags MarketingOS
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"

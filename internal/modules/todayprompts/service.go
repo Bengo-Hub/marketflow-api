@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,14 +43,31 @@ import (
 // Prompt is one idea: Title on the pill, Prompt filled into the box.
 type Prompt struct {
 	Title    string `json:"title"`
-	Format   string `json:"format"` // video | poster
+	Format   string `json:"format"` // video | poster | story
 	Offering string `json:"offering"`
 	Angle    string `json:"angle,omitempty"`
 	Audience string `json:"audience,omitempty"`
 	WhyToday string `json:"why_today,omitempty"`
 	Prompt   string `json:"prompt"`
+	// Story is a story idea's whole Story series form (Format "story"); nil for the others.
+	Story *StoryIdea `json:"story,omitempty"`
 	// Months limits a seed to its season (1-12); empty is any month. Generated ideas have none.
 	Months []int `json:"months,omitempty"`
+}
+
+// FormatStory is a story idea (owner, 2026-12-05, plan feature marketflow_story_ideas, Growth and
+// up): a short title that fills the whole Story series form in the Studio.
+const FormatStory = "story"
+
+// StoryIdea is what a story idea fills in (creative.StorySeriesInput's bible, beats and call to
+// action); the offering is the Prompt's Offering.
+type StoryIdea struct {
+	Premise  string               `json:"premise"`
+	Genre    string               `json:"genre"`
+	Cast     []creative.StoryCast `json:"cast"`
+	Episodes int                  `json:"episodes"`
+	Beats    []string             `json:"beats,omitempty"`
+	CTA      string               `json:"cta,omitempty"`
 }
 
 // Today is a business's set for one day.
@@ -66,8 +84,10 @@ type Today struct {
 
 // ConfigKey is the svcconfig object (platform row, a tenant's fields over it):
 // {"enabled": true, "time": "05:30", "model_class": "standard", "free_model_class": "nano",
-// "regen_max": 2, "count": 0}. count > 0 lowers the plan's number (never raises it, except for the
-// platform tenant, which is never blocked).
+// "regen_max": 2, "count": 0, "story_count": 2}. count > 0 lowers the plan's number (never raises
+// it, except for the platform tenant, which is never blocked). story_count is how many story ideas
+// a plan with marketflow_story_ideas gets each day on top of the video and poster ideas (0 turns
+// them off, at most maxStoryCount); they are written in the same daily generation.
 const ConfigKey = "marketing.today_prompts"
 
 // LimitKey is the plan limit subscriptions-api sets: Starter 1, Lite 3, Growth 3, Pro 5, Business 5.
@@ -81,12 +101,15 @@ type Config struct {
 	FreeModelClass string
 	RegenMax       int
 	Count          int
+	StoryCount     int
 }
 
 // Defaults when svcconfig sets nothing.
 const (
-	defaultCount  = 3
-	maxCount      = 6
+	defaultCount      = 3
+	maxCount          = 6
+	defaultStoryCount = 2
+	maxStoryCount     = 3
 	sharedCount   = 5
 	cacheTTL      = 30 * time.Hour
 	genTimeout    = 60 * time.Second
@@ -97,7 +120,7 @@ const (
 
 // ReadConfig reads the tenant's config with the documented fallbacks.
 func ReadConfig(obj map[string]any) Config {
-	c := Config{Enabled: true, Time: 5*time.Hour + 30*time.Minute, ModelClass: "standard", FreeModelClass: "nano", RegenMax: 2}
+	c := Config{Enabled: true, Time: 5*time.Hour + 30*time.Minute, ModelClass: "standard", FreeModelClass: "nano", RegenMax: 2, StoryCount: defaultStoryCount}
 	if v, ok := obj["enabled"].(bool); ok {
 		c.Enabled = v
 	}
@@ -117,12 +140,18 @@ func ReadConfig(obj map[string]any) Config {
 	if n, ok := obj["count"].(float64); ok && n >= 1 && n <= maxCount {
 		c.Count = int(n)
 	}
+	if n, ok := obj["story_count"].(float64); ok && n >= 0 && n <= maxStoryCount {
+		c.StoryCount = int(n)
+	}
 	return c
 }
 
 // Plan is what the plan allows for one business.
 type Plan struct {
-	Count    int
+	Count int
+	// Stories is the day's story ideas: config story_count for a plan with marketflow_story_ideas
+	// (and the platform tenant), 0 otherwise. They come on top of Count.
+	Stories  int
 	Platform bool // the platform owner's tenant: never blocked
 	Demo     bool // the public demo: seeds only, never a model call
 }
@@ -153,7 +182,42 @@ func PlanFor(e *subscriptions.Entitlements, platform bool, cfg Config) Plan {
 	if p.Count > maxCount {
 		p.Count = maxCount
 	}
+	if p.Count > 0 && (platform || (e != nil && slices.Contains(e.Features, creative.FeatureStoryIdeas))) {
+		p.Stories = cfg.StoryCount
+	}
 	return p
+}
+
+// limitItems keeps at most p.Count video and poster ideas and p.Stories story ideas, in order.
+func limitItems(list []Prompt, p Plan) []Prompt {
+	out := make([]Prompt, 0, len(list))
+	ideas, stories := 0, 0
+	for _, it := range list {
+		if it.Format == FormatStory {
+			if it.Story != nil && stories < p.Stories {
+				stories++
+				out = append(out, it)
+			}
+			continue
+		}
+		if ideas < p.Count {
+			ideas++
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// withoutStories is the video and poster ideas only (the autopilot and the content planner read
+// those; a story idea is a whole series and is only filled in by the owner).
+func withoutStories(list []Prompt) []Prompt {
+	out := make([]Prompt, 0, len(list))
+	for _, it := range list {
+		if it.Format != FormatStory {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // Offerings lists a business's best sellers (creative.TopOfferings).
@@ -258,10 +322,12 @@ func Cached(ctx context.Context, rdb *redis.Client, tenantID uuid.UUID, date str
 		return nil, false
 	}
 	var d Today
-	if json.Unmarshal(raw, &d) != nil || d.Date != date || len(d.Items) == 0 {
+	if json.Unmarshal(raw, &d) != nil || d.Date != date {
 		return nil, false
 	}
-	return d.Items, true
+	// Story ideas stay with the owner's Story series form.
+	items := withoutStories(d.Items)
+	return items, len(items) > 0
 }
 
 // Get is the owner's view: today's set, or the seeds while it is written (Generating). A miss starts
@@ -286,13 +352,14 @@ func (s *Service) Get(ctx context.Context, tenantID uuid.UUID) (Today, error) {
 			var d Today
 			if json.Unmarshal(raw, &d) == nil && d.Date == date && len(d.Items) > 0 {
 				d.Enabled = true
-				d.Items = firstN(d.Items, p.Count)
+				// A plan without marketflow_story_ideas (or one that lost it today) sees none.
+				d.Items = limitItems(d.Items, p)
 				return d, nil
 			}
 		}
 	}
 	out.Source = "seed"
-	out.Items = firstN(Seeds(t, s.platformSlug, now.Month()), p.Count)
+	out.Items = limitItems(Seeds(t, s.platformSlug, now.Month()), p)
 	if !p.Demo && s.rdb != nil && s.aiURL != "" {
 		out.Generating = true
 		go func() {
@@ -416,6 +483,10 @@ func (s *Service) write(ctx context.Context, t *ent.Tenant, cfg Config, p Plan, 
 	}
 	body := map[string]any{"tenant_id": t.ID.String(), "date": date, "count": p.Count, "model_class": class,
 		"business_type": t.BusinessType, "offerings": offers, "language": s.language(t), "place": Place(t)}
+	if p.Stories > 0 {
+		// Story ideas (format "story") come back in the same list, each with the whole form.
+		body["story_count"] = p.Stories
+	}
 	return s.call(ctx, body)
 }
 
@@ -538,13 +609,6 @@ func (s *Service) due(ctx context.Context, t *ent.Tenant) (Config, Plan, bool) {
 	}
 	p := s.plan(ctx, t, cfg)
 	return cfg, p, p.Count > 0 && !p.Demo && (p.Platform || p.Count >= defaultCount || shareddefaults.IsFLP(t))
-}
-
-func firstN(list []Prompt, n int) []Prompt {
-	if n >= 0 && len(list) > n {
-		return list[:n]
-	}
-	return list
 }
 
 func trim(s string, n int) string {

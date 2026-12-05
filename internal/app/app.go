@@ -1546,6 +1546,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			PostPreset:        creativeHandler.PostPresetFor,
 			TeaserSeries:      creativeHandler.TeaserSeries,
 			StorySeries:       creativeHandler.StorySeries,
+			SeriesBoard:       creativeHandler.SeriesBoard,
 			TextCard:          creativeHandler.TextCard,
 			RecomposeEndCard:  creativeHandler.RecomposeEndCardPreview,
 			ResetSettings:     creativeHandler.ResetSettings,

@@ -1,9 +1,16 @@
 package todayprompts
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
@@ -26,7 +33,10 @@ func TestPlanForTiers(t *testing.T) {
 		{"unlimited", ents(-1), false, cfg, Plan{Count: 5}},
 		{"older catalogue", &subscriptions.Entitlements{}, false, cfg, Plan{Count: 3}},
 		{"no plan service", nil, false, cfg, Plan{Count: 3}},
-		{"platform never blocked", ents(0), true, cfg, Plan{Count: 5, Platform: true}},
+		{"platform never blocked", ents(0), true, cfg, Plan{Count: 5, Stories: 2, Platform: true}},
+		{"story ideas in the plan", &subscriptions.Entitlements{Features: []string{"marketflow_story_ideas"}, Limits: map[string]int{LimitKey: 3}}, false, cfg, Plan{Count: 3, Stories: 2}},
+		{"story ideas switched off", &subscriptions.Entitlements{Features: []string{"marketflow_story_ideas"}, Limits: map[string]int{LimitKey: 3}}, false, Config{StoryCount: 0}, Plan{Count: 3}},
+		{"no ideas, no stories", &subscriptions.Entitlements{Features: []string{"marketflow_story_ideas"}, Limits: map[string]int{LimitKey: 0}}, false, cfg, Plan{}},
 		{"config lowers", ents(5), false, Config{Count: 2}, Plan{Count: 2}},
 		{"config never raises", ents(1), false, Config{Count: 4}, Plan{Count: 1}},
 		{"demo is seeds only", &subscriptions.Entitlements{IsDemoBypass: true, Exempt: true, Limits: map[string]int{LimitKey: 1}}, false, cfg, Plan{Count: 1, Demo: true}},
@@ -116,5 +126,60 @@ func TestEverySeedFitsAndIsHonest(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestStoryIdeasFollowThePlan(t *testing.T) {
+	story := Prompt{Title: "The shop that never closes", Format: FormatStory, Offering: "POS System", Prompt: "A shop owner",
+		Story: &StoryIdea{Premise: "A shop owner", Genre: "drama", Episodes: 4}}
+	list := []Prompt{{Title: "a", Format: "video"}, story, {Title: "b", Format: "poster"}, {Title: "c", Format: "video"},
+		{Title: "broken story", Format: FormatStory}, story}
+	got := limitItems(list, Plan{Count: 2, Stories: 1})
+	if len(got) != 3 || got[0].Title != "a" || got[1].Format != FormatStory || got[2].Title != "b" {
+		t.Errorf("limited = %+v", got)
+	}
+	if got := limitItems(list, Plan{Count: 5}); len(got) != 3 {
+		t.Errorf("a plan without story ideas still sees %d items", len(got))
+	}
+	if got := withoutStories(list); len(got) != 3 {
+		t.Errorf("without stories = %+v", got)
+	}
+	if c := ReadConfig(map[string]any{"story_count": 0.0}); c.StoryCount != 0 {
+		t.Errorf("story_count 0 should switch them off: %+v", c)
+	}
+	if c := ReadConfig(map[string]any{"story_count": 9.0}); c.StoryCount != defaultStoryCount {
+		t.Errorf("story_count out of range should keep the default: %+v", c)
+	}
+}
+
+func TestWriteAsksForStoryIdeasAndReadsThem(t *testing.T) {
+	var asked map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = nil
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		_, _ = w.Write([]byte(`{"prompts":[{"title":"Video idea","format":"video","offering":"POS System","prompt":"Make a video"},
+			{"title":"The shop that never closes","format":"story","offering":"POS System","prompt":"A Kisumu shop owner keeps losing sales",
+			 "story":{"premise":"A Kisumu shop owner keeps losing sales","genre":"drama","episodes":4,"cta":"Book a demo",
+			 "cast":[{"name":"Achieng","role":"the shop owner","look":"woman in her forties","voice":"female"}],
+			 "beats":["The internet drops in the rush"]}}]}`))
+	}))
+	defer srv.Close()
+	s := New(nil, nil, nil, nil, srv.URL, "test-key", "", zap.NewNop())
+	tenant := &ent.Tenant{ID: uuid.New(), BusinessType: "saas"}
+	items, err := s.write(context.Background(), tenant, ReadConfig(nil), Plan{Count: 3, Stories: 2}, "2026-12-05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked["story_count"] != 2.0 || asked["count"] != 3.0 {
+		t.Errorf("request = %+v", asked)
+	}
+	if len(items) != 2 || items[1].Story == nil || items[1].Story.Cast[0].Voice != "female" || items[1].Story.Beats[0] == "" {
+		t.Errorf("story idea not read: %+v", items)
+	}
+	if _, err := s.write(context.Background(), tenant, ReadConfig(nil), Plan{Count: 3}, "2026-12-05"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := asked["story_count"]; ok {
+		t.Errorf("a plan without story ideas asked for them: %+v", asked)
 	}
 }
