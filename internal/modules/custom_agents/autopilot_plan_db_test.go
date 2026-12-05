@@ -243,3 +243,24 @@ func TestAutopilotPlanReply(t *testing.T) {
 		t.Fatal("another error is not a plan error")
 	}
 }
+
+// The platform tenant passes the auto-publish plan check without a subscription feature
+// (owner, 2026-12-05: Codevertex showed "Not included in your plan"); others still need it.
+func TestPlatformTenantPassesTheAutoPublishPlanCheck(t *testing.T) {
+	db := openPlanTestDB(t)
+	ctx := context.Background()
+	platform := planTenant(t, db, "pf-"+uuid.NewString()[:8])
+	other := planTenant(t, db, "ot-"+uuid.NewString()[:8])
+	pt, err := db.Tenant.Get(ctx, platform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := AutoPublishGate{DB: db, PlatformSlug: pt.Slug,
+		CheckFeature: func(context.Context, string, string) (bool, bool) { return false, true }}
+	if st, err := g.Status(ctx, platform); err != nil || !st.PlanAllows {
+		t.Fatalf("platform tenant: %+v %v", st, err)
+	}
+	if st, err := g.Status(ctx, other); err != nil || st.PlanAllows {
+		t.Fatalf("a tenant without the feature: %+v %v", st, err)
+	}
+}

@@ -55,6 +55,10 @@ var TermsSummary = []string{
 // AutoPublishGate decides whether a tenant may use the veto-window mode.
 type AutoPublishGate struct {
 	DB *ent.Client
+	// PlatformSlug is the platform owner's tenant: it has every plan feature (owner, 2026-12-02:
+	// "the platform tenant codevertex gets no blockers"), so its plan check always passes. The
+	// terms still have to be accepted.
+	PlatformSlug string
 	// HasFeature reads a plan feature strictly (subscriptions StrictHasFeature); nil allows nothing.
 	HasFeature   func(ctx context.Context, tenantID, feature string) bool
 	TermsVersion string
@@ -149,7 +153,9 @@ func (g AutoPublishGate) Status(ctx context.Context, tenantID uuid.UUID) (AutoPu
 	if err != nil {
 		return st, err
 	}
-	if g.CheckFeature != nil {
+	if g.PlatformSlug != "" && t.Slug == g.PlatformSlug {
+		st.PlanAllows = true
+	} else if g.CheckFeature != nil {
 		has, known := g.CheckFeature(ctx, tenantID.String(), AutoPublishFeature)
 		st.PlanAllows, st.PlanUnknown = has && known, !known
 	} else {

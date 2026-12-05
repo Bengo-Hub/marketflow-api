@@ -25,7 +25,10 @@ import (
 
 // WithPlatformTenant sets the platform tenant's slug, the owner of the templates.
 func WithPlatformTenant(slug string) func(*Service) {
-	return func(s *Service) { s.platformSlug = slug }
+	return func(s *Service) {
+		s.platformSlug = slug
+		s.gate.PlatformSlug = slug // the platform tenant passes the auto-publish plan check
+	}
 }
 
 func (s *Service) platformID(ctx context.Context) (uuid.UUID, error) {
