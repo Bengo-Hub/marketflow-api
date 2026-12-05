@@ -34,8 +34,10 @@ func TestFacebookReelsFlow(t *testing.T) {
 				t.Errorf("phase %q", form.Get("upload_phase"))
 			}
 		case r.Method == http.MethodPost && r.URL.Path == "/video-upload/vid9":
+			// A hosted file is pulled by Meta: only Authorization and file_url (offset and file_size
+			// are for sending the bytes ourselves, and Meta answers 422 when they come with file_url).
 			if r.Header.Get("Authorization") != "OAuth tok" || r.Header.Get("file_url") != "https://media.example/v.mp4" ||
-				r.Header.Get("offset") != "0" || r.Header.Get("file_size") != "1000" {
+				r.Header.Get("offset") != "" || r.Header.Get("file_size") != "" {
 				t.Errorf("rupload headers: %v", r.Header)
 			}
 			_, _ = w.Write([]byte(`{"success":true}`))
@@ -90,5 +92,19 @@ func TestFacebookStatusFailureAndGraphError(t *testing.T) {
 	}
 	if _, err := fb.Status(context.Background(), Account{Token: "t"}, UploadState{ExternalID: "bad"}); err == nil || !strings.Contains(err.Error(), "Invalid OAuth access token") {
 		t.Fatalf("graph error not surfaced: %v", err)
+	}
+}
+
+// A refused rupload says why (Meta's debug_info message), not only the status.
+func TestRuploadRefusalCarriesMetasMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"debug_info":{"retriable":false,"type":"ProcessingFailedError","message":"Request processing failed"}}`))
+	}))
+	defer srv.Close()
+	fb := NewFacebookReels(srv.URL)
+	_, err := fb.Upload(context.Background(), Account{Token: "tok"}, Video{URL: "https://media.example/v.mp4", Bytes: 10}, UploadState{SessionURI: srv.URL + "/video-upload/v1"})
+	if err == nil || !strings.Contains(err.Error(), "ProcessingFailedError: Request processing failed") {
+		t.Fatalf("want Meta's message in the error, got %v", err)
 	}
 }

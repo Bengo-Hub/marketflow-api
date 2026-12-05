@@ -59,10 +59,12 @@ func (f *FacebookReels) Upload(ctx context.Context, a Account, v Video, st Uploa
 	if err != nil {
 		return st, err
 	}
+	// A hosted file (Reels and Instagram publishing guides, "upload a hosted file"): Meta pulls
+	// file_url itself, so only Authorization and file_url go. offset and file_size belong to the
+	// local-bytes upload; sent with file_url and an empty body they were refused with 422, and no
+	// Facebook or Instagram video was ever posted (2026-12-04 Codevertex posts).
 	req.Header.Set("Authorization", "OAuth "+a.Token)
 	req.Header.Set("file_url", v.URL)
-	req.Header.Set("offset", strconv.FormatInt(st.Offset, 10))
-	req.Header.Set("file_size", strconv.FormatInt(v.Bytes, 10))
 	var out struct {
 		Success bool `json:"success"`
 	}
@@ -208,6 +210,22 @@ func (f *FacebookReels) do(req *http.Request, out any) error {
 				msg += " (" + ge.Error.UserMsg + ")"
 			}
 			return fmt.Errorf("%d %s: %s", resp.StatusCode, ge.Error.Type, msg)
+		}
+		// rupload.facebook.com answers {"debug_info":{"type":...,"message":...}}.
+		var ru struct {
+			DebugInfo struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"debug_info"`
+		}
+		if json.Unmarshal(body, &ru) == nil && ru.DebugInfo.Message != "" {
+			return fmt.Errorf("%d %s: %s", resp.StatusCode, ru.DebugInfo.Type, ru.DebugInfo.Message)
+		}
+		if text := strings.TrimSpace(string(body)); text != "" {
+			if len(text) > 300 {
+				text = text[:300]
+			}
+			return fmt.Errorf("status %d: %s", resp.StatusCode, text)
 		}
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
