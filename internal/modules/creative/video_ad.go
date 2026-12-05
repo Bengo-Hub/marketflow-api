@@ -866,6 +866,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		Script         *VideoScript     `json:"script"`
 		SettingBrief   map[string]any   `json:"setting_brief"`
 		Findings       []map[string]any `json:"findings"`
+		HookScores     []HookScore      `json:"hook_scores"`
 		CreditsCharged int              `json:"credits_charged"`
 		CostUSD        float64          `json:"cost_usd"`
 	}
@@ -887,6 +888,13 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 	}
 	if len(reply.Findings) > 0 {
 		meta["findings"] = reply.Findings
+	}
+	// The hooks' scores (marketflow-ai hook_score.go) show on the Studio's script review; a script
+	// written again without them drops the old ones.
+	if hs := hookScoresMeta(reply.HookScores); len(hs) > 0 {
+		meta[metaHookScores] = hs
+	} else {
+		delete(meta, metaHookScores)
 	}
 	if cats := restrictedCategories(append(scriptText(copyFields), b.Title, name)...); len(cats) > 0 {
 		meta["restricted_categories"] = cats
