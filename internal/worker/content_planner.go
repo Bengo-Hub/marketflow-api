@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/agentrun"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
+	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -76,6 +79,7 @@ func (c *CustomAgentExecutionConsumer) runPlanner(ctx context.Context, planner *
 		"run_id": run.ID.String(), "tenant_id": planner.TenantID.String(), "week_start": week,
 		"offerings": plannerOfferingNames(handoff), "platforms": cfg.Platforms, "notes": notes,
 		"learnings": results, "billable": run.TriggeredBy != "manual",
+		"ideas": plannerIdeas(ctx, c.rdb, c.db, planner.TenantID),
 	}
 	callCtx, cancel := context.WithTimeout(ctx, agentCallTimeout)
 	defer cancel()
@@ -133,4 +137,34 @@ func (c *CustomAgentExecutionConsumer) finishPlanner(ctx context.Context, runID 
 	if _, err := upd.Save(ctx); err != nil {
 		c.logger.Error("content planner: record outcome", zap.String("run_id", runID.String()), zap.Error(err))
 	}
+}
+
+// plannerIdeas are today's "Made for you today" ideas for the business as "title: angle" lines, read
+// from their cache (todayprompts). None when the cache is cold or Redis is not set: the planner
+// never waits on writing them.
+func plannerIdeas(ctx context.Context, rdb *redis.Client, db *ent.Client, tenantID uuid.UUID) []string {
+	if rdb == nil {
+		return nil
+	}
+	date := time.Now().In(tenantLocation(ctx, db, tenantID)).Format("2006-01-02")
+	items, ok := todayprompts.Cached(ctx, rdb, tenantID, date)
+	if !ok {
+		return nil
+	}
+	return ideaLines(items)
+}
+
+// ideaLines are the ideas as "title: angle" lines, empty ones left out.
+func ideaLines(items []todayprompts.Prompt) []string {
+	out := make([]string, 0, len(items))
+	for _, p := range items {
+		line := strings.TrimSpace(p.Title)
+		if a := strings.TrimSpace(p.Angle); a != "" {
+			line += ": " + a
+		}
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/google/uuid"
 	nats "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -435,6 +436,8 @@ type CustomAgentExecutionConsumer struct {
 	logger     *zap.Logger
 	hc         *http.Client
 	autopilot  *AutopilotRunner // runs ad_autopilot agents (autopilot_run.go)
+	// rdb reads today's ideas for the content planner (content_planner.go); nil sends none.
+	rdb *redis.Client
 }
 
 func (c *CustomAgentExecutionConsumer) Subject() string { return "crm.agent.run_requested" }

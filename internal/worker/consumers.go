@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/reqid"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
 
@@ -811,4 +812,14 @@ func recordFirstReply(ctx context.Context, db *ent.Client, leadID uuid.UUID, at 
 func whatsAppConsent(l *ent.Lead) bool {
 	v, _ := l.Metadata["whatsapp_consent"].(bool)
 	return v
+}
+
+// WithRedis gives the consumers that read cached data the worker's Redis client (the content
+// planner reads today's ideas). A nil client leaves them without it.
+func (r *Registry) WithRedis(rdb *redis.Client) {
+	for _, h := range r.handlers {
+		if c, ok := h.(*CustomAgentExecutionConsumer); ok {
+			c.rdb = rdb
+		}
+	}
 }

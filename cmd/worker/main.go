@@ -215,6 +215,7 @@ func main() {
 	// This worker runs in the API pod, so MF_SECURITY_ENCRYPTION_KEY is the API's own value.
 	keys := encryption.NewKeyProvider(entClient, os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))
 	reg := worker.NewRegistry(cfg, entClient, rawDB, keys, logger)
+	reg.WithRedis(rdb)
 	// Running campaigns' budgets (plan section O): the budget guard pauses a campaign at the limit
 	// or end MarketFlow holds for it, and the assistant's Approve and Not now buttons act on raises
 	// waiting for approval. An approval whose rate cannot be read uses the Run ads cap as converted
