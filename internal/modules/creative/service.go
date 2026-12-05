@@ -108,6 +108,9 @@ const (
 type Service struct {
 	// library keeps approvals within the plan's kept files; nil checks nothing (WithLibrary).
 	library *library.Guard
+	// pickAssets is the picker's own pictures and clip for a brief (AssetFinder.Preselected), used by a
+	// video ad made without the picker; nil keeps the old defaults (WithAssetPicker).
+	pickAssets func(ctx context.Context, tenantID, briefID uuid.UUID) (photos, clips []string)
 	// footageDescribers say what an ad's clips show (footage_info.go); none leaves the writer
 	// knowing clips by number only (WithFootageDescriber).
 	footageDescribers []FootageDescriber
@@ -893,5 +896,11 @@ func (s *Service) WithLibrary(g *library.Guard) *Service {
 // shares them with Meta and TikTok (plan M2, adtier.CrossShare).
 func (s *Service) WithCrossShare(has func(ctx context.Context, tenantID uuid.UUID) bool) *Service {
 	s.crossShare = has
+	return s
+}
+
+// WithAssetPicker gives video ads made without the picker the picker's own choice.
+func (s *Service) WithAssetPicker(pick func(ctx context.Context, tenantID, briefID uuid.UUID) (photos, clips []string)) *Service {
+	s.pickAssets = pick
 	return s
 }

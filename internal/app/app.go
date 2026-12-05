@@ -895,6 +895,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			// a provider whose key is not set is skipped.
 			WithStock(creative.NewStockSearcher(cfg.Stock.PexelsKey, cfg.Stock.UnsplashKey, cfg.Stock.UnsplashApp,
 				sharedcache.New(redisClient, logger), logger)))
+	// Video ads made without the picker (WhatsApp, agent proposals) start from the picker's own choice.
+	creativeHandler.UsePickerForUnpickedAds(proposalStudio)
 	// Consent check (owner 2026-12-01): contacts whose opt-in has no recorded source are asked once
 	// to confirm it; the API previews, starts and records answers, the worker sends.
 	consentHandler := &consentreconfirm.Handler{
@@ -1531,6 +1533,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			CreateVideoAd:     creativeHandler.CreateVideoAd,
 			UpdateScript:      creativeHandler.UpdateScript,
 			RenderVideoAd:     creativeHandler.RenderVideoAd,
+			VideoBudget:       creativeHandler.VideoBudget,
 			RetryVideoAd:      creativeHandler.RetryVideoAd,
 			Redraw:            creativeHandler.Redraw,
 			MakeStoryboard:    creativeHandler.MakeStoryboard,

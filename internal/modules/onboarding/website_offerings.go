@@ -48,8 +48,15 @@ func WebsiteOfferings(db *ent.Client, site *WebsiteCatalog, platformSlug string)
 			list []WebsiteProduct
 		}{{"PRODUCT", c.Products}, {"SERVICE", c.Services}} {
 			for _, p := range group.list {
-				out = append(out, creative.Offering{Source: "website", SourceID: p.ID, Type: group.kind, Name: p.Name,
-					Description: productLine(p), URL: site.PublicLink(p.URL)})
+				off := creative.Offering{Source: "website", SourceID: p.ID, Type: group.kind, Name: p.Name,
+					Description: productLine(p), URL: site.PublicLink(p.URL)}
+				// The website's own picture of the product (its real screens over a Kenyan
+				// backdrop), so the Studio and the autopilot show the real system and never ask
+				// for a photo first (owner, 2026-12-05).
+				if photo := site.PublicLink(p.Image); photo != "" {
+					off.PhotoURLs = []string{photo}
+				}
+				out = append(out, off)
 			}
 		}
 		return out, nil

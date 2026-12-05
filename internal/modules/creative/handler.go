@@ -997,3 +997,18 @@ func (h *Handler) DeleteBrief(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]string{"status": BriefDeleted})
 }
+
+// UsePickerForUnpickedAds makes video ads created without the picker (WhatsApp, the internal
+// make-media path) start from the picker's own choice (AssetFinder.Preselected). Call it once
+// Assets is set; without a finder nothing changes.
+func (h *Handler) UsePickerForUnpickedAds(also ...*Service) {
+	if h.Assets == nil {
+		return
+	}
+	h.svc.WithAssetPicker(h.Assets.Preselected)
+	for _, s := range also {
+		if s != nil {
+			s.WithAssetPicker(h.Assets.Preselected)
+		}
+	}
+}

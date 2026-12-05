@@ -261,6 +261,12 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	}
 	// Ticked Facebook, Instagram and stock pictures are kept as copies first (asset_keep.go); they
 	// are then used like ticked brand pictures.
+	// Made without the picker (WhatsApp, the autopilot, a proposal, a series episode): start from what
+	// the picker would tick, so the offering's own pictures, the website's real product screens and a
+	// matching pool clip are used instead of every brand picture (owner, 2026-12-05).
+	if len(in.PhotoURLs) == 0 && len(in.FootageURLs) == 0 && in.Script == nil && s.pickAssets != nil {
+		in.PhotoURLs, in.FootageURLs = s.pickAssets(ctx, tenantID, briefID)
+	}
 	var kept []string
 	in.PhotoURLs, kept = s.keepLinkedPictures(ctx, tenantID, brief, in.PhotoURLs)
 	if t, err := s.db.Tenant.Get(ctx, tenantID); err == nil {
@@ -929,8 +935,11 @@ type adCall struct {
 	// EpisodeCapUSD is a story episode's provider-cost cap; marketflow-ai keeps the lower of it and
 	// the platform's per-video ceiling (0: none).
 	EpisodeCapUSD float64 `json:"episode_cap_usd,omitempty"`
-	TenantID      string  `json:"tenant_id"`
-	VersionID     string  `json:"version_id"`
+	// BudgetUSD is the owner's raised budget for this video (metadata.budget_usd, budget.go); above
+	// the per-video ceiling it lets the ad keep full quality.
+	BudgetUSD float64 `json:"budget_usd,omitempty"`
+	TenantID  string  `json:"tenant_id"`
+	VersionID string  `json:"version_id"`
 	// Enhance makes real scenes from the owner's photos and clips (marketflow-ai owner_media.go).
 	Enhance     bool          `json:"enhance,omitempty"`
 	Format      string        `json:"format"`
@@ -1029,6 +1038,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		AILabel: TenantAILabelText(ctx, r.db, v.TenantID)}
 	call.CueWords, call.LocalCues = cueWords(v), localCuesFor(ctx, r.db, v.TenantID)
 	call.People = castLookFor(ctx, r.db, v.TenantID)
+	call.BudgetUSD = floatOf(meta[metaBudgetUSD])
 	call.Enhance = ownerScenes(v)
 	b, berr := r.db.CreativeBrief.Query().Where(creativebrief.ID(v.BriefID)).Only(ctx)
 	if berr == nil {

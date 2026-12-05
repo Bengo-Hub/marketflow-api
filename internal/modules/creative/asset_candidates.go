@@ -602,3 +602,35 @@ func splitBrandLinks(photos []string, tenantID uuid.UUID, own map[string]bool) (
 	}
 	return rest, keys
 }
+
+// Preselected is what the picker would tick for a brief: the best fitting pictures and at most
+// one fitting clip, in the picker's order. A video ad made without the picker (WhatsApp, the
+// autopilot, an agent's proposal, a series episode) starts from these, so it shows the offering's
+// own pictures, the website's real product screens and a matching pool clip (owner, 2026-12-05:
+// a POS ad used five generic brand pictures while the picker held the POS screens and an M-Pesa
+// demo clip). An error or nothing fitting returns nothing, and the ad keeps its old defaults.
+func (f *AssetFinder) Preselected(ctx context.Context, tenantID, briefID uuid.UUID) (photos, clips []string) {
+	if f == nil {
+		return nil, nil
+	}
+	c, err := f.Candidates(ctx, tenantID, briefID)
+	if err != nil {
+		return nil, nil
+	}
+	return preselectedLinks(c)
+}
+
+// preselectedLinks splits the ticked candidates into picture and clip links.
+func preselectedLinks(c AssetCandidates) (photos, clips []string) {
+	for _, a := range c.Candidates {
+		if !a.Preselected || a.URL == "" {
+			continue
+		}
+		if a.Kind == "clip" {
+			clips = append(clips, a.URL)
+		} else {
+			photos = append(photos, a.URL)
+		}
+	}
+	return photos, clips
+}

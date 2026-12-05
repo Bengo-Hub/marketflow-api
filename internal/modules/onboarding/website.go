@@ -18,8 +18,8 @@ type WebsiteCatalog struct {
 	// publicURL is the site's public address, for photo and page links handed out (the reader
 	// itself may use an in-cluster address). Empty: relative links are dropped.
 	publicURL string
-	http    *http.Client
-	cache   *sharedcache.Aside
+	http      *http.Client
+	cache     *sharedcache.Aside
 }
 
 // websiteCacheTTL: the catalogue is site config and changes with deploys, not by the minute.
@@ -76,6 +76,10 @@ type WebsiteProduct struct {
 	Status      string   `json:"status,omitempty"`
 	Highlights  []string `json:"highlights,omitempty"`
 	Features    []string `json:"features,omitempty"`
+	// Image is the product's picture (its real screens over a Kenyan backdrop) or a service line's
+	// photo, absolute; ImageAlt says what it shows.
+	Image    string `json:"image,omitempty"`
+	ImageAlt string `json:"image_alt,omitempty"`
 }
 
 // WebsiteCourse is a Digitika course as /api/courses returns it.
