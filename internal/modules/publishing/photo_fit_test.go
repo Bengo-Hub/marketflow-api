@@ -106,6 +106,15 @@ func TestPreflightPassesATallPosterForInstagram(t *testing.T) {
 	}
 }
 
+// The creative package registers creative-drafts in the api and worker binaries; this package's
+// tests do not import it, so they register the same type.
+func init() {
+	if _, ok := objectstore.Lookup(creativeDrafts); !ok {
+		objectstore.Register(objectstore.MediaType{Name: creativeDrafts, Public: true, MaxBytes: 15 << 20,
+			Allowed: []string{"image/jpeg", "image/png"}, CacheControl: "public, max-age=300"})
+	}
+}
+
 // The fit copy is made once (a JPEG on the 4:5 canvas, a rendition of the poster) and reused.
 func TestPhotoFitterMakesTheCopyOnce(t *testing.T) {
 	db := openTestDB(t)
@@ -124,7 +133,10 @@ func TestPhotoFitterMakesTheCopyOnce(t *testing.T) {
 	if err := png.Encode(&buf, halves(540, 960, true)); err != nil {
 		t.Fatal(err)
 	}
-	key, _ := store.Key(objectstore.Owner{TenantID: tid.String()}, creativeDrafts, "posters", "p.png")
+	key, err := store.Key(objectstore.Owner{TenantID: tid.String()}, creativeDrafts, "posters", "p.png")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Put(ctx, key, buf.Bytes(), "image/png"); err != nil {
 		t.Fatal(err)
 	}

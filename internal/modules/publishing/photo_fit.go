@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"math"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -60,7 +61,8 @@ func fitCanvas(w, h int) (int, int) {
 	if float64(w)/float64(h) < igMinRatio {
 		return fitWidth, fitWidth * 5 / 4 // 1080x1350
 	}
-	return fitWidth, int(float64(fitWidth)/igMaxRatio + 0.5) // 1080x565.4, rounded: 1080x566
+	// 1080 / 1.91 is 565.4; 566 rows keep the ratio just inside Instagram's 1.91:1 edge.
+	return fitWidth, int(math.Ceil(float64(fitWidth) / igMaxRatio))
 }
 
 // AsPostedPhoto is the picture as the platform will get it: a poster outside Instagram's range goes
