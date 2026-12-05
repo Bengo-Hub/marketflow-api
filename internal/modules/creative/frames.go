@@ -2,12 +2,10 @@ package creative
 
 import (
 	"context"
-	"net/http"
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
-	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -108,21 +106,4 @@ func videoDefaultFormat(ctx context.Context, db *ent.Client, tenantID uuid.UUID)
 		return strings.TrimSpace(row.Value)
 	}
 	return defaultVideoFormat
-}
-
-// VideoDefaults handles GET /api/v1/creative/video-defaults: the size a new video ad gets when the
-// owner leaves it alone (the business's own, else the platform's), so the Studio shows what is made.
-// @Summary The default video size for this business
-// @Tags Creative
-// @Produce json
-// @Param X-Tenant-ID header string true "Tenant UUID"
-// @Success 200 {object} map[string]string
-// @Security bearerAuth
-// @Router /creative/video-defaults [get]
-func (h *Handler) VideoDefaults(w http.ResponseWriter, r *http.Request) {
-	tid, ok := tenantOf(w, r)
-	if !ok {
-		return
-	}
-	httpapi.JSON(w, http.StatusOK, map[string]string{"format": videoDefaultFormat(r.Context(), h.svc.db, tid)})
 }

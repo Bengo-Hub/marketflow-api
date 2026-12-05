@@ -33,19 +33,35 @@ var defaultCastLook = map[string]string{
 
 // castLookFor is the people line for the tenant's prompts; "" when unknown.
 func castLookFor(ctx context.Context, db *ent.Client, tenantID uuid.UUID) string {
-	if v := strings.TrimSpace(svcconfig.Value(ctx, db, tenantID, CastLookKey)); v != "" {
-		return truncateRunes(v, 120)
-	}
-	country := ""
-	if t, err := db.Tenant.Get(ctx, tenantID); err == nil && t.Country != nil {
-		country = strings.ToUpper(strings.TrimSpace(*t.Country))
-	}
-	return castLookIn(country, svcconfig.Value(ctx, db, tenantID, CastLookByCountryKey))
+	return byMarket(ctx, db, tenantID, CastLookKey, CastLookByCountryKey, defaultCastLook)
 }
 
 // castLookIn picks a country's look from the setting's map (a bad or missing map, or a country
 // it leaves out, falls back to the defaults).
 func castLookIn(country, setting string) string {
+	return countryValue(country, setting, defaultCastLook)
+}
+
+// byMarket is a per-market setting: the free-text key (tenant, then platform), else the tenant's
+// country in the JSON map key, else the built-in defaults; "" when the country is unknown.
+// Shared by the cast look and the voice accent (video_defaults.go).
+func byMarket(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key, byCountryKey string, defaults map[string]string) string {
+	if v := strings.TrimSpace(svcconfig.Value(ctx, db, tenantID, key)); v != "" {
+		return truncateRunes(v, 120)
+	}
+	return countryValue(tenantCountry(ctx, db, tenantID), svcconfig.Value(ctx, db, tenantID, byCountryKey), defaults)
+}
+
+// tenantCountry is the tenant's ISO country code, upper case; "" when unset.
+func tenantCountry(ctx context.Context, db *ent.Client, tenantID uuid.UUID) string {
+	if t, err := db.Tenant.Get(ctx, tenantID); err == nil && t.Country != nil {
+		return strings.ToUpper(strings.TrimSpace(*t.Country))
+	}
+	return ""
+}
+
+// countryValue picks a country's value from a JSON map setting, else the defaults.
+func countryValue(country, setting string, defaults map[string]string) string {
 	if country == "" {
 		return ""
 	}
@@ -57,7 +73,7 @@ func castLookIn(country, setting string) string {
 			}
 		}
 	}
-	return defaultCastLook[country]
+	return defaults[country]
 }
 
 func truncateRunes(s string, n int) string {
