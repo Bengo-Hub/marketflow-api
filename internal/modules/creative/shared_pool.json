@@ -1,0 +1,28 @@
+{
+  "label": "Platform resource",
+  "source": "Owner's M-Pesa resource files reviewed 2026-12-05 (codevertex-resources folder). Kept: two real photos of hands holding a phone with M-Pesa open, no person's name or phone number in view. Left out: an SMS confirmation with a real name and phone number, and two payment prompts naming other businesses.",
+  "items": [
+    {
+      "id": "mpesa-hands-phone",
+      "kind": "photo",
+      "file": "mpesa-hands-phone.jpg",
+      "name": "Hands holding a phone with M-Pesa open",
+      "description": "Real close photo of a customer's two hands holding a white smartphone the right way up, its lit screen showing the green M-Pesa app, over a soft green background.",
+      "tags": ["m-pesa", "mobile money", "payment", "pay", "phone", "hands", "customer"],
+      "match": ["m-pesa", "mpesa", "mobile money", "lipa na", "stk", "stk push", "pay by phone", "mobile payment", "phone payment", "paybill", "till number"],
+      "width": 750, "height": 510, "made_by": "stock", "use": ["scene", "pay_ref"],
+      "caution": "M-Pesa is Safaricom's mark: a scene about paying only, never shown as the business's own brand."
+    },
+    {
+      "id": "mpesa-agent-menu",
+      "kind": "photo",
+      "file": "mpesa-agent-menu.jpg",
+      "name": "Customer using the M-Pesa menu",
+      "description": "Real photo of a customer's hands holding a smartphone with the M-Pesa menu open on its lit screen, in front of a green and red M-Pesa agent shop front.",
+      "tags": ["m-pesa", "mobile money", "payment", "pay", "phone", "hands", "menu", "agent", "shop"],
+      "match": ["m-pesa", "mpesa", "mobile money", "lipa na", "stk", "stk push", "pay by phone", "mobile payment", "phone payment", "paybill", "till number"],
+      "width": 1160, "height": 652, "made_by": "stock", "use": ["scene", "pay_ref"],
+      "caution": "M-Pesa is Safaricom's mark: a scene about paying only, never shown as the business's own brand."
+    }
+  ]
+}

@@ -404,6 +404,10 @@ func (r *Renderer) settleStoryboard(ctx context.Context, v *ent.CreativeVersion,
 		delete(meta, metaRedrawActor)
 		delete(meta, metaKeepUnchanged)
 		delete(meta, metaKeepScenes)
+		// A scene change's still is drawn; a finished video's change goes on to its render.
+		delete(meta, metaChangeScene)
+		changeRender, _ := meta[metaChangeRender].(map[string]any)
+		delete(meta, metaChangeRender)
 		// The storyboard job is over: its start time and attempts must not carry into the render.
 		delete(meta, "job_started_at")
 		delete(meta, "attempts")
@@ -464,6 +468,14 @@ func (r *Renderer) settleStoryboard(ctx context.Context, v *ent.CreativeVersion,
 			r.notifyOSTurn(ctx, v, OSTurnStoryboardReady, stillLinks(sb.Stills), "")
 			// An autopilot video in veto-window mode: the agent approves the stills and renders.
 			r.notifyAutopilot(ctx, v, AutopilotStoryboardReady)
+			if changeRender != nil && r.sceneChanged != nil {
+				tenantID, id, by := v.TenantID, v.ID, str(changeRender["by"])
+				go func() {
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), autopilotNotifyTimeout)
+					defer cancel()
+					r.sceneChanged(ctx, tenantID, id, by)
+				}()
+			}
 		}
 		return nil
 	case job.Status == "failed" && job.Refunded:

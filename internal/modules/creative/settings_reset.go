@@ -150,6 +150,9 @@ func previousStills(meta map[string]any) []storyboardStill {
 	for _, id := range strs(meta[metaKeepScenes]) {
 		kept[id] = true
 	}
+	// A scene change (scene_change.go) draws its one scene again and vouches for every other
+	// still, sent without a prompt so a newer prompt rule never redraws it.
+	changed := str(meta[metaChangeScene])
 	var out []storyboardStill
 	for _, x := range list {
 		st, ok := x.(map[string]any)
@@ -164,7 +167,13 @@ func previousStills(meta map[string]any) []storyboardStill {
 		if sc, ok := st["screen"].(map[string]any); ok {
 			p.Screen = sc
 		}
-		if p.Prompt == "" && !kept[p.SceneID] {
+		if changed != "" {
+			if p.SceneID == changed {
+				continue
+			}
+			p.Prompt = ""
+		}
+		if p.Prompt == "" && !kept[p.SceneID] && changed == "" {
 			continue
 		}
 		out = append(out, p)

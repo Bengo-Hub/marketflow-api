@@ -670,6 +670,7 @@ type CreativeHandlers struct {
 	MakeStoryboard    http.HandlerFunc
 	ApproveStoryboard http.HandlerFunc
 	ReviseVideoAd     http.HandlerFunc
+	ChangeScene       http.HandlerFunc // POST /creative/versions/{id}/scenes/{scene}/change (scene_change.go)
 	QuoteVideoAd      http.HandlerFunc
 	CaptionContacts   http.HandlerFunc
 	PostPreset        http.HandlerFunc // POST /creative/versions/{id}/post-preset: caption, links, privacy link
@@ -1573,6 +1574,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/versions/{id}/storyboard", deps.CreativeHandlers.MakeStoryboard)
 					r.Post("/versions/{id}/storyboard/approve", deps.CreativeHandlers.ApproveStoryboard)
 					r.Post("/versions/{id}/revision", deps.CreativeHandlers.ReviseVideoAd)
+					if deps.CreativeHandlers.ChangeScene != nil {
+						r.Post("/versions/{id}/scenes/{scene}/change", deps.CreativeHandlers.ChangeScene)
+					}
 					r.Get("/versions/{id}/quote", deps.CreativeHandlers.QuoteVideoAd)
 					r.Get("/versions/{id}/caption-contacts", deps.CreativeHandlers.CaptionContacts)
 					if deps.CreativeHandlers.PostPreset != nil {

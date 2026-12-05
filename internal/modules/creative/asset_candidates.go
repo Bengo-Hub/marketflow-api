@@ -139,6 +139,9 @@ type AssetCandidates struct {
 	// Remixes are ready styles from the business's resource pools a video ad may follow
 	// (resource_pool.go); the one made for the ad's own product is preselected.
 	Remixes []PoolRemix `json:"remixes,omitempty"`
+	// Shared are the platform's shared pool items (a phone with M-Pesa open), offered when the owner
+	// changes one scene (scene_change.go), whatever the offering.
+	Shared []AssetCandidate `json:"shared,omitempty"`
 }
 
 // PictureReader is what the finder needs from brandimages.Service.

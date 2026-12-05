@@ -48,7 +48,7 @@ func (a *PoolAdmin) now() time.Time {
 
 // pools are the shared Forever pool and the platform owner's own pool.
 func (a *PoolAdmin) pools(ctx context.Context) []ResourcePool {
-	out := []ResourcePool{FLPPool(ctx, a.DB)}
+	out := []ResourcePool{FLPPool(ctx, a.DB), SharedPool(ctx, a.DB)}
 	if a.PlatformSlug != "" {
 		if t, err := a.DB.Tenant.Query().Where(enttenant.SlugEQ(a.PlatformSlug)).Only(ctx); err == nil {
 			if p, ok := TenantPool(ctx, a.DB, t); ok {
@@ -75,7 +75,7 @@ func (a *PoolAdmin) List(w http.ResponseWriter, r *http.Request) {
 // @Tags Admin
 // @Accept multipart/form-data
 // @Produce json
-// @Param pool path string true "flp or the platform owner's slug"
+// @Param pool path string true "flp, shared or the platform owner's slug"
 // @Param id path string true "item id"
 // @Success 200 {object} PoolFile
 // @Security bearerAuth
@@ -216,6 +216,10 @@ func (a *PoolAdmin) saveFiles(ctx context.Context, pool ResourcePool) error {
 	data, err := json.Marshal(pool.Files)
 	if err != nil {
 		return err
+	}
+	if pool.Name == SharedPoolName {
+		return svcconfig.SetPlatform(ctx, a.DB, SharedPoolFilesKey, string(data),
+			"Stored optimised files of the platform's shared resource pool, by item id (creative/resource_pool.go)")
 	}
 	if pool.Owner == uuid.Nil {
 		return svcconfig.SetPlatform(ctx, a.DB, FLPResourcePoolFilesKey, string(data),

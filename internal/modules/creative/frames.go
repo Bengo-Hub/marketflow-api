@@ -2,6 +2,7 @@ package creative
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -23,12 +24,46 @@ type photoInfo struct {
 	Logo    bool     `json:"logo,omitempty"`
 	Caption string   `json:"caption,omitempty"`
 	Tags    []string `json:"tags,omitempty"`
+	// Pay marks a shared payment picture (resource_pool.go pay_ref): a paying scene is drawn from it.
+	Pay bool `json:"pay,omitempty"`
+}
+
+// withPayRefs adds the shared pool's payment pictures to an ad's photos when its script is about
+// paying by phone (owner, 2026-12-05). They go last, so the script's photo numbers hold, and
+// marketflow-ai uses them only as the reference of a paying scene, never as a frame as they are.
+func withPayRefs(pool ResourcePool, script string, photos []string, info []photoInfo) ([]string, []photoInfo) {
+	for _, it := range payRefs(pool, script) {
+		photos = append(photos, pool.Files[it.ID].URL)
+		info = append(info, photoInfo{Library: true, Pay: true, Caption: it.Description, Tags: it.Tags})
+	}
+	return photos, info
+}
+
+// scriptWords are a version's scene words, for matching the shared pool's items.
+func scriptWords(v *ent.CreativeVersion) string {
+	var script VideoScript
+	if b, err := json.Marshal(v.Copy["script"]); err != nil || json.Unmarshal(b, &script) != nil {
+		return ""
+	}
+	var parts []string
+	for _, s := range script.Scenes {
+		if s.Shot == "b_roll" {
+			parts = append(parts, s.Visual, s.Voiceover, s.Caption)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // adPhotos is a video ad's photos as marketflow-ai fetches them: the offering's links, then
 // fresh signed links to the brand images the ad was made with, each described in info. A brand
 // image that cannot be linked is left out together with its description, so the two stay aligned.
 func (r *Renderer) adPhotos(ctx context.Context, v *ent.CreativeVersion) ([]string, []photoInfo) {
+	photos, info := r.brandPhotos(ctx, v)
+	return withPayRefs(SharedPool(ctx, r.db), scriptWords(v), photos, info)
+}
+
+// brandPhotos is adPhotos without the shared payment pictures.
+func (r *Renderer) brandPhotos(ctx context.Context, v *ent.CreativeVersion) ([]string, []photoInfo) {
 	photos := append([]string{}, strs(v.Metadata["photo_urls"])...)
 	info := make([]photoInfo, len(photos))
 	keys := strs(v.Metadata[metaBrandImageKeys])

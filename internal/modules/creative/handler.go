@@ -167,6 +167,7 @@ func (h *Handler) assets(w http.ResponseWriter, r *http.Request, findMore bool) 
 	}
 	// Short clips the owner uploaded from a device join as clip tiles (clip_upload.go).
 	out.Candidates = append(out.Candidates, h.svc.DeviceClipCandidates(r.Context(), tid)...)
+	out.Shared = sharedCandidates(SharedPool(r.Context(), h.svc.db))
 	httpapi.JSON(w, http.StatusOK, out)
 }
 
@@ -202,6 +203,9 @@ func (h *Handler) Downloaded(w http.ResponseWriter, r *http.Request) {
 // WithJobs turns on the media job callback; r needs only the database here.
 func (h *Handler) WithJobs(r *Renderer) *Handler {
 	h.jobs = r
+	if r != nil && h.svc != nil {
+		r.sceneChanged = h.svc.renderChangedScene
+	}
 	return h
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,11 +32,21 @@ import (
 // offered. Items say what they are good for: "scene" (offered in the picker, prelinked when they
 // show the ad's product) and "remix" (a ready style to follow, free of the monthly remix count).
 
+// The platform's shared pool (owner, 2026-12-05): resources that are not about one business,
+// such as a real photo of a phone with M-Pesa open, stored once at platform scope (shared_pool.json,
+// platform row creative.shared_pool over it) and offered to every tenant. An item with match words
+// is used only where a scene or the offering says one of them: a paying scene is drawn from a
+// pay_ref picture as a new real scene in the business's own setting (marketflow-ai frames.go).
+
 // Picker sources for pool items.
 const (
-	AssetFromFLPPool   = "flp_pool"
-	AssetFromBrandPool = "brand_pool"
+	AssetFromFLPPool    = "flp_pool"
+	AssetFromBrandPool  = "brand_pool"
+	AssetFromSharedPool = "shared_pool"
 )
+
+// SharedPoolName is the shared pool's name in the admin routes.
+const SharedPoolName = "shared"
 
 // Settings keys.
 const (
@@ -48,6 +59,10 @@ const (
 	ResourcePoolKey = "creative.resource_pool"
 	// ResourcePoolFilesKey (tenant row only) is that pool's stored files.
 	ResourcePoolFilesKey = "creative.resource_pool_files"
+	// SharedPoolKey (platform row) changes the platform's shared pool, the same shape.
+	SharedPoolKey = "creative.shared_pool"
+	// SharedPoolFilesKey (platform row) is the shared pool's stored files.
+	SharedPoolFilesKey = "creative.shared_pool_files"
 )
 
 // Media types of pool files: public, so a clip's address never expires inside an ad's metadata,
@@ -71,6 +86,9 @@ const (
 	// PoolUseStyle marks a picture kept as a poster look reference only (its layout or light is
 	// worth copying, its words are not); it is not offered in the picker.
 	PoolUseStyle = "style"
+	// PoolUsePayRef marks a shared picture a paying scene is drawn from (a phone with a mobile
+	// payment open), sent to marketflow-ai with the ad's photos.
+	PoolUsePayRef = "pay_ref"
 )
 
 // PoolScene is a moment inside a pool clip.
@@ -105,6 +123,27 @@ type PoolItem struct {
 	Remix              map[string]any `json:"remix,omitempty"`
 	Scenes             []PoolScene    `json:"scenes,omitempty"`
 	Hidden             bool           `json:"hidden,omitempty"`
+	// Match are the words a scene or the offering must say for a shared item to be used.
+	Match []string `json:"match,omitempty"`
+}
+
+// matches reports whether text says one of the item's match words (an item without any matches
+// everything).
+func (it PoolItem) matches(text string) bool {
+	if len(it.Match) == 0 {
+		return true
+	}
+	return saysAny(text, it.Match)
+}
+
+// saysAny reports whether text has one of the words or phrases as whole words, any case.
+func saysAny(text string, words []string) bool {
+	for _, w := range words {
+		if w = strings.TrimSpace(w); w != "" && regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(w)+`\b`).MatchString(text) {
+			return true
+		}
+	}
+	return false
 }
 
 // PoolFile is a stored, optimised copy of an item.
@@ -197,6 +236,38 @@ func FLPPool(ctx context.Context, db *ent.Client) ResourcePool {
 	return p
 }
 
+//go:embed shared_pool.json
+var sharedPoolSeed []byte
+
+// SharedPool is the platform's shared pool as configured now, for every tenant.
+func SharedPool(ctx context.Context, db *ent.Client) ResourcePool {
+	seed := parsePoolSeed(sharedPoolSeed)
+	items := seed.Items
+	if db != nil {
+		items = overlayPool(items, svcconfig.Value(ctx, db, uuid.Nil, SharedPoolKey))
+	}
+	label := seed.Label
+	if label == "" {
+		label = "Platform resource"
+	}
+	p := ResourcePool{Name: SharedPoolName, Label: label, Source: AssetFromSharedPool, Owner: uuid.Nil, Items: items, Files: map[string]PoolFile{}}
+	if db != nil {
+		p.Files = readPoolFiles(svcconfig.Value(ctx, db, uuid.Nil, SharedPoolFilesKey))
+	}
+	return p
+}
+
+// payRefs are the shared pool's stored payment pictures whose match words the text says.
+func payRefs(p ResourcePool, text string) []PoolItem {
+	var out []PoolItem
+	for _, it := range p.Items {
+		if f, ok := p.Files[it.ID]; ok && httpURL(f.URL) && !it.isClip() && it.uses(PoolUsePayRef) && len(it.Match) > 0 && it.matches(text) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // TenantPool is a business's own pool: its shipped seed (by slug) with its tenant row over it.
 func TenantPool(ctx context.Context, db *ent.Client, t *ent.Tenant) (ResourcePool, bool) {
 	if t == nil {
@@ -241,7 +312,7 @@ func poolsFor(ctx context.Context, db *ent.Client, t *ent.Tenant) []ResourcePool
 	if t != nil && strings.EqualFold(t.BusinessType, "flp") {
 		out = append(out, FLPPool(ctx, db))
 	}
-	return out
+	return append(out, SharedPool(ctx, db))
 }
 
 func (it PoolItem) uses(u string) bool { return slices.Contains(it.Use, u) }
@@ -294,6 +365,11 @@ func poolCandidatesOf(p ResourcePool, offering map[string]any) []AssetCandidate 
 	for _, it := range p.Items {
 		file, ok := p.Files[it.ID]
 		if !ok || !httpURL(file.URL) || !it.uses(PoolUseScene) {
+			continue
+		}
+		// A shared item with match words is offered only for an offering that says one of them
+		// (the scene change offers every shared item, scene_change.go).
+		if p.Source == AssetFromSharedPool && !it.matches(str(offering["name"])+" "+str(offering["description"])) {
 			continue
 		}
 		c := AssetCandidate{URL: file.URL, Source: p.Source, From: it.Name, text: it.fitText()}
@@ -418,3 +494,21 @@ func poolKey(store *objectstore.Store, owner uuid.UUID, kind, id, hash, ext stri
 
 // storedNow is the time a file was stored, as kept.
 func storedNow(now time.Time) string { return now.UTC().Format(time.RFC3339) }
+
+// sharedCandidates are the shared pool's stored scene items as picker tiles, whatever the
+// offering: the owner picks one when changing a scene (scene_change.go).
+func sharedCandidates(p ResourcePool) []AssetCandidate {
+	var out []AssetCandidate
+	for _, it := range p.Items {
+		file, ok := p.Files[it.ID]
+		if !ok || !httpURL(file.URL) || !it.uses(PoolUseScene) {
+			continue
+		}
+		c := AssetCandidate{URL: file.URL, Source: p.Source, From: it.Name, text: it.fitText()}
+		if it.isClip() {
+			c.Kind, c.DurationS = "clip", it.Seconds
+		}
+		out = append(out, c)
+	}
+	return out
+}

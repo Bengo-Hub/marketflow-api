@@ -64,6 +64,9 @@ type Renderer struct {
 	storage storageGauge
 	// inputs marks a finished version's device uploads used and recycles (input_recycle.go).
 	inputs *InputRecycler
+	// sceneChanged renders a finished video's revision once its changed still is ready
+	// (scene_change.go); nil leaves it waiting for the owner.
+	sceneChanged func(ctx context.Context, tenantID, versionID uuid.UUID, by string)
 }
 
 // WithBrandImages lets renders use the tenant's brand images next to an offering's photos.

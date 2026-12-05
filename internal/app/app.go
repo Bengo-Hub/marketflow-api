@@ -1541,6 +1541,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			MakeStoryboard:    creativeHandler.MakeStoryboard,
 			ApproveStoryboard: creativeHandler.ApproveStoryboard,
 			ReviseVideoAd:     creativeHandler.ReviseVideoAd,
+			ChangeScene:       creativeHandler.ChangeScene,
 			QuoteVideoAd:      creativeHandler.QuoteVideoAd,
 			CaptionContacts:   creativeHandler.CaptionContacts,
 			PostPreset:        creativeHandler.PostPresetFor,
