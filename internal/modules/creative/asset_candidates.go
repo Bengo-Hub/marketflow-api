@@ -581,6 +581,21 @@ func sameLink(raw string) string {
 	if u.Scheme == "http" {
 		u.Scheme = "https"
 	}
+	// A Next.js image link (/_next/image?url=/images/x.webp&w=640&q=75) is the same picture as its
+	// file at any width: compare the file itself, so the picker never shows it twice (2026-12-05:
+	// hadia's picker listed each website picture twice).
+	if strings.HasSuffix(u.Path, "/_next/image") {
+		if inner := u.Query().Get("url"); inner != "" {
+			if iu, err := u.Parse(inner); err == nil {
+				iu.RawQuery, iu.Fragment = "", ""
+				iu.Host = strings.ToLower(iu.Host)
+				if iu.Scheme == "http" {
+					iu.Scheme = "https"
+				}
+				return iu.String()
+			}
+		}
+	}
 	return u.String()
 }
 
