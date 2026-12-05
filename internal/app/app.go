@@ -674,7 +674,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// the daily render quota, and quotes renders through marketflow-ai like the Studio.
 	// The worker posts landscape ads to vertical platforms as a 9:16 copy made by marketflow-ai.
 	canReframe := cfg.CrossService.AIURL != ""
-	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe}
+	// The worker posts a poster outside Instagram's shapes as its 4:5 fit copy (photo_fit.go).
+	canFitPhoto := mediaStore != nil && mediaStore.Enabled()
+	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe, CanFitPhoto: canFitPhoto}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
 		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)).WithLinkedPictures(brandImagesSvc),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
@@ -923,7 +925,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Organic publishing: the same roles that approve an ad may post it or cancel a post.
 	publishingHandler := publishing.NewHandler(&publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe,
-		PlatformCaption: postKit.PlatformCaption}, logger)
+		CanFitPhoto: canFitPhoto, PlatformCaption: postKit.PlatformCaption}, logger)
 	publishingHandler.CanPost = func(ctx context.Context, tenantID uuid.UUID) bool {
 		return rbacService.CallerHasAnyRole(ctx, tenantID, reviewActionRoles...)
 	}

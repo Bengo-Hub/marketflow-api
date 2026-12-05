@@ -74,7 +74,7 @@ type target struct {
 
 // pickTargets splits the tenant's accounts into those the video can go to now and those it
 // cannot, with the reason, exactly as the publish dialog would refuse them.
-func pickTargets(accounts []*ent.ConnectedAccount, enabled func(platform string) bool, video Video, post Post, canReframe bool) ([]target, []SkippedAccount) {
+func pickTargets(accounts []*ent.ConnectedAccount, enabled func(platform string) bool, video Video, post Post, canReframe, canFit bool) ([]target, []SkippedAccount) {
 	var out []target
 	var skipped []SkippedAccount
 	on := map[string]bool{}
@@ -94,10 +94,7 @@ func pickTargets(accounts []*ent.ConnectedAccount, enabled func(platform string)
 		case len(MissingScopes(platform, acc.Scopes)) > 0:
 			skipped = append(skipped, SkippedAccount{DisplayName: acc.DisplayName, Reason: "it needs reconnecting in MarketFlow"})
 		default:
-			posted := video
-			if post.Media != MediaPhoto {
-				posted = AsPosted(platform, video, canReframe)
-			}
+			posted := postedAs(platform, video, post.Media, canReframe, canFit)
 			if problems := Preflight(platform, posted, post, acc.Scopes, 0); len(problems) > 0 {
 				skipped = append(skipped, SkippedAccount{DisplayName: acc.DisplayName, Reason: strings.Join(problems, "; ")})
 				continue

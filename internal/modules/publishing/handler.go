@@ -306,10 +306,7 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		// Each platform's caption carries its own short link and CTA line (owner, 2026-11-29).
 		pp := post
 		pp.Caption = h.Store.CaptionFor(ctx, tid, asset.VersionID, platform, post.Caption)
-		posted := video
-		if !photo {
-			posted = AsPosted(platform, video, h.Store.CanReframe)
-		}
+		posted := postedAs(platform, video, post.Media, h.Store.CanReframe, h.Store.CanFitPhoto)
 		if problems := Preflight(platform, posted, pp, acc.Scopes, 0); len(problems) > 0 {
 			httpapi.Error(w, http.StatusBadRequest, "preflight_failed", title(platform)+": "+strings.Join(problems, "; "), map[string]any{"platform": platform, "problems": problems})
 			return

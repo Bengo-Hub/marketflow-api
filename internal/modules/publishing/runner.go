@@ -91,6 +91,8 @@ type Runner struct {
 	// Reframer makes the 9:16 copy of a landscape or square ad for a vertical platform; nil posts
 	// the video as it is (preflight then refuses a shape the platform cannot take).
 	Reframer Reframer
+	// PhotoFitter makes a poster's Instagram fit copy (photo_fit.go); nil posts the poster as it is.
+	PhotoFitter PhotoFitter
 }
 
 // WithReframer posts landscape and square ads to vertical platforms as their 9:16 copy.
@@ -247,7 +249,20 @@ func (r *Runner) stepPhoto(ctx context.Context, j *Job, ad Adapter, acct Account
 	if j.Video.URL == "" {
 		return r.fail(ctx, j, "the picture file is missing; make the poster again")
 	}
+	// A poster outside Instagram's shapes goes as its fit copy (photo_fit.go); best effort, so a
+	// copy that cannot be made leaves the preflight's plain refusal.
+	var fitErr error
+	if r.PhotoFitter != nil && j.Platform == Instagram && j.AssetID != "" && !instagramFits(j.Video.Width, j.Video.Height) {
+		var v Video
+		var id string
+		if v, id, fitErr = r.PhotoFitter.ForInstagram(ctx, j.assetTenant(), j.AssetID); fitErr == nil {
+			j.Video, j.State.VideoAssetID = v, id
+		}
+	}
 	if problems := Preflight(j.Platform, j.Video, j.Post, acct.Scopes, 0); len(problems) > 0 {
+		if fitErr != nil {
+			problems = append(problems, "the Instagram copy could not be made ("+fitErr.Error()+")")
+		}
 		return r.fail(ctx, j, strings.Join(problems, "; "))
 	}
 	j.Status = StatusUploading

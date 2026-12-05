@@ -48,6 +48,9 @@ type EntStore struct {
 	// CanReframe: the worker posts landscape and square ads to vertical platforms as their 9:16
 	// copy (Runner.Reframer), so the checks before scheduling judge the copy, not the source.
 	CanReframe bool
+	// CanFitPhoto: the worker posts a poster outside Instagram's shapes as its fit copy
+	// (Runner.PhotoFitter), so the checks before scheduling judge the copy.
+	CanFitPhoto bool
 	// PlatformCaption is the caption as posted to one platform (creative.PostKit.PlatformCaption:
 	// the ad's link becomes that platform's short link and CTA line); nil posts it as written.
 	PlatformCaption func(ctx context.Context, tenantID, versionID uuid.UUID, platform, caption string) string
