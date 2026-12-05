@@ -93,34 +93,41 @@ func (s *Service) MakeStoryboardWith(ctx context.Context, tenantID, id uuid.UUID
 			meta[metaFaceID] = *opt.FaceID
 		}
 	}
+	if opt.RedrawActor && opt.ActorPrompt != "" {
+		meta["actor_prompt"] = opt.ActorPrompt
+	}
+	if err := queueStoryboard(ctx, s.db, tenantID, id, meta, opt.KeepUnchanged, opt.RedrawActor); err != nil {
+		return nil, err
+	}
+	return s.version(ctx, tenantID, id)
+}
+
+// queueStoryboard moves a script waiting for review to the storyboard stage: the Renderer draws it
+// next. A previous storyboard's plan and marks are cleared (a new storyboard is a new plan to
+// approve), then this request's marks are set. Shared by the owner's request and a video ad made
+// with auto_storyboard.
+func queueStoryboard(ctx context.Context, db *ent.Client, tenantID, id uuid.UUID, meta map[string]any, keepUnchanged, redrawActor bool) error {
 	meta["stage"] = StageStoryboard
-	delete(meta, "attempts")
-	delete(meta, "job_started_at")
-	delete(meta, "storyboard_error")
-	// A new storyboard is a new plan to approve.
-	delete(meta, metaGenerationPlan)
-	delete(meta, metaRedrawActor)
-	delete(meta, metaKeepUnchanged)
-	if opt.KeepUnchanged {
+	for _, k := range []string{"attempts", "job_started_at", "storyboard_error", metaGenerationPlan, metaRedrawActor, metaKeepUnchanged} {
+		delete(meta, k)
+	}
+	if keepUnchanged {
 		meta[metaKeepUnchanged] = true
 	}
-	if opt.RedrawActor {
+	if redrawActor {
 		meta[metaRedrawActor] = true
-		if opt.ActorPrompt != "" {
-			meta["actor_prompt"] = opt.ActorPrompt
-		}
 	}
-	n, err := s.db.CreativeVersion.Update().
+	n, err := db.CreativeVersion.Update().
 		Where(creativeversion.ID(id), creativeversion.TenantID(tenantID), creativeversion.StatusEQ(StatusScriptReady)).
 		SetStatus(StatusQueued).SetMetadata(meta).ClearError().
 		Save(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if n == 0 {
-		return nil, fmt.Errorf("%w: the script is no longer waiting for review", ErrConflict)
+		return fmt.Errorf("%w: the script is no longer waiting for review", ErrConflict)
 	}
-	return s.version(ctx, tenantID, id)
+	return nil
 }
 
 // ApproveStoryboard records the owner's approval of the stills.
@@ -275,6 +282,8 @@ type storyboardCall struct {
 	// prompts, as in the clip prompts (decisions log 164 and 177).
 	Palette  []string `json:"palette,omitempty"`
 	Audience string   `json:"audience,omitempty"`
+	// People is the brand market's people (cast_look.go), for every prompt with people in it.
+	People string `json:"people,omitempty"`
 	// OfferingFacts is the brief's offering (offering_facts.go), for the words check before the
 	// stills are paid for.
 	OfferingFacts string `json:"offering_facts,omitempty"`
@@ -332,6 +341,7 @@ func (r *Renderer) startStoryboard(ctx context.Context, v *ent.CreativeVersion) 
 		call.endCardWords = r.endCardWordsFor(ctx, v, b, place)
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
+		call.People = castLookFor(ctx, r.db, v.TenantID)
 		call.OfferingFacts = briefFacts(b)
 		if actor, ok := b.Metadata["actor"].(map[string]any); ok && str(actor["url"]) != "" {
 			call.Actor = actor

@@ -249,6 +249,8 @@ type posterCall struct {
 	Points     []string `json:"points,omitempty"`
 	AccentWord string   `json:"accent_word,omitempty"`
 	Audience   string   `json:"audience,omitempty"`
+	// People is the brand market's people (cast_look.go).
+	People string `json:"people,omitempty"`
 	// OfferingFacts is the brief's offering (offering_facts.go), for the words check.
 	OfferingFacts string `json:"offering_facts,omitempty"`
 	// Language is the brief's ad language (en, sw or mix).
@@ -303,6 +305,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent, call.Palette = str(brand["accent"]), strs(brand["palette"])
 		call.Audience = excerpt(strings.TrimSpace(b.Audience), 160)
+		call.People = castLookFor(ctx, r.db, v.TenantID)
 		call.OfferingFacts = briefFacts(b)
 		// The words the compositor adds itself (the DM note's lead) follow the ad's language.
 		call.Language = b.Language

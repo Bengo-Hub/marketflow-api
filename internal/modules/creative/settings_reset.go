@@ -29,16 +29,18 @@ const (
 
 // settingsCall is marketflow-ai's POST /api/v1/internal/creative/script/settings body.
 type settingsCall struct {
-	TenantID  string        `json:"tenant_id"`
-	VersionID string        `json:"version_id"`
-	Offering  string        `json:"offering"`
-	Facts     string        `json:"facts"`
-	Objective string        `json:"objective"`
-	Audience  string        `json:"audience"`
-	Language  string        `json:"language"`
-	Format    string        `json:"format,omitempty"`
-	Place     *placeFacts   `json:"place,omitempty"`
-	Scenes    []ScriptScene `json:"scenes"`
+	TenantID  string `json:"tenant_id"`
+	VersionID string `json:"version_id"`
+	Offering  string `json:"offering"`
+	Facts     string `json:"facts"`
+	Objective string `json:"objective"`
+	Audience  string `json:"audience"`
+	// People is the brand market's people (cast_look.go).
+	People   string        `json:"people,omitempty"`
+	Language string        `json:"language"`
+	Format   string        `json:"format,omitempty"`
+	Place    *placeFacts   `json:"place,omitempty"`
+	Scenes   []ScriptScene `json:"scenes"`
 }
 
 // ResetSettings places the script's scenes again and returns the version and how many scenes
@@ -64,6 +66,7 @@ func (r *Renderer) ResetSettings(ctx context.Context, v *ent.CreativeVersion) (*
 	call := settingsCall{TenantID: v.TenantID.String(), VersionID: v.ID.String(), Offering: excerpt(name, 300),
 		Facts: withOwnerRequest(offeringFacts(b.Offering), b.Metadata), Objective: b.Objective, Audience: b.Audience, Language: str(v.Metadata["language"]),
 		Format: v.Format, Scenes: script.Scenes}
+	call.People = castLookFor(ctx, r.db, v.TenantID)
 	if p := r.resolvePlace(ctx, v.TenantID, b.Offering, true); p.Facts.Address != "" || len(p.Facts.Pages) > 0 || len(p.Facts.Pictures) > 0 {
 		call.Place = &p.Facts
 	}

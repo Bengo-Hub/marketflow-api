@@ -114,6 +114,8 @@ type clipCall struct {
 	// (decisions log 164).
 	Palette  []string `json:"palette,omitempty"`
 	Audience string   `json:"audience,omitempty"`
+	// People is the brand market's people (cast_look.go), for every prompt with people in it.
+	People string `json:"people,omitempty"`
 	// OfferingFacts is the brief's offering (offering_facts.go), for the words check.
 	OfferingFacts string `json:"offering_facts,omitempty"`
 }
@@ -130,6 +132,7 @@ func (r *Renderer) startClip(ctx context.Context, v *ent.CreativeVersion) {
 		brand, _ := b.Metadata["brand"].(map[string]any)
 		call.Accent = str(brand["accent"])
 		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
+		call.People = castLookFor(ctx, r.db, v.TenantID)
 		call.OfferingFacts = briefFacts(b)
 	} else {
 		b = nil

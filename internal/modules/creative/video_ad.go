@@ -135,6 +135,10 @@ type VideoAdInput struct {
 	// placed in new settings, the clips' best moments) instead of showing them as they are (owner,
 	// 2026-12-03). Unset is on; it costs more and falls back to the plain ad when credits are short.
 	OwnerScenes *bool `json:"owner_scenes,omitempty"`
+	// AutoStoryboard draws the storyboard as soon as the Studio writer's script is ready
+	// (metadata.auto_storyboard). A WhatsApp request has no Studio page to press in, so
+	// marketflow-ai sets it and the storyboard_ready message follows (os_turn.go).
+	AutoStoryboard bool `json:"auto_storyboard,omitempty"`
 
 	// Autopilot marks a video an autopilot run makes in veto-window mode (metadata.autopilot,
 	// autopilot_hook.go). Only the worker's run sets it; a request body never can.
@@ -366,6 +370,9 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 	// Set in the insert itself, so the Renderer's first read of the version already carries it.
 	if len(in.Autopilot) > 0 {
 		meta[MetaAutopilot] = in.Autopilot
+	}
+	if in.AutoStoryboard && in.Script == nil {
+		meta[metaAutoStoryboard] = true
 	}
 	if in.Script != nil {
 		return s.insertScriptedVideoAd(ctx, tenantID, brief, in, map[string]any{"end_card": card}, meta)
@@ -701,12 +708,14 @@ type scriptCall struct {
 	Facts       string `json:"facts"`
 	Objective   string `json:"objective"`
 	Audience    string `json:"audience"`
-	Language    string `json:"language"`
-	Seconds     int    `json:"seconds"`
-	Photos      int    `json:"photos"`
-	Footage     int    `json:"footage"`
-	Kind        string `json:"kind"`
-	Charge      bool   `json:"charge"`
+	// People is the brand market's people, so every actor and scene person is cast from it (cast_look.go).
+	People   string `json:"people,omitempty"`
+	Language string `json:"language"`
+	Seconds  int    `json:"seconds"`
+	Photos   int    `json:"photos"`
+	Footage  int    `json:"footage"`
+	Kind     string `json:"kind"`
+	Charge   bool   `json:"charge"`
 	// Format is the ad's format, so the writer knows its shape.
 	Format string `json:"format,omitempty"`
 	// BrandPhotos is how many of the photos (the last ones) are pictures of the business itself
@@ -822,6 +831,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		Kind: videoKind(v), Charge: true, BrandPhotos: len(strs(meta[metaBrandImageKeys])), Format: v.Format,
 		Delivery: str(meta["delivery"]), Approach: str(meta["approach"]),
 		PresenterSpeaker: briefActorGender(b.Metadata), Reviews: r.publishedReviews(ctx, v.TenantID)}
+	call.People = castLookFor(ctx, r.db, v.TenantID)
 	call.Series = seriesScript(SeriesOf(b.Metadata))
 	call.Tactics, call.Remix = tacticsOf(meta, b.Metadata), remixOf(meta, b.Metadata)
 	call.FootageInfo = footageInfoOf(meta)
@@ -890,9 +900,21 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		return
 	}
 	r.logger.Info("video ad script ready", zap.String("version_id", v.ID.String()))
+	if meta[metaAutoStoryboard] == true {
+		// A WhatsApp request carries on to its storyboard; storyboard_ready tells the requester.
+		delete(meta, metaAutoStoryboard)
+		if err := queueStoryboard(ctx, r.db, v.TenantID, v.ID, meta, false, false); err != nil {
+			r.logger.Warn("auto storyboard not started", zap.String("version_id", v.ID.String()), zap.Error(err))
+			r.notifyOSTurn(ctx, v, OSTurnRenderFailed, nil, "The script is ready, but the storyboard could not start. Open the Studio to draw it.")
+		}
+		return
+	}
 	// An autopilot video in veto-window mode carries on to its storyboard.
 	r.notifyAutopilot(ctx, v, AutopilotScriptReady)
 }
+
+// metaAutoStoryboard marks a video ad whose storyboard starts when its script is ready.
+const metaAutoStoryboard = "auto_storyboard"
 
 // adCall is marketflow-ai's POST /api/v1/internal/creative/ad body.
 type adCall struct {
@@ -939,6 +961,8 @@ type adCall struct {
 	Contacts []contact `json:"contacts,omitempty"`
 	Brand    string    `json:"brand,omitempty"`
 	Place    string    `json:"place,omitempty"`
+	// People is the brand market's people (cast_look.go).
+	People string `json:"people,omitempty"`
 	// LogoPlate is how the logo is backed; LogoEveryScene lays it small over every scene
 	// (logo_plate.go). Always sent; marketflow-ai treats a missing value as on.
 	LogoPlate      logoPlate `json:"logo_plate"`
@@ -993,6 +1017,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		Charge: charge, Kind: videoKind(v), MusicURL: str(meta["music_url"]), Mood: script.Mood,
 		AILabel: TenantAILabelText(ctx, r.db, v.TenantID)}
 	call.CueWords, call.LocalCues = cueWords(v), localCuesFor(ctx, r.db, v.TenantID)
+	call.People = castLookFor(ctx, r.db, v.TenantID)
 	call.Enhance = ownerScenes(v)
 	b, berr := r.db.CreativeBrief.Query().Where(creativebrief.ID(v.BriefID)).Only(ctx)
 	if berr == nil {
