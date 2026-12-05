@@ -51,3 +51,23 @@ func TestTacticsForSetting(t *testing.T) {
 		t.Fatalf("bad setting: %v", got)
 	}
 }
+
+// The autopilot and proposals get the same defaults as the Studio form, keeping what they chose.
+func TestWithVideoDefaults(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	tid := uuid.New()
+	db.Tenant.Create().SetID(tid).SetName("WVD " + tid.String()).SetSlug("wvd-" + tid.String()).SetCountry("KE").SaveX(ctx)
+	t.Cleanup(func() { _ = db.Tenant.DeleteOneID(tid).Exec(context.Background()) })
+	s := NewService(db, zap.NewNop())
+	b := newBrief(t, s, tid)
+
+	in := s.WithVideoDefaults(ctx, tid, b.ID, VideoAdInput{Kind: "template"})
+	if in.VoiceAccent != "kenyan" || len(in.Tactics) == 0 {
+		t.Fatalf("defaults not applied: %+v", in)
+	}
+	kept := s.WithVideoDefaults(ctx, tid, b.ID, VideoAdInput{Voice: "v1", Tactics: []string{"story"}})
+	if kept.VoiceAccent != "" || !reflect.DeepEqual(kept.Tactics, []string{"story"}) {
+		t.Fatalf("choices not kept: %+v", kept)
+	}
+}

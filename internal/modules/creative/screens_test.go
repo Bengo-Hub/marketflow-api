@@ -27,7 +27,8 @@ func TestStaticScenes(t *testing.T) {
 	}
 }
 
-// Screens are sent only when on and only the tenant's own; a tenant override turns them off.
+// The rules are always sent and the screenshots only when on and only the tenant's own; a tenant
+// override turns them off (so marketflow-ai draws no payment notice either, decision 241).
 func TestScreensFor(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
@@ -57,7 +58,7 @@ func TestScreensFor(t *testing.T) {
 	if _, err := db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(ScreensKey).SetConfigValue(`{"enabled":false}`).Save(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if rules, shots := r.screensFor(ctx, tid); rules != nil || shots != nil {
+	if rules, shots := r.screensFor(ctx, tid); rules == nil || rules.Enabled || shots != nil {
 		t.Fatal("sent screens that are off")
 	}
 }

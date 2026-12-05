@@ -494,7 +494,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			return b.ID, nil
 		},
 		Script: func(ctx context.Context, tenantID, briefID uuid.UUID, videoKind string) (uuid.UUID, error) {
-			v, err := proposalStudio.CreateVideoAd(ctx, tenantID, briefID, creative.VideoAdInput{Kind: videoKind})
+			v, err := proposalStudio.CreateVideoAd(ctx, tenantID, briefID, proposalStudio.WithVideoDefaults(ctx, tenantID, briefID, creative.VideoAdInput{Kind: videoKind}))
 			if err != nil {
 				return uuid.Nil, err
 			}

@@ -95,3 +95,23 @@ func (h *Handler) VideoDefaults(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, http.StatusOK, h.svc.VideoDefaultsFor(r.Context(), tid, r.URL.Query().Get("objective")))
 }
+
+// WithVideoDefaults fills the accent and tactics a video ad made without the Studio form leaves
+// empty (the autopilot, an agent's proposal), from the brief's goal, so it matches what the form
+// would have started from. A chosen voice keeps its own accent.
+func (s *Service) WithVideoDefaults(ctx context.Context, tenantID, briefID uuid.UUID, in VideoAdInput) VideoAdInput {
+	objective, briefMoves := "", false
+	if b, err := s.brief(ctx, tenantID, briefID); err == nil {
+		objective = b.Objective
+		// The brief's own tactics or remix (a proposal's) are kept.
+		briefMoves = len(tacticsOf(nil, b.Metadata)) > 0 || remixOf(nil, b.Metadata) != nil
+	}
+	d := s.VideoDefaultsFor(ctx, tenantID, objective)
+	if in.VoiceAccent == "" && in.Voice == "" {
+		in.VoiceAccent = d.VoiceAccent
+	}
+	if !briefMoves && len(in.Tactics) == 0 && len(in.Remix) == 0 && in.RemixFrom == "" {
+		in.Tactics = d.Tactics
+	}
+	return in
+}

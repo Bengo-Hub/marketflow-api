@@ -268,6 +268,8 @@ func (r *AutopilotRunner) run(ctx context.Context, a *ent.CustomAgent, only map[
 	if vetoMode {
 		in.Autopilot = VetoStart(a.ID, runID, n, cfg.VetoHours, r.now())
 	}
+	// The business's accent and honest tactics for the goal, as the Studio form starts from.
+	in = r.creative.WithVideoDefaults(ctx, a.TenantID, brief.ID, in)
 	version, err := r.creative.CreateVideoAd(ctx, a.TenantID, brief.ID, in)
 	if err != nil {
 		return AutopilotResult{}, fmt.Errorf("script: %w", err)

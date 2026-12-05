@@ -33,30 +33,26 @@ type screenshot struct {
 	Device string `json:"device,omitempty"`
 }
 
-// screensFor is the rules and the tenant's own screenshots; none when off or when it has none.
+// screensFor is the rules and the tenant's own screenshots. The rules are always sent, off ones
+// too: with no screenshots marketflow-ai still puts its drawn payment notice on a payment scene's
+// phone (decision 241), and only when screens are on.
 func (r *Renderer) screensFor(ctx context.Context, tenantID uuid.UUID) (*screenRules, []screenshot) {
-	if r.brandLinks == nil {
-		return nil, nil
-	}
 	var rules screenRules
 	if json.Unmarshal([]byte(svcconfig.Value(ctx, r.db, tenantID, ScreensKey)), &rules) != nil {
 		_ = json.Unmarshal([]byte(DefaultScreens), &rules)
 	}
-	if !rules.Enabled {
-		return nil, nil
+	if !rules.Enabled || r.brandLinks == nil {
+		return &rules, nil
 	}
 	t, err := r.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
-		return nil, nil
+		return &rules, nil
 	}
 	var shots []screenshot
 	for _, img := range brandimages.OfKind(t.Metadata, tenantID, brandimages.KindScreenshot) {
 		if links := r.brandLinks.Links(tenantID, []string{img.Key}); len(links) == 1 {
 			shots = append(shots, screenshot{ID: img.ID, URL: links[0], Device: img.Device})
 		}
-	}
-	if len(shots) == 0 {
-		return nil, nil
 	}
 	return &rules, shots
 }
