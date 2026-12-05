@@ -72,6 +72,14 @@ func (e *RemixLimitError) Is(target error) bool { return target == ErrRemixLimit
 // writeRemixLimit answers a remix past the monthly count with the 402 usage_limit_exceeded body
 // the PlanGate uses, which the UI's limit-reached prompt reads.
 func writeRemixLimit(w http.ResponseWriter, err error) bool {
+	var se *StoryLimitError
+	if errors.As(err, &se) {
+		httpapi.JSON(w, http.StatusPaymentRequired, map[string]any{
+			"code": "usage_limit_exceeded", "error": se.Error(), "metric": LimitStoryEpisodesMonthly,
+			"limit": se.Limit, "used": se.Used, "upgrade": true, "upgrade_path": planUpgradePath,
+		})
+		return true
+	}
 	var le *RemixLimitError
 	if !errors.As(err, &le) {
 		return false

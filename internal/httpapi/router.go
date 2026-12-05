@@ -673,6 +673,7 @@ type CreativeHandlers struct {
 	CaptionContacts   http.HandlerFunc
 	PostPreset        http.HandlerFunc // POST /creative/versions/{id}/post-preset: caption, links, privacy link
 	TeaserSeries      http.HandlerFunc // POST /creative/teaser-series: 3 to 5 linked briefs
+	StorySeries       http.HandlerFunc // POST /creative/story-series: 3 to 8 drama episodes with recurring characters
 	TextCard          http.HandlerFunc // POST /creative/briefs/{id}/text-card: a free card for a post with no picture
 	RecomposeEndCard  http.HandlerFunc
 	ResetSettings     http.HandlerFunc
@@ -1511,6 +1512,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.CreativeHandlers.TeaserSeries != nil {
 						r.Post("/teaser-series", deps.CreativeHandlers.TeaserSeries)
+					}
+					if deps.CreativeHandlers.StorySeries != nil {
+						r.Post("/story-series", deps.CreativeHandlers.StorySeries)
 					}
 					r.Get("/briefs/{id}", deps.CreativeHandlers.GetBrief)
 					r.Put("/briefs/{id}", deps.CreativeHandlers.UpdateBrief)

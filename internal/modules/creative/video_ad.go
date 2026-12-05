@@ -918,8 +918,11 @@ const metaAutoStoryboard = "auto_storyboard"
 
 // adCall is marketflow-ai's POST /api/v1/internal/creative/ad body.
 type adCall struct {
-	TenantID  string `json:"tenant_id"`
-	VersionID string `json:"version_id"`
+	// EpisodeCapUSD is a story episode's provider-cost cap; marketflow-ai keeps the lower of it and
+	// the platform's per-video ceiling (0: none).
+	EpisodeCapUSD float64 `json:"episode_cap_usd,omitempty"`
+	TenantID      string  `json:"tenant_id"`
+	VersionID     string  `json:"version_id"`
 	// Enhance makes real scenes from the owner's photos and clips (marketflow-ai owner_media.go).
 	Enhance     bool          `json:"enhance,omitempty"`
 	Format      string        `json:"format"`
@@ -1025,6 +1028,10 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		call.Accent = str(brand["accent"])
 		call.Palette, call.Audience = strs(brand["palette"]), excerpt(strings.TrimSpace(b.Audience), 160)
 		call.OfferingFacts = briefFacts(b)
+		if s := SeriesOf(b.Metadata); s != nil && s.Kind == SeriesKindStory {
+			// A story episode is held to its own cost cap (story.max_episode_usd, default USD 4).
+			call.EpisodeCapUSD = storyEpisodeCap(ctx, r.db, v.TenantID)
+		}
 	} else {
 		b = nil
 	}

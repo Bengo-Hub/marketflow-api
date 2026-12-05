@@ -57,6 +57,11 @@ type SeriesPart struct {
 	Tagline   string `json:"tagline,omitempty"`
 	CTA       string `json:"cta,omitempty"`
 	Waitlist  string `json:"waitlist_url,omitempty"`
+	// Kind is "" for a teaser series and SeriesKindStory for a story series (story_series.go).
+	Kind string `json:"kind,omitempty"`
+	// Story is a story series' bible (premise, genre, cast), on every episode so each script keeps
+	// the same characters.
+	Story *StoryBible `json:"story,omitempty"`
 	// Teaser is the clue's end card line in place of the product name ("Something is coming").
 	Teaser string `json:"teaser,omitempty"`
 }
@@ -75,6 +80,13 @@ func SeriesOf(meta map[string]any) *SeriesPart {
 	if json.Unmarshal(b, &s) != nil || s.Total < seriesMinParts || s.Index < 1 || s.Index > s.Total {
 		return nil
 	}
+	if s.Kind == SeriesKindStory {
+		s.Stage = StoryEpisodeStage
+		if s.Index == s.Total {
+			s.Stage = StoryFinaleStage
+		}
+		return &s
+	}
 	if s.Stage != SeriesRevealStage {
 		s.Stage = SeriesClueStage
 	}
@@ -84,7 +96,7 @@ func SeriesOf(meta map[string]any) *SeriesPart {
 // SeriesClue reports a brief that is a clue of a teaser series (the product stays hidden).
 func SeriesClue(meta map[string]any) bool {
 	s := SeriesOf(meta)
-	return s != nil && s.Stage == SeriesClueStage
+	return s != nil && s.Kind == "" && s.Stage == SeriesClueStage
 }
 
 // defaultClues is the curiosity ladder of a series of n parts (n-1 clues and the reveal), the
@@ -251,6 +263,10 @@ func seriesVideoDefaults(in *VideoAdInput, s *SeriesPart) {
 	if s == nil {
 		return
 	}
+	if s.Kind == SeriesKindStory {
+		storyVideoDefaults(in, s)
+		return
+	}
 	if in.Format == "" {
 		in.Format = "1080x1920"
 	}
@@ -286,8 +302,15 @@ func seriesScript(s *SeriesPart) map[string]any {
 	if s == nil {
 		return nil
 	}
-	return map[string]any{"index": s.Index, "total": s.Total, "stage": s.Stage, "clue": s.Clue, "next": s.Next,
+	out := map[string]any{"index": s.Index, "total": s.Total, "stage": s.Stage, "clue": s.Clue, "next": s.Next,
 		"launch": s.Launch, "tagline": s.Tagline, "cta": firstNonEmpty(s.CTA, s.Waitlist), "teaser": s.Teaser}
+	if s.Kind != "" {
+		out["kind"] = s.Kind
+	}
+	if s.Story != nil {
+		out["story"] = s.Story
+	}
+	return out
 }
 
 // TeaserSeries handles POST /api/v1/creative/teaser-series: the briefs of a new teaser series,
