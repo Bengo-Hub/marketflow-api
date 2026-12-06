@@ -75,7 +75,7 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := h.waBoostDefaults(ctx, tid)
-	p := BoostPreset{Objective: d.Objective, Days: d.Days, Budgets: map[string]int64{}, Message: postcaption.Words(v.Copy), Link: h.boostLink(ctx, v)}
+	p := BoostPreset{Objective: d.Objective, Days: d.Days, Budgets: map[string]int64{}, Message: h.adText(ctx, v), Link: h.boostLink(ctx, v)}
 	accs, err := h.adUsable(ctx, tid, adaccounts.Meta, d.AdAccountConnID)
 	if err != nil {
 		h.fail(w, err)
@@ -106,4 +106,14 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 		p.PrivacyPrompt = privacyPrompt
 	}
 	httpapi.JSON(w, http.StatusOK, p)
+}
+
+// adText is the Boost dialog's ad text: the written primary text, else the ad's own words.
+func (h *Handler) adText(ctx context.Context, v *ent.CreativeVersion) string {
+	if h.AdText != nil {
+		if s := h.AdText(ctx, v); s != "" {
+			return s
+		}
+	}
+	return postcaption.Words(v.Copy)
 }

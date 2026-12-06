@@ -57,6 +57,9 @@ type Handler struct {
 	// when there is none); PrivacyURL is the business's own privacy policy link. nil for none.
 	AdLink     func(ctx context.Context, v *ent.CreativeVersion, source string) string
 	PrivacyURL func(t *ent.Tenant) string
+	// AdText is a Meta ad's primary text (creative.PostKit.AdText: the ad's caption, else written once
+	// by the free writer); nil uses the ad's own words.
+	AdText func(ctx context.Context, v *ent.CreativeVersion) string
 	// BookingLink is the business's booking page tagged for a paid ad ("" when off; Google adds it
 	// as a "Book a call" sitelink, ads.booking_sitelink). nil for none.
 	BookingLink func(ctx context.Context, v *ent.CreativeVersion, source string) string

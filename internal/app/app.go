@@ -778,6 +778,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		KESPer:      fxRates.KESPer,
 		AdLink:      postKit.AdLink,
 		PrivacyURL:  creative.TenantPrivacyURL,
+		AdText:      postKit.AdText,
 		BookingLink: postKit.BookingLink,
 	}
 	// Run ads (item 64): one plan for Meta, Google Ads and TikTok after a video is approved. Meta
