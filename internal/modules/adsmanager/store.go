@@ -86,7 +86,9 @@ const (
 // the plan lacks them (owner, 2026-12-01: Starter posts organically only).
 func metaAutomation(ctx context.Context, db *ent.Client, g *adtier.Gate, tid uuid.UUID) (features []string, audience *bool) {
 	plan := g.Has(ctx, tid, adtier.AutoOptimise)
-	off := func(k string) bool { return strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, db, tid, k)), "off") }
+	off := func(k string) bool {
+		return strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, db, tid, k)), "off")
+	}
 	if !plan || off(KeyMetaCreative) {
 		features = []string{}
 	}
@@ -273,7 +275,7 @@ func (w *Worker) extraVariants(ctx context.Context, tid uuid.UUID, ids []string)
 		if brandimages.CheckUse(ctx, w.DB, tid, a.VersionID) != nil {
 			continue
 		}
-		out = append(out, Variant{VideoURL: a.URL})
+		out = append(out, Variant{AssetID: a.ID.String(), VideoURL: a.URL})
 	}
 	return out
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/admetrics"
@@ -30,7 +32,9 @@ const ResultsKey = "marketing_results"
 
 // Results is the stored summary.
 type Results struct {
-	Lines      []string  `json:"lines"`
+	Lines []string `json:"lines"`
+	// Winners are the business's own ads that worked, best first, for the writers' market block.
+	Winners    []string  `json:"winners,omitempty"`
 	WindowDays int       `json:"window_days"`
 	ComputedAt time.Time `json:"computed_at"`
 }
@@ -236,24 +240,94 @@ func topSeller(list []Group) Group {
 
 // Save stores the lines (an empty list clears them) with one atomic metadata merge.
 func Save(ctx context.Context, db *ent.Client, tenantID uuid.UUID, lines []string, windowDays int, now time.Time) error {
+	return SaveWithWinners(ctx, db, tenantID, lines, nil, windowDays, now)
+}
+
+// SaveWithWinners is Save with the business's own winning ads (creative_insights.go).
+func SaveWithWinners(ctx context.Context, db *ent.Client, tenantID uuid.UUID, lines, winners []string, windowDays int, now time.Time) error {
 	if lines == nil {
 		lines = []string{}
 	}
-	return metastore.SetKeys(ctx, db, tenantID, map[string]any{ResultsKey: Results{Lines: lines, WindowDays: windowDays, ComputedAt: now.UTC()}})
+	return metastore.SetKeys(ctx, db, tenantID, map[string]any{ResultsKey: Results{Lines: lines, Winners: winners, WindowDays: windowDays, ComputedAt: now.UTC()}})
 }
 
-// hookOf is the version's opening hook: the script's first hook, else the copy's headline.
-func hookOf(v *ent.CreativeVersion) string {
-	pick := ""
-	if script, ok := v.Copy["script"].(map[string]any); ok {
-		if hs, ok := script["hooks"].([]any); ok && len(hs) > 0 {
-			pick, _ = hs[0].(string)
+// WinnerLines reads the stored own winners from tenant metadata (nil when none).
+func WinnerLines(meta map[string]any) []string {
+	raw, ok := meta[ResultsKey].(map[string]any)
+	if !ok {
+		return nil
+	}
+	list, _ := raw["winners"].([]any)
+	var out []string
+	for _, v := range list {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			out = append(out, s)
 		}
 	}
-	if pick == "" {
-		pick, _ = v.Copy["headline"].(string)
+	return out
+}
+
+// OpeningHook is the hook a version really opens on: the known hook its first scene's voice-over
+// or caption starts with, so an owner's swap and an A/B's hook B (metadata.hook_variant) count as
+// what was shown. Otherwise it is the scorer's chosen hook, the script's first, or the headline.
+func OpeningHook(v *ent.CreativeVersion) string {
+	var known []string
+	chosen := ""
+	if h, _ := v.Metadata["hook_variant"].(string); h != "" {
+		known = append(known, h)
 	}
-	pick = strings.Join(strings.Fields(pick), " ")
+	if list, ok := v.Metadata["hook_scores"].([]any); ok {
+		for _, e := range list {
+			m, _ := e.(map[string]any)
+			h, _ := m["hook"].(string)
+			known = append(known, h)
+			if m["chosen"] == true {
+				chosen = h
+			}
+		}
+	}
+	first := ""
+	if script, ok := v.Copy["script"].(map[string]any); ok {
+		hs, _ := script["hooks"].([]any)
+		for i, e := range hs {
+			h, _ := e.(string)
+			known = append(known, h)
+			if i == 0 {
+				first = h
+			}
+		}
+		if scenes, _ := script["scenes"].([]any); len(scenes) > 0 {
+			scene, _ := scenes[0].(map[string]any)
+			for _, key := range []string{"voiceover", "caption"} {
+				line, _ := scene[key].(string)
+				for _, h := range known {
+					if n := plainWords(h); n != "" && strings.HasPrefix(plainWords(line)+" ", n+" ") {
+						return h
+					}
+				}
+			}
+		}
+	}
+	headline, _ := v.Copy["headline"].(string)
+	for _, h := range []string{chosen, first, headline} {
+		if strings.TrimSpace(h) != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+var voiceTag = regexp.MustCompile(`\[[^\]]*\]`)
+
+// plainWords is a line's words alone: no voice tags, case or punctuation.
+func plainWords(s string) string {
+	s = voiceTag.ReplaceAllString(strings.ToLower(s), " ")
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), " ")
+}
+
+// hookOf is OpeningHook on one line, cut to hookLen.
+func hookOf(v *ent.CreativeVersion) string {
+	pick := strings.Join(strings.Fields(OpeningHook(v)), " ")
 	if r := []rune(pick); len(r) > hookLen {
 		pick = string(r[:hookLen]) + "..."
 	}

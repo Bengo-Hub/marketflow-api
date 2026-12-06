@@ -217,11 +217,11 @@ func (r *Renderer) recoverStale(ctx context.Context) {
 
 // posterCall is marketflow-ai's POST /api/v1/internal/creative/poster body.
 type posterCall struct {
-	TenantID  string   `json:"tenant_id"`
-	VersionID string   `json:"version_id"`
+	TenantID  string `json:"tenant_id"`
+	VersionID string `json:"version_id"`
 	// Attempt is this version's poster attempt: marketflow-ai charges a later attempt under its
 	// own key, so a poster made again after a refunded failure is paid for.
-	Attempt int `json:"attempt,omitempty"`
+	Attempt   int      `json:"attempt,omitempty"`
 	Prompt    string   `json:"prompt"`
 	PhotoURLs []string `json:"photo_urls,omitempty"`
 	Format    string   `json:"format"`
@@ -261,6 +261,9 @@ type posterCall struct {
 	OfferingFacts string `json:"offering_facts,omitempty"`
 	// Language is the brief's ad language (en, sw or mix).
 	Language string `json:"language,omitempty"`
+	// HeadlineVariants are scored with the hook scorer and the best one is drawn (story covers,
+	// story_cover.go); the reply names it.
+	HeadlineVariants []string `json:"headline_variants,omitempty"`
 }
 
 // posterReply is its 200 answer.
@@ -281,6 +284,9 @@ type posterReply struct {
 		Review    map[string]any `json:"review"`
 	} `json:"poster"`
 	CreditsCharged int `json:"credits_charged"`
+	// Headline and HeadlineScores come back when headline variants were scored.
+	Headline       string           `json:"headline,omitempty"`
+	HeadlineScores []map[string]any `json:"headline_scores,omitempty"`
 }
 
 // errNoCredits is a 402 from marketflow-ai: not retried.
@@ -301,6 +307,8 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	call.Layout, call.Points, call.AccentWord = cleanPosterLayout(str(v.Copy["layout"]), strs(v.Copy["points"]), str(v.Copy["accent_word"]))
 	if recompose, _ := meta["recompose"].(bool); recompose {
 		call.SceneURL, call.Charge = str(meta["scene_url"]), false
+	} else {
+		call.HeadlineVariants = strs(meta[metaHeadlineVariants])
 	}
 	// A text card is drawn from the brand alone: no scene, no photos, no charge (text_card.go).
 	textCard, _ := meta[MetaTextCard].(bool)
@@ -316,7 +324,7 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 		call.OfferingFacts = briefFacts(b)
 		// The words the compositor adds itself (the DM note's lead) follow the ad's language.
 		call.Language = b.Language
-		if len(call.PhotoURLs) == 0 && len(strs(meta[metaBrandImageKeys])) == 0 {
+		if len(call.PhotoURLs) == 0 && len(strs(meta[metaBrandImageKeys])) == 0 && meta[metaCover] == nil {
 			call.PhotoURLs = strs(b.Offering["photo_urls"])
 		}
 	} else {
@@ -331,8 +339,9 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
 	call.LogoPlate = logoPlateFor(ctx, r.db, v.TenantID, b)
 	call.LocalCues = localCuesFor(ctx, r.db, v.TenantID)
-	// A text-only revision reuses its stored scene and needs no photos; nor does a text card.
-	if call.SceneURL == "" && !call.TextCard {
+	// A text-only revision reuses its stored scene and needs no photos; nor does a text card. A
+	// story cover is drawn from its cast alone (story_cover.go), so no shop or product picture joins.
+	if call.SceneURL == "" && !call.TextCard && meta[metaCover] == nil {
 		if chosen := strs(meta[metaBrandImageKeys]); len(chosen) > 0 {
 			// The owner ticked these brand pictures in the picker: only they are added.
 			if room := maxPhotos - len(call.PhotoURLs); room < len(chosen) {
@@ -360,6 +369,13 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 	if p.SourceURL != "" {
 		meta["scene_url"] = p.SourceURL
 	}
+	// The scored headline is the one drawn: the copy follows it so a text edit starts from it.
+	var copyFields map[string]any
+	if reply.Headline != "" && len(reply.HeadlineScores) > 0 {
+		meta[metaHeadlineScores] = reply.HeadlineScores
+		copyFields = copyMap(v.Copy)
+		copyFields["headline"] = reply.Headline
+	}
 	expires := r.nowFn().Add(DraftTTL)
 	err = withTx(ctx, r.db, func(tx *ent.Tx) error {
 		if _, err := tx.CreativeAsset.Create().
@@ -379,9 +395,12 @@ func (r *Renderer) render(ctx context.Context, v *ent.CreativeVersion) {
 				return err
 			}
 		}
-		return tx.CreativeVersion.UpdateOneID(v.ID).
-			SetStatus(StatusReady).SetCredits(reply.CreditsCharged).SetMetadata(meta).ClearError().
-			Exec(ctx)
+		upd := tx.CreativeVersion.UpdateOneID(v.ID).
+			SetStatus(StatusReady).SetCredits(reply.CreditsCharged).SetMetadata(meta).ClearError()
+		if copyFields != nil {
+			upd.SetCopy(copyFields)
+		}
+		return upd.Exec(ctx)
 	})
 	if err != nil {
 		r.logger.Error("poster made but not recorded", zap.String("version_id", v.ID.String()), zap.Error(err))

@@ -105,8 +105,12 @@ type APIConfig struct {
 	OllamaURL        string `env:"OLLAMA_URL" envDefault:"http://ollama.shared-infra.svc.cluster.local:11434"`
 	EmbeddingModel   string `env:"EMBEDDING_MODEL" envDefault:"nomic-embed-text"`
 	// InventoryURL and WebsiteURL are read by the knowledge base sync's nightly walk.
-	InventoryURL       string `env:"INVENTORY_URL" envDefault:"http://inventory-api.inventory.svc.cluster.local:4000"`
-	WebsiteURL         string `env:"WEBSITE_URL" envDefault:"http://codevertex-website.codevertex.svc.cluster.local"`
+	InventoryURL string `env:"INVENTORY_URL" envDefault:"http://inventory-api.inventory.svc.cluster.local:4000"`
+	WebsiteURL   string `env:"WEBSITE_URL" envDefault:"http://codevertex-website.codevertex.svc.cluster.local"`
+	// WebsitePublicURL and POSURL complete the Studio picture picker's offering sources, as the
+	// API reads them (creative.NewPicker for the autopilot).
+	WebsitePublicURL   string `env:"CODEVERTEX_WEBSITE_PUBLIC_URL" envDefault:"https://codevertexafrica.com"`
+	POSURL             string `env:"POS_URL" envDefault:"http://pos-api.pos.svc.cluster.local:4000"`
 	InternalServiceKey string `env:"INTERNAL_SERVICE_KEY"`
 	// CrawlerURL is marketflow-crawler, which reads a business's website pages for the ads' setting brief.
 	CrawlerURL string `env:"CRAWLER_URL" envDefault:"http://marketflow-crawler.marketflow.svc.cluster.local:4010"`

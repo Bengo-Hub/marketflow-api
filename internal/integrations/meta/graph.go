@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -169,19 +170,44 @@ func (c *Client) DeleteCampaign(ctx context.Context, accessToken, campaignID str
 // conversations come from the actions list (insights has no "leads" field); the cost per result
 // is computed by the caller from spend.
 type Insights struct {
-	CampaignID  string `json:"campaign_id"`
-	AdID        string `json:"ad_id,omitempty"`
-	Date        string `json:"date_start"`
-	Impressions string `json:"impressions"`
-	Clicks      string `json:"clicks"`
-	Spend       string `json:"spend"`
-	CTR         string `json:"ctr"`
-	Currency    string `json:"account_currency"`
-	Actions     []struct {
-		ActionType string `json:"action_type"`
-		Value      string `json:"value"`
-	} `json:"actions"`
+	CampaignID  string          `json:"campaign_id"`
+	AdID        string          `json:"ad_id,omitempty"`
+	Date        string          `json:"date_start"`
+	Impressions string          `json:"impressions"`
+	Clicks      string          `json:"clicks"`
+	Spend       string          `json:"spend"`
+	CTR         string          `json:"ctr"`
+	Currency    string          `json:"account_currency"`
+	Actions     []insightAction `json:"actions"`
+	// ThruPlays are video plays to the end or 15 s (video_thruplay_watched_actions); asked only
+	// by the per-ad lifetime read.
+	ThruPlays []insightAction `json:"video_thruplay_watched_actions,omitempty"`
 }
+
+// insightAction is one entry of an insights actions list.
+type insightAction struct {
+	ActionType string `json:"action_type"`
+	Value      string `json:"value"`
+}
+
+// actionCount sums the values of one action type in a list.
+func actionCount(list []insightAction, actionType string) int64 {
+	var total int64
+	for _, a := range list {
+		if actionType == "" || a.ActionType == actionType {
+			var n int64
+			_, _ = fmt.Sscan(a.Value, &n)
+			total += n
+		}
+	}
+	return total
+}
+
+// ThreeSecondViews are the ad's 3 second video views (the "video_view" action).
+func (i Insights) ThreeSecondViews() int64 { return actionCount(i.Actions, "video_view") }
+
+// ThruPlayCount are the ad's ThruPlays (any action type in that list).
+func (i Insights) ThruPlayCount() int64 { return actionCount(i.ThruPlays, "") }
 
 // leadActions are the action types that count as a lead; conversationActions as a WhatsApp or
 // Messenger conversation started. Meta's docs do not list them on the pages checked, so every
@@ -283,10 +309,30 @@ func (c *Client) GetAdLifetimeInsights(ctx context.Context, accessToken, adSetID
 	if accessToken == "" || adSetID == "" {
 		return nil, fmt.Errorf("meta: access token + ad set id required")
 	}
+	// The creative learning loop also reads views, clicks and ThruPlays. If Meta refuses the wider
+	// field list, the optimiser's own fields are read once more on their own, so the loser pause
+	// never depends on the extra metrics.
+	rows, err := c.adLifetimeInsights(ctx, accessToken, adSetID, adLifetimeFieldsFull)
+	if err != nil {
+		var narrow error
+		if rows, narrow = c.adLifetimeInsights(ctx, accessToken, adSetID, adLifetimeFieldsBasic); narrow != nil {
+			return nil, errors.Join(err, narrow)
+		}
+	}
+	return rows, nil
+}
+
+// The per-ad lifetime fields: the full list for the learning loop, the basic one the optimiser needs.
+const (
+	adLifetimeFieldsFull  = "ad_id,impressions,clicks,ctr,spend,actions,account_currency,video_thruplay_watched_actions"
+	adLifetimeFieldsBasic = "ad_id,spend,actions,account_currency"
+)
+
+func (c *Client) adLifetimeInsights(ctx context.Context, accessToken, adSetID, fields string) ([]Insights, error) {
 	q := url.Values{}
 	q.Set("access_token", accessToken)
 	q.Set("level", "ad")
-	q.Set("fields", "ad_id,spend,actions,account_currency")
+	q.Set("fields", fields)
 	q.Set("date_preset", "maximum")
 	endpoint := fmt.Sprintf("%s/%s/%s/insights?%s", c.baseURL, c.version, url.PathEscape(adSetID), q.Encode())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

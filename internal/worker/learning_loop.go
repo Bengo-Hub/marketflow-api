@@ -145,8 +145,13 @@ func (l *LearningLoop) one(ctx context.Context, tenantID uuid.UUID, every time.D
 	minLeads := l.setting(ctx, tenantID, KeyLearningMinLeads, 3, 1, 100)
 	now := l.clock()
 	lines, err := learning.Compute(ctx, l.DB, tenantID, window, minLeads, now)
+	var winners []string
 	if err == nil {
-		err = learning.Save(ctx, l.DB, tenantID, lines, window, now)
+		// The business's own ads that held viewers or brought results cheapest (Phase 4).
+		winners, err = learning.OwnWinners(ctx, l.DB, tenantID, now.UTC().AddDate(0, 0, -window))
+	}
+	if err == nil {
+		err = learning.SaveWithWinners(ctx, l.DB, tenantID, lines, winners, window, now)
 	}
 	l.record(tenantID, err, every)
 }

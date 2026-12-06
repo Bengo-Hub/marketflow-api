@@ -52,6 +52,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/consentreconfirm"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
+	"github.com/bengobox/marketflow-api/internal/modules/dealpricing"
 	"github.com/bengobox/marketflow-api/internal/modules/endpoints"
 	"github.com/bengobox/marketflow-api/internal/modules/funnels"
 	"github.com/bengobox/marketflow-api/internal/modules/inbox"
@@ -281,7 +282,9 @@ func main() {
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
 			cfg.API.PortalURL, logger).WithForecast(custom_agents.NewCreditForecaster(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey)).
 			WithAutoPublishGate(worker.AutopilotGate(cfg, entClient)).WithLapsedHook(reg.AutopilotLapsed()).
-			WithAdFunds(worker.AdFunds(entClient, keys))
+			WithAdFunds(worker.AdFunds(entClient, keys)).
+			// The Studio's picture picker, bound below once it is built.
+			WithAssetPicker(reg.AutopilotPicker().Pick)
 		// "Made for you today" (plan item 55): autopilot runs read the day's ideas from Redis, and
 		// a new catalogue item or a research scan drops the cached set so it is written again.
 		worker.SetTodayIdeas(rdb)
@@ -483,7 +486,31 @@ func main() {
 		if mediaStore != nil && mediaStore.Enabled() {
 			afterUse.Files = mediaStore
 		}
-		autopilotStudio := creative.NewService(entClient, logger)
+		// The Studio's picture picker, built from the same sources as the API's (creative.NewPicker),
+		// so the autopilot's videos start from the same ranking and preselection the owner sees.
+		pickerImages := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).
+			WithShared(creative.SharedFiles(entClient, cfg.API.PortalURL)).
+			WithInherited(creative.InheritedPictures(entClient, cfg.API.PortalURL)).
+			// A kept social or stock copy counts toward the plan's library, as in the API.
+			WithGuard(&library.Guard{DB: entClient, BrandImages: brandimages.Usage,
+				Ents: library.EntsOf(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))})
+		studioPicker := creative.NewPicker(creative.PickerSources{DB: entClient, Pictures: pickerImages,
+			Links: brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL).Links, Cache: sharedcache.New(rdb, logger),
+			Offerings: dealpricing.Offerings(entClient, dealpricing.Options{InventoryURL: cfg.API.InventoryURL, POSURL: cfg.API.POSURL,
+				InternalKey: cfg.API.InternalServiceKey, PlatformTenant: cfg.PlatformTenant,
+				Website: onboarding.NewWebsiteCatalog(cfg.API.WebsiteURL, sharedcache.New(rdb, logger)).WithPublicURL(cfg.API.WebsitePublicURL),
+				Brand:   placeFacts}, logger),
+			Social: meta.NewClient("").WithSecret(metaSecret), SocialKeys: keys, Logger: logger})
+		reg.AutopilotPicker().Set(studioPicker.Preselected)
+		// The autopilot renders through a Studio with the same gates as the API's (plan feature,
+		// AI credits, brand images, the daily cap), so a storyboard settled here starts its render
+		// exactly as the Studio's Render button does.
+		autopilotStudio := creative.NewService(entClient, logger).WithFeatureCheck(worker.VideoFeatures(cfg)).
+			WithCreditBalance(creative.AICreditBalance(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey)).
+			WithBrandImagesMin(brandImagesCfg.Min).WithLinkedPictures(pickerImages).WithAssetPicker(studioPicker.Preselected)
+		if mediaStore != nil && mediaStore.Enabled() {
+			autopilotStudio = autopilotStudio.WithFiles(mediaStore)
+		}
 		if rdb != nil {
 			autopilotStudio = autopilotStudio.WithQuota(ratelimit.NewQuota(rdb))
 		}
@@ -525,6 +552,8 @@ func main() {
 					cfg.PlatformTenant, "marketflow-worker").WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger), logger)).
 			// An owner's uploaded video is encoded from a signed link to its original (upload.go).
 			WithUploads(mediaStore).
+			// A confirmed scene change settled by this poll renders as it does in the API.
+			WithSceneRender(autopilotStudio).
 			WithAutopilot(autopilotPipeline).Run(ctx)
 		purger := creative.NewPurger(entClient, mediaStore, logger)
 		faces := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace)

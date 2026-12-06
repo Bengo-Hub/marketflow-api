@@ -213,6 +213,32 @@ func TestGetAdLifetimeInsights(t *testing.T) {
 	}
 }
 
+// The learning loop's wider fields, and the optimiser's own fields again when Meta refuses them.
+func TestGetAdLifetimeInsightsVideoFieldsAndNarrowFallback(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f := r.URL.Query().Get("fields")
+		asked = append(asked, f)
+		if strings.Contains(f, "video_thruplay") && len(asked) == 1 {
+			_, _ = w.Write([]byte(`{"data":[{"ad_id":"a1","impressions":"1000","clicks":"20","ctr":"2.0","spend":"50","actions":[{"action_type":"video_view","value":"300"},{"action_type":"lead","value":"2"}],"video_thruplay_watched_actions":[{"action_type":"video_view","value":"90"}]}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"(#100) unknown field"}}`))
+	}))
+	defer srv.Close()
+	c := NewClient("")
+	c.baseURL = srv.URL
+	rows, err := c.GetAdLifetimeInsights(context.Background(), "tok", "as1")
+	if err != nil || len(rows) != 1 || rows[0].ThreeSecondViews() != 300 || rows[0].ThruPlayCount() != 90 || rows[0].Impressions != "1000" {
+		t.Fatalf("rows %+v err %v", rows, err)
+	}
+	// Second read: the wide list is refused, the basic one is too: one retry only, then the error.
+	if _, err := c.GetAdLifetimeInsights(context.Background(), "tok", "as1"); err == nil || len(asked) != 3 || asked[2] != adLifetimeFieldsBasic {
+		t.Fatalf("asked %v err %v; want the basic fields once after the refusal", asked, err)
+	}
+}
+
 // Advantage+ audience is sent explicitly (on: ages become suggestions; off: 0); a creative opted
 // out sends OPT_OUT for the default features (plan M2, read 2026-12-01).
 func TestAdvantageAudienceAndCreativeOptOut(t *testing.T) {

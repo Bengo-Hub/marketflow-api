@@ -204,9 +204,20 @@ func (h *Handler) Downloaded(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) WithJobs(r *Renderer) *Handler {
 	h.jobs = r
 	if r != nil && h.svc != nil {
-		r.sceneChanged = h.svc.renderChangedScene
+		r.WithSceneRender(h.svc)
 	}
 	return h
+}
+
+// WithSceneRender renders a confirmed scene change through s once its new still is drawn. Every
+// process that settles storyboards binds it, the API's job callback and the worker's poll: on
+// 2026-12-06 only the API did, so a change settled by the worker was drawn and never rendered.
+// s must carry the Studio's gates (plan feature, daily cap).
+func (r *Renderer) WithSceneRender(s *Service) *Renderer {
+	if s != nil {
+		r.sceneChanged = s.renderChangedScene
+	}
+	return r
 }
 
 // ApprovalRoles are the tenant roles that may approve an ad: the admin and the

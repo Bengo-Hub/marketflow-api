@@ -226,6 +226,14 @@ func (p *Pipeline) render(ctx context.Context, v *ent.CreativeVersion, st *State
 	} else if why != "" {
 		return p.hold(ctx, v, st, brief, agent, why)
 	}
+	// The same gates as the Studio's Render button (handler RenderVideoAd): the business's brand
+	// images first; the plan feature, the storyboard, the plan approval and the daily cap are
+	// checked by RenderVideoAd itself, and the credits by the quote below.
+	if !p.exemptFromGates(ctx, v.TenantID) {
+		if err := p.Studio.CheckBrandImages(ctx, v.TenantID); errors.Is(err, creative.ErrBrandImagesRequired) {
+			return p.hold(ctx, v, st, brief, agent, "the business needs its brand images uploaded before a video ad is made")
+		}
+	}
 	q, err := p.Quoter.QuoteRenderCredits(ctx, v)
 	if err != nil {
 		tries := intOf(st.Raw["quote_errors"]) + 1
@@ -655,6 +663,16 @@ func (p *Pipeline) decide(ctx context.Context, v *ent.CreativeVersion, st *State
 	p.audit(ctx, v, event, by, map[string]any{"run_id": st.RunID, "agent_id": st.AgentID, "note": note})
 	p.trace(ctx, st.RunID, map[string]any{"step": state, "version_id": v.ID.String(), "decided_by": by, "at": at})
 	return nil
+}
+
+// exemptFromGates reports whether the tenant is the platform owner's, which the Studio's gates let
+// through (the platform token is gating exempt there); a lookup failure is not exempt.
+func (p *Pipeline) exemptFromGates(ctx context.Context, tenantID uuid.UUID) bool {
+	if p.Gate.PlatformSlug == "" {
+		return false
+	}
+	t, err := p.DB.Tenant.Get(ctx, tenantID)
+	return err == nil && t.Slug == p.Gate.PlatformSlug
 }
 
 // ppbHeld returns why a pharmacy's medicine ad must wait for its PPB approval reference, or ""

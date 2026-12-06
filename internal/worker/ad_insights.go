@@ -11,6 +11,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/admetrics"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"go.uber.org/zap"
 )
 
@@ -171,8 +172,20 @@ func (a *AdInsights) syncCampaign(ctx context.Context, c *ent.Campaign) {
 	if a.pause != nil && c.ConnectedAccountID != nil {
 		a.autoPause(ctx, c)
 	}
-	if a.optimiserOn && c.ConnectedAccountID != nil {
-		a.optimise(ctx, c, token, a.minSpendFor(ctx, c))
+	if c.ConnectedAccountID != nil {
+		// A live boost's ads are read once: their results reach each creative (the learning loop)
+		// and the optimiser pauses clear losers among them.
+		if st, ok := boostLaunchState(c); ok && st.Stage == adsmanager.StageLive && st.AdSetID != "" {
+			rows, err := a.meta.GetAdLifetimeInsights(ctx, token, st.AdSetID)
+			if err != nil {
+				a.logger.Debug("ad insights skipped", zap.String("campaign", c.ID.String()), zap.Error(err))
+			} else {
+				a.creativeInsights(ctx, c, rows)
+				if a.optimiserOn {
+					a.optimise(ctx, c, token, st, rows, a.minSpendFor(ctx, c))
+				}
+			}
+		}
 	}
 	if c.ConnectedAccountID != nil {
 		a.recordFinalSpend(ctx, c)

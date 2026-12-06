@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 )
 
 // Find, Flip, Fix inputs (docs/integrations/find-flip-fix-engine.md). They live in Tenant.metadata
@@ -135,6 +137,9 @@ type MarketSignals struct {
 	// suggestion reads them, to recall what is known to work for those businesses; the ad
 	// writers' market block never does, so no ad names a rival.
 	Competitors []string `json:"competitors,omitempty"`
+	// OwnWinners are the business's own ads that worked once live, best first (the learning loop,
+	// learning.WinnerLines). marketflow-ai's market block puts them before the competitor shapes.
+	OwnWinners []string `json:"own_winners,omitempty"`
 }
 
 // maxSignalCompetitors caps the competitor names sent to the AI.
@@ -142,7 +147,7 @@ const maxSignalCompetitors = 10
 
 // Empty reports whether there is nothing to learn from yet.
 func (m MarketSignals) Empty() bool {
-	return len(m.Patterns) == 0 && len(m.References) == 0 && len(m.Complaints) == 0 && len(m.Competitors) == 0
+	return len(m.Patterns) == 0 && len(m.References) == 0 && len(m.Complaints) == 0 && len(m.Competitors) == 0 && len(m.OwnWinners) == 0
 }
 
 // marketSignals builds the capped block from the tenant's metadata.
@@ -180,6 +185,7 @@ func marketSignals(meta map[string]any) MarketSignals {
 	if len(out.Patterns) == 0 {
 		out.Summary = "" // a summary only explains winners the writer can see
 	}
+	out.OwnWinners = learning.WinnerLines(meta)
 	return out
 }
 

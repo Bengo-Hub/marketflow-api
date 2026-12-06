@@ -679,7 +679,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	canFitPhoto := mediaStore != nil && mediaStore.Enabled()
 	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe, CanFitPhoto: canFitPhoto}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
-		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)).WithLinkedPictures(brandImagesSvc),
+		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)).WithLinkedPictures(brandImagesSvc).
+			WithBrandImagesMin(brandImagesCfg.Min),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Publish: pubStore,
@@ -884,11 +885,13 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// The Studio's picture picker (owner 2026-12-03: no owner pastes photo links): the offering's
 	// photos, its own page, the website and the stored brand pictures, gathered for the owner.
 	listLinks := brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL)
-	creativeHandler.Assets = creative.NewAssetFinder(entClient, brandImagesSvc, listLinks.Links,
-		sharedcache.New(redisClient, logger), logger).WithOfferings(catalogueOfferings).
+	// The worker's autopilot builds the same picker from the same sources (creative.NewPicker).
+	creativeHandler.Assets = creative.NewPicker(creative.PickerSources{DB: entClient, Pictures: brandImagesSvc, Links: listLinks.Links,
+		Cache: sharedcache.New(redisClient, logger), Offerings: catalogueOfferings,
 		// The business's own recent Facebook Page and Instagram pictures, read with the tokens it
 		// already connected (plan item 35); read-only Graph calls.
-		WithSocial(meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), keyProvider).
+		Social: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)), SocialKeys: keyProvider,
+		Logger: logger}).
 		// "Make pictures with AI" (plan item 35): marketflow-ai makes them, Brand images keeps them.
 		WithAIPictures(creative.NewAIPictureMaker(entClient, brandImagesSvc, marketingOSService.GetBrandContext,
 			cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).
@@ -1544,6 +1547,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			ApproveStoryboard: creativeHandler.ApproveStoryboard,
 			ReviseVideoAd:     creativeHandler.ReviseVideoAd,
 			ChangeScene:       creativeHandler.ChangeScene,
+			HookVariant:       creativeHandler.HookVariant,
+			StoryCover:        creativeHandler.StoryCover,
 			QuoteVideoAd:      creativeHandler.QuoteVideoAd,
 			CaptionContacts:   creativeHandler.CaptionContacts,
 			PostPreset:        creativeHandler.PostPresetFor,

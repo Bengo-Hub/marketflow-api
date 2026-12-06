@@ -77,11 +77,17 @@ type Registry struct {
 	handlers []Handler
 	// autopilotLapsed is bound to the autopublish pipeline once it is built (AutopilotLapsed).
 	autopilotLapsed *AutopilotLapsedHook
+	// autopilotPicker is bound to the Studio's picture picker once it is built (AutopilotPicker).
+	autopilotPicker *AutopilotPicker
 }
 
 // AutopilotLapsed is the hook the autopilot runs call when the plan or terms no longer allow the
 // veto-window mode; bind it with Set once the autopublish pipeline exists.
 func (r *Registry) AutopilotLapsed() *AutopilotLapsedHook { return r.autopilotLapsed }
+
+// AutopilotPicker is the picture picker the autopilot runs use; bind it with Set once the Studio's
+// AssetFinder exists.
+func (r *Registry) AutopilotPicker() *AutopilotPicker { return r.autopilotPicker }
 
 // NewRegistry constructs a Registry with the four core handlers.
 // db/rawDB may be nil — handlers that require DB access (lead auto-enrol,
@@ -104,11 +110,13 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 		hc:         agentHTTP,
 	}
 	lapsed := &AutopilotLapsedHook{}
+	picker := &AutopilotPicker{}
 	return &Registry{
 		cfg:             cfg,
 		db:              db,
 		logger:          logger,
 		autopilotLapsed: lapsed,
+		autopilotPicker: picker,
 		handlers: []Handler{
 			&NurtureStepHandler{cfg: cfg, db: db, notif: notif, logger: logger.Named("nurture")},
 			// How each nurture message did, from notifications-api (sequence analytics)
@@ -167,7 +175,7 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 				autopilot: NewAutopilotRunner(db, notif, cfg.API.PortalURL, logger).WithForecast(custom_agents.NewCreditForecaster(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey)).
 					WithAutoPublishGate(AutopilotGate(cfg, db)).WithLapsedHook(lapsed).WithAdFunds(AdFunds(db, keys)).
 					WithConvert(fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, nil).Convert).
-					WithVideoFeatures(VideoFeatures(cfg)),
+					WithVideoFeatures(VideoFeatures(cfg)).WithAssetPicker(picker.Pick),
 			},
 		},
 	}

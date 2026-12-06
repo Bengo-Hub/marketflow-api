@@ -487,3 +487,23 @@ func TestHoldAndDiscardDuringWindow(t *testing.T) {
 		t.Fatalf("discarded: %v", st.Raw)
 	}
 }
+
+// A render the worker starts goes through the Studio's own gates: a business with no brand images
+// is held with the reason, as the Render button refuses it, before any quote or charge.
+func TestWorkerRenderUsesTheStudioGates(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	v, _ := f.video(t, StateActive, time.Time{})
+	f.db.CreativeVersion.UpdateOneID(v.ID).SetStatus(creative.StatusScriptReady).
+		SetCopy(map[string]any{"script": map[string]any{"scenes": []any{map[string]any{"id": "s1", "voiceover": "Hi"}}}}).ExecX(ctx)
+	if err := f.p.Advance(ctx, f.tid, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := f.db.CreativeVersion.GetX(ctx, v.ID)
+	if st := readState(got); st.State != StateHeld || !strings.Contains(st.Reason, "brand images") {
+		t.Fatalf("held for its brand images: %s %v", got.Status, st.Raw)
+	}
+	if got.Status != creative.StatusScriptReady {
+		t.Fatalf("nothing was queued: %s", got.Status)
+	}
+}

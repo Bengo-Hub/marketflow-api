@@ -74,6 +74,9 @@ type Plan struct {
 
 // Variant is one extra creative of a boost.
 type Variant struct {
+	// AssetID is the creative asset the extra was made from, kept on its ExtraState so the ad's
+	// results reach that creative (the learning loop).
+	AssetID      string
 	VideoURL     string
 	ThumbnailURL string
 	Message      string
@@ -82,6 +85,7 @@ type Variant struct {
 
 // ExtraState is the launch progress of one extra creative.
 type ExtraState struct {
+	AssetID    string `json:"asset_id,omitempty"`
 	VideoID    string `json:"meta_video_id,omitempty"`
 	CreativeID string `json:"meta_creative_id,omitempty"`
 	AdID       string `json:"meta_ad_id,omitempty"`
@@ -272,6 +276,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			for i, v := range p.Extras {
 				x := &st.Extras[i]
+				if x.AssetID == "" {
+					x.AssetID = v.AssetID
+				}
 				if x.VideoID == "" {
 					id, err := g.UploadAdVideo(ctx, p.Token, p.AdAccountID, v.VideoURL, p.Name)
 					if err != nil {

@@ -8,7 +8,9 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 )
 
 // optimiserMetaKey is the campaign metadata key holding the optimiser's pauses, newest last.
@@ -63,14 +65,8 @@ func alreadyPausedByOptimiser(c *ent.Campaign) map[string]bool {
 
 // optimise pauses a live boost's clear losers. The ads share one ad-set lifetime budget, so the
 // money moves to the remaining ads without changing the approved total or end date.
-func (a *AdInsights) optimise(ctx context.Context, c *ent.Campaign, token string, minSpend float64) {
-	st, ok := boostLaunchState(c)
-	if !ok || st.Stage != adsmanager.StageLive || len(st.Extras) == 0 || st.AdSetID == "" || st.LiveAt.IsZero() {
-		return
-	}
-	rows, err := a.meta.GetAdLifetimeInsights(ctx, token, st.AdSetID)
-	if err != nil {
-		a.logger.Debug("optimiser: ad insights skipped", zap.String("campaign", c.ID.String()), zap.Error(err))
+func (a *AdInsights) optimise(ctx context.Context, c *ent.Campaign, token string, st adsmanager.State, rows []meta.Insights, minSpend float64) {
+	if st.Stage != adsmanager.StageLive || len(st.Extras) == 0 || st.AdSetID == "" || st.LiveAt.IsZero() {
 		return
 	}
 	done := alreadyPausedByOptimiser(c)
@@ -116,6 +112,16 @@ func (a *AdInsights) optimise(ctx context.Context, c *ent.Campaign, token string
 		a.logger.Warn("optimiser: log not saved", zap.String("campaign", c.ID.String()), zap.Error(err))
 	}
 	a.logger.Info("optimiser paused ads", zap.String("campaign", c.ID.String()), zap.Strings("ads", paused))
+	// The A/B result reaches the creatives: a paused ad's version is marked, so a losing hook is
+	// never fed back to the writers as a winner (learning.OwnWinners).
+	versions := adsmanager.AdVersions(ctx, a.db, c)
+	for _, id := range paused {
+		if vid, ok := versions[id]; ok {
+			if err := learning.MarkPaused(ctx, a.db, c.TenantID, vid, c.ID); err != nil {
+				a.logger.Warn("optimiser: loser not marked on its creative", zap.String("ad", id), zap.Error(err))
+			}
+		}
+	}
 	if a.optimiserNotice != nil {
 		a.optimiserNotice(ctx, c, paused)
 	}
