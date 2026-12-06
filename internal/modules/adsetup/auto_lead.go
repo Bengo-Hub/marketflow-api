@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"go.uber.org/zap"
@@ -300,17 +301,26 @@ func firstNonEmptyS(xs ...string) string {
 	return ""
 }
 
+// leadPrivacy is the policy a lead form shows (owner, 2026-12-06): the business's own link, else the
+// one the owner approved for this account, else Codevertex's general policy, the order Meta's forms
+// follow (creative.TenantPrivacyURL). general is true for the last one.
+func leadPrivacy(t *ent.Tenant, approved string, a *ent.ConnectedAccount) (link string, general bool) {
+	own, _ := t.Metadata[creative.PrivacyURLKey].(string)
+	kept, _ := a.Metadata[metaLeadFormPrivacy].(string)
+	for _, u := range []string{own, approved, kept} {
+		if u = strings.TrimSpace(u); httpsURL(u) {
+			return u, false
+		}
+	}
+	return creative.TenantPrivacyURL(t), true
+}
+
 // leadForm adds a lead form asset to a campaign that has none.
 func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, g google.AssetGroup, fallback string) error {
-	privacy, _ := t.Metadata["privacy_url"].(string)
-	if privacy = strings.TrimSpace(privacy); !httpsURL(privacy) {
-		privacy = strings.TrimSpace(fallback)
-		if httpsURL(privacy) {
-			// Kept on the account, so Try again and Check now use the link the owner approved.
-			_ = googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaLeadFormPrivacy: privacy})
-		} else if s, _ := a.Metadata[metaLeadFormPrivacy].(string); httpsURL(s) {
-			privacy = s
-		}
+	privacy, general := leadPrivacy(t, fallback, a)
+	if f := strings.TrimSpace(fallback); f != "" && privacy == f {
+		// Kept on the account, so Try again and Check now use the link the owner approved.
+		_ = googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaLeadFormPrivacy: privacy})
 	}
 	if !httpsURL(privacy) || g.CampaignID == "" {
 		if g.CampaignID != "" && !o.settled(ctx, a, KindLeadForm+":"+g.CampaignID) && !o.pending(ctx, a, KindLeadForm+":"+g.CampaignID) {
@@ -346,6 +356,9 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	}
 	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: key,
 		Title: "Added a Google lead form to \"" + g.CampaignName + "\"", Points: []string{"Asks for name, email and phone", "Leads arrive in MarketFlow"}}
+	if general {
+		c.Points = append(c.Points, "Shows Codevertex's general privacy policy. To use your own, add its link in Settings, Public profile, before your next form.")
+	}
 	link, err := ads.AddLeadForm(ctx, a.ExternalID, g.CampaignID, f)
 	if err != nil {
 		c.Status, c.Error = ChangeFailed, safeErr(err)

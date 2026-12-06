@@ -37,8 +37,9 @@ func TenantPrivacyURL(t *ent.Tenant) string {
 }
 
 // DefaultPrivacyURL is the platform's general privacy policy every business inherits until it sets
-// its own; MF_DEFAULT_PRIVACY_URL overrides it at startup (app.go).
-var DefaultPrivacyURL = "https://accounts.codevertexafrica.com/privacy-policy"
+// its own; MF_DEFAULT_PRIVACY_URL overrides it at startup (app.go). The path is /privacy: until
+// 2026-12-06 it was /privacy-policy, which sends a visitor to the account dashboard.
+var DefaultPrivacyURL = "https://accounts.codevertexafrica.com/privacy"
 
 // PostKit prepares what a finished video is posted and advertised with (owner, 2026-11-25): its
 // lead page (made when it has none), the links to it, the caption and the contacts. The Studio's
