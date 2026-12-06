@@ -96,3 +96,27 @@ func TestPendingUsesTheTemplateOutsideTheWindow(t *testing.T) {
 		t.Fatalf("template send: %+v", got)
 	}
 }
+
+// A record missing its account or campaign id links to the campaigns list, never to a bare
+// /campaigns/live path (that reached the campaign page with id "live" and answered 400).
+func TestPagePathNeedsEveryPart(t *testing.T) {
+	db, tid := budgetDB(t)
+	ctx := context.Background()
+	n := &Notifier{DB: db}
+	slug := db.Tenant.GetX(ctx, tid).Slug
+	cases := []struct {
+		rec  BudgetRec
+		want string
+	}{
+		{BudgetRec{Platform: Google, AccountID: "acc", CampaignID: "c9"}, slug + "/campaigns/live/google/acc/c9"},
+		{BudgetRec{Platform: Google, CampaignID: "c9"}, slug + "/campaigns"},
+		{BudgetRec{Platform: Google, AccountID: "acc"}, slug + "/campaigns"},
+		{BudgetRec{AccountID: "acc", CampaignID: "c9"}, slug + "/campaigns"},
+		{BudgetRec{Platform: Google, AccountID: "acc", CampaignID: "a/b"}, slug + "/campaigns/live/google/acc/a%2Fb"},
+	}
+	for _, c := range cases {
+		if got := n.pagePath(ctx, tid, c.rec); got != c.want {
+			t.Errorf("pagePath(%+v) = %q, want %q", c.rec, got, c.want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package adcampaigns
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -97,7 +98,12 @@ func (n *Notifier) pagePath(ctx context.Context, tid uuid.UUID, rec BudgetRec) s
 	if err != nil || t.Slug == "" {
 		return ""
 	}
-	return t.Slug + "/campaigns/live/" + rec.Platform + "/" + rec.AccountID + "/" + rec.CampaignID
+	// A live link needs all three parts; a missing one made /campaigns/live/... fall through to
+	// the campaign page with id "live" (a 400). The campaigns list is the safe page then.
+	if rec.Platform == "" || rec.AccountID == "" || rec.CampaignID == "" {
+		return t.Slug + "/campaigns"
+	}
+	return t.Slug + "/campaigns/live/" + rec.Platform + "/" + url.PathEscape(rec.AccountID) + "/" + url.PathEscape(rec.CampaignID)
 }
 
 // business is the tenant's name for the template's greeting.
