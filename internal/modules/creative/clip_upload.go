@@ -95,14 +95,15 @@ func (s *Service) checkClip(ctx context.Context, tenantID uuid.UUID, in *UploadI
 	return rules, nil
 }
 
-// DeviceClipCandidates are the tenant's ready short clips as picker tiles (kind "clip"), newest
-// first; they go to a video ad's footage_urls when ticked.
+// DeviceClipCandidates are the tenant's uploaded videos as picker tiles (kind "clip"), newest
+// first; they go to a video ad's footage_urls when ticked. Every upload is offered, ready or
+// approved and whatever it was uploaded for (owner, 2026-12-05: an approved 10 s ad uploaded to
+// post could not be remixed into another video); only scene clips were offered before.
 func (s *Service) DeviceClipCandidates(ctx context.Context, tenantID uuid.UUID) []AssetCandidate {
 	vs, err := s.db.CreativeVersion.Query().
-		Where(creativeversion.TenantID(tenantID), creativeversion.KindEQ(KindVideo), creativeversion.StatusEQ(StatusReady),
+		Where(creativeversion.TenantID(tenantID), creativeversion.KindEQ(KindVideo), creativeversion.StatusIn(StatusReady, StatusApproved),
 			func(sel *sql.Selector) {
 				sel.Where(sqljson.ValueEQ(creativeversion.FieldMetadata, SourceUpload, sqljson.Path("source")))
-				sel.Where(sqljson.ValueEQ(creativeversion.FieldMetadata, "scene", sqljson.Path("use")))
 			}).
 		WithBrief().
 		WithAssets(func(aq *ent.CreativeAssetQuery) {
@@ -119,7 +120,7 @@ func (s *Service) DeviceClipCandidates(ctx context.Context, tenantID uuid.UUID) 
 			continue
 		}
 		a := v.Edges.Assets[0]
-		from := "Uploaded from your device"
+		from := "Your clip"
 		if v.Edges.Brief != nil && strings.TrimSpace(v.Edges.Brief.Title) != "" {
 			from += ": " + v.Edges.Brief.Title
 		}

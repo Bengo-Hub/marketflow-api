@@ -224,18 +224,7 @@ func (s *Service) ReviseVideoAd(ctx context.Context, tenantID, sourceID uuid.UUI
 	if err := s.checkLiveDrafts(ctx, tenantID); err != nil {
 		return nil, err
 	}
-	meta := map[string]any{}
-	for _, k := range []string{"seconds", "language", "photo_urls", "footage_urls", "video_kind", "voice", "delivery",
-		"voice_gender", "voice_accent", "actor_prompt", "storyboard", "scene_cache", "music_cache", "findings", "restricted_categories",
-		"music_url", "music_licensed_confirmed", metaBrandImageKeys, metaFootageInfo, metaOwnerScenes} {
-		if val, ok := src.Metadata[k]; ok {
-			meta[k] = val
-		}
-	}
-	// A voice picked by the first render stays, so changed scenes sound like the rest.
-	if str(meta["voice"]) == "" && str(src.Metadata["voice_used"]) != "" {
-		meta["voice"] = src.Metadata["voice_used"]
-	}
+	meta := revisionMeta(src.Metadata)
 	meta["stage"], meta["revision_of"] = StageScript, src.ID.String()
 	v, err := s.insertVersion(ctx, tenantID, src.BriefID, &src.ID, KindVideoAd, src.Tier, src.Format, copyMap(src.Copy), meta)
 	if err != nil {
@@ -245,6 +234,29 @@ func (s *Service) ReviseVideoAd(ctx context.Context, tenantID, sourceID uuid.UUI
 		return nil, err
 	}
 	return s.version(ctx, tenantID, v.ID)
+}
+
+// revisionSettings are the generation settings a revision copies from its parent exactly, as they
+// are, and no video default (WithVideoDefaults, the audio mode default) is ever applied over them.
+// The owner, 2026-12-05: hadia's v3 remade all six scenes (USD 3.11) because the revision named
+// the voice its parent's render had picked (voice_used copied into voice), and every scene's
+// cache hash, which held the voice name, changed with it. The voice the parent used still reads
+// the changed scenes: marketflow-ai seeds the ad's voice from the scenes it reuses.
+var revisionSettings = []string{"seconds", "language", "photo_urls", "footage_urls", "video_kind", "voice", "delivery",
+	"voice_gender", "voice_accent", "actor_prompt", "storyboard", "scene_cache", "music_cache", "findings", "restricted_categories",
+	"music_url", "music_licensed_confirmed", "approach", metaBrandImageKeys, metaFootageInfo, metaOwnerScenes, metaAudioMode,
+	metaTactics, metaRemix, metaRemixSource, metaSettingBrief, metaBudgetUSD, metaHookScores}
+
+// revisionMeta is a revision's first metadata: the parent's generation settings, unchanged. A
+// parent made before audio modes existed has none and stays narrated (audioModeOf).
+func revisionMeta(parent map[string]any) map[string]any {
+	meta := map[string]any{}
+	for _, k := range revisionSettings {
+		if val, ok := parent[k]; ok {
+			meta[k] = val
+		}
+	}
+	return meta
 }
 
 // storyboardCall is marketflow-ai's POST /api/v1/internal/creative/storyboard body.

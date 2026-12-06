@@ -3,6 +3,7 @@ package creative
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -130,8 +131,18 @@ func TestPresenterAdStoryboardRenderRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rev.Status != StatusScriptReady || !storyboardApproved(rev) || rev.Metadata["voice"] != "Yna Agalo - Kenyan Lady" || rev.ParentVersionID == nil {
+	if rev.Status != StatusScriptReady || !storyboardApproved(rev) || rev.ParentVersionID == nil {
 		t.Fatalf("revision: %s %v", rev.Status, rev.Metadata)
+	}
+	// The revision keeps the parent's settings exactly: the voice the render picked is not named
+	// (naming it changed every scene's cache key, hadia 2026-12-05), and no default is added.
+	for _, k := range []string{"voice", "voice_accent", "voice_gender", "delivery", "language", metaAudioMode, metaOwnerScenes, "seconds"} {
+		if fmt.Sprint(rev.Metadata[k]) != fmt.Sprint(got.Metadata[k]) {
+			t.Errorf("revision %s = %v, parent %v", k, rev.Metadata[k], got.Metadata[k])
+		}
+	}
+	if rev.Tier != got.Tier || rev.Format != got.Format {
+		t.Errorf("revision tier/format %s %s, parent %s %s", rev.Tier, rev.Format, got.Tier, got.Format)
 	}
 	mustApprovePlan(t, s, tid, rev.ID)
 	if _, err := s.RenderVideoAd(ctx, tid, rev.ID); err != nil {

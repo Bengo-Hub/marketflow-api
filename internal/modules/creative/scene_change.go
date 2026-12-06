@@ -82,6 +82,9 @@ type SceneChangeResult struct {
 	// CostUSD is the provider cost, for the platform only.
 	CostUSD *float64             `json:"cost_usd,omitempty"`
 	Version *ent.CreativeVersion `json:"version,omitempty"`
+	// Joined says the change goes into the video's pending revision with the earlier changes, and
+	// they are made together.
+	Joined bool `json:"joined,omitempty"`
 }
 
 // sceneChangeCall is marketflow-ai's POST /api/v1/internal/creative/script/scene-change body.
@@ -230,14 +233,61 @@ func viewerSeesUSD(ctx context.Context) bool {
 	return ok && c != nil && (c.IsPlatformOwner || c.IsSuperuser())
 }
 
+// pendingChange is the revision a finished video's scene changes gather in: the newest revision of
+// it that holds a scene change and is not made yet. The owner, 2026-12-05: on hadia's video two
+// scenes were changed one after the other; the first went to a revision waiting for its approval,
+// the second made another revision from the finished video, and only the second was rendered, so
+// the first change was lost. Every change now joins the one pending revision and they render
+// together. nil when there is none.
+func (s *Service) pendingChange(ctx context.Context, tenantID uuid.UUID, finished *ent.CreativeVersion) (*ent.CreativeVersion, error) {
+	if finished.Kind != KindVideoAd || (finished.Status != StatusReady && finished.Status != StatusApproved) {
+		return nil, nil
+	}
+	list, err := s.db.CreativeVersion.Query().
+		Where(creativeversion.TenantID(tenantID), creativeversion.ParentVersionID(finished.ID), creativeversion.KindEQ(KindVideoAd),
+			creativeversion.StatusIn(StatusScriptReady, StatusQueued, StatusRendering)).
+		Order(ent.Desc(creativeversion.FieldCreatedAt)).Limit(10).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range list {
+		if changes, _ := p.Metadata[metaSceneChanges].([]any); len(changes) > 0 {
+			return p, nil
+		}
+	}
+	return nil, nil
+}
+
+// joinPending points a change on a finished video at its pending revision. A revision still being
+// drawn or made cannot take another change safely: the owner is told to wait, never left with a
+// change that silently goes nowhere.
+func (h *Handler) joinPending(ctx context.Context, tenantID uuid.UUID, v *ent.CreativeVersion) (*ent.CreativeVersion, bool, error) {
+	p, err := h.svc.pendingChange(ctx, tenantID, v)
+	if err != nil || p == nil {
+		return v, false, err
+	}
+	if p.Status != StatusScriptReady {
+		return v, false, fmt.Errorf("%w: your last change to this video is still being made; change this scene once it is ready (nothing was charged)", ErrConflict)
+	}
+	if sb, ok := p.Metadata["storyboard"].(map[string]any); !ok || sb["stills"] == nil {
+		return v, false, fmt.Errorf("%w: the new version of this video has no storyboard yet; make it first, then change this scene", ErrConflict)
+	}
+	return p, true, nil
+}
+
 // quoteChange works out the change's visual and cost on a copy of the version; nothing is saved.
-func (h *Handler) quoteChange(ctx context.Context, v *ent.CreativeVersion, sceneID string, in SceneChangeInput) (SceneChangeResult, VideoScript, map[string]any, error) {
+// joined is a change on a finished video gathered in its pending revision v: priced and made as a
+// finished video's change (its render included), on v itself.
+func (h *Handler) quoteChange(ctx context.Context, v *ent.CreativeVersion, sceneID string, in SceneChangeInput, joined bool) (SceneChangeResult, VideoScript, map[string]any, error) {
 	res := SceneChangeResult{SceneID: sceneID, Balance: -1}
 	stage, err := changeStage(v)
 	if err != nil {
 		return res, VideoScript{}, nil, err
 	}
-	res.Stage = stage
+	if joined {
+		stage = ChangeStageVideo
+	}
+	res.Stage, res.Joined = stage, joined
 	script, err := scriptOf(v)
 	if err != nil {
 		return res, script, nil, err
@@ -340,7 +390,17 @@ func (h *Handler) makeChange(ctx context.Context, tenantID uuid.UUID, v *ent.Cre
 		return nil, err
 	}
 	target := v
-	if res.Stage == ChangeStageVideo {
+	if res.Joined {
+		// The pending revision already holds the earlier changes: this one joins them, and the
+		// revision is rendered once the new still is drawn.
+		if _, ok := meta[metaChangeRender]; !ok {
+			who := ""
+			if by != nil {
+				who = by.String()
+			}
+			meta[metaChangeRender] = map[string]any{"by": who, "from": str(v.Metadata["revision_of"])}
+		}
+	} else if res.Stage == ChangeStageVideo {
 		rev, err := h.svc.ReviseVideoAd(ctx, tenantID, v.ID)
 		if err != nil {
 			return nil, err
@@ -425,7 +485,12 @@ func (h *Handler) ChangeScene(w http.ResponseWriter, r *http.Request) {
 	if in.Confirm && v.Status != StatusScriptReady && !h.requireBrandImages(w, r, tid) {
 		return
 	}
-	res, script, meta, err := h.quoteChange(r.Context(), v, chi.URLParam(r, "scene"), in)
+	v, joined, err := h.joinPending(r.Context(), tid, v)
+	if err != nil {
+		h.changeFail(w, id, err)
+		return
+	}
+	res, script, meta, err := h.quoteChange(r.Context(), v, chi.URLParam(r, "scene"), in, joined)
 	if err != nil {
 		h.changeFail(w, id, err)
 		return
