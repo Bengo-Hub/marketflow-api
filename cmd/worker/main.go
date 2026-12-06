@@ -134,6 +134,7 @@ func main() {
 		log.Fatalf("load config: %v", err)
 	}
 	subscriptions.SetDemoPlan(cfg.DemoPlanCode)
+	subscriptions.SetLogger(logger.Named("subscriptions"))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

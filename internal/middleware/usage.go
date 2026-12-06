@@ -27,7 +27,7 @@ type UsagePublisher struct {
 }
 
 // NewUsagePublisher creates a usage publisher.
-// subscriptionsURL is the base URL of subscriptions-api (e.g. http://subscriptions-api.infra.svc.cluster.local:4000).
+// subscriptionsURL is the base URL of subscriptions-api (e.g. http://subscription-api.subscriptions.svc.cluster.local:4000).
 func NewUsagePublisher(subscriptionsURL, apiKey string, logger *zap.Logger) *UsagePublisher {
 	return &UsagePublisher{
 		subscriptionsURL: subscriptionsURL,

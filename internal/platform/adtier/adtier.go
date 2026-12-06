@@ -95,8 +95,12 @@ func (g *Gate) Has(ctx context.Context, tenantID uuid.UUID, feature string) bool
 	return e.Bypass() || slices.Contains(e.Features, feature)
 }
 
-// Locked lists the ad features the plan lacks, for the campaign page; nil when it has them all.
+// Locked lists the ad features the plan lacks, for the campaign page; nil when it has them all or
+// the plan cannot be read (a paying tenant is never told to buy what it may already have).
 func (g *Gate) Locked(ctx context.Context, tenantID uuid.UUID) []Lock {
+	if g == nil || g.Ents == nil || g.Ents(ctx, tenantID.String()) == nil {
+		return nil
+	}
 	var out []Lock
 	for _, l := range catalog {
 		if !g.Has(ctx, tenantID, l.Feature) {

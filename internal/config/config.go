@@ -152,7 +152,9 @@ func (c AutopilotConfig) TermsEffective() time.Time {
 }
 
 type SubscriptionsConfig struct {
-	URL    string `env:"URL" envDefault:"http://subscriptions-api.infra.svc.cluster.local:4000"`
+	// The default named a service that does not exist until 2026-12-06, and no deployment sets the
+	// env, so every plan read failed and paid features showed as locked.
+	URL    string `env:"URL" envDefault:"http://subscription-api.subscriptions.svc.cluster.local:4000"`
 	APIKey string `env:"API_KEY"`
 }
 

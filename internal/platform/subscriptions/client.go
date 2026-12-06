@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 // Config holds configuration for the subscriptions S2S client.
@@ -83,17 +86,48 @@ func (c *Client) GetEntitlements(ctx context.Context, tenantID string) *Entitlem
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		warnRead(tenantID, 0, err)
 		return nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode != http.StatusNotFound { // 404 is a tenant without a subscription
+			warnRead(tenantID, resp.StatusCode, nil)
+		}
 		return nil
 	}
 	var e Entitlements
 	if err := json.NewDecoder(resp.Body).Decode(&e); err != nil {
+		warnRead(tenantID, resp.StatusCode, err)
 		return nil
 	}
 	return &e
+}
+
+// readLogger gets the failed plan reads (SetLogger). Callers treat a failed read as "unknown" and
+// carry on, so without a log line a wrong address went unseen for months.
+var (
+	readLogger   atomic.Pointer[zap.Logger]
+	lastReadWarn atomic.Int64
+)
+
+// readWarnEvery spaces the warnings, so an outage is visible without one line per request.
+const readWarnEvery = time.Minute
+
+// SetLogger names the logger that failed plan reads go to.
+func SetLogger(l *zap.Logger) { readLogger.Store(l) }
+
+func warnRead(tenantID string, status int, err error) {
+	l := readLogger.Load()
+	if l == nil {
+		return
+	}
+	now, last := time.Now().UnixNano(), lastReadWarn.Load()
+	if now-last < int64(readWarnEvery) || !lastReadWarn.CompareAndSwap(last, now) {
+		return
+	}
+	l.Warn("subscriptions-api plan read failed; plan features are unknown",
+		zap.String("tenant_id", tenantID), zap.Int("status", status), zap.Error(err))
 }
 
 // entitlementCacheTTL bounds how long a tenant's entitlement snapshot is reused by

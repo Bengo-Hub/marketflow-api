@@ -226,6 +226,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// customer/contact/tenant identity sync (which MarketFlow owns) is never gated.
 	// The demo tenant follows the free plan wherever the cached snapshot is read (owner, 2026-12-02).
 	subscriptions.SetDemoPlan(cfg.Security.DemoPlanCode)
+	subscriptions.SetLogger(logger.Named("subscriptions"))
 	subsClient := subscriptions.NewClient(subscriptions.Config{
 		ServiceURL: cfg.Subscriptions.URL,
 		APIKey:     cfg.Subscriptions.APIKey,
