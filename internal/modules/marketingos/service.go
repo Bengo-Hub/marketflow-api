@@ -21,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 	"github.com/bengobox/marketflow-api/internal/ent/knowledgebaseentry"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -684,9 +685,6 @@ func (s *Service) UpsertTeamMember(ctx context.Context, tenantID uuid.UUID, o Me
 	return o, nil
 }
 
-// offeringCategories are the knowledge base categories that hold sellable items.
-var offeringCategories = []string{"product", "service", "course", "menu"}
-
 // Context assembles the OS context for marketflow-ai.
 func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, error) {
 	out := OSContext{}
@@ -716,7 +714,7 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 	}
 	out.PaymentMethods, out.Glossary = s.glossaryFor(ctx, tenantID)
 	titles, err := s.db.KnowledgeBaseEntry.Query().
-		Where(knowledgebaseentry.TenantID(tenantID), knowledgebaseentry.CategoryIn(offeringCategories...)).
+		Where(knowledge.OwnOfferings(tenantID)).
 		Order(ent.Asc(knowledgebaseentry.FieldTitle)).
 		Limit(200).
 		Select(knowledgebaseentry.FieldTitle).

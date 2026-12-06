@@ -8,8 +8,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
-	"github.com/bengobox/marketflow-api/internal/ent/knowledgebaseentry"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -245,8 +245,7 @@ func (s *Service) teamFacts(ctx context.Context, t *ent.Tenant) TeamFacts {
 	if !f.LeadCapture {
 		f.LeadCapture, _ = s.db.Lead.Query().Where(lead.TenantID(t.ID)).Exist(ctx)
 	}
-	f.Offerings, _ = s.db.KnowledgeBaseEntry.Query().
-		Where(knowledgebaseentry.TenantID(t.ID), knowledgebaseentry.CategoryIn(offeringCategories...)).Exist(ctx)
+	f.Offerings, _ = s.db.KnowledgeBaseEntry.Query().Where(knowledge.OwnOfferings(t.ID)).Exist(ctx)
 	if !f.Offerings {
 		f.Offerings = len(brandOffers(t.Metadata)) > 0
 	}
