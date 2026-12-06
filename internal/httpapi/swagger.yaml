@@ -1916,6 +1916,13 @@ definitions:
         items:
           $ref: '#/definitions/creative.PoolRemix'
         type: array
+      shared:
+        description: |-
+          Shared are the platform's shared pool items (a phone with M-Pesa open), offered when the owner
+          changes one scene (scene_change.go), whatever the offering.
+        items:
+          $ref: '#/definitions/creative.AssetCandidate'
+        type: array
     type: object
   creative.BriefInput:
     properties:
@@ -1949,6 +1956,11 @@ definitions:
         type: integer
       max_seconds:
         type: integer
+    type: object
+  creative.HookVariantInput:
+    properties:
+      hook:
+        type: string
     type: object
   creative.InputItem:
     properties:
@@ -2099,6 +2111,12 @@ definitions:
         type: string
       made_by:
         type: string
+      match:
+        description: Match are the words a scene or the offering must say for a shared
+          item to be used.
+        items:
+          type: string
+        type: array
       name:
         type: string
       offerings:
@@ -2254,6 +2272,57 @@ definitions:
       subline:
         type: string
     type: object
+  creative.SceneChangeInput:
+    properties:
+      asset_kind:
+        description: AssetKind is "clip" for a clip; anything else is a picture.
+        type: string
+      asset_url:
+        description: AssetURL is a picture or clip from the picker the scene is made
+          from (optional).
+        type: string
+      change:
+        description: Change is what the scene should show instead, in the owner's
+          words.
+        type: string
+      confirm:
+        description: Confirm makes the change; without it only the cost is answered.
+        type: boolean
+      visual:
+        description: |-
+          Visual is the new visual the quote showed; sent back with confirm, so what is made is what
+          the owner saw. Empty rewrites it again.
+        type: string
+    type: object
+  creative.SceneChangeResult:
+    properties:
+      balance:
+        description: '-1: unlimited or unknown'
+        type: integer
+      cost_usd:
+        description: CostUSD is the provider cost, for the platform only.
+        type: number
+      credits:
+        description: |-
+          Credits is what the change costs: the still, and for a finished video the render of the
+          changed scene (the other scenes are reused for free).
+        type: integer
+      enough:
+        type: boolean
+      joined:
+        description: |-
+          Joined says the change goes into the video's pending revision with the earlier changes, and
+          they are made together.
+        type: boolean
+      scene_id:
+        type: string
+      stage:
+        type: string
+      version:
+        $ref: '#/definitions/ent.CreativeVersion'
+      visual:
+        type: string
+    type: object
   creative.ScriptInput:
     properties:
       end_card:
@@ -2302,6 +2371,50 @@ definitions:
       voiceover:
         type: string
     type: object
+  creative.SeriesBoard:
+    properties:
+      cta:
+        type: string
+      id:
+        type: string
+      kind:
+        description: teaser | story
+        type: string
+      parts:
+        items:
+          $ref: '#/definitions/creative.SeriesBoardPart'
+        type: array
+      story:
+        $ref: '#/definitions/creative.StoryBible'
+      total:
+        type: integer
+    type: object
+  creative.SeriesBoardPart:
+    properties:
+      brief_id:
+        type: string
+      current:
+        description: Current marks the ad the board was opened from.
+        type: boolean
+      index:
+        type: integer
+      line:
+        description: Line is the part's clue (teaser) or beat (story), "" when the
+          writer chooses it.
+        type: string
+      posted_at:
+        type: string
+      publish_at:
+        type: string
+      stage:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+      total:
+        type: integer
+    type: object
   creative.SeriesPart:
     properties:
       clue:
@@ -2312,6 +2425,10 @@ definitions:
         type: string
       index:
         type: integer
+      kind:
+        description: Kind is "" for a teaser series and SeriesKindStory for a story
+          series (story_series.go).
+        type: string
       launch:
         type: string
       next:
@@ -2323,6 +2440,12 @@ definitions:
         type: string
       stage:
         type: string
+      story:
+        allOf:
+        - $ref: '#/definitions/creative.StoryBible'
+        description: |-
+          Story is a story series' bible (premise, genre, cast), on every episode so each script keeps
+          the same characters.
       tagline:
         type: string
       teaser:
@@ -2347,6 +2470,77 @@ definitions:
       photographer_url:
         type: string
       provider:
+        type: string
+    type: object
+  creative.StoryBible:
+    properties:
+      cast:
+        items:
+          $ref: '#/definitions/creative.StoryCast'
+        type: array
+      genre:
+        description: drama, comedy, romance, mystery, inspiring
+        type: string
+      premise:
+        type: string
+    type: object
+  creative.StoryCast:
+    properties:
+      look:
+        description: how they look, so every episode draws the same person
+        type: string
+      name:
+        type: string
+      role:
+        description: '"the shop owner", "the rival", "the customer"'
+        type: string
+      voice:
+        description: Voice is the character's voice gender ("female", "male" or "").
+        type: string
+    type: object
+  creative.StoryCoverInput:
+    properties:
+      format:
+        description: poster format, 4:5 by default
+        type: string
+      scope:
+        description: series | episode
+        type: string
+      tier:
+        description: standard | premium
+        type: string
+    type: object
+  creative.StorySeriesInput:
+    properties:
+      audiences:
+        items:
+          type: string
+        type: array
+      beats:
+        description: |-
+          Beats are the owner's own episode lines, one per episode (the last is the finale); empty
+          ones are left to the writer, who follows the bible.
+        items:
+          type: string
+        type: array
+      bible:
+        $ref: '#/definitions/creative.StoryBible'
+      cta:
+        type: string
+      episodes:
+        type: integer
+      interval_days:
+        type: integer
+      language:
+        type: string
+      offering:
+        additionalProperties: {}
+        type: object
+      start_at:
+        description: StartAt is the first episode's post time; each next one follows
+          IntervalDays later.
+        type: string
+      title:
         type: string
     type: object
   creative.TeaserSeriesInput:
@@ -2489,6 +2683,10 @@ definitions:
           Approach is the ad template the script follows (educate, day-in-the-life, routine,
           problem-agitate-solve, before-after, myth-fact, founder-story, testimonial, comparison,
           unboxing-demo; marketflow-ai's library). "" lets marketflow-ai choose from the brief.
+        type: string
+      audio_mode:
+        description: AudioMode is music (no narrator, the default) or music_voice
+          (audio_mode.go).
         type: string
       auto_storyboard:
         description: |-
@@ -3667,6 +3865,200 @@ definitions:
         allOf:
         - $ref: '#/definitions/ent.Tenant'
         description: Tenant holds the value of the tenant edge.
+    type: object
+  ent.CreativeAsset:
+    properties:
+      bytes:
+        description: Bytes holds the value of the "bytes" field.
+        type: integer
+      created_at:
+        description: CreatedAt holds the value of the "created_at" field.
+        type: string
+      duration_ms:
+        description: DurationMs holds the value of the "duration_ms" field.
+        type: integer
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.CreativeAssetEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the CreativeAssetQuery when eager-loading is set.
+      expires_at:
+        description: draft lifetime; cleared when the version is approved
+        type: string
+      height:
+        description: Height holds the value of the "height" field.
+        type: integer
+      id:
+        description: ID of the ent.
+        type: string
+      kind:
+        description: image | video | wa_rendition | thumbnail
+        type: string
+      metadata:
+        additionalProperties: true
+        description: Metadata holds the value of the "metadata" field.
+        type: object
+      purged_at:
+        description: PurgedAt holds the value of the "purged_at" field.
+        type: string
+      sha256:
+        description: Sha256 holds the value of the "sha256" field.
+        type: string
+      storage_key:
+        description: httpware/objectstore key, e.g. marketflow/<tenant>/creative-drafts/posters/<version>.jpg
+        type: string
+      tenant_id:
+        description: TenantID holds the value of the "tenant_id" field.
+        type: string
+      url:
+        description: URL holds the value of the "url" field.
+        type: string
+      version_id:
+        description: VersionID holds the value of the "version_id" field.
+        type: string
+      width:
+        description: Width holds the value of the "width" field.
+        type: integer
+    type: object
+  ent.CreativeAssetEdges:
+    properties:
+      version:
+        allOf:
+        - $ref: '#/definitions/ent.CreativeVersion'
+        description: Version holds the value of the version edge.
+    type: object
+  ent.CreativeBrief:
+    properties:
+      audience:
+        description: Audience holds the value of the "audience" field.
+        type: string
+      created_at:
+        description: CreatedAt holds the value of the "created_at" field.
+        type: string
+      created_by:
+        description: CreatedBy holds the value of the "created_by" field.
+        type: string
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.CreativeBriefEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the CreativeBriefQuery when eager-loading is set.
+      id:
+        description: ID of the ent.
+        type: string
+      language:
+        description: en by default; sw when the brief asks
+        type: string
+      metadata:
+        additionalProperties: true
+        description: plan (Creative Plan), brand snapshot (accent, logo_url, palette),
+          testimonial ad-use consent
+        type: object
+      objective:
+        description: sales | leads | awareness | traffic
+        type: string
+      offering:
+        additionalProperties: true
+        description: 'snapshot: type, source, source_id, name, price, currency, url,
+          photo_urls (never owned data)'
+        type: object
+      status:
+        description: active | archived
+        type: string
+      tenant_id:
+        description: TenantID holds the value of the "tenant_id" field.
+        type: string
+      title:
+        description: Title holds the value of the "title" field.
+        type: string
+      updated_at:
+        description: UpdatedAt holds the value of the "updated_at" field.
+        type: string
+    type: object
+  ent.CreativeBriefEdges:
+    properties:
+      versions:
+        description: Versions holds the value of the versions edge.
+        items:
+          $ref: '#/definitions/ent.CreativeVersion'
+        type: array
+    type: object
+  ent.CreativeVersion:
+    properties:
+      approved_at:
+        description: ApprovedAt holds the value of the "approved_at" field.
+        type: string
+      approved_by:
+        description: ApprovedBy holds the value of the "approved_by" field.
+        type: string
+      brief_id:
+        description: BriefID holds the value of the "brief_id" field.
+        type: string
+      copy:
+        additionalProperties: true
+        description: prompt, headline, subline, price, cta
+        type: object
+      created_at:
+        description: CreatedAt holds the value of the "created_at" field.
+        type: string
+      credits:
+        description: credits charged by marketflow-ai
+        type: integer
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.CreativeVersionEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the CreativeVersionQuery when eager-loading is set.
+      error:
+        description: Error holds the value of the "error" field.
+        type: string
+      format:
+        description: 1080x1080 | 1080x1350 | 1080x1920
+        type: string
+      id:
+        description: ID of the ent.
+        type: string
+      kind:
+        description: poster | video
+        type: string
+      metadata:
+        additionalProperties: true
+        description: route, cost_usd, attempts, scene_url (for text-only re-composes),
+          photo_urls
+        type: object
+      parent_version_id:
+        description: the version this one revises
+        type: string
+      status:
+        description: queued | rendering | ready | failed | approved | rejected | superseded
+        type: string
+      tenant_id:
+        description: TenantID holds the value of the "tenant_id" field.
+        type: string
+      tier:
+        description: standard | premium
+        type: string
+      updated_at:
+        description: UpdatedAt holds the value of the "updated_at" field.
+        type: string
+      version_no:
+        description: VersionNo holds the value of the "version_no" field.
+        type: integer
+    type: object
+  ent.CreativeVersionEdges:
+    properties:
+      assets:
+        description: Assets holds the value of the assets edge.
+        items:
+          $ref: '#/definitions/ent.CreativeAsset'
+        type: array
+      brief:
+        allOf:
+        - $ref: '#/definitions/ent.CreativeBrief'
+        description: Brief holds the value of the brief edge.
     type: object
   ent.CustomAgent:
     properties:
@@ -6276,7 +6668,7 @@ definitions:
       audience:
         type: string
       format:
-        description: video | poster
+        description: video | poster | story
         type: string
       months:
         description: Months limits a seed to its season (1-12); empty is any month.
@@ -6288,9 +6680,33 @@ definitions:
         type: string
       prompt:
         type: string
+      story:
+        allOf:
+        - $ref: '#/definitions/todayprompts.StoryIdea'
+        description: Story is a story idea's whole Story series form (Format "story");
+          nil for the others.
       title:
         type: string
       why_today:
+        type: string
+    type: object
+  todayprompts.StoryIdea:
+    properties:
+      beats:
+        items:
+          type: string
+        type: array
+      cast:
+        items:
+          $ref: '#/definitions/creative.StoryCast'
+        type: array
+      cta:
+        type: string
+      episodes:
+        type: integer
+      genre:
+        type: string
+      premise:
         type: string
     type: object
   todayprompts.Today:
@@ -7355,7 +7771,7 @@ paths:
       consumes:
       - multipart/form-data
       parameters:
-      - description: flp or the platform owner's slug
+      - description: flp, shared or the platform owner's slug
         in: path
         name: pool
         required: true
@@ -10348,6 +10764,84 @@ paths:
       summary: Whether an ad needs a PPB advert approval reference (pharmacies)
       tags:
       - Creative
+  /creative/briefs/{id}/series:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Brief UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.SeriesBoard'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: The teaser or story series an ad belongs to
+      tags:
+      - Creative
+  /creative/briefs/{id}/story-cover:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        A poster from the cast key art (the episode storyboard's stills) with the
+        compositor's words: the best scored headline and the cliffhanger line.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Episode brief UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cover choices
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/creative.StoryCoverInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Make a story series or episode cover poster
+      tags:
+      - Creative
   /creative/briefs/{id}/text-card:
     post:
       consumes:
@@ -10940,6 +11434,46 @@ paths:
       summary: Your approved videos that can be shared
       tags:
       - Creative
+  /creative/story-series:
+    post:
+      consumes:
+      - application/json
+      description: Answers the briefs of the new series, episode 1 first and the finale
+        last, each with its planned post time. The series board (GET /creative/briefs/{id}/series)
+        shows them in order with their statuses. Growth plan and up.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Series
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/creative.StorySeriesInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Create a story series (3 to 8 drama-style episodes with recurring characters)
+      tags:
+      - Creative
   /creative/teaser-series:
     post:
       consumes:
@@ -11157,6 +11691,50 @@ paths:
         are superseded'
       tags:
       - Creative
+  /creative/versions/{id}/budget:
+    post:
+      consumes:
+      - application/json
+      description: Sets the video's own budget in USD before it is rendered (0 goes
+        back to the per-video cap). A new budget is a new plan, so the approved plan
+        is cleared and the quote is read again. 409 once the video is rendering or
+        made.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The video's budget in USD, 0 to clear
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            budget_usd:
+              type: number
+          type: object
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Raise (or reset) one video ad's budget so it keeps full quality
+      tags:
+      - Creative
   /creative/versions/{id}/caption-contacts:
     get:
       parameters:
@@ -11275,6 +11853,55 @@ paths:
       security:
       - bearerAuth: []
       summary: Keep a draft for 7 days from when it was made (once)
+      tags:
+      - Creative
+  /creative/versions/{id}/hook-variant:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        A revision that opens on another hook, waiting for the owner's approval; its render
+        remakes only the opening. Run both in one boost and the optimiser pauses the loser.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Finished video ad version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The hook to open on
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/creative.HookVariantInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Make hook B of a finished video ad for a paid A/B test
       tags:
       - Creative
   /creative/versions/{id}/motion:
@@ -11648,6 +12275,58 @@ paths:
       security:
       - bearerAuth: []
       summary: Change a finished video ad scene by scene
+      tags:
+      - Creative
+  /creative/versions/{id}/scenes/{scene}/change:
+    post:
+      consumes:
+      - application/json
+      description: Without confirm, answers the new visual and the cost (AI credits;
+        the provider USD for the platform only). With confirm, redraws the scene's
+        still and, for a finished video, remakes its clip in a revision that reuses
+        every other scene. joined is true when the change went into the video's pending
+        revision together with earlier scene changes, so one revision is made for
+        all of them.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Video ad version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Scene id
+        in: path
+        name: scene
+        required: true
+        type: string
+      - description: The change
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/creative.SceneChangeInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.SceneChangeResult'
+        "402":
+          description: Payment Required
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Change one scene of a video ad (storyboard or finished video)
       tags:
       - Creative
   /creative/versions/{id}/script:
@@ -14919,6 +15598,22 @@ paths:
       summary: A provider's billing page
       tags:
       - Public
+  /public/sitemap/profiles:
+    get:
+      description: |-
+        Slugs and last change of every active business with a MarketFlow public page
+        (Forever distributors only; other businesses' /p links go to their own site).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Public profile pages for the sitemap
+      tags:
+      - Public
   /public/testimonials/{slug}:
     post:
       consumes:
@@ -17138,7 +17833,9 @@ paths:
         Research Analyst and the Strategist, from the brand context, knowledge base,
         market research, best sellers and the season; cached for the day. While the
         day's set is being written, the seeded ideas come back with generating true.
-        Tapping one fills the chat box; nothing is sent or charged.
+        Tapping one fills the chat box; nothing is sent or charged. A plan with marketflow_story_ideas
+        also gets story ideas (format story), each carrying the whole Story series
+        form in story.
       parameters:
       - description: Tenant UUID
         in: header

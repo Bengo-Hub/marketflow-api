@@ -303,6 +303,7 @@ func storyEpisodeCap(ctx context.Context, db *ent.Client, tenantID uuid.UUID) fl
 // StorySeries handles POST /api/v1/creative/story-series: the briefs of a new story series,
 // episode 1 first and the finale last, each with its planned post time.
 // @Summary Create a story series (3 to 8 drama-style episodes with recurring characters)
+// @Description Answers the briefs of the new series, episode 1 first and the finale last, each with its planned post time. The series board (GET /creative/briefs/{id}/series) shows them in order with their statuses. Growth plan and up.
 // @Tags Creative
 // @Accept json
 // @Produce json

@@ -1217,7 +1217,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "flp or the platform owner's slug",
+                        "description": "flp, shared or the platform owner's slug",
                         "name": "pool",
                         "in": "path",
                         "required": true
@@ -5892,6 +5892,124 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/briefs/{id}/series": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "The teaser or story series an ad belongs to",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Brief UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.SeriesBoard"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/briefs/{id}/story-cover": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "A poster from the cast key art (the episode storyboard's stills) with the\ncompositor's words: the best scored headline and the cliffhanger line.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Make a story series or episode cover poster",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Episode brief UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Cover choices",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/creative.StoryCoverInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/briefs/{id}/text-card": {
             "post": {
                 "security": [
@@ -6821,6 +6939,65 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/story-series": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Answers the briefs of the new series, episode 1 first and the finale last, each with its planned post time. The series board (GET /creative/briefs/{id}/series) shows them in order with their statuses. Growth plan and up.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Create a story series (3 to 8 drama-style episodes with recurring characters)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Series",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/creative.StorySeriesInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/teaser-series": {
             "post": {
                 "security": [
@@ -7159,6 +7336,70 @@ const docTemplate = `{
                 }
             }
         },
+        "/creative/versions/{id}/budget": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Sets the video's own budget in USD before it is rendered (0 goes back to the per-video cap). A new budget is a new plan, so the approved plan is cleared and the quote is read again. 409 once the video is rendering or made.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Raise (or reset) one video ad's budget so it keeps full quality",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The video's budget in USD, 0 to clear",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "budget_usd": {
+                                    "type": "number"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/creative/versions/{id}/caption-contacts": {
             "get": {
                 "security": [
@@ -7339,6 +7580,78 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/versions/{id}/hook-variant": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "A revision that opens on another hook, waiting for the owner's approval; its render\nremakes only the opening. Run both in one boost and the optimiser pauses the loser.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Make hook B of a finished video ad for a paid A/B test",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Finished video ad version UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The hook to open on",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/creative.HookVariantInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -7922,6 +8235,78 @@ const docTemplate = `{
                     },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/versions/{id}/scenes/{scene}/change": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Without confirm, answers the new visual and the cost (AI credits; the provider USD for the platform only). With confirm, redraws the scene's still and, for a finished video, remakes its clip in a revision that reuses every other scene. joined is true when the change went into the video's pending revision together with earlier scene changes, so one revision is made for all of them.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "Change one scene of a video ad (storyboard or finished video)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Video ad version UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Scene id",
+                        "name": "scene",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/creative.SceneChangeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.SceneChangeResult"
+                        }
+                    },
+                    "402": {
+                        "description": "Payment Required",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -12972,6 +13357,27 @@ const docTemplate = `{
                 }
             }
         },
+        "/public/sitemap/profiles": {
+            "get": {
+                "description": "Slugs and last change of every active business with a MarketFlow public page\n(Forever distributors only; other businesses' /p links go to their own site).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "Public profile pages for the sitemap",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/public/testimonials/{slug}": {
             "post": {
                 "consumes": [
@@ -16452,7 +16858,7 @@ const docTemplate = `{
                         "bearerAuth": []
                     }
                 ],
-                "description": "Written once a day per business by the Marketing Manager with the Research Analyst and the Strategist, from the brand context, knowledge base, market research, best sellers and the season; cached for the day. While the day's set is being written, the seeded ideas come back with generating true. Tapping one fills the chat box; nothing is sent or charged.",
+                "description": "Written once a day per business by the Marketing Manager with the Research Analyst and the Strategist, from the brand context, knowledge base, market research, best sellers and the season; cached for the day. While the day's set is being written, the seeded ideas come back with generating true. Tapping one fills the chat box; nothing is sent or charged. A plan with marketflow_story_ideas also gets story ideas (format story), each carrying the whole Story series form in story.",
                 "produces": [
                     "application/json"
                 ],
@@ -19668,6 +20074,13 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/creative.PoolRemix"
                     }
+                },
+                "shared": {
+                    "description": "Shared are the platform's shared pool items (a phone with M-Pesa open), offered when the owner\nchanges one scene (scene_change.go), whatever the offering.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.AssetCandidate"
+                    }
                 }
             }
         },
@@ -19714,6 +20127,14 @@ const docTemplate = `{
                 },
                 "max_seconds": {
                     "type": "integer"
+                }
+            }
+        },
+        "creative.HookVariantInput": {
+            "type": "object",
+            "properties": {
+                "hook": {
+                    "type": "string"
                 }
             }
         },
@@ -19926,6 +20347,13 @@ const docTemplate = `{
                 },
                 "made_by": {
                     "type": "string"
+                },
+                "match": {
+                    "description": "Match are the words a scene or the offering must say for a shared item to be used.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "name": {
                     "type": "string"
@@ -20144,6 +20572,67 @@ const docTemplate = `{
                 }
             }
         },
+        "creative.SceneChangeInput": {
+            "type": "object",
+            "properties": {
+                "asset_kind": {
+                    "description": "AssetKind is \"clip\" for a clip; anything else is a picture.",
+                    "type": "string"
+                },
+                "asset_url": {
+                    "description": "AssetURL is a picture or clip from the picker the scene is made from (optional).",
+                    "type": "string"
+                },
+                "change": {
+                    "description": "Change is what the scene should show instead, in the owner's words.",
+                    "type": "string"
+                },
+                "confirm": {
+                    "description": "Confirm makes the change; without it only the cost is answered.",
+                    "type": "boolean"
+                },
+                "visual": {
+                    "description": "Visual is the new visual the quote showed; sent back with confirm, so what is made is what\nthe owner saw. Empty rewrites it again.",
+                    "type": "string"
+                }
+            }
+        },
+        "creative.SceneChangeResult": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "description": "-1: unlimited or unknown",
+                    "type": "integer"
+                },
+                "cost_usd": {
+                    "description": "CostUSD is the provider cost, for the platform only.",
+                    "type": "number"
+                },
+                "credits": {
+                    "description": "Credits is what the change costs: the still, and for a finished video the render of the\nchanged scene (the other scenes are reused for free).",
+                    "type": "integer"
+                },
+                "enough": {
+                    "type": "boolean"
+                },
+                "joined": {
+                    "description": "Joined says the change goes into the video's pending revision with the earlier changes, and\nthey are made together.",
+                    "type": "boolean"
+                },
+                "scene_id": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                },
+                "version": {
+                    "$ref": "#/definitions/ent.CreativeVersion"
+                },
+                "visual": {
+                    "type": "string"
+                }
+            }
+        },
         "creative.ScriptInput": {
             "type": "object",
             "properties": {
@@ -20202,6 +20691,70 @@ const docTemplate = `{
                 }
             }
         },
+        "creative.SeriesBoard": {
+            "type": "object",
+            "properties": {
+                "cta": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "teaser | story",
+                    "type": "string"
+                },
+                "parts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.SeriesBoardPart"
+                    }
+                },
+                "story": {
+                    "$ref": "#/definitions/creative.StoryBible"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "creative.SeriesBoardPart": {
+            "type": "object",
+            "properties": {
+                "brief_id": {
+                    "type": "string"
+                },
+                "current": {
+                    "description": "Current marks the ad the board was opened from.",
+                    "type": "boolean"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "line": {
+                    "description": "Line is the part's clue (teaser) or beat (story), \"\" when the writer chooses it.",
+                    "type": "string"
+                },
+                "posted_at": {
+                    "type": "string"
+                },
+                "publish_at": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "creative.SeriesPart": {
             "type": "object",
             "properties": {
@@ -20217,6 +20770,10 @@ const docTemplate = `{
                 "index": {
                     "type": "integer"
                 },
+                "kind": {
+                    "description": "Kind is \"\" for a teaser series and SeriesKindStory for a story series (story_series.go).",
+                    "type": "string"
+                },
                 "launch": {
                     "type": "string"
                 },
@@ -20230,6 +20787,14 @@ const docTemplate = `{
                 },
                 "stage": {
                     "type": "string"
+                },
+                "story": {
+                    "description": "Story is a story series' bible (premise, genre, cast), on every episode so each script keeps\nthe same characters.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.StoryBible"
+                        }
+                    ]
                 },
                 "tagline": {
                     "type": "string"
@@ -20265,6 +20830,105 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "provider": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.StoryBible": {
+            "type": "object",
+            "properties": {
+                "cast": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.StoryCast"
+                    }
+                },
+                "genre": {
+                    "description": "drama, comedy, romance, mystery, inspiring",
+                    "type": "string"
+                },
+                "premise": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.StoryCast": {
+            "type": "object",
+            "properties": {
+                "look": {
+                    "description": "how they look, so every episode draws the same person",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "description": "\"the shop owner\", \"the rival\", \"the customer\"",
+                    "type": "string"
+                },
+                "voice": {
+                    "description": "Voice is the character's voice gender (\"female\", \"male\" or \"\").",
+                    "type": "string"
+                }
+            }
+        },
+        "creative.StoryCoverInput": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "description": "poster format, 4:5 by default",
+                    "type": "string"
+                },
+                "scope": {
+                    "description": "series | episode",
+                    "type": "string"
+                },
+                "tier": {
+                    "description": "standard | premium",
+                    "type": "string"
+                }
+            }
+        },
+        "creative.StorySeriesInput": {
+            "type": "object",
+            "properties": {
+                "audiences": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "beats": {
+                    "description": "Beats are the owner's own episode lines, one per episode (the last is the finale); empty\nones are left to the writer, who follows the bible.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "bible": {
+                    "$ref": "#/definitions/creative.StoryBible"
+                },
+                "cta": {
+                    "type": "string"
+                },
+                "episodes": {
+                    "type": "integer"
+                },
+                "interval_days": {
+                    "type": "integer"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "offering": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "start_at": {
+                    "description": "StartAt is the first episode's post time; each next one follows IntervalDays later.",
+                    "type": "string"
+                },
+                "title": {
                     "type": "string"
                 }
             }
@@ -20456,6 +21120,10 @@ const docTemplate = `{
                 },
                 "approach": {
                     "description": "Approach is the ad template the script follows (educate, day-in-the-life, routine,\nproblem-agitate-solve, before-after, myth-fact, founder-story, testimonial, comparison,\nunboxing-demo; marketflow-ai's library). \"\" lets marketflow-ai choose from the brief.",
+                    "type": "string"
+                },
+                "audio_mode": {
+                    "description": "AudioMode is music (no narrator, the default) or music_voice (audio_mode.go).",
                     "type": "string"
                 },
                 "auto_storyboard": {
@@ -22073,6 +22741,271 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/ent.Tenant"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.CreativeAsset": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "description": "Bytes holds the value of the \"bytes\" field.",
+                    "type": "integer"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "duration_ms": {
+                    "description": "DurationMs holds the value of the \"duration_ms\" field.",
+                    "type": "integer"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CreativeAssetQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CreativeAssetEdges"
+                        }
+                    ]
+                },
+                "expires_at": {
+                    "description": "draft lifetime; cleared when the version is approved",
+                    "type": "string"
+                },
+                "height": {
+                    "description": "Height holds the value of the \"height\" field.",
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "image | video | wa_rendition | thumbnail",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "Metadata holds the value of the \"metadata\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "purged_at": {
+                    "description": "PurgedAt holds the value of the \"purged_at\" field.",
+                    "type": "string"
+                },
+                "sha256": {
+                    "description": "Sha256 holds the value of the \"sha256\" field.",
+                    "type": "string"
+                },
+                "storage_key": {
+                    "description": "httpware/objectstore key, e.g. marketflow/\u003ctenant\u003e/creative-drafts/posters/\u003cversion\u003e.jpg",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL holds the value of the \"url\" field.",
+                    "type": "string"
+                },
+                "version_id": {
+                    "description": "VersionID holds the value of the \"version_id\" field.",
+                    "type": "string"
+                },
+                "width": {
+                    "description": "Width holds the value of the \"width\" field.",
+                    "type": "integer"
+                }
+            }
+        },
+        "ent.CreativeAssetEdges": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "description": "Version holds the value of the version edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CreativeVersion"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.CreativeBrief": {
+            "type": "object",
+            "properties": {
+                "audience": {
+                    "description": "Audience holds the value of the \"audience\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "created_by": {
+                    "description": "CreatedBy holds the value of the \"created_by\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CreativeBriefQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CreativeBriefEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "language": {
+                    "description": "en by default; sw when the brief asks",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "plan (Creative Plan), brand snapshot (accent, logo_url, palette), testimonial ad-use consent",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "objective": {
+                    "description": "sales | leads | awareness | traffic",
+                    "type": "string"
+                },
+                "offering": {
+                    "description": "snapshot: type, source, source_id, name, price, currency, url, photo_urls (never owned data)",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "status": {
+                    "description": "active | archived",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title holds the value of the \"title\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.CreativeBriefEdges": {
+            "type": "object",
+            "properties": {
+                "versions": {
+                    "description": "Versions holds the value of the versions edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.CreativeVersion"
+                    }
+                }
+            }
+        },
+        "ent.CreativeVersion": {
+            "type": "object",
+            "properties": {
+                "approved_at": {
+                    "description": "ApprovedAt holds the value of the \"approved_at\" field.",
+                    "type": "string"
+                },
+                "approved_by": {
+                    "description": "ApprovedBy holds the value of the \"approved_by\" field.",
+                    "type": "string"
+                },
+                "brief_id": {
+                    "description": "BriefID holds the value of the \"brief_id\" field.",
+                    "type": "string"
+                },
+                "copy": {
+                    "description": "prompt, headline, subline, price, cta",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "credits": {
+                    "description": "credits charged by marketflow-ai",
+                    "type": "integer"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the CreativeVersionQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CreativeVersionEdges"
+                        }
+                    ]
+                },
+                "error": {
+                    "description": "Error holds the value of the \"error\" field.",
+                    "type": "string"
+                },
+                "format": {
+                    "description": "1080x1080 | 1080x1350 | 1080x1920",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "poster | video",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "route, cost_usd, attempts, scene_url (for text-only re-composes), photo_urls",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "parent_version_id": {
+                    "description": "the version this one revises",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "queued | rendering | ready | failed | approved | rejected | superseded",
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID holds the value of the \"tenant_id\" field.",
+                    "type": "string"
+                },
+                "tier": {
+                    "description": "standard | premium",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "version_no": {
+                    "description": "VersionNo holds the value of the \"version_no\" field.",
+                    "type": "integer"
+                }
+            }
+        },
+        "ent.CreativeVersionEdges": {
+            "type": "object",
+            "properties": {
+                "assets": {
+                    "description": "Assets holds the value of the assets edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.CreativeAsset"
+                    }
+                },
+                "brief": {
+                    "description": "Brief holds the value of the brief edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.CreativeBrief"
                         }
                     ]
                 }
@@ -25747,7 +26680,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "format": {
-                    "description": "video | poster",
+                    "description": "video | poster | story",
                     "type": "string"
                 },
                 "months": {
@@ -25763,10 +26696,47 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string"
                 },
+                "story": {
+                    "description": "Story is a story idea's whole Story series form (Format \"story\"); nil for the others.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/todayprompts.StoryIdea"
+                        }
+                    ]
+                },
                 "title": {
                     "type": "string"
                 },
                 "why_today": {
+                    "type": "string"
+                }
+            }
+        },
+        "todayprompts.StoryIdea": {
+            "type": "object",
+            "properties": {
+                "beats": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "cast": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/creative.StoryCast"
+                    }
+                },
+                "cta": {
+                    "type": "string"
+                },
+                "episodes": {
+                    "type": "integer"
+                },
+                "genre": {
+                    "type": "string"
+                },
+                "premise": {
                     "type": "string"
                 }
             }

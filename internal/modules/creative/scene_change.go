@@ -446,7 +446,7 @@ func (h *Handler) makeChange(ctx context.Context, tenantID uuid.UUID, v *ent.Cre
 
 // ChangeScene handles POST /api/v1/creative/versions/{id}/scenes/{scene}/change.
 // @Summary Change one scene of a video ad (storyboard or finished video)
-// @Description Without confirm, answers the new visual and the cost (AI credits; the provider USD for the platform only). With confirm, redraws the scene's still and, for a finished video, remakes its clip in a revision that reuses every other scene.
+// @Description Without confirm, answers the new visual and the cost (AI credits; the provider USD for the platform only). With confirm, redraws the scene's still and, for a finished video, remakes its clip in a revision that reuses every other scene. joined is true when the change went into the video's pending revision together with earlier scene changes, so one revision is made for all of them.
 // @Tags Creative
 // @Accept json
 // @Produce json

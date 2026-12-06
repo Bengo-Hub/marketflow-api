@@ -55,10 +55,12 @@ func (s *Service) SetVideoBudget(ctx context.Context, tenantID, id uuid.UUID, bu
 // VideoBudget handles POST /api/v1/creative/versions/{id}/budget {"budget_usd": n}: the video's own
 // budget (0 keeps the per-video cap).
 // @Summary Raise (or reset) one video ad's budget so it keeps full quality
+// @Description Sets the video's own budget in USD before it is rendered (0 goes back to the per-video cap). A new budget is a new plan, so the approved plan is cleared and the quote is read again. 409 once the video is rendering or made.
 // @Tags Creative
 // @Accept json
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param id path string true "Version id"
+// @Param body body object{budget_usd=number} true "The video's budget in USD, 0 to clear"
 // @Success 204
 // @Failure 400 {object} httpapi.ErrorResponse
 // @Failure 409 {object} httpapi.ErrorResponse
