@@ -438,6 +438,8 @@ type PublicHandlers struct {
 	// BookingOptions (reasons, length, time zone) and BookingDays (dates with a free slot).
 	BookingOptions http.HandlerFunc
 	BookingDays    http.HandlerFunc
+	// SitemapProfiles lists the public profile pages for marketflow-ui's sitemap.xml.
+	SitemapProfiles http.HandlerFunc
 }
 
 // TenantProfileHandlers groups tenant profile settings endpoints.
@@ -2027,6 +2029,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.Route("/public", func(r chi.Router) {
 			r.With(readLimit).Get("/profile/{slug}", deps.PublicHandlers.GetProfile)
 			r.With(readLimit).Get("/profile/{slug}/testimonials", deps.PublicHandlers.ListTestimonials)
+			if deps.PublicHandlers.SitemapProfiles != nil {
+				r.With(readLimit).Get("/sitemap/profiles", deps.PublicHandlers.SitemapProfiles)
+			}
 			r.With(readLimit).Get("/funnels/{slug}", deps.PublicHandlers.GetFunnel)
 			r.With(leadLimit, deps.TrackLeadCreated).Post("/leads/{slug}", deps.PublicHandlers.CreateLead)
 			// A customer's testimonial (multipart, optional photo or video): the booking limit per IP,
