@@ -36,12 +36,15 @@ const (
 // lines), SMS and WhatsApp as the text itself. HTML is not supported (notifications-api escapes
 // it); tags are stripped so the text still goes out.
 type Message struct {
-	Channel        string
-	TemplateID     string
-	Recipient      string
-	Data           map[string]any
-	Subject        string
-	Body           string
+	Channel    string
+	TemplateID string
+	Recipient  string
+	Data       map[string]any
+	Subject    string
+	Body       string
+	// BodyTemplate names the notification a Body goes under instead of "broadcast/message", e.g.
+	// "leads/follow_up" for lead follow-ups, so they are logged and billed as what they are.
+	BodyTemplate   string
 	Metadata       map[string]string
 	IdempotencyKey string // sent as the Idempotency-Key header
 	// WhatsApp makes a free-form WhatsApp send a reply-button, list, media or link-button
@@ -120,11 +123,11 @@ type WhatsAppMedia struct {
 // WhatsAppInteractive is marketflow-ai's rich form of an assistant message: the media first,
 // one message each, then Body with Buttons or a List.
 type WhatsAppInteractive struct {
-	Body    string          `json:"body,omitempty"`
-	Footer  string          `json:"footer,omitempty"`
+	Body    string           `json:"body,omitempty"`
+	Footer  string           `json:"footer,omitempty"`
 	Buttons []WhatsAppButton `json:"buttons,omitempty"`
-	List    *WhatsAppList   `json:"list,omitempty"`
-	Media   []WhatsAppMedia `json:"media,omitempty"`
+	List    *WhatsAppList    `json:"list,omitempty"`
+	Media   []WhatsAppMedia  `json:"media,omitempty"`
 }
 
 // WhatsAppRich is what one send carries: reply buttons, a list, one media item or one link
@@ -233,6 +236,9 @@ func toRequest(tenantID string, msg Message) (sendRequest, error) {
 	if msg.Body != "" {
 		text := plainText(msg.Body)
 		req.Template = bodyTemplate
+		if msg.BodyTemplate != "" {
+			req.Template = msg.BodyTemplate
+		}
 		req.Data["body"] = text
 		req.Data["paragraphs"] = paragraphs(text)
 	}

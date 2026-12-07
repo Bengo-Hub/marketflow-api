@@ -16,10 +16,10 @@ func TestInstantFollowUpTemplate(t *testing.T) {
 			steps = s.Steps
 		}
 	}
-	if len(steps) != 4 {
-		t.Fatalf("want 4 steps, got %d", len(steps))
+	if len(steps) != 5 {
+		t.Fatalf("want 5 steps, got %d", len(steps))
 	}
-	delays := []int{0, 0, 24, 48}
+	delays := []int{0, 0, 24, 0, 48}
 	for i, st := range steps {
 		if st.DelayHours != delays[i] {
 			t.Fatalf("step %d delay %d, want %d", i, st.DelayHours, delays[i])
@@ -47,6 +47,15 @@ func TestInstantFollowUpTemplate(t *testing.T) {
 	m := stepMaps(steps)
 	if m[1]["optional"] != true || m[1]["wa_template"] != "mf_lead_hello_v1_btn" {
 		t.Fatalf("stored form lost the WhatsApp template: %v", m[1])
+	}
+	// The day-later WhatsApp follow-up is a UTILITY template too, never free-form (7 Dec 2026).
+	if steps[2].Channel != "whatsapp" || steps[2].WATemplate != "mf_lead_followup_v1_btn" || m[2]["wa_template"] != "mf_lead_followup_v1_btn" {
+		t.Fatalf("the WhatsApp follow-up is the tenant-number utility template: %+v", steps[2])
+	}
+	for i, st := range steps {
+		if st.Channel == "whatsapp" && st.WATemplate == "" {
+			t.Fatalf("step %d: a WhatsApp follow-up must name a template", i)
+		}
 	}
 	if _, ok := m[0]["wa_template"]; ok {
 		t.Fatal("an email step has no WhatsApp template")

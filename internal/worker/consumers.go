@@ -443,6 +443,16 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 		}
 		channel, recipient = ch, to
 	}
+	// A WhatsApp step without an approved template is free-form, which Meta takes only inside the
+	// lead's own 24-hour window (owner, 7 December 2026: follow-ups are never broadcasts). Outside
+	// it the step goes by email when the lead has one, else it is skipped.
+	if channel == "whatsapp" && leadRow != nil && strings.TrimSpace(asString(stepDef, "wa_template")) == "" &&
+		!leadWhatsAppWindowOpen(ctx, h.db, enrollment.TenantID, leadRow.ID, time.Now().UTC()) {
+		if optional || leadRow.Email == nil || *leadRow.Email == "" {
+			return h.skipStep(ctx, enrollment, seq, "WhatsApp window closed and no template")
+		}
+		channel, recipient = "email", *leadRow.Email
+	}
 	if recipient == "" && optional {
 		return h.skipStep(ctx, enrollment, seq, "no "+channel+" address")
 	}
@@ -468,12 +478,13 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 
 	idemKey := fmt.Sprintf("nurture-%s-%d", enrollmentID, enrollment.CurrentStep)
 	payload := notifications.Message{
-		Channel:    channel,
-		TemplateID: asString(stepDef, "template"),
-		Recipient:  recipient,
-		Subject:    renderedSubject,
-		Body:       renderedBody,
-		Data:       vars,
+		Channel:      channel,
+		TemplateID:   asString(stepDef, "template"),
+		Recipient:    recipient,
+		Subject:      renderedSubject,
+		Body:         renderedBody,
+		BodyTemplate: nurtureBodyTemplate,
+		Data:         vars,
 		Metadata: map[string]string{
 			"source":        "marketflow-worker",
 			"sequence_id":   enrollment.SequenceID.String(),

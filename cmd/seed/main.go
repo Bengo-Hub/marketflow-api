@@ -234,7 +234,7 @@ func stepMaps(in []seqStep) []map[string]any {
 // the stored platform template when its metadata.steps_version is older, once, so every tenant
 // that inherits it (leadresponse.FollowUpFor) sends the current wording. Bump it with each
 // change to those steps.
-const instantFollowUpVersion = 2
+const instantFollowUpVersion = 3
 
 type seqDef struct {
 	Name           string
@@ -282,7 +282,10 @@ func defaultSequences() []seqDef {
 				{DelayHours: 0, Channel: "whatsapp", Optional: true,
 					WATemplate: "mf_lead_hello_v1_btn", WAParams: []string{"first_name", "fbo_name"}, WAButton: "book/{{tenant_slug}}",
 					Body: "Hi {{first_name}}, thank you for your enquiry to {{fbo_name}}. We have received it and a member of our team will contact you. You can also pick a time for a call with the button below."},
-				{DelayHours: 24, Channel: "email", Optional: true,
+				{DelayHours: 24, Channel: "whatsapp", Optional: true,
+					WATemplate: "mf_lead_followup_v1_btn", WAParams: []string{"first_name", "fbo_name"}, WAButton: "book/{{tenant_slug}}",
+					Body: "Hi {{first_name}}, your enquiry to {{fbo_name}} is still open with our team. Reply to this message if you have anything to add, or pick a time for a call with the button below."},
+				{DelayHours: 0, Channel: "email", Optional: true,
 					Subject: "Following up on your enquiry to {{fbo_name}}",
 					Body: "Hi {{first_name}},\n\nI am following up on the enquiry you sent to {{fbo_name}} yesterday. We would be glad to help.\n\n" +
 						"If it is easier to talk it through, choose a time that suits you: {{booking_link}}"},
