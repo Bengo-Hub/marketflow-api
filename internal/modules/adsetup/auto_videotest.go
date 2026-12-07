@@ -132,16 +132,27 @@ func (o *AutoOptimiser) VideoTestGroup(ctx context.Context, ads google.Ads, a *e
 	if o.settled(ctx, a, key) {
 		return c, fmt.Errorf("%w: a video test was already made for this ad group", errNotNow)
 	}
-	urls, err := ads.GroupFinalURLs(ctx, a.ExternalID)
+	// The link is read from the campaign's own groups, whatever their serving state: the
+	// account-wide read only sees enabled groups of enabled campaigns.
+	groups, err := ads.CampaignGroups(ctx, a.ExternalID, g.CampaignID)
 	if err != nil {
 		return c, err
 	}
-	final := ""
-	if list := urls[g.ID]; len(list) > 0 {
-		final = list[0]
+	final, state := "", "not found in the campaign"
+	for _, s := range groups {
+		if s.ID != g.ID {
+			continue
+		}
+		state = "status " + s.Status
+		for _, u := range s.FinalURLs {
+			if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+				final = u
+				break
+			}
+		}
 	}
-	if !strings.HasPrefix(final, "https://") {
-		return c, fmt.Errorf("%w: the ad group has no https link to copy", errNotNow)
+	if final == "" {
+		return c, fmt.Errorf("%w: the ad group has no link to copy (%s)", errNotNow, state)
 	}
 	cp, err := ads.ReadGroupCopy(ctx, a.ExternalID, g.ID)
 	if err != nil {

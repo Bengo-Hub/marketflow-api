@@ -82,6 +82,9 @@ func TestVideoTestGroupMadeLoggedAndUndone(t *testing.T) {
 	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), Portal: "https://app.example"}
 	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
 	g := google.AssetGroup{ID: "44", Name: "Asset Group 1", CampaignID: "7", CampaignName: "Gifts"}
+	if _, err := o.VideoTestGroup(ctx, ads, a, google.AssetGroup{ID: "45", CampaignID: "7"}); !errors.Is(err, errNotNow) || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("a group the campaign does not hold: %v", err)
+	}
 
 	c, err := o.VideoTestGroup(ctx, ads, a, g)
 	if err != nil || c.Status != ChangeApplied || c.Undo["new_group"] != "customers/1/assetGroups/88" {
