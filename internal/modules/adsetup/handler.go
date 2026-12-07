@@ -30,6 +30,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -398,6 +399,16 @@ func (h *Handler) videos(ctx context.Context, tid uuid.UUID) []string {
 		return nil
 	}
 	return ids
+}
+
+// channelVideos are the videos on the tenant's YouTube channel (googlevideos.ChannelVideos). The
+// channel was connected through the platform's YouTube client, so its tokens renew there, not
+// through the Google Ads client of h.Tokens.
+func (h *Handler) channelVideos(ctx context.Context, tid uuid.UUID) []string {
+	if h.Keys == nil {
+		return nil
+	}
+	return googlevideos.ChannelVideos(ctx, h.DB, google.NewTokens(h.DB, h.Keys), h.HTTP, tid)
 }
 
 func (h *Handler) facts(tid uuid.UUID) func(context.Context) (marketingos.BusinessFacts, error) {

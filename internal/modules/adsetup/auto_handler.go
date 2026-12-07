@@ -355,6 +355,12 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			err = ads.SetGroupFinalURLs(ctx, customerID, gid, strsOf(c.Undo["urls"]))
 		case KindLeadForm:
 			err = ads.RemoveCampaignAssets(ctx, customerID, strsOf(c.Undo["campaign_assets"]))
+		case KindVideoTest:
+			rn, _ := c.Undo["new_group"].(string)
+			if rn == "" {
+				return c, errNotNow
+			}
+			err = ads.RemoveAssetGroup(ctx, customerID, rn) // the test group goes; the first group never changed
 		case KindExclusions:
 			err = ads.RemoveAccountNegatives(ctx, customerID, strsOf(c.Undo["criteria"]))
 		case KindSearchThemes, KindAudience:

@@ -25,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adimage"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -100,9 +101,18 @@ func (h *Handler) planGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 			pp.Notes = append(pp.Notes, "Google optimises for the account's own conversion goals. Map Lead to a conversion action in Settings, Integrations, Google Ads so it counts MarketFlow leads too.")
 		}
 	}
-	// The video must be on the business's YouTube channel: Google Ads plays it from there.
-	gt.youtubeIDs = h.youtubeIDs(ctx, tid, pc.version.ID)
-	if len(gt.youtubeIDs) == 0 {
+	// The video must be on the business's YouTube channel: Google Ads plays it from there. The ad's
+	// own video comes first, then the channel's other videos, up to the video setting (platform,
+	// then tenant; owner 2026-12-06: always link the videos already on the channel).
+	limit, _ := googlevideos.Limit(ctx, h.DB, tid, nil, "", h.Gate.Has(ctx, tid, adtier.AssetUploads))
+	var channel []string
+	if h.Keys != nil {
+		channel = googlevideos.ChannelVideos(ctx, h.DB, google.NewTokens(h.DB, h.Keys), nil, tid)
+	}
+	adVideos := h.youtubeIDs(ctx, tid, pc.version.ID)
+	gt.youtubeIDs = googlevideos.Pick(max(limit, 1), adVideos, channel)
+	// The campaign is made for this ad, so its own video must be on the channel first.
+	if len(adVideos) == 0 {
 		yt, _ := h.DB.ConnectedAccount.Query().
 			Where(connectedaccount.TenantIDEQ(tid), connectedaccount.AccountTypeEQ("youtube_channel"), connectedaccount.StatusEQ("active")).Exist(ctx)
 		if yt {

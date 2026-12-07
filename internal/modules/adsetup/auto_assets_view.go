@@ -136,12 +136,14 @@ func (h *Handler) GoogleAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signals, _ := ads.Signals(ctx, a.ExternalID, camp) // themes are extra: the assets still show without them
-	var brand []google.AssetRow // extra too: without it only logos on the groups are counted
+	var brand []google.AssetRow                        // extra too: without it only logos on the groups are counted
 	if b, err := ads.CampaignBrands(ctx, a.ExternalID, camp); err == nil {
 		brand = b[camp].Assets
 	}
 	resp := map[string]any{"campaign_id": camp, "groups": assetsView(groups, signals, brand), "video_note": GoogleVideoNote,
-		"share_mode": ShareMode(ctx, h.DB, tid), "locked": h.Gate.Locked(ctx, tid)}
+		"share_mode": ShareMode(ctx, h.DB, tid), "locked": h.Gate.Locked(ctx, tid),
+		// How many of our own YouTube videos each group links, and whose setting it is.
+		"videos": h.campaignVideos(ctx, a, camp)}
 	if all, err := ads.AutomationSettings(ctx, a.ExternalID); err == nil {
 		for _, c := range all {
 			if c.ID == camp {

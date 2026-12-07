@@ -28,6 +28,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -363,12 +364,13 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 		}
 		p := loadProfile(ctx, t, o.H.facts(t.ID), o.H.Web)
 		if len(groups) > 0 {
-			p.Videos = o.H.videos(ctx, t.ID)
-			videos := 1
-			if o.has(ctx, a, adtier.AssetUploads) {
-				videos = maxVideos
-			}
+			// The videos MarketFlow posted first, then every public or unlisted video on the
+			// business's YouTube channel (owner, 2026-12-06: always link the channel's videos).
+			p.Videos = googlevideos.Pick(googlevideos.GoogleMax, o.H.videos(ctx, t.ID), o.H.channelVideos(ctx, t.ID))
+			uploads := o.has(ctx, a, adtier.AssetUploads)
 			for _, g := range groups {
+				// How many: the platform, then the tenant, then this campaign's own setting.
+				videos, _ := googlevideos.Limit(ctx, db, a.TenantID, a.Metadata, g.CampaignID, uploads)
 				o.fillGroup(ctx, ads, a, g, p, videos)
 			}
 		}

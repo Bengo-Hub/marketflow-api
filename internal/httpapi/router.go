@@ -718,7 +718,11 @@ type AdsSetupHandlers struct {
 	// lead form webhook (public, its own key).
 	OptimiseLog, OptimiseUndo, OptimiseApprove, OptimiseDismiss, OptimiseNow http.HandlerFunc
 	// OptimiseRetry is Try again on one refused change; OptimiseDelete removes a closed one for good.
-	OptimiseRetry, OptimiseDelete     http.HandlerFunc
+	OptimiseRetry, OptimiseDelete http.HandlerFunc
+	// VideoTest adds a test ad group without our videos to a Google campaign (auto_videotest.go).
+	VideoTest http.HandlerFunc
+	// SetCampaignVideos sets how many of our videos a Google campaign links (videos.go).
+	SetCampaignVideos                 http.HandlerFunc
 	InternalLeadReady, GoogleLeadForm http.HandlerFunc
 	// GoogleAssets reads a campaign's assets, ours and Google-made (plan M2); GetPreferences and
 	// PutPreferences are the business's ad automation choices.
@@ -1704,6 +1708,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 							r.Delete("/optimise/{id}", s.OptimiseDelete)
 						}
 						r.Post("/{id}/optimise-now", s.OptimiseNow)
+						if s.VideoTest != nil {
+							r.Post("/{id}/video-test", s.VideoTest)
+						}
+						if s.SetCampaignVideos != nil {
+							r.Put("/{id}/campaign-videos", s.SetCampaignVideos)
+						}
 					}
 				})
 			}
