@@ -255,7 +255,7 @@ func metaIn(srv *httptest.Server) metaInput {
 		Pages: []metaPage{{"p1", "Digitika", "ptok"}}, Website: "www.digitika.example", Now: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Cfg: defaults()}
 }
 
-const actFields = "id,account_id,name,account_status,disable_reason,currency,business_country_code,timezone_name,amount_spent,spend_cap,balance,is_prepay_account,funding_source,funding_source_details,min_daily_budget"
+const actFields = "id,account_id,name,account_status,disable_reason,currency,business_country_code,timezone_name,amount_spent,spend_cap,balance,is_prepay_account,funding_source,funding_source_details,min_daily_budget,business_name,business_street,business_city"
 
 func metaReads() map[string]string {
 	return map[string]string{

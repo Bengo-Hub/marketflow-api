@@ -40,6 +40,11 @@ type AdAccount struct {
 		Type   int    `json:"type"`
 		Amount string `json:"amount"`
 	} `json:"funding_source_details"`
+	// The business contact on the account (read only in the API: the owner edits it in Meta's
+	// billing payment settings, Business info).
+	BusinessName   string `json:"business_name"`
+	BusinessStreet string `json:"business_street"`
+	BusinessCity   string `json:"business_city"`
 }
 
 // Account status values that matter here.
@@ -49,7 +54,43 @@ const (
 	FundingStoredBalance = 20
 )
 
-const adAccountFields = "id,account_id,name,account_status,disable_reason,currency,business_country_code,timezone_name,amount_spent,spend_cap,balance,is_prepay_account,funding_source,funding_source_details,min_daily_budget"
+const adAccountFields = "id,account_id,name,account_status,disable_reason,currency,business_country_code,timezone_name,amount_spent,spend_cap,balance,is_prepay_account,funding_source,funding_source_details,min_daily_budget,business_name,business_street,business_city"
+
+// Account spending limit actions (POST /act_{id} spend_cap_action, Marketing API Ad Account reference,
+// read 2026-12-07). Meta allows 10 limit changes a day per account (rate limiting overview).
+const (
+	SpendCapReset  = "reset"  // amount_spent goes back to 0; the limit stays
+	SpendCapDelete = "delete" // the account has no limit any more
+)
+
+// SetAccountSpendCap sets an ad account's spending limit. The read field spend_cap is in the
+// currency's smallest unit, but the write parameter is in the standard unit (23.50 for USD 23.50),
+// so units is in the smallest unit and is converted here with Offset. action, when not empty, is
+// SpendCapReset or SpendCapDelete instead of a new limit.
+func (c *Client) SetAccountSpendCap(ctx context.Context, token, actID, currency string, units int64, action string) error {
+	form := url.Values{"access_token": {token}}
+	switch action {
+	case SpendCapReset, SpendCapDelete:
+		form.Set("spend_cap_action", action)
+	case "":
+		if units <= 0 {
+			return fmt.Errorf("meta spend cap: a positive limit is required")
+		}
+		form.Set("spend_cap", strconv.FormatFloat(float64(units)/Offset(currency), 'f', -1, 64))
+	default:
+		return fmt.Errorf("meta spend cap: unknown action %q", action)
+	}
+	var out struct {
+		Success bool `json:"success"`
+	}
+	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID)), form, &out); err != nil {
+		return fmt.Errorf("meta spend cap: %w", err)
+	}
+	if !out.Success {
+		return fmt.Errorf("meta spend cap: Meta did not confirm the change")
+	}
+	return nil
+}
 
 // AdAccounts lists the ad accounts the token can use (GET /me/adaccounts).
 func (c *Client) AdAccounts(ctx context.Context, token string) ([]AdAccount, error) {

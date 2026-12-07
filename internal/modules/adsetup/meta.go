@@ -95,7 +95,7 @@ func metaChecklist(ctx context.Context, in metaInput) []Item {
 	if eAcc != nil {
 		items = append(items, unread("meta.account", "Ad account active", "Meta", eAcc, cfg.link("meta_quality", "Open account quality", in.ActID)))
 	} else {
-		items = append(items, in.accountItem(acc), in.fundingItem(acc), in.capItem(acc))
+		items = append(items, in.accountItem(acc), in.fundingItem(acc), in.capItem(acc), in.contactItem(acc))
 	}
 	items = append(items, in.pixelItem(pixels, ePix), in.capiItem(pixels, ePix, quality, eQuality))
 	items = append(items, in.pageLinkItem(promote, ePromote, tasks, eTasks))
@@ -187,7 +187,53 @@ func (in metaInput) capItem(a *meta.AdAccount) Item {
 	default:
 		left := strconv.FormatFloat(limit-spent, 'f', 0, 64)
 		it.Status, it.Detail = StatusOK, "The limit is "+amount(a.SpendCap, a.Currency)+", with "+amount(left, a.Currency)+" left."
+		return it
 	}
+	// The limit is set through the API (owner, 2026-12-07: automate instead of sending people to
+	// Meta). It only ever stops spending, so it is a reviewed fix like the others. Meta allows 10
+	// changes a day per account; its answer is shown when it refuses.
+	cur := strings.ToUpper(strings.TrimSpace(a.Currency))
+	off := meta.Offset(cur)
+	label := "Set the limit"
+	if limit > 0 {
+		label = "Raise the limit"
+	}
+	it.Fix = &Fix{Label: label, Changes: []string{
+		"Set this ad account's spending limit. Meta stops every ad on the account once it has spent that much in total.",
+		"So far the account has spent " + amount(a.AmountSpent, a.Currency) + "; the limit must be more than that.",
+		"Nothing is charged. You can change or remove the limit later on Meta's billing page.",
+	}, Fields: []Field{{Key: "limit", Label: "Limit in " + cur, Max: 15, Required: true}},
+		run: func(ctx context.Context, v map[string]string) error {
+			n, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(v["limit"]), ",", ""), 64)
+			units := int64(n*off + 0.5)
+			if err != nil || n <= 0 {
+				return badInput("type the limit as a number, for example 50")
+			}
+			if float64(units) <= spent {
+				return badInput("the limit must be more than the %s already spent", amount(a.AmountSpent, a.Currency))
+			}
+			return in.Client.SetAccountSpendCap(ctx, in.Token, in.ActID, cur, units, "")
+		}}
+	return in.guard(it, "ads_management")
+}
+
+// contactItem shows the business details on the ad account. Meta's API only reads them, so the
+// owner checks them on Meta's payment settings page (owner, 2026-12-07: link to where they are set).
+func (in metaInput) contactItem(a *meta.AdAccount) Item {
+	it := Item{Key: "meta.contact", Title: "Business details on the ad account", Status: StatusInfo,
+		Link: in.Cfg.link("meta_billing", "Check them on Meta", in.ActID)}
+	var have []string
+	for _, s := range []string{a.BusinessName, a.BusinessStreet, a.BusinessCity} {
+		if s = strings.TrimSpace(s); s != "" {
+			have = append(have, s)
+		}
+	}
+	if len(have) == 0 {
+		it.Detail = "Meta shows no business name or address on this ad account. Meta prints them on receipts and uses them in its reviews."
+	} else {
+		it.Detail = "Meta has: " + strings.Join(have, ", ") + "."
+	}
+	it.Steps = []string{"Open the link and choose Business info.", "Check the business name, address and contact email, and correct them there."}
 	return it
 }
 
