@@ -18,14 +18,14 @@ import (
 )
 
 // Short clips from a phone or laptop (owner, 2026-12-03): a clip uploaded for an ad scene or as a
-// remix reference is short (max_seconds, default 30) and small (max_mb, default 200), an MP4, MOV
+// remix reference is short (max_seconds, default 60; owner 2026-12-07) and small (max_mb, default 200), an MP4, MOV
 // or WebM. It goes through the same direct upload and transcode job as any uploaded video
 // (upload.go; the transcode refuses a longer clip too), counts toward the plan's space and daily
 // uploads (library.Guard) and shows in the Studio's picker as a clip tile (AssetCandidate kind
 // "clip"). Once used in a finished ad it may be recycled (input_recycle.go).
 
 // ClipUploadsKey is the svcconfig object, platform row with a tenant's fields over it:
-// {"max_seconds": 30, "max_mb": 200}.
+// {"max_seconds": 60, "max_mb": 200}.
 const ClipUploadsKey = "creative.clip_uploads"
 
 // AssetFromUpload marks a clip the owner uploaded from a device in the picker.
@@ -37,7 +37,7 @@ type ClipRules struct {
 	MaxMB      int `json:"max_mb"`
 }
 
-var defaultClipRules = ClipRules{MaxSeconds: 30, MaxMB: 200}
+var defaultClipRules = ClipRules{MaxSeconds: 60, MaxMB: 200}
 
 func clipRulesFrom(obj map[string]any) ClipRules {
 	r := defaultClipRules
