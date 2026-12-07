@@ -329,6 +329,12 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 		switch c.Kind {
 		case KindGroupAssets:
 			err = ads.RemoveGroupAssets(ctx, customerID, strsOf(c.Undo["asset_group_assets"]))
+		case KindLogos:
+			if links := strsOf(c.Undo["campaign_assets"]); len(links) > 0 {
+				err = ads.RemoveCampaignAssets(ctx, customerID, links)
+			} else {
+				err = ads.RemoveGroupAssets(ctx, customerID, strsOf(c.Undo["asset_group_assets"]))
+			}
 		case KindRecAssets, KindRecommendation:
 			err = undoRecommendation(ctx, ads, customerID, c)
 		case KindCustomerMatchSignal:

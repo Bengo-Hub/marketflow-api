@@ -372,6 +372,11 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 				o.fillGroup(ctx, ads, a, g, p, videos)
 			}
 		}
+		if on(ctx, db, a.TenantID, KeyAutoLogos) {
+			if err := o.logos(ctx, ads, a, t, groups); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		errs = append(errs, o.runAssets(ctx, ads, a, groups, p)...)
 	}
 	if on(ctx, db, a.TenantID, KeyAutoAutomation) {

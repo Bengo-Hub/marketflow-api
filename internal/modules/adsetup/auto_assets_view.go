@@ -57,9 +57,11 @@ type SearchThemesView struct {
 }
 
 // assetsView folds a campaign's groups and signals into the page's view.
-func assetsView(groups []google.GroupDetail, signals []google.Signal) []GroupAssetsView {
+// brand is what the campaign itself carries: with brand guidelines on, its logos serve in every group.
+func assetsView(groups []google.GroupDetail, signals []google.Signal, brand []google.AssetRow) []GroupAssetsView {
 	out := make([]GroupAssetsView, 0, len(groups))
 	for _, g := range groups {
+		g.Assets = append(append([]google.AssetRow{}, g.Assets...), brand...)
 		v := GroupAssetsView{ID: g.ID, Name: g.Name, AdStrength: g.AdStrength, Counts: map[string]Count{}, Assets: g.Assets,
 			SearchThemes: SearchThemesView{Limit: google.MaxSearchThemes, Items: []ThemeView{}}}
 		for f, l := range assetLimits {
@@ -134,7 +136,11 @@ func (h *Handler) GoogleAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	signals, _ := ads.Signals(ctx, a.ExternalID, camp) // themes are extra: the assets still show without them
-	resp := map[string]any{"campaign_id": camp, "groups": assetsView(groups, signals), "video_note": GoogleVideoNote,
+	var brand []google.AssetRow // extra too: without it only logos on the groups are counted
+	if b, err := ads.CampaignBrands(ctx, a.ExternalID, camp); err == nil {
+		brand = b[camp].Assets
+	}
+	resp := map[string]any{"campaign_id": camp, "groups": assetsView(groups, signals, brand), "video_note": GoogleVideoNote,
 		"share_mode": ShareMode(ctx, h.DB, tid), "locked": h.Gate.Locked(ctx, tid)}
 	if all, err := ads.AutomationSettings(ctx, a.ExternalID); err == nil {
 		for _, c := range all {

@@ -53,7 +53,7 @@ func TestAssetsView(t *testing.T) {
 	signals := []google.Signal{{GroupID: "6779714290", Theme: "school erp", ApprovalStatus: "APPROVED"},
 		{GroupID: "6779714290", Theme: "best erp", ApprovalStatus: "DISAPPROVED", DisapprovalReasons: []string{"superlative"}},
 		{GroupID: "6779714290", Audience: "customers/1/audiences/9"}, {GroupID: "other", Theme: "x"}}
-	v := assetsView(groups, signals)
+	v := assetsView(groups, signals, nil)
 	if len(v) != 1 {
 		t.Fatalf("%+v", v)
 	}

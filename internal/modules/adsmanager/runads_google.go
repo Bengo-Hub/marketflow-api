@@ -480,10 +480,16 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 		res.Status, res.External, res.Message = "created", rn, "The Google Ads campaign was already created for this plan."
 		return res
 	}
-	logo, err := h.fetchImage(ctx, gt.logoURL, 1, 128, 128)
+	// The logo is fitted whole, never cropped; the landscape one is extra, so a small logo goes without.
+	var logo, wideLogo []byte
+	logoImg, err := adimage.Fetch(ctx, h.RunAds.Fetch, gt.logoURL)
+	if err == nil {
+		logo, err = adimage.FitLogo(logoImg, 1, 128, 128)
+	}
 	if err != nil {
 		return fail("the logo could not be used for Google (" + err.Error() + ")")
 	}
+	wideLogo, _ = adimage.FitLogo(logoImg, 4, 512, 128)
 	// Every brand picture in each shape Google takes (landscape 1.91:1, square, portrait 4:5), so
 	// the group starts with as many pictures as the business has (owner, 2026-12-01, plan M2).
 	var landscapes, squares, portraits [][]byte
@@ -510,7 +516,7 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 	start := h.RunAds.now().In(loc)
 	spec := google.PMaxSpec{Name: name, Start: start, End: start.AddDate(0, 0, pp.Days-1), Status: pc.settings.GoogleStatus,
 		FinalURL: gt.finalURL, Headlines: head, LongHeadlines: long, Descriptions: desc, BusinessName: clip(pc.tenant.Name, 25),
-		Logo: logo, Landscape: landscape, Square: square, YouTubeIDs: gt.youtubeIDs,
+		Logo: logo, LandscapeLogo: wideLogo, Landscape: landscape, Square: square, YouTubeIDs: gt.youtubeIDs,
 		Landscapes: landscapes[1:], Squares: squares[1:], Portraits: portraits}
 	h.googleAutomation(ctx, tid, pc, &spec)
 	if pc.settings.GoogleTotal {
