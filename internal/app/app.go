@@ -1036,6 +1036,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// "Set my Page website" (owner, 2026-11-30): the approving roles only.
 		WithPageWebsite(integrations.PageWebsiteDeps{
 			Graph: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
+			// The business's website, else storefront, else its /p/ page when it is a Forever tenant.
+			Link: marketingOSService.PublicLink,
 			CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
 				return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 			}})

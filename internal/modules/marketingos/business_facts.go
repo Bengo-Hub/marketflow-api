@@ -91,9 +91,8 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 	out.Tagline = metaText(shareddefaults.Meta(t), "tagline", 160)
 	out.About = metaText(shareddefaults.Meta(t), "bio", 600)
 	out.Email = metaText(t.Metadata, "contact_email", 120)
-	if socials, ok := t.Metadata["socials"].(map[string]any); ok {
-		out.Website, _ = socials["website"].(string)
-	}
+	// The website follows PublicLink's order: auth-api's, else the profile's, else the storefront.
+	out.Website = websiteOf(t, AccountFacts{})
 
 	if s.accountFacts != nil {
 		actx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -111,9 +110,7 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 			if a.Address != "" {
 				out.Address, out.City, out.AddressSource = a.Address, a.City, "account"
 			}
-			if out.Website == "" {
-				out.Website = firstNonEmpty(a.Website, a.Storefront)
-			}
+			out.Website = firstNonEmpty(websiteOf(t, a), a.Storefront)
 		}
 	}
 

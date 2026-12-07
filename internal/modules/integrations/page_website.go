@@ -2,8 +2,8 @@ package integrations
 
 import (
 	"context"
+	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -13,18 +13,23 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 )
 
 // "Set my Page website" (owner, 2026-11-30): one tap on the Integrations page sets the connected
-// Facebook Page's website to the business's MarketFlow link page (/p/{slug}), so the "Link on
-// our Page" line in every Facebook post leads somewhere. The connection already holds
+// Facebook Page's website to the business's public link, so the "Link on our Page" line in every
+// Facebook post leads somewhere. The link is marketingos.PublicLink: the business's own website,
+// else its storefront, else for a Forever (FBO) tenant only its MarketFlow page /p/{slug} (owner,
+// 2026-12-07: Codevertex was given its /p/ page). The connection already holds
 // pages_manage_metadata. Only Facebook allows it; Instagram, TikTok and YouTube profile links are
 // set by hand (business owner guide).
 
-// PageWebsiteDeps are what the action needs: the approving roles' gate and the Graph client.
+// PageWebsiteDeps are what the action needs: the approving roles' gate, the Graph client and the
+// business's public link (marketingos.Service.PublicLink).
 type PageWebsiteDeps struct {
 	CanManage func(ctx context.Context, tenantID uuid.UUID) bool
 	Graph     *meta.Client
+	Link      func(ctx context.Context, tenantID uuid.UUID, portalBase string) (link, source string, err error)
 }
 
 // WithPageWebsite turns on POST /integrations/facebook-pages/{id}/website.
@@ -72,13 +77,20 @@ func (h *Handler) SetPageWebsite(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "no connected Facebook Page with that id", nil)
 		return
 	}
-	t, err := h.db.Tenant.Get(ctx, tid)
-	base := strings.TrimRight(h.portalURL, "/")
-	if err != nil || base == "" || t.Slug == "" {
-		httpapi.Error(w, http.StatusConflict, "no_link_page", "the business has no link page yet", nil)
+	if d.Link == nil {
+		httpapi.Error(w, http.StatusServiceUnavailable, "unavailable", "the business link cannot be read right now", nil)
 		return
 	}
-	site := base + "/p/" + url.PathEscape(t.Slug)
+	site, source, err := d.Link(ctx, tid, h.portalURL)
+	switch {
+	case errors.Is(err, marketingos.ErrNoPublicLink):
+		httpapi.Error(w, http.StatusConflict, "no_website", "add your website or storefront to your business profile first", nil)
+		return
+	case err != nil:
+		h.logger.Warn("page website: business link not read", zap.String("tenant_id", tid.String()), zap.Error(err))
+		httpapi.Error(w, http.StatusServiceUnavailable, "unavailable", "the business link cannot be read right now; try again shortly", nil)
+		return
+	}
 	tok, err := h.keys.Decrypt(ctx, a.TokenCiphertext)
 	if err != nil || tok == "" {
 		httpapi.Error(w, http.StatusConflict, "reconnect", "connect Facebook again in Settings, Integrations", nil)
@@ -89,5 +101,5 @@ func (h *Handler) SetPageWebsite(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadGateway, "meta_refused", "Facebook did not accept the change. Connect Facebook again if it keeps failing.", nil)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"website": site})
+	httpapi.JSON(w, http.StatusOK, map[string]any{"website": site, "source": source})
 }
