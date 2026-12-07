@@ -424,12 +424,19 @@ func (e *GraphError) RateLimited() bool { return e.Code == 613 || e.Code == 8000
 func graphErr(status int, b []byte) error {
 	var ge struct {
 		Error struct {
-			Message string `json:"message"`
-			Code    int    `json:"code"`
+			Message   string `json:"message"`
+			Code      int    `json:"code"`
+			UserTitle string `json:"error_user_title"`
+			UserMsg   string `json:"error_user_msg"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(b, &ge) == nil && ge.Error.Message != "" {
-		return &GraphError{Status: status, Code: ge.Error.Code, Message: ge.Error.Message}
+		// "Invalid parameter" alone says nothing: Meta puts the reason in its message for people.
+		msg := ge.Error.Message
+		if why := firstOr(strings.TrimSpace(ge.Error.UserMsg), strings.TrimSpace(ge.Error.UserTitle)); why != "" && !strings.Contains(msg, why) {
+			msg += ": " + truncate(why, 300)
+		}
+		return &GraphError{Status: status, Code: ge.Error.Code, Message: msg}
 	}
 	return &GraphError{Status: status, Message: truncate(string(b), 200)}
 }

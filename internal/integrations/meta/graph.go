@@ -102,6 +102,12 @@ func (c *Client) CreateCampaign(ctx context.Context, accessToken, adAccountID st
 	if in.LifetimeBudget > 0 {
 		form.Set("lifetime_budget", fmt.Sprintf("%d", in.LifetimeBudget))
 	}
+	if in.DailyBudget <= 0 && in.LifetimeBudget <= 0 {
+		// Meta refuses a campaign whose budget sits on its ad sets unless this is stated (error
+		// 100, subcode 4834011, seen 2026-12-06). False: each ad set keeps its own budget, so a
+		// boost never spends another ad set's money.
+		form.Set("is_adset_budget_sharing_enabled", "false")
+	}
 	if len(in.SpecialAdCategories) > 0 {
 		cats, _ := json.Marshal(in.SpecialAdCategories)
 		form.Set("special_ad_categories", string(cats))
@@ -283,7 +289,7 @@ func (c *Client) postForm(ctx context.Context, endpoint string, form url.Values)
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("meta %d: %s", resp.StatusCode, truncate(string(b), 200))
+		return nil, graphErr(resp.StatusCode, b)
 	}
 	return b, nil
 }

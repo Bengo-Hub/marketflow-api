@@ -185,6 +185,12 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		case StageCampaign:
 			c, err := g.CreateCampaign(ctx, p.Token, p.AdAccountID, meta.CampaignInput{Name: p.Name, Objective: p.Objective, Status: "PAUSED"})
 			if err != nil {
+				// Code 100 is a field Meta will refuse again: trying five times only delays the answer.
+				// Later steps still retry it (a video Meta is still processing answers 100 too).
+				var ge *meta.GraphError
+				if errors.As(err, &ge) && ge.Code == 100 {
+					return fail("Meta did not accept the campaign: " + ge.Message)
+				}
 				return retry(err)
 			}
 			st.CampaignID = c.ID
