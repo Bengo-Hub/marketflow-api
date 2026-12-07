@@ -263,6 +263,23 @@ func (h *Handler) Decide(ctx context.Context, tid, id uuid.UUID, action, who str
 	if err != nil {
 		return Change{}, errAccountGone
 	}
+	if a.AccountType == typeMeta {
+		// Meta: apply or dismiss a recommendation (meta_auto.go); nothing on Meta has an Undo.
+		if h.Auto == nil {
+			return Change{}, errAdsClient
+		}
+		c, err := h.Auto.metaAct(ctx, a, changeOf(row), action)
+		if err != nil {
+			return c, err
+		}
+		if who != "" {
+			c.By = who
+		}
+		if _, err := row.Update().SetPayload(c.payload()).Save(ctx); err != nil {
+			return c, fmt.Errorf("%w: %v", errNotSaved, err)
+		}
+		return c, nil
+	}
 	ads, err := h.googleAds(ctx, a)
 	if err != nil {
 		return Change{}, errAdsClient
@@ -485,8 +502,8 @@ func (h *Handler) OptimiseNow(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a.AccountType != typeGoogle {
-		httpapi.Error(w, http.StatusBadRequest, "google_only", "automatic fixes run on Google Ads accounts", nil)
+	if a.AccountType != typeGoogle && a.AccountType != typeMeta {
+		httpapi.Error(w, http.StatusBadRequest, "google_only", "automatic fixes run on Google Ads and Meta ad accounts", nil)
 		return
 	}
 	if !h.Gate.Has(r.Context(), tid, adtier.CheckNow) {

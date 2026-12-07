@@ -150,6 +150,11 @@ const metaLastCheck = "auto_optimise_checked_at"
 // CheckNow is the owner's Check now: the free fixes with every refused change tried once more, the
 // Business Profile steps re-read, and a note on each open record the pass did not change.
 func (o *AutoOptimiser) CheckNow(ctx context.Context, a *ent.ConnectedAccount) error {
+	if a.AccountType == typeMeta {
+		err := o.runMeta(ctx, a) // meta_auto.go
+		_ = googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaLastCheck: o.now().UTC().Format(time.RFC3339)})
+		return err
+	}
 	ads, err := o.H.googleAds(ctx, a)
 	if err != nil {
 		return err

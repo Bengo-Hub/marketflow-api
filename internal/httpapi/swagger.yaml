@@ -410,6 +410,23 @@ definitions:
       status:
         type: string
     type: object
+  adsetup.CampaignVideos:
+    properties:
+      limit:
+        type: integer
+      max:
+        type: integer
+      source:
+        description: default, setting, campaign or plan
+        type: string
+    type: object
+  adsetup.CampaignVideosInput:
+    properties:
+      campaign_id:
+        type: string
+      limit:
+        type: integer
+    type: object
   adsetup.Change:
     properties:
       approve_label:
@@ -636,6 +653,11 @@ definitions:
         type: boolean
       tiktok_smart_targeting:
         type: boolean
+    type: object
+  adsetup.VideoTestInput:
+    properties:
+      campaign_id:
+        type: string
     type: object
   adsmanager.AccountView:
     properties:
@@ -7960,6 +7982,47 @@ paths:
       summary: Ad account setup checklist
       tags:
       - Ads
+  /ads-setup/{id}/campaign-videos:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected Google Ads account id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The campaign and its number
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/adsetup.CampaignVideosInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.CampaignVideos'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Set how many of our videos a Google campaign links
+      tags:
+      - Ads
   /ads-setup/{id}/fix:
     post:
       consumes:
@@ -8011,6 +8074,51 @@ paths:
       security:
       - bearerAuth: []
       summary: Run the free fixes on one Google Ads account now
+      tags:
+      - Ads
+  /ads-setup/{id}/video-test:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected Google Ads account id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The campaign
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/adsetup.VideoTestInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Change'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Add a test ad group without our videos to a Google campaign
       tags:
       - Ads
   /ads-setup/google/assets:
@@ -8473,6 +8581,30 @@ paths:
       security:
       - bearerAuth: []
       summary: Resume a paused boost
+      tags:
+      - Ads
+  /ads/boosts/{id}/retry:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Campaign UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Try a failed boost again
       tags:
       - Ads
   /ads/boosts/otp:

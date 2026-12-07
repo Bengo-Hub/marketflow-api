@@ -264,7 +264,7 @@ func (o *AutoOptimiser) tick(ctx context.Context) {
 		limit = n
 	}
 	rows, err := db.ConnectedAccount.Query().
-		Where(connectedaccount.AccountTypeEQ(typeGoogle), connectedaccount.StatusEQ("active")).
+		Where(connectedaccount.AccountTypeIn(typeGoogle, typeMeta), connectedaccount.StatusEQ("active")).
 		Order(ent.Asc(connectedaccount.FieldID)).Limit(500).All(ctx)
 	if err != nil {
 		o.Logger.Warn("auto-optimiser: accounts", zap.Error(err))
@@ -338,6 +338,9 @@ func (h *Handler) googleAds(ctx context.Context, a *ent.ConnectedAccount) (googl
 
 // RunAccount runs one account's free fixes now.
 func (o *AutoOptimiser) RunAccount(ctx context.Context, a *ent.ConnectedAccount) error {
+	if a.AccountType == typeMeta {
+		return o.runMeta(ctx, a) // meta_auto.go
+	}
 	ads, err := o.H.googleAds(ctx, a)
 	if err != nil {
 		return err
@@ -442,7 +445,7 @@ func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccou
 }
 
 func (o *AutoOptimiser) log(ctx context.Context, a *ent.ConnectedAccount, c Change) {
-	c.Platform, c.AccountID = "google", a.ID.String()
+	c.Platform, c.AccountID = platformOf[a.AccountType], a.ID.String()
 	if c.By == "" {
 		c.By = "MarketFlow"
 	}
