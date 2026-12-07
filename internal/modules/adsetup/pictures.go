@@ -13,11 +13,13 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/platform/adimage"
+	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 )
 
 // Pictures for a Performance Max group (plan item 68, owner 2026-11-25): the business's own photos
 // and the clean scenes of its approved ads, cut to Google's shapes, shown first and sent only when
-// the owner ticks them. Never a logo, a screenshot, a poster or a person's consent picture.
+// the owner ticks them. Never a logo, a screenshot, a poster or a person's consent picture, except
+// in Google-first mode, which sends every picture on its own (googlefirst.KeyAllPictures).
 
 const (
 	// pictureKeyPrefix starts the key of a picture field: image|<field type>|<picture>.
@@ -60,8 +62,11 @@ func (h *Handler) pictures(ctx context.Context, t *ent.Tenant) []Picture {
 			load: func(ctx context.Context) (image.Image, error) { return adimage.Fetch(ctx, h.Fetch, u) }})
 	}
 	faces := brandimages.FaceImages(t.Metadata)
+	// Google-first mode sends every picture, people in them included, unless the business
+	// switched that off (owner, 2026-12-07).
+	people := googlefirst.AllPictures(ctx, h.DB, t.ID)
 	for _, img := range brandimages.OfKind(t.Metadata, t.ID, brandimages.KindPhoto) {
-		if brandimages.NeverFrame(img) || faces[img.ID] || looksLikePoster(img) {
+		if brandimages.NeverFrame(img) || (faces[img.ID] && !people) || looksLikePoster(img) {
 			continue
 		}
 		if l := h.Links(t.ID, []string{img.Key}); len(l) == 1 {

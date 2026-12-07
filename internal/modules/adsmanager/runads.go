@@ -25,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -215,6 +216,9 @@ type planCtx struct {
 	tiktok   *ent.ConnectedAccount
 	// tiktokAPI is what the TikTok api mode found while planning (runads_tiktok.go).
 	tiktokAPI *tiktokTarget
+	// brand is a run without a Studio video (Google only, Google-first mode); version is then an
+	// empty stand-in with no id.
+	brand bool
 	// metaMin is the Meta ad account's live daily minimum, read by the quote (zero when unknown).
 	metaMin adbudget.Money
 }
@@ -222,6 +226,7 @@ type planCtx struct {
 var (
 	errRunAdsOff   = errors.New("run ads is not set up on this server")
 	errNotApproved = errors.New("not_approved")
+	errNoVideo     = errors.New("no_video")
 )
 
 // BuildPlan builds the plan for an approved version with the owner's choices over the defaults.
@@ -239,21 +244,35 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 	if h.RunAds == nil {
 		return nil, nil, errRunAdsOff
 	}
-	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if v.Status != "approved" && !(draft && v.Status == "ready") {
-		return nil, nil, errNotApproved
-	}
-	if err := brandimages.CheckUse(ctx, h.DB, tid, vid); err != nil {
-		return nil, nil, err
-	}
-	asset, err := h.DB.CreativeAsset.Query().
-		Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(tid), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
-		First(ctx)
-	if err != nil {
-		return nil, nil, err
+	// No video: a Google-only run with what the business already has (Google-first mode, growth
+	// plan Phase 1): the channel's videos, Brand images and website pictures, the logo and the
+	// profile's texts, and Google makes the rest.
+	brand := vid == uuid.Nil
+	var v *ent.CreativeVersion
+	var asset *ent.CreativeAsset
+	if brand {
+		if !googlefirst.On(ctx, h.DB, tid) {
+			return nil, nil, errNoVideo
+		}
+		v = &ent.CreativeVersion{TenantID: tid, Copy: map[string]any{}, Metadata: map[string]any{}}
+	} else {
+		var err error
+		v, err = h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if v.Status != "approved" && !(draft && v.Status == "ready") {
+			return nil, nil, errNotApproved
+		}
+		if err := brandimages.CheckUse(ctx, h.DB, tid, vid); err != nil {
+			return nil, nil, err
+		}
+		asset, err = h.DB.CreativeAsset.Query().
+			Where(creativeasset.VersionIDEQ(vid), creativeasset.TenantIDEQ(tid), creativeasset.KindEQ("video"), creativeasset.PurgedAtIsNil()).
+			First(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	t, err := h.DB.Tenant.Get(ctx, tid)
 	if err != nil {
@@ -270,8 +289,13 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		}
 	}
 	amounts := firstNonEmpty(settings.AmountsCurrency, local)
-	pc := &planCtx{tenant: t, version: v, asset: asset, settings: settings, cur: cur, local: local}
+	pc := &planCtx{tenant: t, version: v, asset: asset, settings: settings, cur: cur, local: local, brand: brand}
 	plan := &RunPlan{VersionID: vid.String(), Currency: cur, Days: settings.Days, Blockers: []string{}, Notes: notes}
+	runs := v.Metadata
+	if brand {
+		plan.VersionID = ""
+		runs = t.Metadata // a run without a video is recorded on the business (runRecord)
+	}
 	// typed turns an amount the owner typed into the plan's currency.
 	typed := func(n int64) (int64, bool) { return h.convertDown(ctx, n, firstNonEmpty(ch.Currency, cur), cur) }
 	noRate := func(from string) string {
@@ -319,6 +343,11 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		}
 		if c.Tier != "" {
 			pp.Tier = c.Tier
+		}
+		if pc.brand && p != runads.Google {
+			pp.Enabled = false
+			pp.Notes = append(pp.Notes, platformName(p)+" ads need a Studio video, so this run is Google only.")
+			return pp, runads.TierInput{Days: plan.Days}
 		}
 		own, ownOK, ownFrom := int64(0), true, amounts
 		if c.Daily > 0 {
@@ -414,7 +443,7 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 	if h.Codes != nil {
 		plan.OTPRequired = h.otpNeeded(ctx, h.boostOTPThreshold(ctx, tid), plan.Total, cur)
 	}
-	plan.Fingerprint = planFingerprint(plan, endedRuns(v.Metadata, h.RunAds.now()))
+	plan.Fingerprint = planFingerprint(plan, endedRuns(runs, h.RunAds.now()))
 	return plan, pc, nil
 }
 
@@ -871,6 +900,8 @@ func planError(err error) (int, string, string) {
 		return http.StatusConflict, "consent_ended", err.Error()
 	case errors.Is(err, errNotApproved):
 		return http.StatusConflict, "not_approved", "approve the video before running ads"
+	case errors.Is(err, errNoVideo):
+		return http.StatusBadRequest, "video_required", "choose a video, or switch on Google-first mode in Settings to run Google ads without one"
 	case ent.IsNotFound(err):
 		return http.StatusNotFound, "not_found", "the video is not available"
 	}

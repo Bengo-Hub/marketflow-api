@@ -19,6 +19,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
@@ -47,9 +48,13 @@ func readRunInput(w http.ResponseWriter, r *http.Request) (RunInput, uuid.UUID, 
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid json", nil)
 		return in, uuid.Nil, false
 	}
+	// No version_id is a run without a Studio video: Google only, in Google-first mode (BuildPlan).
+	if strings.TrimSpace(in.VersionID) == "" {
+		return in, uuid.Nil, true
+	}
 	vid, err := uuid.Parse(in.VersionID)
 	if err != nil {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "version_id is required", nil)
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "version_id is not valid", nil)
 		return in, uuid.Nil, false
 	}
 	return in, vid, true
@@ -454,11 +459,11 @@ func (r PlatformResult) retryable() bool { return r.Status == "failed" }
 
 // partialRun is an earlier try of the plan that can be continued: its results and its time stamp.
 func (h *Handler) partialRun(ctx context.Context, tid, vid uuid.UUID, fp string) ([]PlatformResult, string) {
-	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
+	meta, err := h.runRecords(ctx, tid, vid)
 	if err != nil {
 		return nil, ""
 	}
-	rec := nested(nested(v.Metadata, "ad_runs"), fp)
+	rec := nested(nested(meta, "ad_runs"), fp)
 	if str(rec["status"]) != runPartial {
 		return nil, ""
 	}
@@ -472,29 +477,58 @@ func (h *Handler) partialRun(ctx context.Context, tid, vid uuid.UUID, fp string)
 // partial run stamped prevAt. Only one caller wins.
 func (h *Handler) claimRun(ctx context.Context, tid, vid uuid.UUID, fp, prevAt string) (bool, error) {
 	value := adRunsPatch(fp, map[string]any{"status": "running", "at": h.RunAds.now().UTC().Format(time.RFC3339Nano)})
-	n, err := h.DB.CreativeVersion.Update().
-		Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid), func(s *entsql.Selector) {
-			s.Where(entsql.P(func(b *entsql.Builder) {
-				col := s.C(creativeversion.FieldMetadata)
-				if prevAt == "" {
-					b.WriteString("NOT jsonb_exists(COALESCE(" + col + "->'ad_runs', '{}'::jsonb), ").Arg(fp).WriteString(")")
-					return
-				}
-				b.WriteString("COALESCE(" + col + "->'ad_runs', '{}'::jsonb) @> ")
-				want, _ := json.Marshal(map[string]any{fp: map[string]any{"status": runPartial, "at": prevAt}})
-				b.Arg(string(want)).WriteString("::jsonb")
-			}))
-		}).
-		Modify(func(u *entsql.UpdateBuilder) { u.Set(creativeversion.FieldMetadata, value) }).Save(ctx)
+	unclaimed := func(s *entsql.Selector) {
+		s.Where(entsql.P(func(b *entsql.Builder) {
+			col := s.C(creativeversion.FieldMetadata)
+			if prevAt == "" {
+				b.WriteString("NOT jsonb_exists(COALESCE(" + col + "->'ad_runs', '{}'::jsonb), ").Arg(fp).WriteString(")")
+				return
+			}
+			b.WriteString("COALESCE(" + col + "->'ad_runs', '{}'::jsonb) @> ")
+			want, _ := json.Marshal(map[string]any{fp: map[string]any{"status": runPartial, "at": prevAt}})
+			b.Arg(string(want)).WriteString("::jsonb")
+		}))
+	}
+	set := func(u *entsql.UpdateBuilder) { u.Set(creativeversion.FieldMetadata, value) }
+	var n int
+	var err error
+	if vid == uuid.Nil {
+		n, err = h.DB.Tenant.Update().Where(tenant.IDEQ(tid), unclaimed).Modify(set).Save(ctx)
+	} else {
+		n, err = h.DB.CreativeVersion.Update().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid), unclaimed).Modify(set).Save(ctx)
+	}
 	return n == 1, err
 }
 
 func (h *Handler) saveRun(ctx context.Context, tid, vid uuid.UUID, fp string, v map[string]any) {
 	value := adRunsPatch(fp, v)
-	if _, err := h.DB.CreativeVersion.Update().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).
-		Modify(func(u *entsql.UpdateBuilder) { u.Set(creativeversion.FieldMetadata, value) }).Save(ctx); err != nil {
-		h.Logger.Warn("run ads result not saved on the video", zap.String("version", vid.String()), zap.Error(err))
+	set := func(u *entsql.UpdateBuilder) { u.Set(creativeversion.FieldMetadata, value) }
+	var err error
+	if vid == uuid.Nil {
+		_, err = h.DB.Tenant.Update().Where(tenant.IDEQ(tid)).Modify(set).Save(ctx)
+	} else {
+		_, err = h.DB.CreativeVersion.Update().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Modify(set).Save(ctx)
 	}
+	if err != nil {
+		h.Logger.Warn("run ads result not saved", zap.String("version", vid.String()), zap.Error(err))
+	}
+}
+
+// runRecords is the metadata that holds a plan's run records: the video's, or the business's
+// for a run without a video (uuid.Nil).
+func (h *Handler) runRecords(ctx context.Context, tid, vid uuid.UUID) (map[string]any, error) {
+	if vid == uuid.Nil {
+		t, err := h.DB.Tenant.Get(ctx, tid)
+		if err != nil {
+			return nil, err
+		}
+		return t.Metadata, nil
+	}
+	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return v.Metadata, nil
 }
 
 // storedRun is a finished run of the plan, if there is one.
@@ -502,11 +536,11 @@ func (h *Handler) storedRun(ctx context.Context, tid, vid uuid.UUID, fp string) 
 	if fp == "" {
 		return RunOutcome{}, false
 	}
-	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
+	meta, err := h.runRecords(ctx, tid, vid)
 	if err != nil {
 		return RunOutcome{}, false
 	}
-	rec := nested(nested(v.Metadata, "ad_runs"), fp)
+	rec := nested(nested(meta, "ad_runs"), fp)
 	if str(rec["status"]) != "done" {
 		return RunOutcome{}, false
 	}
