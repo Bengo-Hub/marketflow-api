@@ -216,6 +216,9 @@ func (h *Handler) googleStillConnected(ctx context.Context, tenantID, leaving st
 	if leaving != providerGoogleAds {
 		types = append(types, AccountGoogleAdsCustomer)
 	}
+	if leaving != providerSearchConsole {
+		types = append(types, AccountSearchConsoleSite)
+	}
 	n, err := h.db.ConnectedAccount.Query().Where(connectedaccount.TenantIDEQ(tid),
 		connectedaccount.AccountTypeIn(types...), connectedaccount.StatusNEQ("revoked")).Count(ctx)
 	return err != nil || n > 0
@@ -235,6 +238,8 @@ func (h *Handler) revokeGoogleOnDisconnect(ctx context.Context, tenantID, provid
 		h.revokeGoogleGrants(ctx, tenantID, AccountYouTubeChannel)
 	case providerGoogleAds:
 		h.revokeGoogleGrants(ctx, tenantID, AccountGoogleAdsCustomer)
+	case providerSearchConsole:
+		h.revokeGoogleGrants(ctx, tenantID, AccountSearchConsoleSite)
 	case providerGoogleCalendar:
 		row, err := h.db.ProviderSetting.Query().Where(
 			providersetting.TenantIDEQ(tenantID), providersetting.ProviderTypeEQ(providerGoogleCalendar),

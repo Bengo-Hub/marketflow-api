@@ -60,6 +60,8 @@ type Handler struct {
 	youtubeAPIBase string
 	// googleAdsBase is the Google Ads REST host ("" for Google's own; tests set a fake).
 	googleAdsBase string
+	// searchConsoleBase is the Search Console API host ("" for Google's own; tests set a fake).
+	searchConsoleBase string
 	// tiktokOAuth is TikTok's token, revoke and user info endpoints (tiktok_creator.go); the zero
 	// value is TikTok's own, tests point it at a fake.
 	tiktokOAuth tiktok.OAuth
@@ -758,7 +760,7 @@ func (h *Handler) DisconnectTenant(w http.ResponseWriter, r *http.Request) {
 	// and Google Ads share one Google grant); google_access_removed tells the page which happened.
 	googleRemoved := false
 	switch provider {
-	case providerYouTube, providerGoogleAds, providerGoogleCalendar:
+	case providerYouTube, providerGoogleAds, providerGoogleCalendar, providerSearchConsole:
 		googleRemoved = h.revokeGoogleOnDisconnect(r.Context(), tenantID, provider)
 	case providerTikTok:
 		h.revokeTikTokGrants(r.Context(), tenantID)
@@ -775,7 +777,7 @@ func (h *Handler) DisconnectTenant(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"provider": provider, "settings": n, "accounts_revoked": revoked})
 	}
 	out := map[string]any{"disconnected": provider, "rows": n, "accounts_revoked": revoked}
-	if provider == providerYouTube || provider == providerGoogleAds || provider == providerGoogleCalendar {
+	if provider == providerYouTube || provider == providerGoogleAds || provider == providerGoogleCalendar || provider == providerSearchConsole {
 		out["google_access_removed"] = googleRemoved
 	}
 	httpapi.JSON(w, http.StatusOK, out)

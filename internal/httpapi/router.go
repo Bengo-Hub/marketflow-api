@@ -412,6 +412,8 @@ type IntegrationsHandlers struct {
 	YouTubeCallback                   http.HandlerFunc
 	GoogleAdsAuthorize                http.HandlerFunc
 	GoogleAdsCallback                 http.HandlerFunc
+	SearchConsoleAuthorize            http.HandlerFunc
+	SearchConsoleCallback             http.HandlerFunc
 	ListTenant                        http.HandlerFunc
 	DisconnectTenant                  http.HandlerFunc
 }
@@ -1291,6 +1293,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.IntegrationsHandlers.GoogleAdsAuthorize != nil {
 					r.With(planIntegration("google-ads")).Get("/google-ads/authorize", deps.IntegrationsHandlers.GoogleAdsAuthorize)
 				}
+				// Search Console: every plan (sitemap and indexing, decision 272).
+				if deps.IntegrationsHandlers.SearchConsoleAuthorize != nil {
+					r.Get("/search-console/authorize", deps.IntegrationsHandlers.SearchConsoleAuthorize)
+				}
 				r.Get("/", deps.IntegrationsHandlers.ListTenant)
 				if deps.IntegrationsHandlers.SetPageWebsite != nil {
 					r.Post("/facebook-pages/{id}/website", deps.IntegrationsHandlers.SetPageWebsite)
@@ -2028,6 +2034,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		}
 		if deps.IntegrationsHandlers.GoogleAdsCallback != nil {
 			r.With(readLimit).Get("/integrations/google-ads/callback", deps.IntegrationsHandlers.GoogleAdsCallback)
+		}
+		if deps.IntegrationsHandlers.SearchConsoleCallback != nil {
+			r.With(readLimit).Get("/integrations/search-console/callback", deps.IntegrationsHandlers.SearchConsoleCallback)
 		}
 
 		// Webhook routes (public, no auth — signature-verified by each handler)

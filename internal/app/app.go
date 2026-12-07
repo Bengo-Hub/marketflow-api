@@ -1310,6 +1310,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			YouTubeCallback:                   integrationsHandler.YouTubeCallback,
 			GoogleAdsAuthorize:                integrationsHandler.GoogleAdsAuthorize,
 			GoogleAdsCallback:                 integrationsHandler.GoogleAdsCallback,
+			SearchConsoleAuthorize:            integrationsHandler.SearchConsoleAuthorize,
+			SearchConsoleCallback:             integrationsHandler.SearchConsoleCallback,
 			ListTenant:                        integrationsHandler.ListTenant,
 			SetPageWebsite:                    integrationsHandler.SetPageWebsite,
 			DisconnectTenant:                  integrationsHandler.DisconnectTenant,
