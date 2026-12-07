@@ -45,6 +45,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/outboxevent"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/pipeline"
 	"github.com/bengobox/marketflow-api/internal/ent/pipelinestage"
 	"github.com/bengobox/marketflow-api/internal/ent/profileevent"
@@ -126,6 +127,8 @@ type Client struct {
 	NurtureSequence *NurtureSequenceClient
 	// OutboxEvent is the client for interacting with the OutboxEvent builders.
 	OutboxEvent *OutboxEventClient
+	// Person is the client for interacting with the Person builders.
+	Person *PersonClient
 	// Pipeline is the client for interacting with the Pipeline builders.
 	Pipeline *PipelineClient
 	// PipelineStage is the client for interacting with the PipelineStage builders.
@@ -194,6 +197,7 @@ func (c *Client) init() {
 	c.NurtureEnrollment = NewNurtureEnrollmentClient(c.config)
 	c.NurtureSequence = NewNurtureSequenceClient(c.config)
 	c.OutboxEvent = NewOutboxEventClient(c.config)
+	c.Person = NewPersonClient(c.config)
 	c.Pipeline = NewPipelineClient(c.config)
 	c.PipelineStage = NewPipelineStageClient(c.config)
 	c.ProfileEvent = NewProfileEventClient(c.config)
@@ -329,6 +333,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		NurtureEnrollment:    NewNurtureEnrollmentClient(cfg),
 		NurtureSequence:      NewNurtureSequenceClient(cfg),
 		OutboxEvent:          NewOutboxEventClient(cfg),
+		Person:               NewPersonClient(cfg),
 		Pipeline:             NewPipelineClient(cfg),
 		PipelineStage:        NewPipelineStageClient(cfg),
 		ProfileEvent:         NewProfileEventClient(cfg),
@@ -391,6 +396,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		NurtureEnrollment:    NewNurtureEnrollmentClient(cfg),
 		NurtureSequence:      NewNurtureSequenceClient(cfg),
 		OutboxEvent:          NewOutboxEventClient(cfg),
+		Person:               NewPersonClient(cfg),
 		Pipeline:             NewPipelineClient(cfg),
 		PipelineStage:        NewPipelineStageClient(cfg),
 		ProfileEvent:         NewProfileEventClient(cfg),
@@ -440,10 +446,10 @@ func (c *Client) Use(hooks ...Hook) {
 		c.CustomFieldDef, c.CustomFieldValue, c.Deal, c.Funnel, c.KnowledgeBaseEntry,
 		c.Lead, c.LeadScoringRule, c.MarketflowPermission, c.MarketflowRole,
 		c.MarketflowUser, c.NurtureDeliveryEvent, c.NurtureEnrollment,
-		c.NurtureSequence, c.OutboxEvent, c.Pipeline, c.PipelineStage, c.ProfileEvent,
-		c.ProviderSetting, c.PublishJob, c.RolePermission, c.ScheduledMeeting,
-		c.Segment, c.ServiceConfig, c.ShortLink, c.Task, c.Tenant, c.Testimonial,
-		c.UserRoleAssignment,
+		c.NurtureSequence, c.OutboxEvent, c.Person, c.Pipeline, c.PipelineStage,
+		c.ProfileEvent, c.ProviderSetting, c.PublishJob, c.RolePermission,
+		c.ScheduledMeeting, c.Segment, c.ServiceConfig, c.ShortLink, c.Task, c.Tenant,
+		c.Testimonial, c.UserRoleAssignment,
 	} {
 		n.Use(hooks...)
 	}
@@ -459,10 +465,10 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.CustomFieldDef, c.CustomFieldValue, c.Deal, c.Funnel, c.KnowledgeBaseEntry,
 		c.Lead, c.LeadScoringRule, c.MarketflowPermission, c.MarketflowRole,
 		c.MarketflowUser, c.NurtureDeliveryEvent, c.NurtureEnrollment,
-		c.NurtureSequence, c.OutboxEvent, c.Pipeline, c.PipelineStage, c.ProfileEvent,
-		c.ProviderSetting, c.PublishJob, c.RolePermission, c.ScheduledMeeting,
-		c.Segment, c.ServiceConfig, c.ShortLink, c.Task, c.Tenant, c.Testimonial,
-		c.UserRoleAssignment,
+		c.NurtureSequence, c.OutboxEvent, c.Person, c.Pipeline, c.PipelineStage,
+		c.ProfileEvent, c.ProviderSetting, c.PublishJob, c.RolePermission,
+		c.ScheduledMeeting, c.Segment, c.ServiceConfig, c.ShortLink, c.Task, c.Tenant,
+		c.Testimonial, c.UserRoleAssignment,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -529,6 +535,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.NurtureSequence.mutate(ctx, m)
 	case *OutboxEventMutation:
 		return c.OutboxEvent.mutate(ctx, m)
+	case *PersonMutation:
+		return c.Person.mutate(ctx, m)
 	case *PipelineMutation:
 		return c.Pipeline.mutate(ctx, m)
 	case *PipelineStageMutation:
@@ -2196,6 +2204,22 @@ func (c *ContactClient) QueryDeals(_m *Contact) *DealQuery {
 			sqlgraph.From(contact.Table, contact.FieldID, id),
 			sqlgraph.To(deal.Table, deal.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, contact.DealsTable, contact.DealsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryPerson queries the person edge of a Contact.
+func (c *ContactClient) QueryPerson(_m *Contact) *PersonQuery {
+	query := (&PersonClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(contact.Table, contact.FieldID, id),
+			sqlgraph.To(person.Table, person.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, contact.PersonTable, contact.PersonColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -5299,6 +5323,155 @@ func (c *OutboxEventClient) mutate(ctx context.Context, m *OutboxEventMutation) 
 	}
 }
 
+// PersonClient is a client for the Person schema.
+type PersonClient struct {
+	config
+}
+
+// NewPersonClient returns a client for the Person from the given config.
+func NewPersonClient(c config) *PersonClient {
+	return &PersonClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `person.Hooks(f(g(h())))`.
+func (c *PersonClient) Use(hooks ...Hook) {
+	c.hooks.Person = append(c.hooks.Person, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `person.Intercept(f(g(h())))`.
+func (c *PersonClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Person = append(c.inters.Person, interceptors...)
+}
+
+// Create returns a builder for creating a Person entity.
+func (c *PersonClient) Create() *PersonCreate {
+	mutation := newPersonMutation(c.config, OpCreate)
+	return &PersonCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Person entities.
+func (c *PersonClient) CreateBulk(builders ...*PersonCreate) *PersonCreateBulk {
+	return &PersonCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PersonClient) MapCreateBulk(slice any, setFunc func(*PersonCreate, int)) *PersonCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PersonCreateBulk{err: fmt.Errorf("calling to PersonClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PersonCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PersonCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Person.
+func (c *PersonClient) Update() *PersonUpdate {
+	mutation := newPersonMutation(c.config, OpUpdate)
+	return &PersonUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PersonClient) UpdateOne(_m *Person) *PersonUpdateOne {
+	mutation := newPersonMutation(c.config, OpUpdateOne, withPerson(_m))
+	return &PersonUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PersonClient) UpdateOneID(id uuid.UUID) *PersonUpdateOne {
+	mutation := newPersonMutation(c.config, OpUpdateOne, withPersonID(id))
+	return &PersonUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Person.
+func (c *PersonClient) Delete() *PersonDelete {
+	mutation := newPersonMutation(c.config, OpDelete)
+	return &PersonDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PersonClient) DeleteOne(_m *Person) *PersonDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PersonClient) DeleteOneID(id uuid.UUID) *PersonDeleteOne {
+	builder := c.Delete().Where(person.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PersonDeleteOne{builder}
+}
+
+// Query returns a query builder for Person.
+func (c *PersonClient) Query() *PersonQuery {
+	return &PersonQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePerson},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Person entity by its id.
+func (c *PersonClient) Get(ctx context.Context, id uuid.UUID) (*Person, error) {
+	return c.Query().Where(person.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PersonClient) GetX(ctx context.Context, id uuid.UUID) *Person {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryContacts queries the contacts edge of a Person.
+func (c *PersonClient) QueryContacts(_m *Person) *ContactQuery {
+	query := (&ContactClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(person.Table, person.FieldID, id),
+			sqlgraph.To(contact.Table, contact.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, person.ContactsTable, person.ContactsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *PersonClient) Hooks() []Hook {
+	return c.hooks.Person
+}
+
+// Interceptors returns the client interceptors.
+func (c *PersonClient) Interceptors() []Interceptor {
+	return c.inters.Person
+}
+
+func (c *PersonClient) mutate(ctx context.Context, m *PersonMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PersonCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PersonUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PersonUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PersonDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Person mutation op: %q", m.Op())
+	}
+}
+
 // PipelineClient is a client for the Pipeline schema.
 type PipelineClient struct {
 	config
@@ -7809,7 +7982,7 @@ type (
 		CreativeShare, CreativeVersion, CustomAgent, CustomFieldDef, CustomFieldValue,
 		Deal, Funnel, KnowledgeBaseEntry, Lead, LeadScoringRule, MarketflowPermission,
 		MarketflowRole, MarketflowUser, NurtureDeliveryEvent, NurtureEnrollment,
-		NurtureSequence, OutboxEvent, Pipeline, PipelineStage, ProfileEvent,
+		NurtureSequence, OutboxEvent, Person, Pipeline, PipelineStage, ProfileEvent,
 		ProviderSetting, PublishJob, RolePermission, ScheduledMeeting, Segment,
 		ServiceConfig, ShortLink, Task, Tenant, Testimonial,
 		UserRoleAssignment []ent.Hook
@@ -7820,7 +7993,7 @@ type (
 		CreativeShare, CreativeVersion, CustomAgent, CustomFieldDef, CustomFieldValue,
 		Deal, Funnel, KnowledgeBaseEntry, Lead, LeadScoringRule, MarketflowPermission,
 		MarketflowRole, MarketflowUser, NurtureDeliveryEvent, NurtureEnrollment,
-		NurtureSequence, OutboxEvent, Pipeline, PipelineStage, ProfileEvent,
+		NurtureSequence, OutboxEvent, Person, Pipeline, PipelineStage, ProfileEvent,
 		ProviderSetting, PublishJob, RolePermission, ScheduledMeeting, Segment,
 		ServiceConfig, ShortLink, Task, Tenant, Testimonial,
 		UserRoleAssignment []ent.Interceptor

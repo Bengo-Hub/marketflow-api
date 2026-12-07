@@ -41,6 +41,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/outboxevent"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/pipeline"
 	"github.com/bengobox/marketflow-api/internal/ent/pipelinestage"
 	"github.com/bengobox/marketflow-api/internal/ent/profileevent"
@@ -144,6 +145,7 @@ func checkColumn(t, c string) error {
 			nurtureenrollment.Table:    nurtureenrollment.ValidColumn,
 			nurturesequence.Table:      nurturesequence.ValidColumn,
 			outboxevent.Table:          outboxevent.ValidColumn,
+			person.Table:               person.ValidColumn,
 			pipeline.Table:             pipeline.ValidColumn,
 			pipelinestage.Table:        pipelinestage.ValidColumn,
 			profileevent.Table:         profileevent.ValidColumn,

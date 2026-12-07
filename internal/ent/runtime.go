@@ -34,6 +34,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/outboxevent"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/pipeline"
 	"github.com/bengobox/marketflow-api/internal/ent/pipelinestage"
 	"github.com/bengobox/marketflow-api/internal/ent/profileevent"
@@ -392,35 +393,35 @@ func init() {
 	contactFields := schema.Contact{}.Fields()
 	_ = contactFields
 	// contactDescContactType is the schema descriptor for contact_type field.
-	contactDescContactType := contactFields[8].Descriptor()
+	contactDescContactType := contactFields[9].Descriptor()
 	// contact.DefaultContactType holds the default value on creation for the contact_type field.
 	contact.DefaultContactType = contactDescContactType.Default.(string)
 	// contactDescTotalCc is the schema descriptor for total_cc field.
-	contactDescTotalCc := contactFields[11].Descriptor()
+	contactDescTotalCc := contactFields[12].Descriptor()
 	// contact.DefaultTotalCc holds the default value on creation for the total_cc field.
 	contact.DefaultTotalCc = contactDescTotalCc.Default.(float64)
 	// contactDescTotalOrders is the schema descriptor for total_orders field.
-	contactDescTotalOrders := contactFields[12].Descriptor()
+	contactDescTotalOrders := contactFields[13].Descriptor()
 	// contact.DefaultTotalOrders holds the default value on creation for the total_orders field.
 	contact.DefaultTotalOrders = contactDescTotalOrders.Default.(int)
 	// contactDescLifecycleStage is the schema descriptor for lifecycle_stage field.
-	contactDescLifecycleStage := contactFields[16].Descriptor()
+	contactDescLifecycleStage := contactFields[17].Descriptor()
 	// contact.DefaultLifecycleStage holds the default value on creation for the lifecycle_stage field.
 	contact.DefaultLifecycleStage = contactDescLifecycleStage.Default.(string)
 	// contactDescSubscribedEmail is the schema descriptor for subscribed_email field.
-	contactDescSubscribedEmail := contactFields[19].Descriptor()
+	contactDescSubscribedEmail := contactFields[20].Descriptor()
 	// contact.DefaultSubscribedEmail holds the default value on creation for the subscribed_email field.
 	contact.DefaultSubscribedEmail = contactDescSubscribedEmail.Default.(bool)
 	// contactDescSubscribedSms is the schema descriptor for subscribed_sms field.
-	contactDescSubscribedSms := contactFields[20].Descriptor()
+	contactDescSubscribedSms := contactFields[21].Descriptor()
 	// contact.DefaultSubscribedSms holds the default value on creation for the subscribed_sms field.
 	contact.DefaultSubscribedSms = contactDescSubscribedSms.Default.(bool)
 	// contactDescCreatedAt is the schema descriptor for created_at field.
-	contactDescCreatedAt := contactFields[22].Descriptor()
+	contactDescCreatedAt := contactFields[23].Descriptor()
 	// contact.DefaultCreatedAt holds the default value on creation for the created_at field.
 	contact.DefaultCreatedAt = contactDescCreatedAt.Default.(func() time.Time)
 	// contactDescUpdatedAt is the schema descriptor for updated_at field.
-	contactDescUpdatedAt := contactFields[23].Descriptor()
+	contactDescUpdatedAt := contactFields[24].Descriptor()
 	// contact.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	contact.DefaultUpdatedAt = contactDescUpdatedAt.Default.(func() time.Time)
 	// contact.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
@@ -1111,6 +1112,22 @@ func init() {
 	outboxeventDescID := outboxeventFields[0].Descriptor()
 	// outboxevent.DefaultID holds the default value on creation for the id field.
 	outboxevent.DefaultID = outboxeventDescID.Default.(func() uuid.UUID)
+	personFields := schema.Person{}.Fields()
+	_ = personFields
+	// personDescCreatedAt is the schema descriptor for created_at field.
+	personDescCreatedAt := personFields[7].Descriptor()
+	// person.DefaultCreatedAt holds the default value on creation for the created_at field.
+	person.DefaultCreatedAt = personDescCreatedAt.Default.(func() time.Time)
+	// personDescUpdatedAt is the schema descriptor for updated_at field.
+	personDescUpdatedAt := personFields[8].Descriptor()
+	// person.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	person.DefaultUpdatedAt = personDescUpdatedAt.Default.(func() time.Time)
+	// person.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	person.UpdateDefaultUpdatedAt = personDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// personDescID is the schema descriptor for id field.
+	personDescID := personFields[0].Descriptor()
+	// person.DefaultID holds the default value on creation for the id field.
+	person.DefaultID = personDescID.Default.(func() uuid.UUID)
 	pipelineFields := schema.Pipeline{}.Fields()
 	_ = pipelineFields
 	// pipelineDescName is the schema descriptor for name field.

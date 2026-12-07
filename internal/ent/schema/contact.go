@@ -25,6 +25,10 @@ func (Contact) Fields() []ent.Field {
 			Immutable(),
 		field.UUID("tenant_id", uuid.UUID{}).
 			Comment("Owning tenant"),
+		field.UUID("person_id", uuid.UUID{}).
+			Optional().
+			Nillable().
+			Comment("The one Person this tenant's contact links to (identity shared across tenants, 2026-12-07); nil until linked"),
 
 		// Contact info
 		field.String("email").
@@ -129,6 +133,10 @@ func (Contact) Edges() []ent.Edge {
 			Field("account_id").
 			Unique(),
 		edge.To("deals", Deal.Type),
+		edge.From("person", Person.Type).
+			Ref("contacts").
+			Field("person_id").
+			Unique(),
 	}
 }
 
@@ -142,6 +150,10 @@ func (Contact) Indexes() []ent.Index {
 		index.Fields("tenant_id", "lifecycle_stage"),
 		index.Fields("tenant_id", "owner_user_id"),
 		index.Fields("account_id"),
+		// One link per tenant and person: a tenant never holds two contacts for the same person.
+		index.Fields("tenant_id", "person_id").
+			Unique().
+			Annotations(entsql.IndexWhere("(person_id IS NOT NULL)")),
 		// The social inbox finds a commenter by platform id: metadata @> {"social_ids": ["fb:<id>"]}.
 		index.Fields("metadata").
 			Annotations(entsql.IndexType("GIN")),

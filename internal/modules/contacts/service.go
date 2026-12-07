@@ -3,6 +3,7 @@ package contacts
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,6 +160,22 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 		return existing, nil
 	}
 
+	// Link to the one person behind these details instead of making another copy of them for this
+	// tenant (owner, 7 December 2026). A tenant that already links to the person gets its contact.
+	link, err := s.resolvePerson(ctx, in)
+	if err != nil {
+		return nil, fmt.Errorf("create contact: %w", err)
+	}
+	if link.PersonID != uuid.Nil {
+		if existing, qerr := s.client.Contact.Query().
+			Where(contact.TenantID(in.TenantID), contact.PersonID(link.PersonID)).First(ctx); qerr == nil {
+			return existing, nil
+		}
+	}
+	if cm := conflictMeta(link); cm != nil {
+		in.Metadata = mergeContactMeta(in.Metadata, cm)
+	}
+
 	// A contact typed in by hand never gets here past the limit (the plan gate on POST /contacts);
 	// one from POS, ordering, a lead or a sync is kept, flagged, and the owner is told.
 	keptOver := s.overLimit(ctx, in.TenantID)
@@ -175,6 +192,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 	builder := tx.Contact.Create().
 		SetTenantID(in.TenantID).
 		SetContactType(in.ContactType)
+	if link.PersonID != uuid.Nil {
+		builder.SetPersonID(link.PersonID)
+	}
 
 	if in.Email != nil {
 		builder.SetNillableEmail(in.Email)
@@ -222,6 +242,12 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 				s.logger.Info("contact create lost a race, returning the winner",
 					zap.String("id", existing.ID.String()))
 				return existing, nil
+			}
+			if link.PersonID != uuid.Nil {
+				if existing, qerr := s.client.Contact.Query().
+					Where(contact.TenantID(in.TenantID), contact.PersonID(link.PersonID)).First(ctx); qerr == nil {
+					return existing, nil
+				}
 			}
 		}
 		return nil, fmt.Errorf("create contact: %w", err)
@@ -297,13 +323,48 @@ func (s *Service) Update(ctx context.Context, tenantID, contactID uuid.UUID, in 
 		return nil, err
 	}
 
+	changed := changedIdentityFields(existing, in)
+
+	// A tenant's edit never changes the shared person (owner, 7 December 2026: changing an
+	// existing email or phone needs the customer's confirmation). A linked contact whose email or
+	// phone changes links instead to whoever holds the new details; the old person stays as it is
+	// for every other tenant.
+	var relink *linkResult
+	if existing.PersonID != nil && (slices.Contains(changed, "email") || slices.Contains(changed, "phone")) {
+		next := CreateInput{TenantID: tenantID, Email: existing.Email, Phone: existing.Phone, FirstName: existing.FirstName, LastName: existing.LastName}
+		if in.Email != nil {
+			next.Email = in.Email
+		}
+		if in.Phone != nil {
+			next.Phone = in.Phone
+		}
+		r, lerr := s.resolvePerson(ctx, next)
+		if lerr != nil {
+			return nil, fmt.Errorf("update contact: %w", lerr)
+		}
+		relink = &r
+	}
+
 	// The update and its crm.contact.updated event commit together.
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("update contact: begin tx: %w", err)
 	}
 	builder := tx.Contact.UpdateOne(existing)
-	changed := changedIdentityFields(existing, in)
+	if relink != nil {
+		if relink.PersonID == uuid.Nil {
+			builder.ClearPersonID()
+		} else {
+			builder.SetPersonID(relink.PersonID)
+		}
+		if cm := conflictMeta(*relink); cm != nil {
+			if in.Metadata == nil {
+				in.Metadata = mergeContactMeta(existing.Metadata, cm)
+			} else {
+				in.Metadata = mergeContactMeta(in.Metadata, cm)
+			}
+		}
+	}
 
 	// Recompute the normalized dedup columns whenever email/phone changes — otherwise a manual
 	// edit could silently leave email_normalized/phone_subscriber_digits stale, letting a future

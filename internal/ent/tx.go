@@ -72,6 +72,8 @@ type Tx struct {
 	NurtureSequence *NurtureSequenceClient
 	// OutboxEvent is the client for interacting with the OutboxEvent builders.
 	OutboxEvent *OutboxEventClient
+	// Person is the client for interacting with the Person builders.
+	Person *PersonClient
 	// Pipeline is the client for interacting with the Pipeline builders.
 	Pipeline *PipelineClient
 	// PipelineStage is the client for interacting with the PipelineStage builders.
@@ -260,6 +262,7 @@ func (tx *Tx) init() {
 	tx.NurtureEnrollment = NewNurtureEnrollmentClient(tx.config)
 	tx.NurtureSequence = NewNurtureSequenceClient(tx.config)
 	tx.OutboxEvent = NewOutboxEventClient(tx.config)
+	tx.Person = NewPersonClient(tx.config)
 	tx.Pipeline = NewPipelineClient(tx.config)
 	tx.PipelineStage = NewPipelineStageClient(tx.config)
 	tx.ProfileEvent = NewProfileEventClient(tx.config)

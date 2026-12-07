@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/chatsession"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
@@ -47,6 +48,26 @@ func (_u *ContactUpdate) SetNillableTenantID(v *uuid.UUID) *ContactUpdate {
 	if v != nil {
 		_u.SetTenantID(*v)
 	}
+	return _u
+}
+
+// SetPersonID sets the "person_id" field.
+func (_u *ContactUpdate) SetPersonID(v uuid.UUID) *ContactUpdate {
+	_u.mutation.SetPersonID(v)
+	return _u
+}
+
+// SetNillablePersonID sets the "person_id" field if the given value is not nil.
+func (_u *ContactUpdate) SetNillablePersonID(v *uuid.UUID) *ContactUpdate {
+	if v != nil {
+		_u.SetPersonID(*v)
+	}
+	return _u
+}
+
+// ClearPersonID clears the value of the "person_id" field.
+func (_u *ContactUpdate) ClearPersonID() *ContactUpdate {
+	_u.mutation.ClearPersonID()
 	return _u
 }
 
@@ -471,6 +492,11 @@ func (_u *ContactUpdate) AddDeals(v ...*Deal) *ContactUpdate {
 	return _u.AddDealIDs(ids...)
 }
 
+// SetPerson sets the "person" edge to the Person entity.
+func (_u *ContactUpdate) SetPerson(v *Person) *ContactUpdate {
+	return _u.SetPersonID(v.ID)
+}
+
 // Mutation returns the ContactMutation object of the builder.
 func (_u *ContactUpdate) Mutation() *ContactMutation {
 	return _u.mutation
@@ -549,6 +575,12 @@ func (_u *ContactUpdate) RemoveDeals(v ...*Deal) *ContactUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveDealIDs(ids...)
+}
+
+// ClearPerson clears the "person" edge to the Person entity.
+func (_u *ContactUpdate) ClearPerson() *ContactUpdate {
+	_u.mutation.ClearPerson()
+	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -916,6 +948,35 @@ func (_u *ContactUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.PersonCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   contact.PersonTable,
+			Columns: []string{contact.PersonColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(person.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   contact.PersonTable,
+			Columns: []string{contact.PersonColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(person.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -949,6 +1010,26 @@ func (_u *ContactUpdateOne) SetNillableTenantID(v *uuid.UUID) *ContactUpdateOne 
 	if v != nil {
 		_u.SetTenantID(*v)
 	}
+	return _u
+}
+
+// SetPersonID sets the "person_id" field.
+func (_u *ContactUpdateOne) SetPersonID(v uuid.UUID) *ContactUpdateOne {
+	_u.mutation.SetPersonID(v)
+	return _u
+}
+
+// SetNillablePersonID sets the "person_id" field if the given value is not nil.
+func (_u *ContactUpdateOne) SetNillablePersonID(v *uuid.UUID) *ContactUpdateOne {
+	if v != nil {
+		_u.SetPersonID(*v)
+	}
+	return _u
+}
+
+// ClearPersonID clears the value of the "person_id" field.
+func (_u *ContactUpdateOne) ClearPersonID() *ContactUpdateOne {
+	_u.mutation.ClearPersonID()
 	return _u
 }
 
@@ -1373,6 +1454,11 @@ func (_u *ContactUpdateOne) AddDeals(v ...*Deal) *ContactUpdateOne {
 	return _u.AddDealIDs(ids...)
 }
 
+// SetPerson sets the "person" edge to the Person entity.
+func (_u *ContactUpdateOne) SetPerson(v *Person) *ContactUpdateOne {
+	return _u.SetPersonID(v.ID)
+}
+
 // Mutation returns the ContactMutation object of the builder.
 func (_u *ContactUpdateOne) Mutation() *ContactMutation {
 	return _u.mutation
@@ -1451,6 +1537,12 @@ func (_u *ContactUpdateOne) RemoveDeals(v ...*Deal) *ContactUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveDealIDs(ids...)
+}
+
+// ClearPerson clears the "person" edge to the Person entity.
+func (_u *ContactUpdateOne) ClearPerson() *ContactUpdateOne {
+	_u.mutation.ClearPerson()
+	return _u
 }
 
 // Where appends a list predicates to the ContactUpdate builder.
@@ -1841,6 +1933,35 @@ func (_u *ContactUpdateOne) sqlSave(ctx context.Context) (_node *Contact, err er
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(deal.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.PersonCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   contact.PersonTable,
+			Columns: []string{contact.PersonColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(person.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.PersonIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   contact.PersonTable,
+			Columns: []string{contact.PersonColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(person.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

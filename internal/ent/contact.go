@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/bengobox/marketflow-api/internal/ent/account"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/google/uuid"
 )
@@ -23,6 +24,8 @@ type Contact struct {
 	ID uuid.UUID `json:"id,omitempty"`
 	// Owning tenant
 	TenantID uuid.UUID `json:"tenant_id,omitempty"`
+	// The one Person this tenant's contact links to (identity shared across tenants, 2026-12-07); nil until linked
+	PersonID *uuid.UUID `json:"person_id,omitempty"`
 	// Email holds the value of the "email" field.
 	Email *string `json:"email,omitempty"`
 	// E.164 format
@@ -85,9 +88,11 @@ type ContactEdges struct {
 	Account *Account `json:"account,omitempty"`
 	// Deals holds the value of the deals edge.
 	Deals []*Deal `json:"deals,omitempty"`
+	// Person holds the value of the person edge.
+	Person *Person `json:"person,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [5]bool
+	loadedTypes [6]bool
 }
 
 // TenantOrErr returns the Tenant value or an error if the edge
@@ -139,12 +144,23 @@ func (e ContactEdges) DealsOrErr() ([]*Deal, error) {
 	return nil, &NotLoadedError{edge: "deals"}
 }
 
+// PersonOrErr returns the Person value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e ContactEdges) PersonOrErr() (*Person, error) {
+	if e.Person != nil {
+		return e.Person, nil
+	} else if e.loadedTypes[5] {
+		return nil, &NotFoundError{label: person.Label}
+	}
+	return nil, &NotLoadedError{edge: "person"}
+}
+
 // scanValues returns the types for scanning values from sql.Rows.
 func (*Contact) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case contact.FieldLeadID, contact.FieldAccountID, contact.FieldOwnerUserID:
+		case contact.FieldPersonID, contact.FieldLeadID, contact.FieldAccountID, contact.FieldOwnerUserID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case contact.FieldEnrichmentData, contact.FieldProductInterests, contact.FieldMetadata:
 			values[i] = new([]byte)
@@ -186,6 +202,13 @@ func (_m *Contact) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field tenant_id", values[i])
 			} else if value != nil {
 				_m.TenantID = *value
+			}
+		case contact.FieldPersonID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field person_id", values[i])
+			} else if value.Valid {
+				_m.PersonID = new(uuid.UUID)
+				*_m.PersonID = *value.S.(*uuid.UUID)
 			}
 		case contact.FieldEmail:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -374,6 +397,11 @@ func (_m *Contact) QueryDeals() *DealQuery {
 	return NewContactClient(_m.config).QueryDeals(_m)
 }
 
+// QueryPerson queries the "person" edge of the Contact entity.
+func (_m *Contact) QueryPerson() *PersonQuery {
+	return NewContactClient(_m.config).QueryPerson(_m)
+}
+
 // Update returns a builder for updating this Contact.
 // Note that you need to call Contact.Unwrap() before calling this method if this Contact
 // was returned from a transaction, and the transaction was committed or rolled back.
@@ -399,6 +427,11 @@ func (_m *Contact) String() string {
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("tenant_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TenantID))
+	builder.WriteString(", ")
+	if v := _m.PersonID; v != nil {
+		builder.WriteString("person_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	if v := _m.Email; v != nil {
 		builder.WriteString("email=")

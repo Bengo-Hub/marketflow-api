@@ -560,6 +560,7 @@ var (
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "account_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "person_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "tenant_id", Type: field.TypeUUID},
 	}
 	// ContactsTable holds the schema information for the "contacts" table.
@@ -575,8 +576,14 @@ var (
 				OnDelete:   schema.SetNull,
 			},
 			{
-				Symbol:     "contacts_tenants_contacts",
+				Symbol:     "contacts_persons_contacts",
 				Columns:    []*schema.Column{ContactsColumns[23]},
+				RefColumns: []*schema.Column{PersonsColumns[0]},
+				OnDelete:   schema.SetNull,
+			},
+			{
+				Symbol:     "contacts_tenants_contacts",
+				Columns:    []*schema.Column{ContactsColumns[24]},
 				RefColumns: []*schema.Column{TenantsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -585,37 +592,45 @@ var (
 			{
 				Name:    "contact_tenant_id_email",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[1]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[1]},
 			},
 			{
 				Name:    "contact_tenant_id_phone",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[2]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[2]},
 			},
 			{
 				Name:    "contact_tenant_id_contact_type",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[7]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[7]},
 			},
 			{
 				Name:    "contact_tenant_id_last_order_at",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[12]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[12]},
 			},
 			{
 				Name:    "contact_tenant_id_lifecycle_stage",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[14]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[14]},
 			},
 			{
 				Name:    "contact_tenant_id_owner_user_id",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[13]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[13]},
 			},
 			{
 				Name:    "contact_account_id",
 				Unique:  false,
 				Columns: []*schema.Column{ContactsColumns[22]},
+			},
+			{
+				Name:    "contact_tenant_id_person_id",
+				Unique:  true,
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[23]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(person_id IS NOT NULL)",
+				},
 			},
 			{
 				Name:    "contact_metadata",
@@ -628,7 +643,7 @@ var (
 			{
 				Name:    "contact_tenant_id_email_normalized",
 				Unique:  true,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[3]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((email_normalized)::text <> ''::text)",
 				},
@@ -636,7 +651,7 @@ var (
 			{
 				Name:    "contact_tenant_id_phone_subscriber_digits",
 				Unique:  true,
-				Columns: []*schema.Column{ContactsColumns[23], ContactsColumns[4]},
+				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[4]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((phone_subscriber_digits)::text <> ''::text)",
 				},
@@ -1597,6 +1612,42 @@ var (
 			},
 		},
 	}
+	// PersonsColumns holds the columns for the "persons" table.
+	PersonsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "email", Type: field.TypeString, Nullable: true},
+		{Name: "email_normalized", Type: field.TypeString, Nullable: true},
+		{Name: "phone", Type: field.TypeString, Nullable: true},
+		{Name: "phone_e164", Type: field.TypeString, Nullable: true},
+		{Name: "first_name", Type: field.TypeString, Nullable: true},
+		{Name: "last_name", Type: field.TypeString, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// PersonsTable holds the schema information for the "persons" table.
+	PersonsTable = &schema.Table{
+		Name:       "persons",
+		Columns:    PersonsColumns,
+		PrimaryKey: []*schema.Column{PersonsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "person_email_normalized",
+				Unique:  true,
+				Columns: []*schema.Column{PersonsColumns[2]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((email_normalized)::text <> ''::text)",
+				},
+			},
+			{
+				Name:    "person_phone_e164",
+				Unique:  true,
+				Columns: []*schema.Column{PersonsColumns[4]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((phone_e164)::text <> ''::text)",
+				},
+			},
+		},
+	}
 	// PipelinesColumns holds the columns for the "pipelines" table.
 	PipelinesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -2299,6 +2350,7 @@ var (
 		NurtureEnrollmentsTable,
 		NurtureSequencesTable,
 		OutboxEventsTable,
+		PersonsTable,
 		PipelinesTable,
 		PipelineStagesTable,
 		ProfileEventsTable,
@@ -2330,7 +2382,8 @@ func init() {
 	ChatSessionsTable.ForeignKeys[2].RefTable = TenantsTable
 	ConnectedAccountsTable.ForeignKeys[0].RefTable = TenantsTable
 	ContactsTable.ForeignKeys[0].RefTable = AccountsTable
-	ContactsTable.ForeignKeys[1].RefTable = TenantsTable
+	ContactsTable.ForeignKeys[1].RefTable = PersonsTable
+	ContactsTable.ForeignKeys[2].RefTable = TenantsTable
 	CreativeAssetsTable.ForeignKeys[0].RefTable = CreativeVersionsTable
 	CreativeVersionsTable.ForeignKeys[0].RefTable = CreativeBriefsTable
 	CustomAgentsTable.ForeignKeys[0].RefTable = TenantsTable

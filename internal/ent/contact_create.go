@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/chatsession"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/google/uuid"
@@ -32,6 +33,20 @@ type ContactCreate struct {
 // SetTenantID sets the "tenant_id" field.
 func (_c *ContactCreate) SetTenantID(v uuid.UUID) *ContactCreate {
 	_c.mutation.SetTenantID(v)
+	return _c
+}
+
+// SetPersonID sets the "person_id" field.
+func (_c *ContactCreate) SetPersonID(v uuid.UUID) *ContactCreate {
+	_c.mutation.SetPersonID(v)
+	return _c
+}
+
+// SetNillablePersonID sets the "person_id" field if the given value is not nil.
+func (_c *ContactCreate) SetNillablePersonID(v *uuid.UUID) *ContactCreate {
+	if v != nil {
+		_c.SetPersonID(*v)
+	}
 	return _c
 }
 
@@ -388,6 +403,11 @@ func (_c *ContactCreate) AddDeals(v ...*Deal) *ContactCreate {
 	return _c.AddDealIDs(ids...)
 }
 
+// SetPerson sets the "person" edge to the Person entity.
+func (_c *ContactCreate) SetPerson(v *Person) *ContactCreate {
+	return _c.SetPersonID(v.ID)
+}
+
 // Mutation returns the ContactMutation object of the builder.
 func (_c *ContactCreate) Mutation() *ContactMutation {
 	return _c.mutation
@@ -695,6 +715,23 @@ func (_c *ContactCreate) createSpec() (*Contact, *sqlgraph.CreateSpec) {
 		}
 		_spec.Edges = append(_spec.Edges, edge)
 	}
+	if nodes := _c.mutation.PersonIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   contact.PersonTable,
+			Columns: []string{contact.PersonColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(person.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_node.PersonID = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
+	}
 	return _node, _spec
 }
 
@@ -756,6 +793,24 @@ func (u *ContactUpsert) SetTenantID(v uuid.UUID) *ContactUpsert {
 // UpdateTenantID sets the "tenant_id" field to the value that was provided on create.
 func (u *ContactUpsert) UpdateTenantID() *ContactUpsert {
 	u.SetExcluded(contact.FieldTenantID)
+	return u
+}
+
+// SetPersonID sets the "person_id" field.
+func (u *ContactUpsert) SetPersonID(v uuid.UUID) *ContactUpsert {
+	u.Set(contact.FieldPersonID, v)
+	return u
+}
+
+// UpdatePersonID sets the "person_id" field to the value that was provided on create.
+func (u *ContactUpsert) UpdatePersonID() *ContactUpsert {
+	u.SetExcluded(contact.FieldPersonID)
+	return u
+}
+
+// ClearPersonID clears the value of the "person_id" field.
+func (u *ContactUpsert) ClearPersonID() *ContactUpsert {
+	u.SetNull(contact.FieldPersonID)
 	return u
 }
 
@@ -1169,6 +1224,27 @@ func (u *ContactUpsertOne) SetTenantID(v uuid.UUID) *ContactUpsertOne {
 func (u *ContactUpsertOne) UpdateTenantID() *ContactUpsertOne {
 	return u.Update(func(s *ContactUpsert) {
 		s.UpdateTenantID()
+	})
+}
+
+// SetPersonID sets the "person_id" field.
+func (u *ContactUpsertOne) SetPersonID(v uuid.UUID) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetPersonID(v)
+	})
+}
+
+// UpdatePersonID sets the "person_id" field to the value that was provided on create.
+func (u *ContactUpsertOne) UpdatePersonID() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdatePersonID()
+	})
+}
+
+// ClearPersonID clears the value of the "person_id" field.
+func (u *ContactUpsertOne) ClearPersonID() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearPersonID()
 	})
 }
 
@@ -1807,6 +1883,27 @@ func (u *ContactUpsertBulk) SetTenantID(v uuid.UUID) *ContactUpsertBulk {
 func (u *ContactUpsertBulk) UpdateTenantID() *ContactUpsertBulk {
 	return u.Update(func(s *ContactUpsert) {
 		s.UpdateTenantID()
+	})
+}
+
+// SetPersonID sets the "person_id" field.
+func (u *ContactUpsertBulk) SetPersonID(v uuid.UUID) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetPersonID(v)
+	})
+}
+
+// UpdatePersonID sets the "person_id" field to the value that was provided on create.
+func (u *ContactUpsertBulk) UpdatePersonID() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdatePersonID()
+	})
+}
+
+// ClearPersonID clears the value of the "person_id" field.
+func (u *ContactUpsertBulk) ClearPersonID() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearPersonID()
 	})
 }
 
