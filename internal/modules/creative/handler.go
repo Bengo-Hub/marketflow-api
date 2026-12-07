@@ -596,23 +596,24 @@ func (h *Handler) Discard(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can delete a version permanently", nil)
 		return
 	}
-	v, err := h.svc.Discard(r.Context(), tid, id)
+	if !forever {
+		v, err := h.svc.Discard(r.Context(), tid, id)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpapi.JSON(w, http.StatusOK, v)
+		return
+	}
+	// Delete for good (owner 2026-11-30, J5; 2026-12-07 for approved posters too): the version and
+	// every file go now, unless a campaign or a post still uses it; the ad's last version takes the
+	// ad with it. One path for posters and videos (Service.DeleteForever).
+	v, err := h.svc.version(r.Context(), tid, id)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	if !forever {
-		httpapi.JSON(w, http.StatusOK, v)
-		return
-	}
-	// Discard and delete forever (owner 2026-11-30, J5): the version and its files go now; the
-	// ad's last version takes the (now archived) ad with it.
-	briefGone := false
-	err = h.svc.DeleteVersion(r.Context(), tid, id)
-	if errors.Is(err, ErrLastVersion) {
-		err = h.svc.DeleteBrief(r.Context(), tid, v.BriefID)
-		briefGone = err == nil
-	}
+	briefGone, err := h.svc.DeleteForever(r.Context(), tid, id)
 	if err != nil {
 		h.fail(w, err)
 		return

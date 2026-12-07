@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
+	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
@@ -46,6 +47,50 @@ func (s *Service) DeleteVersion(ctx context.Context, tenantID, id uuid.UUID) err
 		return ErrLastVersion
 	}
 	return s.removeVersion(ctx, tenantID, v, AuditVersionDeleted, nil)
+}
+
+// ErrVersionInUse is a version a running boost or Run ads campaign, or a scheduled post or one on
+// its way, still needs.
+var ErrVersionInUse = fmt.Errorf("%w: a boost, Run ads campaign or scheduled post still uses this; end or cancel it first", ErrConflict)
+
+// DeleteForever deletes one version for good, at once, approved or not (owner, 2026-12-07: a poster
+// can be deleted like a video). Every stored file goes, then its asset rows and its row (removeVersion).
+// Refused while a campaign or a post still uses it (inUse). The ad's last version takes the ad with
+// it: it is archived and deleted through DeleteBrief, which checks the whole ad again. Posts already
+// on Facebook, Instagram, YouTube or TikTok stay there. It reports whether the ad went too.
+func (s *Service) DeleteForever(ctx context.Context, tenantID, id uuid.UUID) (briefDeleted bool, err error) {
+	v, err := s.version(ctx, tenantID, id)
+	if err != nil {
+		return false, err
+	}
+	assets, err := s.db.CreativeAsset.Query().Where(creativeasset.VersionID(id), creativeasset.TenantID(tenantID)).All(ctx)
+	if err != nil {
+		return false, err
+	}
+	busy, err := s.inUse(ctx, tenantID, []uuid.UUID{id}, assets)
+	if err != nil {
+		return false, err
+	}
+	if busy {
+		return false, ErrVersionInUse
+	}
+	others, err := s.db.CreativeVersion.Query().
+		Where(creativeversion.BriefID(v.BriefID), creativeversion.TenantID(tenantID), creativeversion.IDNEQ(id)).Count(ctx)
+	if err != nil {
+		return false, err
+	}
+	if others > 0 {
+		return false, s.removeVersion(ctx, tenantID, v, AuditVersionDeleted, map[string]any{"forever": true, "approved": v.ApprovedAt != nil})
+	}
+	if err := s.db.CreativeBrief.Update().
+		Where(creativebrief.ID(v.BriefID), creativebrief.TenantID(tenantID), creativebrief.StatusNEQ(BriefDeleted)).
+		SetStatus("archived").Exec(ctx); err != nil {
+		return false, err
+	}
+	if err := s.DeleteBrief(ctx, tenantID, v.BriefID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // removeVersion deletes a version's stored files, then its asset rows and its row in one

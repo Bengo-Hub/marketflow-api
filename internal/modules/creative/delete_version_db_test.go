@@ -116,3 +116,59 @@ func TestDeleteArchivedBriefNow(t *testing.T) {
 		t.Fatalf("assets left %d, files deleted %v", n, files.deleted)
 	}
 }
+
+// An approved poster is deleted for good like a video (owner, 2026-12-07): every file and row goes,
+// but not while a live ad or a scheduled post uses it; the ad's last poster takes the ad with it.
+func TestDeletePosterForever(t *testing.T) {
+	db := openDB(t)
+	files := &fakeFiles{}
+	s := NewService(db, zap.NewNop()).WithFiles(files)
+	tid := newTenant(t, db)
+	ctx := context.Background()
+	db.Tenant.Create().SetID(tid).SetName("Poster Co").SetSlug("poster-" + tid.String()).ExecX(ctx)
+	t.Cleanup(func() { _, _ = db.Campaign.Delete().Where(campaign.TenantID(tid)).Exec(context.Background()) })
+	b := newBrief(t, s, tid)
+	poster, _ := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "a"})
+	other, _ := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "b"})
+	db.CreativeVersion.UpdateOneID(poster.ID).SetApprovedAt(time.Now()).SetStatus(StatusApproved).ExecX(ctx)
+	img := db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(poster.ID).SetKind("image").
+		SetStorageKey("k/poster.jpg").SetURL("https://media.example.com/poster.jpg").SaveX(ctx)
+	db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(poster.ID).SetKind("image").
+		SetStorageKey("k/poster-9x16.jpg").SetURL("https://media.example.com/poster-9x16.jpg").SaveX(ctx)
+
+	// A live ad keeps it.
+	c := db.Campaign.Create().SetTenantID(tid).SetName("boost").SetCampaignType("boost").SetPlatform("meta").SetStatus("active").
+		SetCreativeVersionID(poster.ID).SaveX(ctx)
+	if _, err := s.DeleteForever(ctx, tid, poster.ID); !errors.Is(err, ErrVersionInUse) {
+		t.Fatalf("a live ad keeps the poster, got %v", err)
+	}
+	db.Campaign.UpdateOneID(c.ID).SetStatus("completed").ExecX(ctx)
+	// A scheduled post keeps it too.
+	job := db.PublishJob.Create().SetTenantID(tid).SetAssetID(img.ID).SetConnectedAccountID(tid).SetPlatform("facebook").
+		SetScheduledAt(time.Now().Add(24 * time.Hour)).SetDedupeKey(img.ID.String() + ":fb").SaveX(ctx)
+	if _, err := s.DeleteForever(ctx, tid, poster.ID); !errors.Is(err, ErrVersionInUse) {
+		t.Fatalf("a scheduled post keeps the poster, got %v", err)
+	}
+	if len(files.deleted) != 0 {
+		t.Fatalf("files deleted while in use: %v", files.deleted)
+	}
+	db.PublishJob.UpdateOneID(job.ID).SetStatus("published").ExecX(ctx)
+
+	gone, err := s.DeleteForever(ctx, tid, poster.ID)
+	if err != nil || gone {
+		t.Fatalf("delete: brief gone %v, %v", gone, err)
+	}
+	if _, err := db.CreativeVersion.Get(ctx, poster.ID); err == nil {
+		t.Fatal("the poster is still there")
+	}
+	if n := db.CreativeAsset.Query().Where(creativeasset.VersionID(poster.ID)).CountX(ctx); n != 0 || len(files.deleted) != 2 {
+		t.Fatalf("assets left %d, files deleted %v", n, files.deleted)
+	}
+	// The last poster takes the ad with it.
+	if gone, err := s.DeleteForever(ctx, tid, other.ID); err != nil || !gone {
+		t.Fatalf("last version: brief gone %v, %v", gone, err)
+	}
+	if _, err := db.CreativeBrief.Get(ctx, b.ID); err == nil {
+		t.Fatal("the ad is still there")
+	}
+}

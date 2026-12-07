@@ -222,6 +222,26 @@ func (s *Service) versionIDs(ctx context.Context, tenantID, briefID uuid.UUID) (
 // publishInFlight are the post states that still read the file.
 var publishInFlight = []string{"pending", "uploading", "processing"}
 
+// inUse reports whether a boost or Run ads campaign that is not over uses one of the versions, or a
+// post that is scheduled or on its way reads one of their files. Deleting for good is refused then,
+// so nothing still in use loses its files.
+func (s *Service) inUse(ctx context.Context, tenantID uuid.UUID, versionIDs []uuid.UUID, assets []*ent.CreativeAsset) (bool, error) {
+	if len(versionIDs) == 0 {
+		return false, nil
+	}
+	busy, err := s.db.Campaign.Query().
+		Where(campaign.TenantID(tenantID), campaign.CreativeVersionIDIn(versionIDs...), campaign.StatusIn(adBusyStatuses...)).Exist(ctx)
+	if err != nil || busy || len(assets) == 0 {
+		return busy, err
+	}
+	assetIDs := make([]uuid.UUID, len(assets))
+	for i, a := range assets {
+		assetIDs[i] = a.ID
+	}
+	return s.db.PublishJob.Query().
+		Where(publishjob.TenantID(tenantID), publishjob.StatusIn(publishInFlight...), publishjob.AssetIDIn(assetIDs...)).Exist(ctx)
+}
+
 // DeleteBrief deletes an archived ad for good, at once (owner 2026-11-30, J5): every version,
 // approved ones included, every stored file (R2 or the local store) and every asset row, then the
 // brief. Posts already on Facebook, Instagram, YouTube or TikTok stay there ("Delete from
@@ -247,26 +267,12 @@ func (s *Service) DeleteBrief(ctx context.Context, tenantID, briefID uuid.UUID) 
 	if err != nil {
 		return err
 	}
-	if len(ids) > 0 {
-		busy, err := s.db.Campaign.Query().
-			Where(campaign.TenantID(tenantID), campaign.CreativeVersionIDIn(ids...), campaign.StatusIn(adBusyStatuses...)).Exist(ctx)
-		if err != nil {
-			return err
-		}
-		if !busy && len(assets) > 0 {
-			assetIDs := make([]uuid.UUID, len(assets))
-			for i, a := range assets {
-				assetIDs[i] = a.ID
-			}
-			busy, err = s.db.PublishJob.Query().
-				Where(publishjob.TenantID(tenantID), publishjob.StatusIn(publishInFlight...), publishjob.AssetIDIn(assetIDs...)).Exist(ctx)
-			if err != nil {
-				return err
-			}
-		}
-		if busy {
-			return ErrBriefInUse
-		}
+	busy, err := s.inUse(ctx, tenantID, ids, assets)
+	if err != nil {
+		return err
+	}
+	if busy {
+		return ErrBriefInUse
 	}
 	if s.files == nil {
 		return ErrFilesUnavailable
