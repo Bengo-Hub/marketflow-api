@@ -545,15 +545,21 @@ func parseExclusions(v string) []exclusionToken {
 // mapped, once the qualified lead is (the setup assistant does that one).
 func (o *AutoOptimiser) conversions(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount) error {
 	mapping := googleads.MappingOf(a)
-	if mapping["Lead"] == "" {
-		return nil // tracking is not set up yet: the setup assistant's checklist leads the way
-	}
+	// The qualified lead conversion is made too when the account has none (owner, 2026-12-07:
+	// Hadia's campaign ran with no conversion at all, waiting for a tap on the setup page). It is
+	// free, changes no spend and is undone with the mapping.
 	key := KindConversions + ":NewLead+Booking"
-	if o.settled(ctx, a, key) {
+	if mapping["Lead"] == "" {
+		key = KindConversions + ":Lead+NewLead+Booking"
+	}
+	// Either key settles it: once the lead conversion is made the key changes, and the change must
+	// not run again (or after an Undo).
+	if o.settled(ctx, a, key) || o.settled(ctx, a, KindConversions+":Lead+NewLead+Booking") {
 		return nil
 	}
-	need := map[string]bool{"NewLead": mapping["NewLead"] == "", "Booking": mapping["Booking"] == "" || mapping["Booking"] == mapping["Lead"]}
-	if !need["NewLead"] && !need["Booking"] {
+	need := map[string]bool{"Lead": mapping["Lead"] == "", "NewLead": mapping["NewLead"] == "",
+		"Booking": mapping["Booking"] == "" || mapping["Booking"] == mapping["Lead"]}
+	if !need["Lead"] && !need["NewLead"] && !need["Booking"] {
 		return nil
 	}
 	actions, err := ads.SetupActions(ctx, a.ExternalID)
@@ -570,11 +576,14 @@ func (o *AutoOptimiser) conversions(ctx context.Context, ads google.Ads, a *ent.
 		next[k] = v
 	}
 	var points []string
-	for _, ev := range []string{"NewLead", "Booking"} {
+	for _, ev := range []string{"Lead", "NewLead", "Booking"} {
 		if !need[ev] {
 			continue
 		}
-		name, category := conversionNames[ev][0], conversionNames[ev][1]
+		name, category := cfg.ActionName, cfg.ActionCategory
+		if ev != "Lead" {
+			name, category = conversionNames[ev][0], conversionNames[ev][1]
+		}
 		rn := ""
 		for _, x := range actions {
 			if strings.EqualFold(x.Name, name) {
@@ -590,7 +599,8 @@ func (o *AutoOptimiser) conversions(ctx context.Context, ads google.Ads, a *ent.
 			points = append(points, "Created the conversion \""+name+"\"")
 		}
 		next[ev] = rn
-		points = append(points, map[string]string{"NewLead": "New leads from a Google ad are sent to \"" + name + "\"",
+		points = append(points, map[string]string{"Lead": "Qualified leads from a Google ad are sent to \"" + name + "\"",
+			"NewLead": "New leads from a Google ad are sent to \"" + name + "\"",
 			"Booking": "Booked meetings are sent to \"" + name + "\""}[ev])
 	}
 	clean, bad := googleads.CleanMapping(a.ExternalID, next)
