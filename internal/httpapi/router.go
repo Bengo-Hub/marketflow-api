@@ -440,6 +440,8 @@ type PublicHandlers struct {
 	BookingDays    http.HandlerFunc
 	// SitemapProfiles lists the public profile pages for marketflow-ui's sitemap.xml.
 	SitemapProfiles http.HandlerFunc
+	// SitemapFunnels lists the published funnel pages (/f/{slug}) for the same sitemap.
+	SitemapFunnels http.HandlerFunc
 }
 
 // TenantProfileHandlers groups tenant profile settings endpoints.
@@ -2053,6 +2055,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.With(readLimit).Get("/profile/{slug}/testimonials", deps.PublicHandlers.ListTestimonials)
 			if deps.PublicHandlers.SitemapProfiles != nil {
 				r.With(readLimit).Get("/sitemap/profiles", deps.PublicHandlers.SitemapProfiles)
+			}
+			if deps.PublicHandlers.SitemapFunnels != nil {
+				r.With(readLimit).Get("/sitemap/funnels", deps.PublicHandlers.SitemapFunnels)
 			}
 			r.With(readLimit).Get("/funnels/{slug}", deps.PublicHandlers.GetFunnel)
 			r.With(leadLimit, deps.TrackLeadCreated).Post("/leads/{slug}", deps.PublicHandlers.CreateLead)

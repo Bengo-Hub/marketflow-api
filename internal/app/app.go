@@ -1244,6 +1244,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			BookingOptions:     publicHandler.BookingOptions,
 			BookingDays:        publicHandler.BookingDays,
 			SitemapProfiles:    publicHandler.ListSitemapProfiles,
+			SitemapFunnels:     publicHandler.ListSitemapFunnels,
 		},
 		TenantSyncer: tenantSyncer,
 		TenantProfileHandlers: httpapi.TenantProfileHandlers{

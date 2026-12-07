@@ -82,3 +82,61 @@ func TestSitemapProfilesListsActiveFLPOnly(t *testing.T) {
 		t.Fatal("a paused or non-Forever business is listed")
 	}
 }
+
+// The funnel listing holds published funnels of active businesses only: a draft is not served and
+// a paused business's pages are not either.
+func TestSitemapFunnelsListsPublishedOfActiveOnly(t *testing.T) {
+	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {
+		t.Skip("SKIP_POSTGRES_TESTS set")
+	}
+	sqlDB, err := sql.Open("pgx", testWebhooksPostgresDSN)
+	if err != nil {
+		t.Skipf("local postgres unavailable: %v", err)
+	}
+	if err := sqlDB.Ping(); err != nil {
+		_ = sqlDB.Close()
+		t.Skipf("local postgres unreachable: %v", err)
+	}
+	defer sqlDB.Close()
+	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	defer db.Close()
+	ctx := context.Background()
+
+	suffix := uuid.NewString()[:8]
+	active, paused := uuid.New(), uuid.New()
+	db.Tenant.Create().SetID(active).SetName("sf-a-" + suffix).SetSlug("sf-a-" + suffix).SetStatus("active").SetBusinessType("retail").ExecX(ctx)
+	db.Tenant.Create().SetID(paused).SetName("sf-p-" + suffix).SetSlug("sf-p-" + suffix).SetStatus("suspended").SetBusinessType("retail").ExecX(ctx)
+	live := db.Funnel.Create().SetTenantID(active).SetName("live").SetSlug("sf-live-" + suffix).SetStatus("published").SaveX(ctx)
+	draft := db.Funnel.Create().SetTenantID(active).SetName("draft").SetSlug("sf-draft-" + suffix).SaveX(ctx)
+	hidden := db.Funnel.Create().SetTenantID(paused).SetName("hidden").SetSlug("sf-hidden-" + suffix).SetStatus("published").SaveX(ctx)
+	t.Cleanup(func() {
+		for _, id := range []uuid.UUID{live.ID, draft.ID, hidden.ID} {
+			_ = db.Funnel.DeleteOneID(id).Exec(ctx)
+		}
+		_ = db.Tenant.DeleteOneID(active).Exec(ctx)
+		_ = db.Tenant.DeleteOneID(paused).Exec(ctx)
+	})
+
+	rec := httptest.NewRecorder()
+	NewPublicHandler(db, nil, nil, nil, nil, nil, nil, zap.NewNop()).
+		ListSitemapFunnels(rec, httptest.NewRequest(http.MethodGet, "/api/v1/public/sitemap/funnels", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Funnels []SitemapFunnel `json:"funnels"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, f := range body.Funnels {
+		listed[f.Slug] = true
+	}
+	if !listed[live.Slug] {
+		t.Fatal("the published funnel of an active business is missing")
+	}
+	if listed[draft.Slug] || listed[hidden.Slug] {
+		t.Fatal("a draft or a paused business's funnel is listed")
+	}
+}
