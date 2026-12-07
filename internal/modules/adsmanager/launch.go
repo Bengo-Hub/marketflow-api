@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,9 @@ type State struct {
 	Review     string    `json:"review_status,omitempty"`
 	Reasons    []string  `json:"review_reasons,omitempty"`
 	Error      string    `json:"error,omitempty"`
+	// FailedAt is the stage a failed launch stopped at, so Try again resumes there with what Meta
+	// already made (the campaign, ad set and video are not made twice).
+	FailedAt string    `json:"failed_at,omitempty"`
 	Attempts   int       `json:"attempts,omitempty"`
 	NextAt     time.Time `json:"next_at,omitempty"`
 	PaidOK     bool      `json:"paid_confirmed,omitempty"`
@@ -154,6 +158,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		st.Stage = StageCampaign
 	}
 	fail := func(msg string) (State, error) {
+		if st.Stage != StageFailed {
+			st.FailedAt = st.Stage
+		}
 		st.Stage, st.Error = StageFailed, msg
 		return st, save(ctx, st)
 	}
@@ -236,8 +243,12 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				if st.FormID == "" {
 					id, err := g.CreateLeadForm(ctx, p.PageToken, p.PageID, meta.LeadFormInput{
 						Name: p.Name + " form", PrivacyURL: p.PrivacyURL, Questions: []string{"FULL_NAME", "PHONE", "EMAIL"},
-						AskWhatsAppConsent: true})
+						AskWhatsAppConsent: true, FollowUpURL: followUpURL(p)})
 					if err != nil {
+						var ge *meta.GraphError
+						if errors.As(err, &ge) && ge.Code == 100 {
+							return fail("Meta did not accept the lead form: " + ge.Message)
+						}
 						return retry(err)
 					}
 					st.FormID = id
@@ -427,4 +438,16 @@ func extraCreativeInput(p Plan, st State, v Variant, videoID string) meta.Creati
 	return meta.CreativeInput{Name: p.Name, PageID: p.PageID, InstagramUserID: p.InstagramID, VideoID: videoID,
 		ThumbnailURL: v.ThumbnailURL, Message: msg, Title: title, CTA: creativeCTA(p.Objective), Link: p.Link,
 		WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures}
+}
+
+// followUpURL is where a lead form's thank-you button goes: the ad's own link, else the site its
+// privacy policy is on.
+func followUpURL(p Plan) string {
+	if strings.HasPrefix(p.Link, "https://") {
+		return p.Link
+	}
+	if u, err := url.Parse(p.PrivacyURL); err == nil && u.Scheme == "https" && u.Host != "" {
+		return "https://" + u.Host + "/"
+	}
+	return ""
 }

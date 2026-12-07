@@ -1583,7 +1583,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			BoostPreset: adsHandler.BoostPresetFor,
 			AdAccounts:  adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
 			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, BudgetCheck: adsHandler.BudgetCheck, Boost: adsHandler.Boost,
-			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
+			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Retry: adsHandler.Retry, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
 			BoostOTP:       adsHandler.BoostOTP,
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,
 			GoogleConversionActions: googleAdsHandler.ConversionActions, GoogleSetMapping: googleAdsHandler.SetMapping,

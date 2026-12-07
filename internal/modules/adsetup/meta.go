@@ -450,8 +450,15 @@ func (in metaInput) formItem(p metaPage, forms []meta.LeadForm, terms bool, priv
 		if in.Web != nil && !opens(ctx, in.Web, v["privacy_url"]) {
 			return badInput("the privacy policy link does not open; check its spelling")
 		}
+		// The thank-you screen's button: the business's website, else the site of its privacy policy.
+		follow := ""
+		if h := hostOf(in.Website); h != "" {
+			follow = "https://" + h + "/"
+		} else if u, err := url.Parse(v["privacy_url"]); err == nil && u.Host != "" {
+			follow = "https://" + u.Host + "/"
+		}
 		_, err := in.Client.CreateLeadForm(ctx, p.Token, p.ID, meta.LeadFormInput{Name: v["name"], PrivacyURL: v["privacy_url"],
-			Questions: in.Cfg.FormQuestions, AskWhatsAppConsent: true})
+			Questions: in.Cfg.FormQuestions, AskWhatsAppConsent: true, FollowUpURL: follow})
 		return err
 	}}
 	return in.guard(it, "pages_manage_ads")

@@ -290,6 +290,9 @@ type LeadFormInput struct {
 	// AskWhatsAppConsent adds an optional Yes/No question (key WhatsAppConsentKey): only a Yes
 	// lets the business follow up on WhatsApp (KDPA, opted out by default).
 	AskWhatsAppConsent bool
+	// FollowUpURL is where the thank-you screen's button goes (follow_up_action_url). Meta refuses
+	// a form without it ("Missing field(s): FollowUpActionURL", 2026-12-07).
+	FollowUpURL string
 }
 
 // WhatsAppConsentKey is the field name the consent question's answer arrives under.
@@ -297,8 +300,8 @@ const WhatsAppConsentKey = "whatsapp_consent"
 
 // CreateLeadForm creates an instant form on the Page and returns its id.
 func (c *Client) CreateLeadForm(ctx context.Context, pageToken, pageID string, in LeadFormInput) (string, error) {
-	if pageToken == "" || in.PrivacyURL == "" || len(in.Questions) == 0 {
-		return "", fmt.Errorf("meta lead form: a Page token, a privacy policy link and questions are required")
+	if pageToken == "" || in.PrivacyURL == "" || len(in.Questions) == 0 || !strings.HasPrefix(in.FollowUpURL, "https://") {
+		return "", fmt.Errorf("meta lead form: a Page token, a privacy policy link, questions and an https link for the thank-you screen are required")
 	}
 	qs := make([]map[string]any, 0, len(in.Questions))
 	for i, q := range in.Questions {
@@ -312,7 +315,7 @@ func (c *Client) CreateLeadForm(ctx context.Context, pageToken, pageID string, i
 	qj, _ := json.Marshal(qs)
 	pj, _ := json.Marshal(map[string]any{"url": in.PrivacyURL, "link_text": "Privacy policy"})
 	form := url.Values{"name": {truncate(in.Name, 200)}, "questions": {string(qj)}, "privacy_policy": {string(pj)},
-		"block_display_for_non_targeted_viewer": {"true"}, "access_token": {pageToken}}
+		"block_display_for_non_targeted_viewer": {"true"}, "follow_up_action_url": {in.FollowUpURL}, "access_token": {pageToken}}
 	var out struct {
 		ID string `json:"id"`
 	}

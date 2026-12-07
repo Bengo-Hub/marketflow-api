@@ -743,6 +743,7 @@ type AdsHandlers struct {
 	Boost       http.HandlerFunc
 	Get         http.HandlerFunc
 	ConfirmPaid http.HandlerFunc
+	Retry       http.HandlerFunc
 	Pause       http.HandlerFunc
 	Resume      http.HandlerFunc
 	// ResumeAd switches back on one ad the budget optimiser paused.
@@ -1637,6 +1638,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					r.Get("/boosts/{id}", deps.AdsHandlers.Get)
 					r.Post("/boosts/{id}/paid", deps.AdsHandlers.ConfirmPaid)
+					if deps.AdsHandlers.Retry != nil {
+						r.Post("/boosts/{id}/retry", deps.AdsHandlers.Retry)
+					}
 					r.Post("/boosts/{id}/pause", deps.AdsHandlers.Pause)
 					if deps.AdsHandlers.Resume != nil {
 						r.Post("/boosts/{id}/resume", deps.AdsHandlers.Resume)

@@ -121,14 +121,14 @@ func TestLeadFormAndCreative(t *testing.T) {
 	c.baseURL = srv.URL
 	ctx := context.Background()
 
-	id, err := c.CreateLeadForm(ctx, "page-tok", "pg1", LeadFormInput{Name: "Holiday form", PrivacyURL: "https://shop.example/privacy", Questions: []string{"FULL_NAME", "PHONE"}})
+	id, err := c.CreateLeadForm(ctx, "page-tok", "pg1", LeadFormInput{Name: "Holiday form", PrivacyURL: "https://shop.example/privacy", Questions: []string{"FULL_NAME", "PHONE"}, FollowUpURL: "https://shop.example/"})
 	f := forms["/v27.0/pg1/leadgen_forms"]
 	if err != nil || id != "form9" || f.Get("access_token") != "page-tok" ||
 		f.Get("questions") != `[{"key":"question1","type":"FULL_NAME"},{"key":"question2","type":"PHONE"}]` ||
-		f.Get("privacy_policy") != `{"link_text":"Privacy policy","url":"https://shop.example/privacy"}` {
+		f.Get("privacy_policy") != `{"link_text":"Privacy policy","url":"https://shop.example/privacy"}` || f.Get("follow_up_action_url") != "https://shop.example/" {
 		t.Fatalf("form: %v %v %v", id, err, f)
 	}
-	if _, err := c.CreateLeadForm(ctx, "page-tok", "pg1", LeadFormInput{Name: "c", PrivacyURL: "https://p", Questions: []string{"PHONE"}, AskWhatsAppConsent: true}); err != nil {
+	if _, err := c.CreateLeadForm(ctx, "page-tok", "pg1", LeadFormInput{Name: "c", PrivacyURL: "https://p", Questions: []string{"PHONE"}, AskWhatsAppConsent: true, FollowUpURL: "https://p/"}); err != nil {
 		t.Fatal(err)
 	}
 	if q := forms["/v27.0/pg1/leadgen_forms"].Get("questions"); !strings.Contains(q, `"key":"whatsapp_consent"`) || !strings.Contains(q, `"type":"CUSTOM"`) {

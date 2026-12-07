@@ -823,3 +823,51 @@ func boostOwnsAd(st State, adID string) bool {
 	}
 	return false
 }
+
+// Retry handles POST /api/v1/ads/boosts/{id}/retry: a failed launch starts again at the step it
+// stopped at, keeping what Meta already made (the campaign, ad set and video are not made twice).
+// A boost Meta disapproved, or one that never started, is not retried: a new boost is made instead.
+// @Summary Try a failed boost again
+// @Tags Ads
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Campaign UUID"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /ads/boosts/{id}/retry [post]
+func (h *Handler) Retry(w http.ResponseWriter, r *http.Request) {
+	tid, c, l, ok := h.load(w, r)
+	if !ok {
+		return
+	}
+	if h.CanLaunch != nil && !h.CanLaunch(r.Context(), tid) {
+		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can launch ads", nil)
+		return
+	}
+	if err := retryable(c.Status, l.State); err != nil {
+		httpapi.Error(w, http.StatusConflict, "not_retryable", err.Error(), nil)
+		return
+	}
+	l.State.Stage, l.State.FailedAt, l.State.Error, l.State.Attempts = l.State.FailedAt, "", "", 0
+	l.State.NextAt = time.Now().UTC()
+	if _, err := h.DB.Campaign.Update().Where(campaign.IDEQ(c.ID), campaign.StatusEQ(CampaignFailed)).
+		SetStatus(CampaignLaunching).Save(r.Context()); err != nil {
+		h.fail(w, err)
+		return
+	}
+	if err := SaveLaunch(r.Context(), h.DB, c.ID, l, CampaignLaunching); err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.get(w, r, c.ID)
+}
+
+// retryable reports whether a failed launch can start again where it stopped.
+func retryable(status string, st State) error {
+	switch {
+	case status != CampaignFailed || st.Stage != StageFailed:
+		return errNotResumable("only a boost that failed while launching can be tried again")
+	case st.FailedAt == "" || st.FailedAt == StageReview:
+		return errNotResumable("start a new boost instead: this one stopped before it could be resumed, or Meta did not approve it")
+	}
+	return nil
+}
