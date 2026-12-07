@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	hwcontact "github.com/Bengo-Hub/httpware/contact"
 	"github.com/Bengo-Hub/pagination"
@@ -438,6 +439,18 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		Email     string `json:"email"`
 		FirstName string `json:"first_name"`
 		LastName  string `json:"last_name"`
+		// Source names the calling system (e.g. "hadia"); kept in metadata.source only when the
+		// contact has none, so an earlier origin is never overwritten (7 December 2026).
+		Source string `json:"source"`
+		// Metadata is merged into the contact's metadata, the caller's own ids such as
+		// hadia_owner_id. Short string values only; see upsertMeta.
+		Metadata map[string]any `json:"metadata"`
+		// The person's marketing choice as the calling service recorded it (Hadia's "news and
+		// offers" consent). Sent only by a service that holds a consent record; needs source.
+		// Turning one on records consent_source "<source>_consent" and consent_at; off clears it.
+		SubscribedEmail *bool  `json:"subscribed_email"`
+		SubscribedSMS   *bool  `json:"subscribed_sms"`
+		ConsentAt       string `json:"consent_at"` // RFC 3339, when the person agreed; default now
 	}
 	if err := httpapi.DecodeJSON(r, &req); err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
@@ -446,6 +459,25 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 	if req.Phone == "" && req.Email == "" {
 		httpapi.Error(w, http.StatusBadRequest, "missing_identifier", "at least one of phone or email is required", nil)
 		return
+	}
+	patch, perr := upsertMeta(req.Source, req.Metadata)
+	if perr != "" {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_metadata", perr, nil)
+		return
+	}
+	consenting := req.SubscribedEmail != nil || req.SubscribedSMS != nil
+	if consenting && req.Source == "" {
+		httpapi.Error(w, http.StatusBadRequest, "missing_source", "source is required with a marketing choice", nil)
+		return
+	}
+	consentAt := time.Now().UTC()
+	if req.ConsentAt != "" {
+		t, terr := time.Parse(time.RFC3339, req.ConsentAt)
+		if terr != nil || t.After(consentAt.Add(5*time.Minute)) {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_consent_at", "consent_at must be an RFC 3339 time, not in the future", nil)
+			return
+		}
+		consentAt = t.UTC()
 	}
 	tenantID, err := uuid.Parse(req.TenantID)
 	if err != nil {
@@ -472,11 +504,34 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 	if req.Email != "" {
 		inp.Email = &req.Email
 	}
+	if len(patch) > 0 {
+		inp.Metadata = patch
+	}
 	c, err := h.service.Create(r.Context(), inp)
 	if err != nil {
 		h.logger.Error("upsert contact failed", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "upsert_failed", "failed to upsert contact", nil)
 		return
+	}
+	// An existing contact keeps its fields; only the caller's metadata keys it lacks or that
+	// changed are added (source never replaces an earlier one).
+	merged, changed := mergeUpsertMeta(c.Metadata, patch)
+	up := UpdateInput{}
+	if consenting {
+		var consentChanged bool
+		merged, consentChanged = applyServiceConsent(merged, c.SubscribedEmail, c.SubscribedSms, req.SubscribedEmail, req.SubscribedSMS, req.Source, consentAt)
+		if consentChanged {
+			changed = true
+			up.SubscribedEmail, up.SubscribedSMS = req.SubscribedEmail, req.SubscribedSMS
+		}
+	}
+	if changed {
+		up.Metadata = merged
+		if updated, uerr := h.service.Update(r.Context(), tenantID, c.ID, up); uerr != nil {
+			h.logger.Warn("upsert contact: metadata merge failed", zap.String("contact_id", c.ID.String()), zap.Error(uerr))
+		} else {
+			c = updated
+		}
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]any{
 		"id":         c.ID,
