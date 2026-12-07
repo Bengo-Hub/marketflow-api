@@ -702,7 +702,19 @@ func view(c *ent.Campaign) map[string]any {
 	if q, ok := c.Metadata["quote"]; ok {
 		out["quote"] = q
 	}
+	// retryable: the campaign page's "Try again" calls POST /ads/boosts/{id}/retry only when the
+	// boost failed while launching at a step it can resume from (the same rule as Retry).
+	out["retryable"] = retryable(c.Status, launchOf(c).State) == nil
 	return out
+}
+
+// launchOf is the boost's stored launch (campaign metadata "launch").
+func launchOf(c *ent.Campaign) stored {
+	var l stored
+	if b, err := json.Marshal(c.Metadata["launch"]); err == nil {
+		_ = json.NewDecoder(bytes.NewReader(b)).Decode(&l)
+	}
+	return l
 }
 
 func (h *Handler) load(w http.ResponseWriter, r *http.Request) (uuid.UUID, *ent.Campaign, stored, bool) {
@@ -720,11 +732,7 @@ func (h *Handler) load(w http.ResponseWriter, r *http.Request) (uuid.UUID, *ent.
 		h.fail(w, err)
 		return uuid.Nil, nil, stored{}, false
 	}
-	var l stored
-	if b, err := json.Marshal(c.Metadata["launch"]); err == nil {
-		_ = json.NewDecoder(bytes.NewReader(b)).Decode(&l)
-	}
-	return tid, c, l, true
+	return tid, c, launchOf(c), true
 }
 
 func (h *Handler) account(ctx context.Context, tid uuid.UUID, connID, accountType string) (*ent.ConnectedAccount, error) {

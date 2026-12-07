@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
@@ -54,5 +55,18 @@ func TestLeadFormThankYouLinkAndRetry(t *testing.T) {
 	if retryable(CampaignFailed, State{Stage: StageFailed}) == nil || retryable(CampaignActive, st) == nil ||
 		retryable(CampaignFailed, State{Stage: StageFailed, FailedAt: StageReview}) == nil {
 		t.Fatal("a boost that cannot resume was offered Try again")
+	}
+	// The boost GET carries the same answer, read from the stored launch, for the Try again button.
+	stored := func(status string, s State) *ent.Campaign {
+		return &ent.Campaign{Status: status, Metadata: map[string]any{"launch": map[string]any{"state": s}}}
+	}
+	if v := view(stored(CampaignFailed, st)); v["retryable"] != true {
+		t.Fatalf("view of a resumable failure: %v", v["retryable"])
+	}
+	if v := view(stored(CampaignFailed, State{Stage: StageFailed, FailedAt: StageReview})); v["retryable"] != false {
+		t.Fatalf("view of a disapproved boost: %v", v["retryable"])
+	}
+	if v := view(&ent.Campaign{Status: CampaignActive}); v["retryable"] != false {
+		t.Fatalf("view of a live boost: %v", v["retryable"])
 	}
 }
