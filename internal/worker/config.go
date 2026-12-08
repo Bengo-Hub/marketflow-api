@@ -112,6 +112,9 @@ type APIConfig struct {
 	WebsitePublicURL   string `env:"CODEVERTEX_WEBSITE_PUBLIC_URL" envDefault:"https://codevertexafrica.com"`
 	POSURL             string `env:"POS_URL" envDefault:"http://pos-api.pos.svc.cluster.local:4000"`
 	InternalServiceKey string `env:"INTERNAL_SERVICE_KEY"`
+	// OrderingURL is ordering-backend, which keeps the Google Business Profile token (growth plan
+	// Phase 6): reviews, replies and posts go through its service-key routes.
+	OrderingURL string `env:"ORDERING_URL" envDefault:"http://ordering-backend.ordering.svc.cluster.local:4000"`
 	// CrawlerURL is marketflow-crawler, which reads a business's website pages for the ads' setting brief.
 	CrawlerURL string `env:"CRAWLER_URL" envDefault:"http://marketflow-crawler.marketflow.svc.cluster.local:4010"`
 	// PortalURL is the tenant portal, for links in notices (reconnect an integration).

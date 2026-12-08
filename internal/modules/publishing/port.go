@@ -139,7 +139,9 @@ type PhotoPoster interface {
 type Account struct {
 	ID         string
 	ExternalID string // Page id, IG user id, YouTube channel, TikTok open_id
-	Token      string
+	// TenantID is set for a Business Profile reference row: ordering's routes are by tenant.
+	TenantID string
+	Token    string
 	Scopes     []string
 }
 

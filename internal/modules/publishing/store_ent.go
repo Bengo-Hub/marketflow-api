@@ -28,6 +28,8 @@ var accountPlatforms = map[string]string{
 	"instagram_business": Instagram,
 	"youtube_channel":    YouTube,
 	"tiktok_creator":     TikTok,
+	// A reference to ordering's Business Profile connection (seo.LinkProfile); no token here.
+	AccountGoogleBusiness: GoogleBusiness,
 }
 
 // PlatformForAccountType is "" for account types that cannot take an organic post (ad accounts).
@@ -240,6 +242,10 @@ func (s *EntStore) Account(ctx context.Context, tenantID, accountID string) (Acc
 		Only(ctx)
 	if err != nil {
 		return Account{}, err
+	}
+	if acc.AccountType == AccountGoogleBusiness {
+		// Ordering keeps the token and posts for the tenant.
+		return Account{ID: acc.ID.String(), ExternalID: acc.ExternalID, TenantID: acc.TenantID.String()}, nil
 	}
 	if s.Keys == nil {
 		return Account{}, errors.New("no token")

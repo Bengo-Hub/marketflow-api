@@ -94,6 +94,9 @@ type RouterDeps struct {
 	// Testimonial handlers (tenant-scoped CRUD for /p/{slug})
 	TestimonialHandlers TestimonialHandlers
 
+	// SEO handlers (growth plan Phase 6, router_seo.go)
+	SEOHandlers SEOHandlers
+
 	// Integration handlers (OAuth authorize + callback for Google / Meta)
 	IntegrationsHandlers IntegrationsHandlers
 
@@ -412,6 +415,8 @@ type IntegrationsHandlers struct {
 	YouTubeCallback                   http.HandlerFunc
 	GoogleAdsAuthorize                http.HandlerFunc
 	GoogleAdsCallback                 http.HandlerFunc
+	SearchConsoleAuthorize            http.HandlerFunc
+	SearchConsoleCallback             http.HandlerFunc
 	ListTenant                        http.HandlerFunc
 	DisconnectTenant                  http.HandlerFunc
 }
@@ -1206,6 +1211,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Put("/tenant/booking", deps.MeetingHandlers.PutBookingSettings)
 			}
 
+			// Search terms, the Business Profile and Google reviews (growth plan Phase 6).
+			mountSEO(r, deps.SEOHandlers, planFeature)
+
 			// Testimonial CRUD — rendered on the public /p/{slug} page.
 			// Tenant profile settings (FBO branding, phone, bio, distribID)
 			r.Route("/tenant/profile", func(r chi.Router) {
@@ -1294,6 +1302,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.IntegrationsHandlers.GoogleAdsAuthorize != nil {
 					r.With(planIntegration("google-ads")).Get("/google-ads/authorize", deps.IntegrationsHandlers.GoogleAdsAuthorize)
+				}
+				// Search Console: every plan (sitemap and indexing, decision 272).
+				if deps.IntegrationsHandlers.SearchConsoleAuthorize != nil {
+					r.Get("/search-console/authorize", deps.IntegrationsHandlers.SearchConsoleAuthorize)
 				}
 				r.Get("/", deps.IntegrationsHandlers.ListTenant)
 				if deps.IntegrationsHandlers.SetPageWebsite != nil {
@@ -2037,6 +2049,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		if deps.IntegrationsHandlers.GoogleAdsCallback != nil {
 			r.With(readLimit).Get("/integrations/google-ads/callback", deps.IntegrationsHandlers.GoogleAdsCallback)
 		}
+		if deps.IntegrationsHandlers.SearchConsoleCallback != nil {
+			r.With(readLimit).Get("/integrations/search-console/callback", deps.IntegrationsHandlers.SearchConsoleCallback)
+		}
 
 		// Webhook routes (public, no auth — signature-verified by each handler)
 		r.Route("/webhooks", func(r chi.Router) {
@@ -2066,6 +2081,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			}
 			if deps.PublicHandlers.SitemapFunnels != nil {
 				r.With(readLimit).Get("/sitemap/funnels", deps.PublicHandlers.SitemapFunnels)
+			}
+			if deps.SEOHandlers.IndexNowKey != nil {
+				r.With(readLimit).Get("/indexnow-key", deps.SEOHandlers.IndexNowKey)
 			}
 			r.With(readLimit).Get("/funnels/{slug}", deps.PublicHandlers.GetFunnel)
 			r.With(leadLimit, deps.TrackLeadCreated).Post("/leads/{slug}", deps.PublicHandlers.CreateLead)

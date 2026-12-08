@@ -36,6 +36,9 @@ var specs = map[string]spec{
 	// TikTok: 23 to 60 fps, 4 GB, title 2,200 UTF-16 units; the duration cap comes from creator_info.
 	TikTok: {MinFPS: 23, MaxFPS: 60, MaxBytes: 4 << 30, MaxCaption: 2200, captionUTF16: true,
 		RequiredScopes: []string{"video.publish"}},
+	// Google Business Profile updates: pictures only through the API; the link leaves the words
+	// for the button, so the caption is checked against Google's 1,500 characters as posted.
+	GoogleBusiness: {MaxCaption: gbpMaxSummary + 300},
 }
 
 // Preflight returns every reason this video and caption cannot be posted to the platform
@@ -49,6 +52,9 @@ func Preflight(platform string, v Video, p Post, scopes []string, maxSecOverride
 	var out []string
 	if p.Media == MediaPhoto {
 		return photoPreflight(platform, sp, v, p, scopes)
+	}
+	if platform == GoogleBusiness {
+		return []string{errGBPVideo.Error()}
 	}
 	sec := float64(v.DurationMS) / 1000
 	maxSec := sp.MaxSec
@@ -100,7 +106,7 @@ func Preflight(platform string, v Video, p Post, scopes []string, maxSecOverride
 // videos only. Instagram takes a JPEG between 4:5 portrait and 1.91:1 landscape (content
 // publishing guide, image specifications); the caption and permission rules are the video's.
 func photoPreflight(platform string, sp spec, v Video, p Post, scopes []string) []string {
-	if platform != Facebook && platform != Instagram {
+	if platform != Facebook && platform != Instagram && platform != GoogleBusiness {
 		return []string{title(platform) + " takes videos only; make a short video of this poster to post it there"}
 	}
 	var out []string
@@ -162,6 +168,8 @@ func title(platform string) string {
 		return "YouTube"
 	case TikTok:
 		return "TikTok"
+	case GoogleBusiness:
+		return "Google Business Profile"
 	default:
 		return strings.ToUpper(platform[:1]) + platform[1:]
 	}

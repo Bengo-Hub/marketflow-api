@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/httpapi/handlers"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -64,6 +65,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/rbac"
 	"github.com/bengobox/marketflow-api/internal/modules/segments"
+	"github.com/bengobox/marketflow-api/internal/modules/seo"
 	"github.com/bengobox/marketflow-api/internal/modules/sequences"
 	"github.com/bengobox/marketflow-api/internal/modules/shortlinks"
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
@@ -950,6 +952,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Posting an owner's own upload costs AI credits per platform on a plan without it (owner,
 	// 2026-12-05; publishing.upload_post), spent through marketflow-ai's charge route.
+	publishingHandler.HasFeature = consumerFeatureGate
 	publishingHandler.UploadCharge = &publishing.UploadCharge{DB: entClient, HasFeature: consumerFeatureGate, InCatalog: subsClient.FeatureInCatalog,
 		Balance: creditBalance, Logger: logger.Named("publishing.upload_charge")}
 	if strings.TrimSpace(cfg.CrossService.AIURL) != "" {
@@ -1070,6 +1073,14 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithGuard(testimonials.NewSubmitGuard(ratelimit.NewQuota(redisClient), testimonials.DefaultSubmitCaps)).
 		// An uploaded (compressed) video can be a testimonial's video (owner 2026-12-01).
 		WithUploads(mediaStore, creative.NewService(entClient, logger).UploadedVideoFile)
+	// Search terms, the Business Profile through ordering (which keeps the token) and Google
+	// reviews (growth plan Phase 6). Changes need the owner or an admin.
+	seoHandler := &seo.Handler{DB: entClient, Logger: logger.Named("seo"), HasFeature: consumerFeatureGate,
+		GBP:     gbp.Client{Base: cfg.CrossService.OrderingURL, Key: cfg.CrossService.InternalServiceKey},
+		Drafter: seo.AIDrafter{URL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey},
+		CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
+			return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
+		}}
 	tenantProfileHandler := tenant.NewHandler(entClient, logger)
 	// One cache for the public profile reads and the profile saves that drop them (Sprint 7 #58).
 	publicProfileCache := sharedcache.New(redisClient, logger)
@@ -1269,6 +1280,13 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			UpdateRole: tenantMembersHandler.UpdateMemberRole,
 			Remove:     tenantMembersHandler.RemoveMember,
 		},
+		SEOHandlers: httpapi.SEOHandlers{
+			Insights: seoHandler.GetInsights, LinkProfile: seoHandler.LinkProfile, UnlinkProfile: seoHandler.UnlinkProfile,
+			ProfilePerformance: seoHandler.GetProfilePerformance, ListReviews: seoHandler.ListReviews,
+			SaveDraft: seoHandler.SaveDraft, SendReply: seoHandler.SendReply, Redraft: seoHandler.Redraft,
+			ReviewSettings: seoHandler.PutReviewSettings, SearchThemes: seoHandler.GetSearchThemes,
+			IndexNowKey: seoHandler.GetIndexNowKey,
+		},
 		TestimonialHandlers: httpapi.TestimonialHandlers{
 			List:    testimonialHandler.List,
 			Create:  testimonialHandler.Create,
@@ -1313,6 +1331,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			YouTubeCallback:                   integrationsHandler.YouTubeCallback,
 			GoogleAdsAuthorize:                integrationsHandler.GoogleAdsAuthorize,
 			GoogleAdsCallback:                 integrationsHandler.GoogleAdsCallback,
+			SearchConsoleAuthorize:            integrationsHandler.SearchConsoleAuthorize,
+			SearchConsoleCallback:             integrationsHandler.SearchConsoleCallback,
 			ListTenant:                        integrationsHandler.ListTenant,
 			SetPageWebsite:                    integrationsHandler.SetPageWebsite,
 			DisconnectTenant:                  integrationsHandler.DisconnectTenant,

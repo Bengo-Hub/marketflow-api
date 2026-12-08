@@ -39,6 +39,7 @@ import (
 	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -576,7 +577,9 @@ func main() {
 				os.Getenv("MF_PUBLISHING_YOUTUBE_PRIVACY")),
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
-				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient))
+				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient),
+			// Business Profile updates go through ordering, which keeps the token (Phase 6).
+			publishing.NewGoogleBusiness(gbp.Client{Base: cfg.API.OrderingURL, Key: cfg.API.InternalServiceKey}))
 		if pubStore.CanReframe {
 			// A landscape or square ad goes to Shorts, Reels and TikTok as its 9:16 copy, made once.
 			pubRunner.WithReframer(&publishing.EntReframer{DB: entClient, AIURL: cfg.API.MarketFlowAIURL, ServiceKey: cfg.API.InternalServiceKey})
@@ -682,6 +685,16 @@ func main() {
 				worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
 				logger).Run(ctx)
 		}
+
+		// Search Console (growth plan Phase 6): once a day, the platform sitemap is submitted and
+		// every connected property's search terms land on their tenants.
+		go worker.NewSearchConsoleDaily(entClient, keys, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
+		// Google reviews (Phase 6): read daily through ordering, drafted by Vera, 4 and 5 stars
+		// sent when the plan and the tenant allow, 1 to 3 stars a follow-up for a person.
+		seoSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
+		go worker.NewGBPReviewsDaily(entClient, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run(ctx)
+		// IndexNow: new or changed /p/ and /f/ pages, once a day per URL (key: seo.indexnow_key).
+		go worker.NewIndexNowDaily(entClient, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
 
 		// Endpoint discovery (Sprint 25, decision 61): each service's OpenAPI spec read once a week;
 		// new marketing-safe read routes wait for the platform owner's approval.
