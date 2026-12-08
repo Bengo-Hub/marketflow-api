@@ -254,6 +254,7 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 			Status: localStatus(c.Status), PlatformStatus: c.Status, Objective: humanWord(c.CampaignType), Leads: leads[c.ID],
 			ExternalID: externalIDOf(c)}
 		r.Currency = c.Currency
+		linkLaunchAccount(&r, c)
 		if c.BudgetDaily != nil {
 			r.DailyBudget = *c.BudgetDaily
 		}

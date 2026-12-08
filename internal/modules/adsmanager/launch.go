@@ -95,22 +95,22 @@ type ExtraState struct {
 
 // State is the stored launch progress.
 type State struct {
-	Stage      string    `json:"stage"`
-	CampaignID string    `json:"meta_campaign_id,omitempty"`
-	AdSetID    string    `json:"meta_adset_id,omitempty"`
-	VideoID    string    `json:"meta_video_id,omitempty"`
-	FormID     string    `json:"meta_lead_form_id,omitempty"`
-	CreativeID string    `json:"meta_creative_id,omitempty"`
-	AdID       string    `json:"meta_ad_id,omitempty"`
-	Review     string    `json:"review_status,omitempty"`
-	Reasons    []string  `json:"review_reasons,omitempty"`
-	Error      string    `json:"error,omitempty"`
+	Stage      string   `json:"stage"`
+	CampaignID string   `json:"meta_campaign_id,omitempty"`
+	AdSetID    string   `json:"meta_adset_id,omitempty"`
+	VideoID    string   `json:"meta_video_id,omitempty"`
+	FormID     string   `json:"meta_lead_form_id,omitempty"`
+	CreativeID string   `json:"meta_creative_id,omitempty"`
+	AdID       string   `json:"meta_ad_id,omitempty"`
+	Review     string   `json:"review_status,omitempty"`
+	Reasons    []string `json:"review_reasons,omitempty"`
+	Error      string   `json:"error,omitempty"`
 	// FailedAt is the stage a failed launch stopped at, so Try again resumes there with what Meta
 	// already made (the campaign, ad set and video are not made twice).
 	FailedAt string    `json:"failed_at,omitempty"`
-	Attempts   int       `json:"attempts,omitempty"`
-	NextAt     time.Time `json:"next_at,omitempty"`
-	PaidOK     bool      `json:"paid_confirmed,omitempty"`
+	Attempts int       `json:"attempts,omitempty"`
+	NextAt   time.Time `json:"next_at,omitempty"`
+	PaidOK   bool      `json:"paid_confirmed,omitempty"`
 	// FundingSince is when the boost first waited for funds (Sprint 18 L29).
 	FundingSince time.Time `json:"funding_since,omitempty"`
 	// FundingSeen is what the last funding check read on Meta, for the Add funds step (L62).
@@ -118,6 +118,10 @@ type State struct {
 	// Extras follow Plan.Extras by index.
 	Extras []ExtraState `json:"extras,omitempty"`
 	LiveAt time.Time    `json:"live_at,omitempty"`
+	// LeadsSubscribed: the Page sends this app its form leads (lead_subscribe.go); LeadsError is
+	// the last refusal, tried again on the next review poll.
+	LeadsSubscribed bool   `json:"leads_subscribed,omitempty"`
+	LeadsError      string `json:"leads_subscribe_error,omitempty"`
 }
 
 // FundingSeen is the ad account's funding as last read from Meta while a boost waits for money:
@@ -334,6 +338,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			return st, nil
 		case StageReview:
+			subscribeLeads(ctx, g, p, &st)
 			// The extras first: a rejected extra is dropped, a pending one is waited for.
 			for i := range st.Extras {
 				x := &st.Extras[i]
