@@ -122,3 +122,6 @@ func (k *PostKit) BookingLink(ctx context.Context, v *ent.CreativeVersion, sourc
 	}
 	return postcaption.BookingURL(k.Base, t.Slug, v.BriefID.String(), source, "paid")
 }
+
+// BookingOpen reports a business whose booking page is on (not switched off in its profile).
+func BookingOpen(t *ent.Tenant) bool { return bookingOpen(t) }

@@ -747,6 +747,8 @@ type AdsSetupHandlers struct {
 	// GoogleAssets reads a campaign's assets, ours and Google-made (plan M2); GetPreferences and
 	// PutPreferences are the business's ad automation choices.
 	GoogleAssets, GetPreferences, PutPreferences http.HandlerFunc
+	// GoogleCampaignSetup is one Google campaign's setup list (campaign_setup.go).
+	GoogleCampaignSetup http.HandlerFunc
 	// LibraryUsage is the business's kept files and uploads against its plan (plan M3).
 	LibraryUsage http.HandlerFunc
 }
@@ -1736,6 +1738,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Route("/ads-setup", func(r chi.Router) {
 					if s := deps.AdsSetupHandlers; s.GoogleAssets != nil {
 						r.Get("/google/assets", s.GoogleAssets)
+						if s.GoogleCampaignSetup != nil {
+							r.Get("/google/campaign-setup", s.GoogleCampaignSetup)
+						}
 						r.Get("/preferences", s.GetPreferences)
 						r.Put("/preferences", s.PutPreferences)
 					}

@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
+	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -45,7 +46,8 @@ import (
 //     recommendation for approval, those that change spend marked so.
 // Every change is a row in the audit log (event ads.optimise) the campaign page shows with Undo.
 // A change that was undone, dismissed or refused is never tried again for the same key, so the
-// job cannot loop. Pictures are never added on their own: only the owner may say a picture may
+// job cannot loop. Pictures are never added on their own (except in Google-first mode with every
+// picture on, auto_pictures.go): only the owner may say a picture may
 // be used in ads (people in it, rights), so they stay a one-tap fix in the setup assistant.
 // Meta and TikTok: MarketFlow opts its own new Meta ads in to Advantage+ creative features at
 // creation (meta.CreativeInput.Features) and leaves placements automatic; neither platform lets an
@@ -369,10 +371,17 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 			// business's YouTube channel (owner, 2026-12-06: always link the channel's videos).
 			p.Videos = googlevideos.Pick(googlevideos.GoogleMax, o.H.videos(ctx, t.ID), o.H.channelVideos(ctx, t.ID))
 			uploads := o.has(ctx, a, adtier.AssetUploads)
+			var pics []Picture
+			if googlefirst.AllPictures(ctx, db, a.TenantID) {
+				pics = o.H.pictures(ctx, t)
+			}
 			for _, g := range groups {
 				// How many: the platform, then the tenant, then this campaign's own setting.
 				videos, _ := googlevideos.Limit(ctx, db, a.TenantID, a.Metadata, g.CampaignID, uploads)
 				o.fillGroup(ctx, ads, a, g, p, videos)
+				if len(pics) > 0 {
+					o.fillPictures(ctx, ads, a, g, pics)
+				}
 			}
 		}
 		if on(ctx, db, a.TenantID, KeyAutoLogos) {

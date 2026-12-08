@@ -1644,7 +1644,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			VideoTest: adsSetupHandler.VideoTest, SetCampaignVideos: adsSetupHandler.SetCampaignVideos,
 			InternalLeadReady: adsSetupHandler.InternalLeadReady, GoogleLeadForm: adsSetupHandler.GoogleLeadForm,
 			GoogleAssets: adsSetupHandler.GoogleAssets, GetPreferences: adsSetupHandler.GetPreferences,
-			PutPreferences: adsSetupHandler.PutPreferences, LibraryUsage: adsetup.LibraryUsage(libraryGuard)},
+			PutPreferences: adsSetupHandler.PutPreferences, GoogleCampaignSetup: adsSetupHandler.GoogleCampaignSetup,
+			LibraryUsage: adsetup.LibraryUsage(libraryGuard)},
 		InboxHandlers: httpapi.InboxHandlers{
 			List:    inboxHandler.List,
 			Reply:   inboxHandler.Reply,

@@ -513,6 +513,9 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 // budget is in currency.
 func (h *Handler) withinAgentCeiling(w http.ResponseWriter, r *http.Request, tid, versionID uuid.UUID, budget int64, currency string) bool {
 	ctx := r.Context()
+	if versionID == uuid.Nil {
+		return true // a run without a video was made by no agent
+	}
 	ag, err := custom_agents.AgentOfVersion(ctx, h.DB, tid, versionID)
 	if err != nil {
 		h.Logger.Warn("boost: agent of video unreadable", zap.String("version", versionID.String()), zap.Error(err))

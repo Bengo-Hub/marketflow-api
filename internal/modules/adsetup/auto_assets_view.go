@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -151,6 +153,12 @@ func (h *Handler) GoogleAssets(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Where the campaign keeps its links (read only): a group made in Google Ads may show none.
+	if l, err := ads.CampaignLinks(ctx, a.ExternalID, camp); err == nil {
+		resp["links"] = l
+	} else {
+		resp["links_error"] = safeErr(err)
+	}
 	httpapi.JSON(w, http.StatusOK, resp)
 }
 
@@ -167,13 +175,22 @@ type Preferences struct {
 	GoogleImagesShare string `json:"google_images_share"`
 	// GoogleRecommendations is auto (no-spend recommendations apply on their own with Undo) or
 	// approve (they wait for the owner like the rest).
-	GoogleRecommendations string        `json:"google_recommendations"`
-	MetaAdvantageCreative bool          `json:"meta_advantage_creative"`
-	MetaAdvantageAudience bool          `json:"meta_advantage_audience"`
-	TikTokSmartCreative   bool          `json:"tiktok_smart_creative"`
-	TikTokSmartTargeting  bool          `json:"tiktok_smart_targeting"`
-	Locked                []adtier.Lock `json:"locked,omitempty"`
+	GoogleRecommendations string `json:"google_recommendations"`
+	MetaAdvantageCreative bool   `json:"meta_advantage_creative"`
+	MetaAdvantageAudience bool   `json:"meta_advantage_audience"`
+	TikTokSmartCreative   bool   `json:"tiktok_smart_creative"`
+	TikTokSmartTargeting  bool   `json:"tiktok_smart_targeting"`
+	// GoogleFirst is Google-first mode (googlefirst.Key): Google gets what the business already
+	// has and makes the rest, and Run ads needs no Studio video for Google.
+	GoogleFirst bool `json:"google_first"`
+	// GoogleFirstAllPictures sends every Brand images and website picture in Google-first mode,
+	// people in them included (owner, 2026-12-07); off keeps pictures of a person out.
+	GoogleFirstAllPictures bool          `json:"google_first_all_pictures"`
+	Locked                 []adtier.Lock `json:"locked,omitempty"`
 }
+
+// googleFirstSwitches are Google-first mode's switches; no plan locks them.
+var googleFirstSwitches = map[string]string{"google_first": googlefirst.Key, "google_first_all_pictures": googlefirst.KeyAllPictures}
 
 // prefSwitches maps each switch to its key.
 var prefSwitches = map[string]string{"meta_advantage_creative": KeyMetaCreative, "meta_advantage_audience": KeyMetaAudience,
@@ -182,7 +199,9 @@ var prefSwitches = map[string]string{"meta_advantage_creative": KeyMetaCreative,
 func (h *Handler) preferences(ctx context.Context, tid uuid.UUID) Preferences {
 	p := Preferences{GoogleImagesShare: ShareMode(ctx, h.DB, tid), GoogleRecommendations: RecMode(ctx, h.DB, tid), MetaAdvantageCreative: on(ctx, h.DB, tid, KeyMetaCreative),
 		MetaAdvantageAudience: on(ctx, h.DB, tid, KeyMetaAudience), TikTokSmartCreative: on(ctx, h.DB, tid, KeyTikTokSmart),
-		TikTokSmartTargeting: on(ctx, h.DB, tid, KeyTikTokTargeting)}
+		TikTokSmartTargeting: on(ctx, h.DB, tid, KeyTikTokTargeting), GoogleFirst: googlefirst.On(ctx, h.DB, tid)}
+	// The pictures switch keeps its own value while Google-first mode is off, so the page shows it.
+	p.GoogleFirstAllPictures = !strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, h.DB, tid, googlefirst.KeyAllPictures)), "off")
 	// A switch the plan does not include is locked under its own name, so the page can say which plan adds it.
 	if !h.Gate.Has(ctx, tid, adtier.AutoOptimise) {
 		l := adtier.LockOf(adtier.AutoOptimise)
@@ -221,7 +240,7 @@ func (h *Handler) GetPreferences(w http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
-// @Param body body map[string]interface{} true "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting"
+// @Param body body map[string]interface{} true "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting, google_first, google_first_all_pictures"
 // @Success 200 {object} Preferences
 // @Failure 402 {object} httpapi.ErrorResponse
 // @Security bearerAuth
@@ -263,6 +282,13 @@ func (h *Handler) PutPreferences(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			set[KeyRecMode] = s
+		case "google_first", "google_first_all_pictures":
+			b, isBool := v.(bool)
+			if !isBool {
+				httpapi.Error(w, http.StatusBadRequest, "invalid_value", name+" is true or false", nil)
+				return
+			}
+			set[googleFirstSwitches[name]] = map[bool]string{true: "on", false: "off"}[b]
 		default:
 			key, ok := prefSwitches[name]
 			b, isBool := v.(bool)

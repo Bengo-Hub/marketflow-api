@@ -25,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adimage"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
@@ -109,10 +110,17 @@ func (h *Handler) planGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 	if h.Keys != nil {
 		channel = googlevideos.ChannelVideos(ctx, h.DB, google.NewTokens(h.DB, h.Keys), nil, tid)
 	}
-	adVideos := h.youtubeIDs(ctx, tid, pc.version.ID)
+	var adVideos []string
+	if !pc.brand {
+		adVideos = h.youtubeIDs(ctx, tid, pc.version.ID)
+	}
 	gt.youtubeIDs = googlevideos.Pick(max(limit, 1), adVideos, channel)
-	// The campaign is made for this ad, so its own video must be on the channel first.
-	if len(adVideos) == 0 {
+	if pc.brand {
+		// Without a video of ours Google makes videos from the pictures and texts; the channel's
+		// own videos, when there are any, go with them.
+		pp.Notes = append(pp.Notes, "No Studio video: Google gets your channel's videos, pictures, logo and texts and makes the rest.")
+	} else if len(adVideos) == 0 {
+		// The campaign is made for this ad, so its own video must be on the channel first.
 		yt, _ := h.DB.ConnectedAccount.Query().
 			Where(connectedaccount.TenantIDEQ(tid), connectedaccount.AccountTypeEQ("youtube_channel"), connectedaccount.StatusEQ("active")).Exist(ctx)
 		if yt {
@@ -132,7 +140,13 @@ func (h *Handler) planGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 		pp.Setup = append(pp.Setup, PlanStep{Label: "Add your logo to your business profile (Google needs a square logo)", Path: "/settings/profile"})
 	}
 	if h.RunAds.BrandImages != nil {
-		gt.pictures = h.RunAds.BrandImages(tid, brandimages.Keys(pc.tenant.Metadata, tid, 6))
+		keys := brandimages.Keys(pc.tenant.Metadata, tid, 6)
+		if googlefirst.On(ctx, h.DB, tid) {
+			// Google-first mode: every picture up to Google's 20, people in them included unless
+			// the business switched that off (owner, 2026-12-07).
+			keys = googlefirst.PictureKeys(pc.tenant.Metadata, tid, googlefirst.AllPictures(ctx, h.DB, tid))
+		}
+		gt.pictures = h.RunAds.BrandImages(tid, keys)
 	}
 	if len(gt.pictures) == 0 {
 		pp.Setup = append(pp.Setup, PlanStep{Label: "Add at least one brand picture (Google shows a landscape and a square picture with the video)", Path: "/settings/marketing-context"})
@@ -333,7 +347,11 @@ func (h *Handler) landingURL(ctx context.Context, pc *planCtx) string {
 
 // landingURLFor is landingURL with the ad destination tagged for source (google, tiktok).
 func (h *Handler) landingURLFor(ctx context.Context, pc *planCtx, source string) string {
-	for _, u := range []string{str(pc.version.Copy["link"]), h.adLink(ctx, pc.version, source), str(pc.tenant.Metadata["website"]), str(pc.tenant.Metadata["website_url"])} {
+	ad := ""
+	if !pc.brand {
+		ad = h.adLink(ctx, pc.version, source)
+	}
+	for _, u := range []string{str(pc.version.Copy["link"]), ad, str(pc.tenant.Metadata["website"]), str(pc.tenant.Metadata["website_url"])} {
 		if p, err := url.Parse(u); err == nil && (p.Scheme == "https" || p.Scheme == "http") && p.Host != "" {
 			return u
 		}
@@ -347,8 +365,8 @@ func (h *Handler) landingURLFor(ctx context.Context, pc *planCtx, source string)
 // bookingSitelinks is the "Book a call" sitelink to the business's booking page (owner,
 // 2026-11-30), unless the ad itself already goes there or the booking link is off.
 func (h *Handler) bookingSitelinks(ctx context.Context, pc *planCtx, finalURL string) []google.Sitelink {
-	if h.BookingLink == nil {
-		return nil
+	if h.BookingLink == nil || pc.brand {
+		return nil // the booking link is tagged with the ad's brief; a run without a video has none
 	}
 	b := h.BookingLink(ctx, pc.version, "google")
 	if b == "" || samePage(b, finalURL) {
@@ -409,17 +427,32 @@ func googleTexts(pc *planCtx, finalURL string) (head, long, desc []string) {
 		return list
 	}
 	head = add(nil, 30, append([]string{str(c["headline"]), str(c["subline"]), str(c["cta"]), name}, captions...)...)
+	// Without a video the business's own offers are the texts (profile offerings); the
+	// auto-optimiser adds the free writer's texts on its next run.
+	var offers, offerText []string
+	if pc.brand {
+		list, _ := shareddefaults.Meta(pc.tenant)["offerings"].([]any)
+		for _, o := range list {
+			m, _ := o.(map[string]any)
+			offers = append(offers, str(m["name"]))
+			offerText = append(offerText, str(m["description"]))
+		}
+		head = add(head, 30, offers...)
+	}
 	if host != "" {
 		head = add(head, 30, "Visit "+host)
+	}
+	if pc.brand && name != "" {
+		head = add(head, 30, "Contact "+name, "Talk to "+name+" today")
 	}
 	if len(head) > 15 {
 		head = head[:15]
 	}
-	long = add(nil, 90, strings.TrimSpace(str(c["headline"])+" "+str(c["subline"])), str(c["headline"]), name)
+	long = add(nil, 90, strings.TrimSpace(str(c["headline"])+" "+str(c["subline"])), str(c["headline"]), shareddefaults.Str(pc.tenant, "tagline"), name)
 	if len(long) > 1 {
 		long = long[:1]
 	}
-	desc = add(nil, 90, str(c["subline"]), shareddefaults.Str(pc.tenant, "tagline"), strings.Join(captions, " "), str(c["cta"]))
+	desc = add(nil, 90, append([]string{str(c["subline"]), shareddefaults.Str(pc.tenant, "tagline"), strings.Join(captions, " "), str(c["cta"])}, offerText...)...)
 	if name != "" {
 		desc = add(desc, 90, "Contact "+name+" to find out more.")
 	}
@@ -640,8 +673,12 @@ func nested(m map[string]any, k string) map[string]any {
 
 // runRow finds or makes the MarketFlow campaign row of one platform of one confirmed plan.
 func (h *Handler) runRow(ctx context.Context, tid uuid.UUID, pc *planCtx, pp PlatformPlan, runKey, platform string) (*ent.Campaign, error) {
+	ofVersion := campaign.CreativeVersionIDEQ(pc.version.ID)
+	if pc.brand {
+		ofVersion = campaign.CreativeVersionIDIsNil()
+	}
 	rows, err := h.DB.Campaign.Query().
-		Where(campaign.TenantIDEQ(tid), campaign.PlatformEQ(platform), campaign.CreativeVersionIDEQ(pc.version.ID)).
+		Where(campaign.TenantIDEQ(tid), campaign.PlatformEQ(platform), ofVersion).
 		Order(ent.Desc(campaign.FieldCreatedAt)).Limit(20).All(ctx)
 	if err != nil {
 		return nil, err
@@ -655,8 +692,11 @@ func (h *Handler) runRow(ctx context.Context, tid uuid.UUID, pc *planCtx, pp Pla
 	q := h.DB.Campaign.Create().SetTenantID(tid).SetName(clip("Run ads "+platform+" "+start.Format("2 Jan 2006"), 120)).
 		SetPlatform(platform).SetStatus("draft").SetCampaignType("lead_gen").
 		SetBudgetDaily(float64(pp.Daily)).SetBudgetTotal(float64(pp.Total)).SetCurrency(pc.cur).
-		SetStartDate(start).SetEndDate(start.AddDate(0, 0, pp.Days)).SetCreativeVersionID(pc.version.ID).
+		SetStartDate(start).SetEndDate(start.AddDate(0, 0, pp.Days)).
 		SetMetadata(map[string]any{"run_key": runKey, "run_ads": pp})
+	if !pc.brand {
+		q.SetCreativeVersionID(pc.version.ID)
+	}
 	if pp.Account != nil {
 		if id, err := uuid.Parse(pp.Account.ConnectedID); err == nil {
 			q.SetConnectedAccountID(id)

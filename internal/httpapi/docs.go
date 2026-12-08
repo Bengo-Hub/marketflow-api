@@ -1505,6 +1505,54 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads-setup/google/campaign-setup": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "A Google campaign's setup list: lead page, booking link, lead form, conversions, logo, privacy link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected Google Ads account id",
+                        "name": "account_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Google campaign id",
+                        "name": "campaign_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/ads-setup/optimise": {
             "get": {
                 "security": [
@@ -1729,7 +1777,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting",
+                        "description": "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting, google_first, google_first_all_pictures",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -13529,6 +13577,27 @@ const docTemplate = `{
                 }
             }
         },
+        "/public/sitemap/funnels": {
+            "get": {
+                "description": "Slugs and last change of every published funnel of an active business, so the\nplatform's sitemap (and Search Console through it) covers every tenant's landing pages.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "Published funnel pages for the sitemap",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/public/sitemap/profiles": {
             "get": {
                 "description": "Slugs and last change of every active business with a MarketFlow public page\n(Forever distributors only; other businesses' /p links go to their own site).",
@@ -18449,6 +18518,14 @@ const docTemplate = `{
         "adsetup.Preferences": {
             "type": "object",
             "properties": {
+                "google_first": {
+                    "description": "GoogleFirst is Google-first mode (googlefirst.Key): Google gets what the business already\nhas and makes the rest, and Run ads needs no Studio video for Google.",
+                    "type": "boolean"
+                },
+                "google_first_all_pictures": {
+                    "description": "GoogleFirstAllPictures sends every Brand images and website picture in Google-first mode,\npeople in them included (owner, 2026-12-07); off keeps pictures of a person out.",
+                    "type": "boolean"
+                },
                 "google_images_share": {
                     "type": "string"
                 },

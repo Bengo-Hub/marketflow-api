@@ -634,6 +634,16 @@ definitions:
     type: object
   adsetup.Preferences:
     properties:
+      google_first:
+        description: |-
+          GoogleFirst is Google-first mode (googlefirst.Key): Google gets what the business already
+          has and makes the rest, and Run ads needs no Studio video for Google.
+        type: boolean
+      google_first_all_pictures:
+        description: |-
+          GoogleFirstAllPictures sends every Brand images and website picture in Google-first mode,
+          people in them included (owner, 2026-12-07); off keeps pictures of a person out.
+        type: boolean
       google_images_share:
         type: string
       google_recommendations:
@@ -8153,6 +8163,38 @@ paths:
         signals'
       tags:
       - Ads
+  /ads-setup/google/campaign-setup:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected Google Ads account id
+        in: query
+        name: account_id
+        required: true
+        type: string
+      - description: Google campaign id
+        in: query
+        name: campaign_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: 'A Google campaign''s setup list: lead page, booking link, lead form,
+        conversions, logo, privacy link'
+      tags:
+      - Ads
   /ads-setup/optimise:
     get:
       parameters:
@@ -8289,7 +8331,7 @@ paths:
         type: string
       - description: google_images_share, google_recommendations (auto or approve),
           meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative,
-          tiktok_smart_targeting
+          tiktok_smart_targeting, google_first, google_first_all_pictures
         in: body
         name: body
         required: true
@@ -15728,6 +15770,22 @@ paths:
               type: string
             type: object
       summary: A provider's billing page
+      tags:
+      - Public
+  /public/sitemap/funnels:
+    get:
+      description: |-
+        Slugs and last change of every published funnel of an active business, so the
+        platform's sitemap (and Search Console through it) covers every tenant's landing pages.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Published funnel pages for the sitemap
       tags:
       - Public
   /public/sitemap/profiles:
