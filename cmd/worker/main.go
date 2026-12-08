@@ -61,6 +61,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
 	"github.com/bengobox/marketflow-api/internal/modules/onboarding"
+	"github.com/bengobox/marketflow-api/internal/modules/presence"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
@@ -240,6 +241,14 @@ func main() {
 			WithBudget(adcampaigns.BudgetDeps{KESPer: budgetFX.KESPer, Notify: notices.Pending, Reached: notices.Reached, Moved: notices.Moved,
 				AutoOK: func(ctx context.Context, tid uuid.UUID) bool { return budgetGate.Has(ctx, tid, adtier.AutoOptimise) }})
 		go (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run(ctx)
+		// The daily presence drift check (growth plan Phase 7): one claim a day, a call budget per
+		// run (presence.drift.max_calls), automatic sync only with the setting and the plan feature.
+		go (&presence.Job{Svc: presence.Wire(presence.Wiring{DB: entClient, Keys: keys,
+			MetaSecret: meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET")),
+			Cache:      sharedcache.New(rdb, logger), AuthURL: cfg.AuthServiceURL, Syncer: tenant.NewSyncer(entClient, logger),
+			Brand: marketingos.NewService(entClient, nil, logger), Gate: budgetGate, Portal: cfg.API.PortalURL,
+			AIURL: cfg.API.MarketFlowAIURL, Key: cfg.CrossServiceKey, OrderingURL: cfg.OrderingURL}),
+			Claim: sharedcache.ClaimOnce, Logger: logger.Named("presence-drift")}).Run(ctx)
 		// Consent check (owner 2026-12-01): sends the requests an admin started, in batches under
 		// the daily cap (service config contacts.consent_reconfirm), one replica per turn.
 		go (&consentreconfirm.Job{Claim: sharedcache.ClaimOnce, Svc: &consentreconfirm.Service{DB: entClient, Notif: budgetNotif,

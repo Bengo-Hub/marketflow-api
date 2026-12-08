@@ -25,6 +25,8 @@ var adminWritePrefixes = []string{
 	// Booking settings: hours, closed dates, gap and reasons (owner 2026-11-29).
 	"/tenant/booking",
 	"/integrations", "/agents/team", "/custom-fields/defs",
+	// The presence profile: bios, pushes to the connected platforms, automatic sync (Phase 7).
+	"/presence",
 	// The Autopilot terms and the veto-window hold categories are autopilot settings.
 	"/agents/autopilot/auto-publish",
 	// Recording that a person agreed to be a brand face (owner approved 2026-11-24).

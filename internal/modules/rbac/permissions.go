@@ -53,6 +53,8 @@ var modules = []module{
 	{code: "agents", label: "Agent", paths: []string{"/agents", "/suggestions"}},
 	{code: "team", label: "Team Member", paths: []string{"/tenant/members"}, adminWrites: true},
 	{code: "integrations", label: "Integration", paths: []string{"/integrations"}, adminWrites: true},
+	// The presence profile and pushes to the connected platforms (growth plan Phase 7).
+	{code: "presence", label: "Presence Profile", paths: []string{"/presence"}, adminWrites: true},
 	{code: "onboarding", label: "Setup Guide", paths: []string{"/tenant/onboarding"}},
 	// Profile, currency, lead filter, lead response, Run ads defaults, brand context.
 	{code: "settings", label: "Business Setting", adminWrites: true,
