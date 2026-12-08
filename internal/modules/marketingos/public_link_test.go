@@ -114,6 +114,19 @@ func TestPublicLinkFollowsTheBusiness(t *testing.T) {
 			}
 		})
 	}
+	// With the funnel lookup wired, a business with no site goes to its newest lead page, before a
+	// Forever tenant's /p/ page (action-link resolver, Phase 4).
+	svc.WithFunnelLink(func(_ context.Context, t *ent.Tenant, base string) string {
+		return base + "f/" + t.Slug + "-offer"
+	})
+	for slug, bt := range map[string]string{"plain-funnel": "services", "fbo-funnel": flp.BusinessType} {
+		id := tenant(slug, bt, "")
+		got, source, err := svc.PublicLink(ctx, id, portal)
+		if err != nil || got != portal+"f/"+slug+"-offer" || source != LinkFunnel {
+			t.Fatalf("%s: got %q %q %v, want the lead page", slug, got, source, err)
+		}
+	}
+	svc.WithFunnelLink(nil)
 	// auth-api down: an error, never a quiet fall to the /p/ page.
 	authDown = true
 	id := tenant("fbo-down", flp.BusinessType, "")

@@ -11,8 +11,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
-	"github.com/bengobox/marketflow-api/internal/ent/funnel"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 )
 
 // DefaultWebhookBase is MarketFlow's public API, where Google posts lead form leads; the platform
@@ -26,15 +26,7 @@ func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
 	return &AutoOptimiser{H: h, AIURL: aiURL, AIKey: aiKey, HTTP: &http.Client{Timeout: 40 * time.Second},
 		Claim: sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase, Portal: portal,
 		LeadPage: func(ctx context.Context, t *ent.Tenant) string {
-			if portal == "" {
-				return ""
-			}
-			f, err := h.DB.Funnel.Query().Where(funnel.TenantID(t.ID), funnel.StatusEQ("published")).
-				Order(ent.Desc(funnel.FieldUpdatedAt)).First(ctx)
-			if err != nil || f.Slug == "" {
-				return ""
-			}
-			return portal + "/f/" + f.Slug
+			return actionlink.NewestFunnel(ctx, h.DB, t, portal)
 		}}
 }
 

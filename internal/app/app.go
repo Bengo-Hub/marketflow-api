@@ -73,6 +73,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
@@ -534,6 +535,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			}
 			return marketingos.AccountFacts{Name: p.Name, Phone: p.ContactPhone, Email: p.ContactEmail, Website: p.Website, Storefront: p.Storefront,
 				Address: p.Address, City: p.City}, nil
+		}).
+		// The public link falls to the newest published lead page (action-link resolver, Phase 4).
+		WithFunnelLink(func(ctx context.Context, t *ent.Tenant, portal string) string {
+			return actionlink.NewestFunnel(ctx, entClient, t, portal)
 		}).
 		// Sites that add their address and hours in the browser are read through the crawler.
 		WithPageReader(crawlerReader).
