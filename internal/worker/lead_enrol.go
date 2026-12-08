@@ -96,39 +96,9 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 		}
 	}
 
-	mine := db.NurtureEnrollment.Query().Where(nurtureenrollment.TenantIDEQ(ev.TenantID), nurtureenrollment.LeadIDEQ(ev.LeadID))
-	// A redelivered lead.created must not enrol the lead twice in its sequence; a repeat
-	// submission must not start a sequence the lead is still in.
-	sameSeq := mine.Clone().Where(nurtureenrollment.SequenceIDEQ(chosen.ID))
-	if resubmitted {
-		sameSeq = sameSeq.Where(nurtureenrollment.StatusEQ("active"))
-	}
-	if already, err := sameSeq.Exist(ctx); err != nil || already {
+	enrollment, err := enrolOnce(ctx, db, ev, chosen.ID, key, resubmitted)
+	if err != nil || enrollment == nil {
 		return err
-	}
-	if resubmitted {
-		done, err := enrolledForFunnel(ctx, db, mine, ev, key)
-		if err != nil || done {
-			return err
-		}
-	}
-
-	now := time.Now().UTC()
-	trigger := leads.LeadCreatedTopic
-	if resubmitted {
-		trigger = leads.LeadResubmittedTopic
-	}
-	enrollment, err := db.NurtureEnrollment.Create().
-		SetTenantID(ev.TenantID).
-		SetSequenceID(chosen.ID).
-		SetLeadID(ev.LeadID).
-		SetCurrentStep(0).
-		SetStatus("active").
-		SetNextStepAt(now). // fire first step ASAP
-		SetMetadata(map[string]any{"source": ev.Source, "auto_enrolled": true, enrolmentFunnelKey: key, "trigger": trigger}).
-		Save(ctx)
-	if err != nil {
-		return fmt.Errorf("create enrollment: %w", err)
 	}
 	// Bump sequence counter (best-effort; not critical if it fails).
 	_, _ = db.NurtureSequence.UpdateOneID(chosen.ID).AddTotalEnrolled(1).Save(ctx)
@@ -140,6 +110,65 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 		zap.String("sequence", chosen.ID.String()), zap.String("enrollment", enrollment.ID.String()),
 		zap.Bool("resubmitted", resubmitted))
 	return nil
+}
+
+// enrolOnce checks for an enrolment and makes one inside a transaction that holds an advisory
+// lock on the lead, so the check and the insert cannot interleave. A Meta form that arrived twice
+// (webhook plus the form poll, 2026-12) ran two lead.created handlers about 2 seconds apart, and
+// both passed the check before either insert landed. A lead.resubmitted for the same lead takes
+// the same lock. It answers nil when the lead is already enrolled.
+func enrolOnce(ctx context.Context, db *ent.Client, ev leadCreated, seqID uuid.UUID, key string, resubmitted bool) (enrollment *ent.NurtureEnrollment, err error) {
+	tx, err := db.Tx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin enrolment: %w", err)
+	}
+	defer func() {
+		if err != nil || enrollment == nil {
+			_ = tx.Rollback()
+		}
+	}()
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "nurture-enrol:"+ev.LeadID.String()); err != nil {
+		return nil, fmt.Errorf("lock enrolment: %w", err)
+	}
+	c := tx.Client()
+	mine := c.NurtureEnrollment.Query().Where(nurtureenrollment.TenantIDEQ(ev.TenantID), nurtureenrollment.LeadIDEQ(ev.LeadID))
+	// A redelivered lead.created must not enrol the lead twice in its sequence; a repeat
+	// submission must not start a sequence the lead is still in.
+	sameSeq := mine.Clone().Where(nurtureenrollment.SequenceIDEQ(seqID))
+	if resubmitted {
+		sameSeq = sameSeq.Where(nurtureenrollment.StatusEQ("active"))
+	}
+	already, err := sameSeq.Exist(ctx)
+	if err != nil || already {
+		return nil, err
+	}
+	if resubmitted {
+		done, err := enrolledForFunnel(ctx, c, mine, ev, key)
+		if err != nil || done {
+			return nil, err
+		}
+	}
+
+	trigger := leads.LeadCreatedTopic
+	if resubmitted {
+		trigger = leads.LeadResubmittedTopic
+	}
+	enrollment, err = c.NurtureEnrollment.Create().
+		SetTenantID(ev.TenantID).
+		SetSequenceID(seqID).
+		SetLeadID(ev.LeadID).
+		SetCurrentStep(0).
+		SetStatus("active").
+		SetNextStepAt(time.Now().UTC()). // fire first step ASAP
+		SetMetadata(map[string]any{"source": ev.Source, "auto_enrolled": true, enrolmentFunnelKey: key, "trigger": trigger}).
+		Save(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("create enrollment: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit enrollment: %w", err)
+	}
+	return enrollment, nil
 }
 
 // defaultFollowUpApplies reports whether the tenant's copy of the default follow-up may enrol
