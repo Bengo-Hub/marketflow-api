@@ -497,7 +497,17 @@ func main() {
 		placeFacts := marketingos.NewService(entClient, nil, logger).WithPageReader(crawlerReader).
 			WithAccountFacts(tenant.NewSyncer(entClient, logger).AccountFacts)
 		// {{profile_link}} in automatic replies and follow-ups (marketingos.ReplyLink, owner 2026-12-08).
-		worker.SetReplyLink(placeFacts, cfg.API.PortalURL)
+		// A storefront link goes out only when the plan has online ordering and inventory has an item
+		// for sale (owner, 2026-12-08). The plan check fails open on an outage; the item check does not.
+		replySubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
+		replyItems := creative.NewOfferings(cfg.API.InventoryURL, cfg.API.InternalServiceKey, logger)
+		worker.SetReplyLink(placeFacts.WithStorefrontCheck(func(ctx context.Context, tenantID uuid.UUID) bool {
+			if !replySubs.ConsumerHasFeature(ctx, tenantID.String(), "online_ordering") {
+				return false
+			}
+			items, err := replyItems.Search(ctx, tenantID, "", 1)
+			return err == nil && len(items) > 0
+		}), cfg.API.PortalURL)
 		afterUse := &creative.AfterUse{DB: entClient, Notify: creative.EmailAfterUse(entClient, tokenNotif, cfg.API.PortalURL, logger), Logger: logger}
 		// An owner's upload is deleted as soon as its posts are out (owner, 2026-12-05).
 		if mediaStore != nil && mediaStore.Enabled() {

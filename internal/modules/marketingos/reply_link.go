@@ -46,7 +46,7 @@ func (s *Service) ReplyLink(ctx context.Context, tenantID uuid.UUID, portalBase 
 	// The one resolver (platform/actionlink), with the reply's own rule: a storefront only for a
 	// business that sells. No funnel here: an automatic answer points to the business itself.
 	c := actionlink.Candidates{Website: websiteOf(t, a), Profile: actionlink.ProfileURL(portalBase, t), Forever: actionlink.Forever(t)}
-	if sells(a.UseCases) {
+	if sells(a.UseCases) && (s.storefrontOK == nil || s.storefrontOK(ctx, tenantID)) {
 		c.Storefront = a.Storefront
 	}
 	switch l := actionlink.Resolve(actionlink.Business, c); l.Kind {
@@ -113,4 +113,12 @@ func (s *Service) HeadOfficeAddress(ctx context.Context, tenantID uuid.UUID) str
 		return addr
 	}
 	return city
+}
+
+// WithStorefrontCheck sets the check a storefront link must pass in automatic replies (owner,
+// 2026-12-08: never send a shop link to a business that does not sell online): the plan has
+// online ordering and the business has items for sale.
+func (s *Service) WithStorefrontCheck(ok func(ctx context.Context, tenantID uuid.UUID) bool) *Service {
+	s.storefrontOK = ok
+	return s
 }

@@ -197,4 +197,10 @@ func TestReplyLinkOrder(t *testing.T) {
 			}
 		})
 	}
+	// A seller whose plan has no online ordering, or no stock, gets no storefront link.
+	svc.WithStorefrontCheck(func(context.Context, uuid.UUID) bool { return false })
+	accounts["noshop"] = AccountFacts{Storefront: "https://ordering.example.com/noshop", UseCases: []string{"retail"}}
+	if got, source := svc.ReplyLink(ctx, mk("noshop", "retail", ""), portal); got != "" || source != LinkNone {
+		t.Fatalf("no ordering or stock: %q %q", got, source)
+	}
 }

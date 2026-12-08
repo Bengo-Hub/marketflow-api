@@ -307,6 +307,9 @@ type Service struct {
 	catalogue   Catalogue   // team_setup.go; nil reads offerings from the knowledge base only
 	// accountFacts reads the account record for business facts (business_facts.go); nil skips it.
 	accountFacts AccountSource
+	// storefrontOK says the business may be sent to its storefront (its plan has online ordering and
+	// it has items for sale); nil allows it (ReplyLink).
+	storefrontOK func(ctx context.Context, tenantID uuid.UUID) bool
 	// funnelLink is the newest published lead page for PublicLink (public_link.go); nil skips it.
 	funnelLink func(ctx context.Context, t *ent.Tenant, portalBase string) string
 	// pageReader is the crawler fallback for business facts (business_facts.go); nil skips it.
