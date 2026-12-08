@@ -513,6 +513,9 @@ definitions:
       undo:
         additionalProperties: {}
         type: object
+      units:
+        description: Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).
+        type: integer
     type: object
   adsetup.Checklist:
     properties:

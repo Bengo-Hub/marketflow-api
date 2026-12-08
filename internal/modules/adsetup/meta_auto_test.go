@@ -2,8 +2,10 @@ package adsetup
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -26,11 +28,61 @@ type fakeMetaGraph struct {
 	applied []string
 	refuse  bool
 	noBiz   bool
+	// recs replaces the recommendations answer when set.
+	recs string
+	// adSets are the account's active ad sets, by id, in the shape GET /act/adsets returns.
+	adSets   []map[string]any
+	posts    []string // ad set ids whose targeting was written, in order
+	refuseAS bool
+	query    url.Values // the last ad set list request
+}
+
+// adSet is one ad set of the fake account, its targeting kept as the last write left it.
+func (f *fakeMetaGraph) adSet(id string) map[string]any {
+	for _, s := range f.adSets {
+		if s["id"] == id {
+			return s
+		}
+	}
+	return nil
 }
 
 func (f *fakeMetaGraph) server(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		id := p[strings.LastIndex(p, "/")+1:]
+		switch {
+		case strings.HasSuffix(p, "/act_9/adsets"):
+			f.query = r.URL.Query()
+			b, _ := json.Marshal(map[string]any{"data": f.adSets})
+			_, _ = w.Write(b)
+			return
+		case f.adSet(id) != nil && r.Method == http.MethodPost:
+			_ = r.ParseForm()
+			if f.refuseAS {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"message":"Invalid parameter","code":100}}`))
+				return
+			}
+			var tg map[string]any
+			if err := json.Unmarshal([]byte(r.PostForm.Get("targeting")), &tg); err != nil || len(tg) == 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			f.adSet(id)["targeting"] = tg
+			f.posts = append(f.posts, id)
+			_, _ = w.Write([]byte(`{"success":true}`))
+			return
+		case f.adSet(id) != nil:
+			b, _ := json.Marshal(map[string]any{"id": id, "targeting": f.adSet(id)["targeting"]})
+			_, _ = w.Write(b)
+			return
+		case r.Method != http.MethodPost && strings.HasSuffix(p, "/act_9/recommendations") && f.recs != "":
+			_, _ = w.Write([]byte(f.recs))
+			return
+		}
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(p, "/act_9/recommendations"):
 			_ = r.ParseForm()
@@ -39,9 +91,7 @@ func (f *fakeMetaGraph) server(t *testing.T) *httptest.Server {
 				_, _ = w.Write([]byte(`{"error":{"message":"stale recommendation","code":100}}`))
 				return
 			}
-			f.mu.Lock()
 			f.applied = append(f.applied, r.PostForm.Get("recommendation_signature"))
-			f.mu.Unlock()
 			_, _ = w.Write([]byte(`{"success":true}`))
 		case strings.HasSuffix(p, "/act_9/recommendations"):
 			_, _ = w.Write([]byte(`{"data":[{"recommendations":[

@@ -35,10 +35,15 @@ const replaceRefused = "Google did not accept the new asset group: "
 // its booking page; website: its website), else the lead page the change named, else the tenant's
 // lead page (ads.lead_page_url or its newest published one), else the booking page.
 func (o *AutoOptimiser) groupDestination(ctx context.Context, t *ent.Tenant, named string) string {
+	return o.destination(ctx, t, named, "google", "paid")
+}
+
+// destination is groupDestination with the UTM source and medium of where the link is shown.
+func (o *AutoOptimiser) destination(ctx context.Context, t *ent.Tenant, named, source, medium string) string {
 	booking := ""
 	if o.Portal != "" && t.Slug != "" {
 		if on, set := t.Metadata["booking_enabled"].(bool); !set || on {
-			booking = postcaption.Tag(o.Portal+"/book/"+t.Slug, "leadpage", "google", "paid")
+			booking = postcaption.Tag(o.Portal+"/book/"+t.Slug, "leadpage", source, medium)
 		}
 	}
 	switch creative.Destination(ctx, o.H.DB, t) {
@@ -49,7 +54,7 @@ func (o *AutoOptimiser) groupDestination(ctx context.Context, t *ent.Tenant, nam
 	case creative.DestWebsite:
 		for _, k := range []string{"website", "website_url"} {
 			if s, _ := t.Metadata[k].(string); httpsURL(strings.TrimSpace(s)) {
-				return postcaption.Tag(strings.TrimSpace(s), "leadpage", "google", "paid")
+				return postcaption.Tag(strings.TrimSpace(s), "leadpage", source, medium)
 			}
 		}
 	}

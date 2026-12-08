@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
@@ -57,36 +58,85 @@ func (o *AutoOptimiser) runMeta(ctx context.Context, a *ent.ConnectedAccount) er
 		return fmt.Errorf("the Meta ad account needs to be connected again")
 	}
 	var errs []error
-	recs, err := o.H.Meta.Recommendations(ctx, tok, a.ExternalID)
+	// MarketFlow's own ad set fixes first (meta_adsets.go); Meta's matching recommendation for the
+	// same ad set is then not listed twice.
+	covered, err := o.metaAdSets(ctx, a, tok)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	for _, r := range recs {
-		o.metaRecommendation(ctx, a, r)
+	recs, err := o.H.Meta.Recommendations(ctx, tok, a.ExternalID)
+	if err != nil {
+		errs = append(errs, err)
+	} else {
+		open := map[string]bool{}
+		for _, r := range recs {
+			if key := o.metaRecommendation(ctx, a, r, covered); key != "" {
+				open[key] = true
+			}
+		}
+		o.metaClear(ctx, a, KindMetaRecommendation, open, "Meta no longer suggests this.")
 	}
 	rankings, err := o.H.Meta.AdRankings(ctx, tok, a.ExternalID)
 	if err != nil {
 		errs = append(errs, err)
-	}
-	for _, r := range rankings {
-		o.metaRanking(ctx, a, r)
+	} else {
+		open := map[string]bool{}
+		for _, r := range rankings {
+			if key := o.metaRanking(ctx, a, r); key != "" {
+				open[key] = true
+			}
+		}
+		o.metaClear(ctx, a, KindMetaRanking, open, "The ad no longer ranks below average, or it stopped running.")
 	}
 	o.recordMetaScore(ctx, a, tok)
 	return errors.Join(errs...)
 }
 
-// metaRecommendation logs one of Meta's recommendations unless the owner already decided on it or
-// it already waits.
-func (o *AutoOptimiser) metaRecommendation(ctx context.Context, a *ent.ConnectedAccount, r meta.Recommendation) {
+// metaClear settles the open items of a kind that Meta no longer reports: a manual step becomes
+// resolved and an Apply that waits becomes expired (its signature is no longer valid).
+func (o *AutoOptimiser) metaClear(ctx context.Context, a *ent.ConnectedAccount, kind string, open map[string]bool, why string) {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("kind", kind)).
+		Limit(500).All(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		c := changeOf(r)
+		if open[c.Key] {
+			continue
+		}
+		switch c.Status {
+		case ChangeManual:
+			o.settle(ctx, r, c, ChangeResolved, why)
+		case ChangePending:
+			o.settle(ctx, r, c, ChangeExpired, why)
+		}
+	}
+}
+
+// metaRecommendation logs one of Meta's recommendations unless the owner already decided on it, it
+// already waits, or one of MarketFlow's own ad set fixes covers all its ad sets. It returns the
+// item's key ("" when MarketFlow's fix stands in for it).
+func (o *AutoOptimiser) metaRecommendation(ctx context.Context, a *ent.ConnectedAccount, r meta.Recommendation, covered map[string]map[string]bool) string {
 	kind := r.Kind()
 	if kind == "" {
-		return
+		return ""
+	}
+	if fix, ok := metaRecOf[kind]; ok && len(r.ObjectIDs) > 0 {
+		all := true
+		for _, id := range r.ObjectIDs {
+			all = all && covered[fix][id]
+		}
+		if all {
+			return ""
+		}
 	}
 	objects := append([]string(nil), r.ObjectIDs...)
 	sort.Strings(objects)
 	key := "meta_rec:" + kind + ":" + strings.Join(objects, ",")
 	if o.settled(ctx, a, key) || o.pending(ctx, a, key) {
-		return
+		return key
 	}
 	title := humanRec(kind)
 	points := []string{}
@@ -112,10 +162,12 @@ func (o *AutoOptimiser) metaRecommendation(ctx context.Context, a *ent.Connected
 			"Come back and press Check now; the item clears once Meta no longer suggests it."}
 	}
 	o.log(ctx, a, c)
+	return key
 }
 
-// metaRanking logs a below-average ranking of one ad as a manual step.
-func (o *AutoOptimiser) metaRanking(ctx context.Context, a *ent.ConnectedAccount, r meta.AdRanking) {
+// metaRanking logs a below-average ranking of one ad as a manual step and returns its key ("" when
+// the ad ranks average or better).
+func (o *AutoOptimiser) metaRanking(ctx context.Context, a *ent.ConnectedAccount, r meta.AdRanking) string {
 	low := []string{}
 	if meta.BelowAverage(r.Quality) {
 		low = append(low, "quality")
@@ -127,11 +179,11 @@ func (o *AutoOptimiser) metaRanking(ctx context.Context, a *ent.ConnectedAccount
 		low = append(low, "conversion")
 	}
 	if len(low) == 0 || r.AdID == "" {
-		return
+		return ""
 	}
 	key := "meta_rank:" + r.AdID + ":" + strings.Join(low, ",")
 	if o.settled(ctx, a, key) || o.pending(ctx, a, key) {
-		return
+		return key
 	}
 	name := clip(firstNonBlank(r.AdName, r.AdID), 80)
 	c := Change{Kind: KindMetaRanking, Key: key, Status: ChangeManual, CampaignID: r.CampaignID, CampaignName: r.CampaignName,
@@ -147,6 +199,7 @@ func (o *AutoOptimiser) metaRanking(ctx context.Context, a *ent.ConnectedAccount
 	c.Links = []Link{{Label: "Open the ad in Ads Manager",
 		URL: "https://adsmanager.facebook.com/adsmanager/manage/ads?act=" + strings.TrimPrefix(a.ExternalID, "act_") + "&selected_ad_ids=" + r.AdID}}
 	o.log(ctx, a, c)
+	return key
 }
 
 // recordMetaScore keeps today's opportunity score (0 to 100 on Meta, kept as 0 to 1 like Google's).
@@ -174,11 +227,29 @@ func (o *AutoOptimiser) recordMetaScore(ctx context.Context, a *ent.ConnectedAcc
 	}
 }
 
-// metaAct applies or dismisses a Meta recommendation the owner decided on.
+// metaAct applies or dismisses a Meta recommendation the owner decided on, or undoes one of
+// MarketFlow's own ad set fixes.
 func (o *AutoOptimiser) metaAct(ctx context.Context, a *ent.ConnectedAccount, c Change, action string) (Change, error) {
 	switch {
 	case action == "dismiss":
+		if c.Status != ChangePending && c.Status != ChangeManual && c.Status != ChangeFailed {
+			return c, errNotNow
+		}
 		c.Status = ChangeDismissed
+		return c, nil
+	case action == "undo" && isMetaFix(c.Kind):
+		if c.Status != ChangeApplied || len(c.Undo) == 0 {
+			return c, errNotNow
+		}
+		tok, err := o.H.token(ctx, a)
+		if err != nil || tok == "" {
+			return c, errors.New("the Meta ad account needs to be connected again")
+		}
+		if err := o.metaUndoFix(ctx, tok, c); err != nil {
+			return c, err
+		}
+		c.Status, c.CanUndo = ChangeUndone, false
+		c.Points = append(c.Points, "undone on "+o.now().UTC().Format("2 Jan 2006 15:04")+" UTC")
 		return c, nil
 	case action == "approve" && c.Kind == KindMetaRecommendation && c.Status == ChangePending:
 		sig, _ := c.Undo["signature"].(string)
@@ -190,7 +261,8 @@ func (o *AutoOptimiser) metaAct(ctx context.Context, a *ent.ConnectedAccount, c 
 			c.Status, c.Error = ChangeFailed, clip(safeErr(err), 300)
 			return c, nil
 		}
-		c.Status, c.Error = ChangeApplied, ""
+		// Meta has no undo of an apply, so the signature goes and the change shows no Undo.
+		c.Status, c.Error, c.Undo, c.CanUndo = ChangeApplied, "", nil, false
 		c.Points = append(c.Points, "applied on "+o.now().UTC().Format("2 Jan 2006 15:04")+" UTC")
 		return c, nil
 	}

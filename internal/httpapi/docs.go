@@ -18338,6 +18338,10 @@ const docTemplate = `{
                 "undo": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "units": {
+                    "description": "Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).",
+                    "type": "integer"
                 }
             }
         },

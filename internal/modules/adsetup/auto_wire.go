@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 )
@@ -23,8 +24,11 @@ const DefaultWebhookBase = "https://marketflowapi.codevertexafrica.com"
 // worker (the schedule) share. portal is where lead pages are served (/f/{slug}).
 func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
 	portal = strings.TrimRight(strings.TrimSpace(portal), "/")
+	// The channel was connected through the platform's YouTube client, so its tokens renew there.
+	ytTokens := google.NewTokens(h.DB, h.Keys)
 	return &AutoOptimiser{H: h, AIURL: aiURL, AIKey: aiKey, HTTP: &http.Client{Timeout: 40 * time.Second},
-		Claim: sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase, Portal: portal,
+		YouTubeToken: ytTokens.AccessToken,
+		Claim:        sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase, Portal: portal,
 		LeadPage: func(ctx context.Context, t *ent.Tenant) string {
 			return actionlink.NewestFunnel(ctx, h.DB, t, portal)
 		}}

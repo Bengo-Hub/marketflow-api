@@ -37,6 +37,7 @@ import (
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param account_id query string false "Connected account id"
 // @Param campaign_id query string false "Platform campaign id"
+// @Param platform query string false "google, meta, tiktok or youtube"
 // @Success 200 {object} map[string]interface{}
 // @Security bearerAuth
 // @Router /ads-setup/optimise [get]
@@ -60,6 +61,14 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q = q.Where(payloadIs("campaign_id", c))
+	}
+	// platform=youtube lists the YouTube audit without the channel's id (youtube_audit.go).
+	if p := r.URL.Query().Get("platform"); p != "" {
+		if p != "google" && p != "meta" && p != "tiktok" && p != "youtube" {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_platform", "platform is google, meta, tiktok or youtube", nil)
+			return
+		}
+		q = q.Where(payloadIs("platform", p))
 	}
 	// Rows are read deeper than the records shown, so retries of one change fold into one record.
 	rows, err := q.Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(300).All(r.Context())
@@ -232,7 +241,7 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 	}
 	if err != nil {
 		h.Logger.Warn("auto-optimiser action", zap.String("action", action), zap.Error(err))
-		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not accept it: "+safeErr(err), nil)
+		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "The ad platform did not accept it: "+safeErr(err), nil)
 		return
 	}
 	c.Undo = nil
@@ -263,12 +272,20 @@ func (h *Handler) Decide(ctx context.Context, tid, id uuid.UUID, action, who str
 	if err != nil {
 		return Change{}, errAccountGone
 	}
-	if a.AccountType == typeMeta {
-		// Meta: apply or dismiss a recommendation (meta_auto.go); nothing on Meta has an Undo.
+	if a.AccountType == typeMeta || a.AccountType == typeYouTube || a.AccountType == typeTikTok {
+		// Meta: apply or dismiss a recommendation, undo an ad set fix (meta_auto.go, meta_adsets.go);
+		// YouTube: undo an audit fix or dismiss a step (youtube_audit.go).
 		if h.Auto == nil {
 			return Change{}, errAdsClient
 		}
-		c, err := h.Auto.metaAct(ctx, a, changeOf(row), action)
+		act := h.Auto.metaAct
+		switch a.AccountType {
+		case typeYouTube:
+			act = h.Auto.youTubeAct
+		case typeTikTok:
+			act = h.Auto.tikTokAct // tiktok_steps.go: steps only
+		}
+		c, err := act(ctx, a, changeOf(row), action)
 		if err != nil {
 			return c, err
 		}
