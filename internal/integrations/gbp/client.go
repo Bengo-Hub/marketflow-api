@@ -62,7 +62,8 @@ type ReviewPage struct {
 
 // Error is ordering's {code, error} answer. Code gbp_not_approved means Google has not granted the
 // project Business Profile API access yet: show it, never retry it. Ordering already retries 429
-// and 5xx from Google three times, so MarketFlow makes one call.
+// and 5xx from Google three times, so MarketFlow retries only when ordering itself could not be
+// reached or answered without a code of its own (retry.go).
 type Error struct {
 	HTTPStatus int
 	Code       string `json:"code"`
@@ -117,14 +118,11 @@ func (c Client) ReplyTo(ctx context.Context, tenant, reviewID, comment string) e
 		map[string]string{"comment": comment}, nil)
 }
 
-func (c Client) do(ctx context.Context, method, path string, body, out any) error {
+// once makes one call; do (retry.go) wraps it with bounded retries.
+func (c Client) once(ctx context.Context, method, path string, body []byte, out any) error {
 	var payload io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		payload = bytes.NewReader(b)
+		payload = bytes.NewReader(body)
 	}
 	hc := c.HTTP
 	if hc == nil {
