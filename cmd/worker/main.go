@@ -677,6 +677,10 @@ func main() {
 				logger).Run(ctx)
 		}
 
+		// Search Console (growth plan Phase 6): once a day, the platform sitemap is submitted and
+		// every connected property's search terms land on their tenants.
+		go worker.NewSearchConsoleDaily(entClient, keys, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
+
 		// Endpoint discovery (Sprint 25, decision 61): each service's OpenAPI spec read once a week;
 		// new marketing-safe read routes wait for the platform owner's approval.
 		if services, err := endpoints.ServicesFromConfig(cfg.EndpointScan.Services); err != nil {
