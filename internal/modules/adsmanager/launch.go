@@ -248,7 +248,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				// that must wait for Meta's video processing never makes a second form.
 				if st.FormID == "" {
 					id, err := g.CreateLeadForm(ctx, p.PageToken, p.PageID, meta.LeadFormInput{
-						Name: p.Name + " form", PrivacyURL: p.PrivacyURL, Questions: []string{"FULL_NAME", "PHONE", "EMAIL"},
+						Name: formName(p.Name, st.CampaignID), PrivacyURL: p.PrivacyURL, Questions: []string{"FULL_NAME", "PHONE", "EMAIL"},
 						AskWhatsAppConsent: true, FollowUpURL: followUpURL(p)})
 					if err != nil {
 						var ge *meta.GraphError
