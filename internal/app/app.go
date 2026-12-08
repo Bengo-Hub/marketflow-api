@@ -756,6 +756,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		Meta: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
 		// The boost review suggests the area around the head office (auth-api outlets).
 		BusinessCity: marketingOSService.HeadOfficeCity,
+		BusinessAddress: marketingOSService.HeadOfficeAddress,
 		// Strict: paid_ads_launch waives the launch charge, so an outage must not grant it.
 		HasFeature: func(ctx context.Context, tenantID, feature string) bool {
 			return subsClient.StrictHasFeature(ctx, tenantID, feature)

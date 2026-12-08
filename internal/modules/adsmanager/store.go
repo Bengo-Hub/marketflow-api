@@ -57,6 +57,7 @@ type storedPlan struct {
 	ExtraAssetIDs   []string       `json:"extra_asset_ids,omitempty"`
 	Message         string         `json:"message"`
 	Headline        string         `json:"headline,omitempty"`
+	Description     string         `json:"description,omitempty"`
 	Link            string         `json:"link,omitempty"`
 	Welcome         string         `json:"welcome,omitempty"`
 	PrivacyURL      string         `json:"privacy_url,omitempty"` // leads: shown on the instant form
@@ -202,7 +203,7 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget,
 		Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
 		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, Cities: sp.Cities, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
-		VideoURL: asset.URL, Message: sp.Message, Headline: sp.Headline, Link: sp.Link, Welcome: sp.Welcome,
+		VideoURL: asset.URL, Message: sp.Message, Headline: sp.Headline, Description: sp.Description, Link: sp.Link, Welcome: sp.Welcome,
 		PageToken: pageTok, PrivacyURL: sp.PrivacyURL, Extras: w.extraVariants(ctx, c.TenantID, sp.ExtraAssetIDs),
 		CreativeFeatures: features, AdvantageAudience: audience}, nil
 }

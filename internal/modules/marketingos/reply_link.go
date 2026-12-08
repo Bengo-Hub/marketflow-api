@@ -93,3 +93,29 @@ func (s *Service) HeadOfficeCity(ctx context.Context, tenantID uuid.UUID) string
 	}
 	return strings.TrimSpace(a.City)
 }
+
+// HeadOfficeAddress is the head office's street address and city on one line (auth-api outlets),
+// or "". A boost uses it as the ad's description when the owner gave none.
+func (s *Service) HeadOfficeAddress(ctx context.Context, tenantID uuid.UUID) string {
+	if s.accountFacts == nil {
+		return ""
+	}
+	t, err := s.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return ""
+	}
+	actx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	a, err := s.accountFacts(actx, t.Slug)
+	if err != nil {
+		return ""
+	}
+	addr, city := strings.TrimSpace(a.Address), strings.TrimSpace(a.City)
+	if addr != "" && city != "" && !strings.Contains(strings.ToLower(addr), strings.ToLower(city)) {
+		return addr + ", " + city
+	}
+	if addr != "" {
+		return addr
+	}
+	return city
+}

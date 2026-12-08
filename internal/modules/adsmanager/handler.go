@@ -35,6 +35,8 @@ type Handler struct {
 	Meta *meta.Client
 	// BusinessCity is the head office city (marketingos.HeadOfficeCity) for the boost review; nil skips the local tip.
 	BusinessCity func(ctx context.Context, tenantID uuid.UUID) string
+	// BusinessAddress is the head office address (marketingos.HeadOfficeAddress), the default ad description.
+	BusinessAddress func(ctx context.Context, tenantID uuid.UUID) string
 	// HasFeature reports a plan feature (paid_ads_launch means no launch charge).
 	HasFeature func(ctx context.Context, tenantID, feature string) bool
 	// Charge spends launch credits through marketflow-ai; nil means unmetered (development).
@@ -287,14 +289,16 @@ type BoostInput struct {
 	Countries     []string `json:"countries"`
 	// Cities, when set, target people near these cities instead of whole countries (keys from
 	// GET /ads/geo/cities).
-	Cities         []meta.GeoCity `json:"cities,omitempty"`
-	AgeMin         int            `json:"age_min"`
-	AgeMax         int            `json:"age_max"`
-	Message        string         `json:"message"`
-	Headline       string         `json:"headline"`
-	Link           string         `json:"link"`
-	WhatsAppNumber string         `json:"whatsapp_number"`
-	Welcome        string         `json:"welcome"`
+	Cities   []meta.GeoCity `json:"cities,omitempty"`
+	AgeMin   int            `json:"age_min"`
+	AgeMax   int            `json:"age_max"`
+	Message  string         `json:"message"`
+	Headline string         `json:"headline"`
+	// Description is the line under the headline; empty uses the head office address (BusinessAddress).
+	Description    string `json:"description,omitempty"`
+	Link           string `json:"link"`
+	WhatsAppNumber string `json:"whatsapp_number"`
+	Welcome        string `json:"welcome"`
 	// PrivacyURL is the business's privacy policy, required by Meta on a leads instant form.
 	PrivacyURL string    `json:"privacy_url"`
 	StartAt    time.Time `json:"start_at"`
@@ -452,7 +456,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	l := stored{Plan: storedPlan{AdAccountConnID: acc.ID.String(), PageConnID: page.ID.String(), Currency: q.Currency,
 		Budget: q.Budget, Start: start, End: start.AddDate(0, 0, q.Days), Objective: objective, WhatsAppNumber: in.WhatsAppNumber,
 		Countries: in.Countries, Cities: in.Cities, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
-		Headline: in.Headline, Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
+		Headline: in.Headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
 		State: State{Stage: StageCampaign}}
 	name := strings.TrimSpace(in.Headline)
 	if name == "" {

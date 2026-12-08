@@ -238,6 +238,8 @@ type CreativeInput struct {
 	Name, PageID, InstagramUserID string
 	VideoID, ThumbnailURL         string
 	Message, Title                string
+	// Description is the line under the headline (video_data.link_description).
+	Description string
 	// CTA is WHATSAPP_MESSAGE (click to WhatsApp), LEARN_MORE or SIGN_UP with Link.
 	CTA, Link      string
 	WelcomeMessage string
@@ -338,6 +340,9 @@ func (c *Client) CreateAdCreative(ctx context.Context, token, actID string, in C
 		cta["value"] = map[string]any{"link": in.Link}
 	}
 	video := map[string]any{"video_id": in.VideoID, "message": in.Message, "title": in.Title, "call_to_action": cta}
+	if d := strings.TrimSpace(in.Description); d != "" {
+		video["link_description"] = d
+	}
 	if in.ThumbnailURL != "" {
 		video["image_url"] = in.ThumbnailURL
 	}

@@ -40,6 +40,8 @@ type ReviewInput struct {
 	Cities          []meta.GeoCity `json:"cities,omitempty"`
 	AgeMin          int            `json:"age_min"`
 	Days            int            `json:"days"`
+	// Headline is the ad's headline; empty gets a tip.
+	Headline string `json:"headline,omitempty"`
 	// Message is the primary text, checked against the fold (copyTips).
 	Message string `json:"message,omitempty"`
 	// Budget is the total in the ad account's currency (major units).
@@ -91,6 +93,13 @@ func (h *Handler) reviewTips(ctx context.Context, tid uuid.UUID, in ReviewInput)
 	city := ""
 	if h.BusinessCity != nil {
 		city = h.BusinessCity(ctx, tid)
+	}
+	if strings.TrimSpace(in.Headline) == "" && strings.TrimSpace(in.Message) != "" {
+		tip := "Add a headline: the bold line under the video is the second thing people read. Name what it is and where"
+		if city != "" {
+			tip += ", for example \"(what you offer) in " + city + "\""
+		}
+		tips = append(tips, Tip{Code: "headline", Message: tip + ", in under 40 characters."})
 	}
 	return append(tips, copyTips(in.Message, city)...)
 }
@@ -223,4 +232,17 @@ func copyTips(message, city string) []Tip {
 		}
 	}
 	return tips
+}
+
+// adDescription is the owner's description, else the head office address, kept within the length
+// Meta shows under the headline (owner, 2026-12-08: the Digitika ad had none until it was typed).
+func (h *Handler) adDescription(ctx context.Context, tid uuid.UUID, typed string) string {
+	d := strings.TrimSpace(typed)
+	if d == "" && h.BusinessAddress != nil {
+		d = h.BusinessAddress(ctx, tid)
+	}
+	if r := []rune(d); len(r) > 120 {
+		d = string(r[:120])
+	}
+	return d
 }

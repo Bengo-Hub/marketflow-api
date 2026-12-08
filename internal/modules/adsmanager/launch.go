@@ -58,6 +58,7 @@ type Plan struct {
 	ThumbnailURL   string
 	Message        string
 	Headline       string
+	Description    string // the line under the headline
 	Link           string // for OUTCOME_TRAFFIC
 	Welcome        string // WhatsApp greeting
 	// OUTCOME_LEADS runs a Meta instant form (owner, 2026-11-10): made with the Page's token,
@@ -270,7 +271,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			id, err := g.CreateAdCreative(ctx, p.Token, p.AdAccountID, meta.CreativeInput{Name: p.Name, PageID: p.PageID,
 				InstagramUserID: p.InstagramID, VideoID: st.VideoID, ThumbnailURL: thumb, Message: p.Message,
-				Title: p.Headline, CTA: cta, Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures})
+				Title: p.Headline, Description: p.Description, CTA: cta, Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures})
 			if err != nil {
 				// A video Meta is still processing fails the creative; the retry waits for it.
 				return retry(err)
