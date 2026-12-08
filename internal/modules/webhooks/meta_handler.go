@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
@@ -185,20 +184,8 @@ func (h *MetaHandler) HandleLeadgen(w http.ResponseWriter, r *http.Request) {
 					zap.String("page_id", pageID), zap.Error(err))
 				continue
 			}
-			input := leads.CreateInput{
-				TenantID: tenantID,
-				Source:   "meta_ad",
-				LeadType: "customer",
-				Metadata: map[string]any{
-					"webhook_source":   "meta_leadgen",
-					"webhook_received": time.Now().UTC().Format(time.RFC3339),
-					"meta_leadgen_id":  ch.Value.LeadgenID,
-					"meta_form_id":     ch.Value.FormID,
-					"meta_page_id":     pageID,
-					"meta_ad_id":       ch.Value.AdID,
-					"meta_campaign_id": ch.Value.CampaignID,
-				},
-			}
+			input := leads.MetaFormLead(tenantID, ch.Value.LeadgenID, ch.Value.FormID, pageID,
+				ch.Value.AdID, ch.Value.CampaignID, "meta_leadgen")
 			// Meta redelivers webhooks; one leadgen id is one lead.
 			if h.leadExists(r.Context(), tenantID, ch.Value.LeadgenID) {
 				processed++
@@ -218,11 +205,7 @@ func (h *MetaHandler) HandleLeadgen(w http.ResponseWriter, r *http.Request) {
 			// Only ids are stored here so Meta gets a fast 200. The lead service publishes
 			// lead.created, and the worker's MetaLeadEnricher fetches /{leadgen_id} with the
 			// Page token to fill in name, email, phone and answers, then creates the Contact.
-			// A fixed id per leadgen id: two deliveries racing past leadExists make one lead.
-			if ch.Value.LeadgenID != "" {
-				id := leads.MetaLeadID(tenantID, ch.Value.LeadgenID)
-				input.ID = &id
-			}
+			// The fixed id per leadgen id (MetaFormLead) makes racing deliveries one lead.
 			if _, err := h.leadService.Create(r.Context(), input); err != nil {
 				if errors.Is(err, leads.ErrDuplicateLead) {
 					processed++

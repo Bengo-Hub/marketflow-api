@@ -57,6 +57,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/funnels"
 	"github.com/bengobox/marketflow-api/internal/modules/inbox"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
 	"github.com/bengobox/marketflow-api/internal/modules/onboarding"
@@ -597,6 +598,8 @@ func main() {
 			adsLauncher.Gate.Exempt = adtier.ExemptTenants(entClient, cfg.PlatformTenant)
 		}
 		go adsLauncher.Run(ctx)
+		// Backup to the leadgen webhook: live lead boosts' forms are read every 15 minutes (decision 279).
+		go adsmanager.NewLeadPoll(adsLauncher, leads.NewService(entClient, logger)).Run(ctx, sharedcache.ClaimPeriod)
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
 		go worker.NewAutopilotWeekly(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)

@@ -122,6 +122,8 @@ type State struct {
 	// the last refusal, tried again on the next review poll.
 	LeadsSubscribed bool   `json:"leads_subscribed,omitempty"`
 	LeadsError      string `json:"leads_subscribe_error,omitempty"`
+	// LeadsPolledAt is where the form poll (lead_poll.go) reads from next.
+	LeadsPolledAt time.Time `json:"leads_polled_at,omitempty"`
 }
 
 // FundingSeen is the ad account's funding as last read from Meta while a boost waits for money:
@@ -261,8 +263,12 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 					}
 				}
 			}
+			thumb, err := thumbnailFor(ctx, g, p.Token, st.VideoID, p.ThumbnailURL)
+			if err != nil {
+				return retry(err)
+			}
 			id, err := g.CreateAdCreative(ctx, p.Token, p.AdAccountID, meta.CreativeInput{Name: p.Name, PageID: p.PageID,
-				InstagramUserID: p.InstagramID, VideoID: st.VideoID, ThumbnailURL: p.ThumbnailURL, Message: p.Message,
+				InstagramUserID: p.InstagramID, VideoID: st.VideoID, ThumbnailURL: thumb, Message: p.Message,
 				Title: p.Headline, CTA: cta, Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures})
 			if err != nil {
 				// A video Meta is still processing fails the creative; the retry waits for it.
@@ -311,6 +317,11 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 					}
 				}
 				if x.CreativeID == "" {
+					thumb, err := thumbnailFor(ctx, g, p.Token, x.VideoID, v.ThumbnailURL)
+					if err != nil {
+						return retry(err)
+					}
+					v.ThumbnailURL = thumb
 					in := extraCreativeInput(p, st, v, x.VideoID)
 					id, err := g.CreateAdCreative(ctx, p.Token, p.AdAccountID, in)
 					if err != nil {
