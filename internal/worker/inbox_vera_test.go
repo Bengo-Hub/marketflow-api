@@ -34,3 +34,16 @@ func TestShowsIntent(t *testing.T) {
 		t.Error("a buyer tag is intent")
 	}
 }
+
+func TestBestLinkFollowsTheAsk(t *testing.T) {
+	vars := map[string]any{"booking_link": "https://mf/book/x", "profile_link": "https://x.example"}
+	if got := bestLink(vars, "can I book a call tomorrow?"); got != "https://mf/book/x" {
+		t.Fatalf("a booking ask gets the booking page: %q", got)
+	}
+	if got := bestLink(vars, "how much is the course?"); got != "https://x.example" {
+		t.Fatalf("a price question gets the public link: %q", got)
+	}
+	if got := bestLink(map[string]any{"booking_link": "https://mf/book/x"}, "price?"); got != "https://mf/book/x" {
+		t.Fatalf("no public link falls back to booking: %q", got)
+	}
+}

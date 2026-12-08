@@ -129,3 +129,18 @@ func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvid
 	_ = inbox.MergeMetadata(ctx, t.db, a.ID, patch)
 	return true
 }
+
+// bestLink is {{best_link}} in the automatic answer (Phase 8 step 4): the booking page when the
+// person asks to book, meet, visit or register, else the business's public link (profile_link,
+// marketingos.ReplyLink). {{booking_link}} and {{profile_link}} keep their fixed meaning.
+func bestLink(vars map[string]any, text string) string {
+	booking, _ := vars["booking_link"].(string)
+	profile, _ := vars["profile_link"].(string)
+	if bookingAsk.MatchString(text) && booking != "" {
+		return booking
+	}
+	if profile != "" {
+		return profile
+	}
+	return booking
+}

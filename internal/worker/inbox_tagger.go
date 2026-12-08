@@ -253,6 +253,11 @@ func (t *InboxTagger) autoReply(ctx context.Context, a *ent.Activity, pol *marke
 		return
 	}
 	vars := resolveNurtureVariables(ctx, t.db, nil, nil, a.TenantID)
+	body := ""
+	if a.Body != nil {
+		body = *a.Body
+	}
+	vars["best_link"] = bestLink(vars, body)
 	for k, v := range vars {
 		if sv, ok := v.(string); ok {
 			text = strings.ReplaceAll(text, "{{"+k+"}}", sv)
