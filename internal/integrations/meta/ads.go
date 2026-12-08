@@ -149,11 +149,14 @@ func (c *Client) Businesses(ctx context.Context, token string) ([]Business, erro
 	return out.Data, nil
 }
 
-// AdSetInput is a lifetime-budget ad set; budgets are in the currency's minor unit.
+// AdSetInput is a lifetime-budget or daily-budget ad set; budgets are in the currency's minor unit.
 type AdSetInput struct {
-	Name             string
-	CampaignID       string
-	LifetimeBudget   int64
+	Name           string
+	CampaignID     string
+	LifetimeBudget int64
+	// DailyBudget, when set, replaces the lifetime budget (owner, 2026-12-08: "Per day" in the
+	// Boost dialog). End is then optional: without one the ad set runs until it is paused.
+	DailyBudget      int64
 	Start, End       time.Time
 	OptimizationGoal string // CONVERSATIONS (click to WhatsApp), LEAD_GENERATION, LINK_CLICKS
 	DestinationType  string // WHATSAPP, or empty
@@ -168,9 +171,16 @@ type AdSetInput struct {
 	AdvantageAudience *bool
 }
 
-// CreateAdSet creates a PAUSED ad set. lifetime_budget always travels with end_time.
+// CreateAdSet creates a PAUSED ad set. lifetime_budget always travels with end_time; daily_budget
+// may have an end_time or none (Meta's ad set reference: end_time is required with a lifetime
+// budget only).
 func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetInput) (string, error) {
-	if in.LifetimeBudget <= 0 || in.End.IsZero() || !in.End.After(in.Start) {
+	switch {
+	case in.DailyBudget > 0:
+		if !in.End.IsZero() && !in.End.After(in.Start) {
+			return "", fmt.Errorf("meta ad set: the end time must be after the start")
+		}
+	case in.LifetimeBudget <= 0 || in.End.IsZero() || !in.End.After(in.Start):
 		return "", fmt.Errorf("meta ad set: a lifetime budget needs a later end time")
 	}
 	geo := geoLocations(in.Countries, in.Cities)
@@ -203,11 +213,18 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 	pj, _ := json.Marshal(promoted)
 	form := url.Values{
 		"name": {in.Name}, "campaign_id": {in.CampaignID},
-		"lifetime_budget": {strconv.FormatInt(in.LifetimeBudget, 10)},
-		"start_time":      {in.Start.UTC().Format(time.RFC3339)}, "end_time": {in.End.UTC().Format(time.RFC3339)},
+		"start_time":    {in.Start.UTC().Format(time.RFC3339)},
 		"billing_event": {"IMPRESSIONS"}, "bid_strategy": {"LOWEST_COST_WITHOUT_CAP"},
 		"optimization_goal": {in.OptimizationGoal}, "targeting": {string(tj)}, "promoted_object": {string(pj)},
 		"status": {"PAUSED"}, "access_token": {token},
+	}
+	if in.DailyBudget > 0 {
+		form.Set("daily_budget", strconv.FormatInt(in.DailyBudget, 10))
+	} else {
+		form.Set("lifetime_budget", strconv.FormatInt(in.LifetimeBudget, 10))
+	}
+	if !in.End.IsZero() {
+		form.Set("end_time", in.End.UTC().Format(time.RFC3339))
 	}
 	if in.DestinationType != "" {
 		form.Set("destination_type", in.DestinationType)

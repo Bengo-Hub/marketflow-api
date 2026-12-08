@@ -72,10 +72,11 @@ func (p *LeadPoll) Tick(ctx context.Context) {
 				m := s.C(campaign.FieldMetadata)
 				s.Where(entsql.ExprP(m + "->'launch'->'plan'->>'objective' = 'OUTCOME_LEADS'"))
 				s.Where(entsql.ExprP("COALESCE(" + m + "->'launch'->'state'->>'meta_lead_form_id', '') <> ''"))
+				// A daily boost with no end date stores the zero time (year 1): it is polled while it runs.
 				s.Where(entsql.P(func(b *entsql.Builder) {
-					b.WriteString("(" + m + "->'launch'->'plan'->>'end')::timestamptz > ")
+					b.WriteString("(COALESCE(" + m + "->'launch'->'plan'->>'end', '') LIKE '0001-01-01%' OR (" + m + "->'launch'->'plan'->>'end')::timestamptz > ")
 					b.Arg(cutoff)
-					b.WriteString("::timestamptz")
+					b.WriteString("::timestamptz)")
 				}))
 			}).
 		Order(ent.Asc(campaign.FieldUpdatedAt)).Limit(batch).All(ctx)

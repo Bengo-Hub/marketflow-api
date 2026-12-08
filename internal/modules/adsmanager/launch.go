@@ -41,11 +41,17 @@ const (
 
 // Plan is everything a launch needs, fixed when the owner confirms the quote.
 type Plan struct {
-	Name           string
-	AdAccountID    string // act_...
-	Token          string
-	Currency       string
-	Budget         int64 // whole units
+	Name        string
+	AdAccountID string // act_...
+	Token       string
+	Currency    string
+	Budget      int64 // whole units: the total for the dates (BudgetTotal) or for Days (BudgetDaily)
+	// BudgetMode is BudgetTotal (a lifetime budget, the default) or BudgetDaily, when DailyBudget
+	// (whole units) is spent each day. A daily boost may have no End: it runs until it is paused.
+	BudgetMode  string
+	DailyBudget int64
+	// Days is the quote's days: the run, or for a daily boost with no end the days it was quoted for.
+	Days           int
 	Start, End     time.Time
 	Objective      string // OUTCOME_ENGAGEMENT (click to WhatsApp) | OUTCOME_LEADS | OUTCOME_TRAFFIC
 	PageID         string
@@ -194,6 +200,12 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 	if err != nil {
 		return fail(err.Error())
 	}
+	var daily int64
+	if p.BudgetMode == BudgetDaily {
+		if daily, err = ToMinor(p.DailyBudget, p.Currency); err != nil || daily <= 0 {
+			return fail("a daily boost needs a daily budget")
+		}
+	}
 
 	for {
 		switch st.Stage {
@@ -215,6 +227,10 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		case StageAdSet:
 			in := meta.AdSetInput{Name: p.Name, CampaignID: st.CampaignID, LifetimeBudget: budget, Start: p.Start, End: p.End,
 				PageID: p.PageID, Countries: p.Countries, Cities: p.Cities, AgeMin: p.AgeMin, AgeMax: p.AgeMax, AdvantageAudience: p.AdvantageAudience}
+			if daily > 0 {
+				// Per day: daily_budget instead of lifetime_budget; the end time stays when there is one.
+				in.LifetimeBudget, in.DailyBudget = 0, daily
+			}
 			switch p.Objective {
 			case "OUTCOME_ENGAGEMENT":
 				in.OptimizationGoal, in.DestinationType, in.WhatsAppNumber = "CONVERSATIONS", "WHATSAPP", p.WhatsAppNumber
@@ -390,7 +406,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return st, err
 			}
 		case StageFunding:
-			if !p.End.After(now) {
+			if !p.End.IsZero() && !p.End.After(now) {
 				return fail("the boost's end date passed before it could start")
 			}
 			ok, err := funded(ctx)

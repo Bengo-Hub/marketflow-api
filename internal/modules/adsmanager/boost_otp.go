@@ -75,12 +75,18 @@ type BoostCodes struct {
 
 func otpKey(tid, user uuid.UUID) string { return "mf:boost-otp:" + tid.String() + ":" + user.String() }
 
-// boostFingerprint binds a code to one boost: the video, the total, the days and the paying account.
+// boostFingerprint binds a code to one boost: the video, the budget, the days, the paying account
+// and, for a daily boost, that it is daily and whether it has an end date (a code for a total of
+// 1,000 must not confirm 1,000 a day). A total boost keeps the fingerprint it always had.
 func boostFingerprint(in QuoteInput, assetID string) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{
+	parts := []string{
 		strings.ToLower(strings.TrimSpace(assetID)), strconv.FormatInt(in.Budget, 10),
 		strconv.Itoa(in.Days), strings.TrimSpace(in.AdAccountConnID),
-	}, "|")))
+	}
+	if in.mode() == BudgetDaily {
+		parts = append(parts, BudgetDaily, strconv.FormatBool(in.NoEndDate))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -227,7 +233,8 @@ func (h *Handler) boostConfirmed(w http.ResponseWriter, r *http.Request, tid uui
 
 func (h *Handler) checkBoostCode(w http.ResponseWriter, r *http.Request, tid uuid.UUID, threshold int64, in BoostInput, assetID string, q Quote) bool {
 	ctx := r.Context()
-	if !h.otpNeeded(ctx, threshold, q.Budget, q.Currency) {
+	// A daily boost with no end date counts as a month of spend (Quote.spendCap).
+	if !h.otpNeeded(ctx, threshold, q.spendCap(), q.Currency) {
 		return true
 	}
 	if strings.TrimSpace(in.OTPID) == "" || strings.TrimSpace(in.OTPCode) == "" {

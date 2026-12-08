@@ -71,6 +71,32 @@ type Quote struct {
 	// is the budget to use when the one typed is under it.
 	MinBudget         int64 `json:"min_budget,omitempty"`
 	RecommendedBudget int64 `json:"recommended_budget,omitempty"`
+	// BudgetMode is BudgetTotal or BudgetDaily. For a daily boost Budget is DailyBudget times Days
+	// (what the quoted days cost), MinDaily the smallest amount a day this account takes, and
+	// NoEndDate means it runs until paused, so it can spend more than Budget.
+	BudgetMode  string `json:"budget_mode,omitempty"`
+	DailyBudget int64  `json:"daily_budget,omitempty"`
+	MinDaily    int64  `json:"min_daily,omitempty"`
+	NoEndDate   bool   `json:"no_end_date,omitempty"`
+}
+
+// Budget modes of a boost (owner, 2026-12-08).
+const (
+	BudgetTotal = "total" // one lifetime budget for the dates
+	BudgetDaily = "daily" // the same amount every day, with or without an end date
+)
+
+// NoEndSpendDays is how many days of an open daily boost count against a monthly ceiling and the
+// confirmation code threshold: a month, since it runs until it is paused.
+const NoEndSpendDays = 30
+
+// spendCap is the most this boost can spend that the guards count: the quoted total, or a month
+// of a daily boost with no end date (when that is more).
+func (q Quote) spendCap() int64 {
+	if q.BudgetMode == BudgetDaily && q.NoEndDate {
+		return max(q.Budget, q.DailyBudget*NoEndSpendDays)
+	}
+	return q.Budget
 }
 
 // Limits for a boost.

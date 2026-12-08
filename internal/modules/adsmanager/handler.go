@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -69,7 +70,10 @@ type Handler struct {
 	BookingLink func(ctx context.Context, v *ent.CreativeVersion, source string) string
 	// Gate reads the plan's ad optimisations (adtier): each platform's creative automation, search
 	// themes, Google's brand guidelines. nil allows all.
-	Gate   *adtier.Gate
+	Gate *adtier.Gate
+	// Writer is marketflow-ai's field writer: it writes the headline of a boost that has none
+	// (headline.go). nil leaves the brief's title as the fallback.
+	Writer *fieldsuggest.Client
 	Logger *zap.Logger
 }
 
@@ -222,8 +226,30 @@ func (h *Handler) CreateKESAccount(w http.ResponseWriter, r *http.Request) {
 // QuoteInput is the body of POST /ads/quote.
 type QuoteInput struct {
 	AdAccountConnID string `json:"ad_account_connected_id"`
-	Budget          int64  `json:"budget"`
-	Days            int    `json:"days"`
+	// Budget is the total for the days, or with budget_mode "daily" the amount for each day.
+	Budget int64 `json:"budget"`
+	Days   int   `json:"days"`
+	// BudgetMode is "total" (the default: one lifetime budget for the dates) or "daily" (Budget
+	// every day, owner 2026-12-08).
+	BudgetMode string `json:"budget_mode,omitempty"`
+	// NoEndDate runs a daily boost until it is paused; Days is then the days it is quoted for.
+	NoEndDate bool `json:"no_end_date,omitempty"`
+}
+
+// mode is the budget mode asked for: BudgetDaily, else BudgetTotal.
+func (in QuoteInput) mode() string {
+	if strings.EqualFold(strings.TrimSpace(in.BudgetMode), BudgetDaily) {
+		return BudgetDaily
+	}
+	return BudgetTotal
+}
+
+// total is the boost's budget over its quoted days, in whole units.
+func (in QuoteInput) total() int64 {
+	if in.mode() == BudgetDaily && in.Days > 0 {
+		return in.Budget * int64(in.Days)
+	}
+	return in.Budget
 }
 
 // Quote handles POST /api/v1/ads/quote (gate G7): the ad budget the client pays Meta, any
@@ -274,7 +300,22 @@ func (h *Handler) quote(ctx context.Context, tid uuid.UUID, in QuoteInput) (Quot
 	if h.HasFeature != nil && h.HasFeature(ctx, tid.String(), "paid_ads_launch") {
 		credits = 0
 	}
-	return BuildQuote(health, in.Budget, in.Days, credits), acc, tok, nil
+	q := BuildQuote(health, in.total(), in.Days, credits)
+	q.BudgetMode = in.mode()
+	if q.BudgetMode == BudgetDaily {
+		q.DailyBudget, q.NoEndDate = in.Budget, in.NoEndDate
+		if in.Days > 0 {
+			q.MinDaily = ceilDiv(q.MinBudget, int64(in.Days))
+		}
+	}
+	return q, acc, tok, nil
+}
+
+func ceilDiv(a, b int64) int64 {
+	if b <= 0 {
+		return 0
+	}
+	return (a + b - 1) / b
 }
 
 // BoostInput is the body of POST /ads/boosts: the confirmed quote plus the creative.
@@ -302,6 +343,9 @@ type BoostInput struct {
 	// PrivacyURL is the business's privacy policy, required by Meta on a leads instant form.
 	PrivacyURL string    `json:"privacy_url"`
 	StartAt    time.Time `json:"start_at"`
+	// ConfirmNoEnd is the owner's yes to a daily boost with no end date: it spends every day until
+	// paused, so without it the boost is answered 409 confirm_no_end.
+	ConfirmNoEnd bool `json:"confirm_no_end,omitempty"`
 	// OTPID and OTPCode confirm a boost at or above the tenant's threshold (POST /ads/boosts/otp).
 	OTPID   string `json:"otp_id,omitempty"`
 	OTPCode string `json:"otp_code,omitempty"`
@@ -389,6 +433,13 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusConflict, "not_ready", strings.Join(q.Blockers, "; "), map[string]any{"quote": q})
 		return
 	}
+	if q.BudgetMode == BudgetDaily && q.NoEndDate && !in.ConfirmNoEnd {
+		// No end date means no ceiling on Meta's side: the owner says yes to it first.
+		httpapi.JSON(w, http.StatusConflict, map[string]any{"error": "confirm_no_end", "code": "confirm_no_end", "quote": q,
+			"message": fmt.Sprintf("This boost spends %s a day until you pause it, about %s in %d days. Confirm to go ahead, or choose an end date.",
+				money(q.DailyBudget, q.Currency), money(q.DailyBudget*NoEndSpendDays, q.Currency), NoEndSpendDays)})
+		return
+	}
 	page, err := h.account(ctx, tid, in.PageConnID, "facebook_page")
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_page", "choose the Facebook Page the ad runs as", nil)
@@ -413,7 +464,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		h.useRefused(w, err)
 		return
 	}
-	if !h.withinAgentCeiling(w, r, tid, asset.VersionID, q.Budget, q.Currency) {
+	if !h.withinAgentCeiling(w, r, tid, asset.VersionID, q.spendCap(), q.Currency) {
 		return
 	}
 	if len(in.ExtraAssetIDs) > maxExtraCreatives {
@@ -452,23 +503,38 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	if start.Before(time.Now().UTC()) {
 		start = time.Now().UTC().Add(10 * time.Minute)
 	}
-	id := uuid.New()
-	l := stored{Plan: storedPlan{AdAccountConnID: acc.ID.String(), PageConnID: page.ID.String(), Currency: q.Currency,
-		Budget: q.Budget, Start: start, End: start.AddDate(0, 0, q.Days), Objective: objective, WhatsAppNumber: in.WhatsAppNumber,
-		Countries: in.Countries, Cities: in.Cities, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
-		Headline: in.Headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
-		State: State{Stage: StageCampaign}}
+	end := start.AddDate(0, 0, q.Days)
+	if q.BudgetMode == BudgetDaily && q.NoEndDate {
+		end = time.Time{} // runs until paused (confirmed above)
+	}
+	// The campaign is named after the headline the owner typed; one written for them below goes on
+	// the ad, while the name keeps the brief and the date.
 	name := strings.TrimSpace(in.Headline)
 	if name == "" {
 		name = boostName(h.briefTitle(ctx, asset.VersionID), in.Objective, start)
 	}
+	headline := h.launchHeadline(ctx, tid, asset.VersionID, in)
+	id := uuid.New()
+	l := stored{Plan: storedPlan{AdAccountConnID: acc.ID.String(), PageConnID: page.ID.String(), Currency: q.Currency,
+		Budget: q.Budget, BudgetMode: q.BudgetMode, DailyBudget: q.DailyBudget, Days: q.Days,
+		Start: start, End: end, Objective: objective, WhatsAppNumber: in.WhatsAppNumber,
+		Countries: in.Countries, Cities: in.Cities, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
+		Headline: headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
+		State: State{Stage: StageCampaign}}
 	steps := boostSteps{
 		create: func() error {
-			return h.DB.Campaign.Create().SetID(id).SetTenantID(tid).SetName(name).SetCampaignType("lead_gen").SetPlatform("meta").
-				SetStatus(CampaignPending).SetBudgetTotal(float64(q.Budget)).SetCurrency(q.Currency).
-				SetStartDate(l.Plan.Start).SetEndDate(l.Plan.End).
+			c := h.DB.Campaign.Create().SetID(id).SetTenantID(tid).SetName(name).SetCampaignType("lead_gen").SetPlatform("meta").
+				SetStatus(CampaignPending).SetCurrency(q.Currency).SetStartDate(l.Plan.Start).
 				SetConnectedAccountID(acc.ID).SetCreativeVersionID(asset.VersionID).
-				SetMetadata(map[string]any{"launch": l, "quote": q}).Exec(ctx)
+				SetMetadata(map[string]any{"launch": l, "quote": q})
+			if !end.IsZero() {
+				// A boost with an end has a total; one that runs until paused has only its daily amount.
+				c.SetEndDate(end).SetBudgetTotal(float64(q.Budget))
+			}
+			if q.BudgetMode == BudgetDaily {
+				c.SetBudgetDaily(float64(q.DailyBudget))
+			}
+			return c.Exec(ctx)
 		},
 		activate: func() error {
 			return h.DB.Campaign.UpdateOneID(id).SetStatus(CampaignLaunching).Exec(ctx)
@@ -718,6 +784,9 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 func view(c *ent.Campaign) map[string]any {
 	out := map[string]any{"id": c.ID.String(), "name": c.Name, "status": c.Status, "budget": c.BudgetTotal, "currency": c.Currency,
 		"start_date": c.StartDate, "end_date": c.EndDate}
+	if c.BudgetDaily != nil {
+		out["budget_daily"] = c.BudgetDaily
+	}
 	if l, ok := c.Metadata["launch"].(map[string]any); ok {
 		out["launch"] = l["state"]
 	}

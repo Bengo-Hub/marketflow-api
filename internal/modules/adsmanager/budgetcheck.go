@@ -60,6 +60,9 @@ func (h *Handler) boostQuote(ctx context.Context, tid uuid.UUID, in QuoteInput) 
 		}
 		q.RecommendedBudget = max(q.Budget, q.MinBudget)
 	}
+	if q.BudgetMode == BudgetDaily {
+		q.MinDaily = ceilDiv(q.MinBudget, int64(q.Days))
+	}
 	return q, acc, tok, nil
 }
 

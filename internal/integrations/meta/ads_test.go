@@ -61,6 +61,24 @@ func TestAdsLaunchShapes(t *testing.T) {
 	if f.Get("status") != "PAUSED" || f.Get("lifetime_budget") != "500000" || f.Get("end_time") == "" || f.Get("destination_type") != "WHATSAPP" {
 		t.Fatalf("ad set form: %v", f)
 	}
+	// A daily budget (owner, 2026-12-08) sends daily_budget and no lifetime_budget; with no end it
+	// sends no end_time and runs until paused.
+	if _, err := c.CreateAdSet(ctx, "t", "act_77", AdSetInput{Name: "Daily", CampaignID: "c1", DailyBudget: 70000, Start: start,
+		OptimizationGoal: "LINK_CLICKS", PageID: "pg1", Countries: []string{"KE"}}); err != nil {
+		t.Fatalf("daily ad set: %v", err)
+	}
+	if d := forms["/v27.0/act_77/adsets"]; d.Get("daily_budget") != "70000" || d.Has("lifetime_budget") || d.Has("end_time") {
+		t.Fatalf("daily ad set form: %v", d)
+	}
+	if _, err := c.CreateAdSet(ctx, "t", "act_77", AdSetInput{DailyBudget: 70000, Start: start, End: start.AddDate(0, 0, 3)}); err != nil {
+		t.Fatalf("daily ad set with an end: %v", err)
+	}
+	if d := forms["/v27.0/act_77/adsets"]; d.Get("daily_budget") != "70000" || d.Get("end_time") == "" {
+		t.Fatalf("a daily ad set keeps its end time: %v", d)
+	}
+	if _, err := c.CreateAdSet(ctx, "t", "act_77", AdSetInput{DailyBudget: 70000, Start: start, End: start.Add(-time.Hour)}); err == nil {
+		t.Fatal("a daily ad set ending before it starts must be refused")
+	}
 	var tg map[string]any
 	_ = json.Unmarshal([]byte(f.Get("targeting")), &tg)
 	if tg["age_min"] != float64(18) || !strings.Contains(f.Get("targeting"), `"KE"`) || !strings.Contains(f.Get("promoted_object"), "pg1") {

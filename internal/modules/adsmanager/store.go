@@ -46,7 +46,7 @@ type storedPlan struct {
 	Currency        string         `json:"currency"`
 	Budget          int64          `json:"budget"`
 	Start           time.Time      `json:"start"`
-	End             time.Time      `json:"end"`
+	End             time.Time      `json:"end"` // the zero time for a daily boost that runs until paused
 	Objective       string         `json:"objective"`
 	WhatsAppNumber  string         `json:"whatsapp_number,omitempty"`
 	Countries       []string       `json:"countries"`
@@ -62,6 +62,10 @@ type storedPlan struct {
 	Welcome         string         `json:"welcome,omitempty"`
 	PrivacyURL      string         `json:"privacy_url,omitempty"` // leads: shown on the instant form
 	LaunchCharged   bool           `json:"launch_charged,omitempty"`
+	// BudgetMode, DailyBudget and Days: see Plan. A plan stored before them is a total boost.
+	BudgetMode  string `json:"budget_mode,omitempty"`
+	DailyBudget int64  `json:"daily_budget,omitempty"`
+	Days        int    `json:"days,omitempty"`
 }
 
 // Worker runs due launches. One pod per period (ClaimPeriod), at most Batch launches a tick.
@@ -158,7 +162,11 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 		if err != nil {
 			return false, err
 		}
-		q := BuildQuote(a, plan.Budget, int(plan.End.Sub(plan.Start).Hours()/24)+1, 0)
+		days := plan.Days
+		if days <= 0 {
+			days = int(plan.End.Sub(plan.Start).Hours()/24) + 1
+		}
+		q := BuildQuote(a, plan.Budget, days, 0)
 		seen = seenFrom(q, w.Now())
 		return q.Ready(l.State.PaidOK), nil
 	}
@@ -201,7 +209,7 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 	}
 	features, audience := metaAutomation(ctx, w.DB, w.Gate, c.TenantID)
 	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget,
-		Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
+		BudgetMode: sp.BudgetMode, DailyBudget: sp.DailyBudget, Days: sp.Days, Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
 		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, Cities: sp.Cities, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
 		VideoURL: asset.URL, Message: sp.Message, Headline: sp.Headline, Description: sp.Description, Link: sp.Link, Welcome: sp.Welcome,
 		PageToken: pageTok, PrivacyURL: sp.PrivacyURL, Extras: w.extraVariants(ctx, c.TenantID, sp.ExtraAssetIDs),
