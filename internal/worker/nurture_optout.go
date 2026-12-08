@@ -4,10 +4,12 @@ import (
 	"context"
 	"strings"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 )
 
 // nurtureChannelAfterOptOut decides where a nurture step may go once the person's opt-outs are
@@ -38,17 +40,29 @@ func nurtureChannelAfterOptOut(channel, recipient, email string, emailOut, phone
 func contactOptOuts(ctx context.Context, db *ent.Client, tenantID uuid.UUID, email, phone string) (emailOut, phoneOut bool) {
 	if e := strings.ToLower(strings.TrimSpace(email)); e != "" {
 		n, err := db.Contact.Query().
-			Where(contact.TenantID(tenantID), contact.EmailNormalized(e), contact.SubscribedEmail(false)).
+			Where(contact.TenantID(tenantID), contact.EmailNormalized(e), optedOut("email")).
 			Count(ctx)
 		emailOut = err == nil && n > 0
 	}
 	if d := lastNine(phone); len(d) == 9 {
 		n, err := db.Contact.Query().
-			Where(contact.TenantID(tenantID), contact.PhoneSubscriberDigits(d), contact.SubscribedSms(false)).
+			Where(contact.TenantID(tenantID), contact.PhoneSubscriberDigits(d), optedOut("phone")).
 			Count(ctx)
 		phoneOut = err == nil && n > 0
 	}
 	return emailOut, phoneOut
+}
+
+// optedOut matches a contact with a recorded opt-out on the channel (metadata.opted_out.{channel},
+// set by contacts.MarkOptedOut on an unsubscribe link or a STOP reply). subscribed_email and
+// subscribed_sms are marketing consent, false by default for every new contact (Kenya Data
+// Protection Act), so they never mean the person opted out: reading them that way cancelled every
+// Meta lead's follow-up as "unsubscribed" (2026-12-08).
+func optedOut(channel string) func(*entsql.Selector) {
+	return func(s *entsql.Selector) {
+		// channel is one of the two fixed words below, never input, so it is written in directly.
+		s.Where(entsql.ExprP("jsonb_exists(COALESCE(" + s.C(contact.FieldMetadata) + "->'" + contacts.OptedOutKey + "', '{}'::jsonb), '" + channel + "')"))
+	}
 }
 
 func lastNine(s string) string {

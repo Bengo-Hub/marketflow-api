@@ -6,7 +6,9 @@ import (
 	"regexp"
 	"strings"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
@@ -102,9 +104,17 @@ func resolveNurtureVariables(
 		// else the website, else the storefront of a business that sells, else the booking page.
 		// It used to send every non-FBO tenant to an ordering page it may not have.
 		link := ""
-		if replyLinkFor != nil {
+		// A lead from a boost gets the page that boost advertised (owner, 2026-12-08: a parent who
+		// signed up from the kids' coding ad gets the kids' courses, not the home page). It is the
+		// campaign's own landing page, so it matches its product, service or category for any
+		// business; {{offer_link}} always holds it.
+		if offer := campaignOfferLink(ctx, db, ld); offer != "" {
+			putIfEmpty(vars, "offer_link", offer)
+			link = offer
+		}
+		if link == "" && replyLinkFor != nil {
 			link, _ = replyLinkFor(ctx, tenantID)
-		} else if strings.EqualFold(tn.BusinessType, tenantmod.BusinessTypeFLP) {
+		} else if link == "" && strings.EqualFold(tn.BusinessType, tenantmod.BusinessTypeFLP) {
 			link = "https://marketflow.codevertexafrica.com/p/" + tn.Slug
 		}
 		if link == "" {
@@ -232,4 +242,34 @@ func SetReplyLink(svc *marketingos.Service, portalBase string) {
 	replyLinkFor = func(ctx context.Context, tenantID uuid.UUID) (string, string) {
 		return svc.ReplyLink(ctx, tenantID, portalBase)
 	}
+}
+
+// campaignOfferLink is the landing page of the boost a lead came from: the boost whose instant
+// form the lead filled (lead metadata meta_form_id, the boost's launch state meta_lead_form_id),
+// with its plan link. "" when the lead did not come from a boost or the boost had no link.
+func campaignOfferLink(ctx context.Context, db *ent.Client, ld *ent.Lead) string {
+	if ld == nil || db == nil {
+		return ""
+	}
+	form, _ := ld.Metadata["meta_form_id"].(string)
+	if strings.TrimSpace(form) == "" {
+		return ""
+	}
+	c, err := db.Campaign.Query().Where(campaign.TenantID(ld.TenantID), func(s *entsql.Selector) {
+		s.Where(entsql.P(func(b *entsql.Builder) {
+			b.WriteString(s.C(campaign.FieldMetadata) + "->'launch'->'state'->>'meta_lead_form_id' = ")
+			b.Arg(form)
+		}))
+	}).First(ctx)
+	if err != nil {
+		return ""
+	}
+	launch, _ := c.Metadata["launch"].(map[string]any)
+	plan, _ := launch["plan"].(map[string]any)
+	link, _ := plan["link"].(string)
+	link = strings.TrimSpace(link)
+	if !strings.HasPrefix(link, "https://") {
+		return ""
+	}
+	return link
 }
