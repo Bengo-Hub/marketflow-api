@@ -1,12 +1,10 @@
 package adsetup
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"slices"
@@ -17,7 +15,6 @@ import (
 
 	entsql "entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
-	"github.com/Bengo-Hub/httpware"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -28,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -555,34 +553,9 @@ func (o *AutoOptimiser) suggest(ctx context.Context, tid uuid.UUID, field string
 // suggestForm asks the writer for one field with the given form (data the writer reads, never
 // instructions); nil when it is not reachable.
 func (o *AutoOptimiser) suggestForm(ctx context.Context, tid uuid.UUID, field string, form map[string]string) []string {
-	if o.AIURL == "" || field == "" {
-		return nil
-	}
-	body, _ := json.Marshal(map[string]any{"tenant_id": tid.String(), "field": field, "form": form})
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, http.MethodPost, strings.TrimSuffix(o.AIURL, "/")+"/api/v1/internal/os/field-suggest", bytes.NewReader(body))
+	c := fieldsuggest.Client{URL: o.AIURL, Key: o.AIKey, HTTP: o.HTTP}
+	out, err := c.Suggest(ctx, tid, field, form)
 	if err != nil {
-		return nil
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(httpware.HeaderAPIKey, o.AIKey)
-	hc := o.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
-	var out struct {
-		Items []string `json:"items"`
-	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&out) != nil {
 		return nil
 	}
 	return out.Items
