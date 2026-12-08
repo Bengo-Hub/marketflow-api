@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 )
@@ -146,6 +147,20 @@ func (s *Service) fillPerson(ctx context.Context, p *ent.Person, in CreateInput,
 		// it was; the detail stays on this tenant's contact only.
 		s.logger.Info("person not filled in", zap.String("person_id", p.ID.String()), zap.Error(err))
 	}
+}
+
+// dropUnlinkedPerson deletes the person once no tenant's contact links to it, in the caller's
+// transaction, so a deleted or erased customer's shared identity does not outlive every link.
+func dropUnlinkedPerson(ctx context.Context, tx *ent.Tx, personID *uuid.UUID) error {
+	if personID == nil {
+		return nil
+	}
+	left, err := tx.Contact.Query().Where(contact.PersonID(*personID)).Exist(ctx)
+	if err != nil || left {
+		return err
+	}
+	_, err = tx.Person.Delete().Where(person.ID(*personID)).Exec(ctx)
+	return err
 }
 
 // conflictMeta is the flag kept on a contact that linked by phone while its email belongs to

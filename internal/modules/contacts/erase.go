@@ -163,6 +163,9 @@ func (s *Service) DeleteErased(ctx context.Context, tenantID, contactID uuid.UUI
 		if err := tx.Contact.DeleteOneID(contactID).Exec(ctx); err != nil {
 			return err
 		}
+		if err := dropUnlinkedPerson(ctx, tx, c.PersonID); err != nil {
+			return err
+		}
 		if err := writeAudit(ctx, tx.AuditLog, tenantID, contactID, ContactErasedDeletedAudit, rec.auditPayload()); err != nil {
 			return err
 		}
@@ -246,8 +249,12 @@ func (s *Service) erase(ctx context.Context, tx *ent.Tx, tenantID, contactID uui
 		SetFirstName(ErasedName).ClearLastName().
 		ClearFlpCustomerID().ClearEnrichmentData().ClearProductInterests().
 		SetSubscribedEmail(false).SetSubscribedSms(false).
+		ClearPersonID(). // this tenant lets go of the shared person; others keep it
 		SetMetadata(meta).
 		Exec(ctx); err != nil {
+		return false, err
+	}
+	if err := dropUnlinkedPerson(ctx, tx, existing.PersonID); err != nil {
 		return false, err
 	}
 	if err := writeAudit(ctx, tx.AuditLog, tenantID, contactID, ContactErasedAudit, rec.auditPayload()); err != nil {

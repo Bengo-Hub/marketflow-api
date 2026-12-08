@@ -618,12 +618,22 @@ func (s *Service) Delete(ctx context.Context, tenantID, contactID uuid.UUID) err
 	if err != nil {
 		return fmt.Errorf("delete contact: begin tx: %w", err)
 	}
+	// Deleting a customer removes this tenant's link only (owner, 7 December 2026): every other
+	// tenant linking the same person keeps it. The person goes once no tenant links to it.
+	var personID *uuid.UUID
+	if c, gerr := tx.Contact.Query().Where(contact.ID(contactID), contact.TenantID(tenantID)).
+		Select(contact.FieldPersonID).Only(ctx); gerr == nil {
+		personID = c.PersonID
+	}
 	n, err := tx.Contact.Delete().
 		Where(
 			contact.ID(contactID),
 			contact.TenantID(tenantID),
 		).
 		Exec(ctx)
+	if err == nil && n > 0 {
+		err = dropUnlinkedPerson(ctx, tx, personID)
+	}
 	if err == nil && n > 0 {
 		err = outbox.Enqueue(ctx, tx.OutboxEvent, contactDeletedEvent(contactID, tenantID))
 	}

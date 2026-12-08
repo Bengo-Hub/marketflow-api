@@ -75,4 +75,29 @@ func TestCreateLinksOnePersonAcrossTenants(t *testing.T) {
 	if flag["email_person_id"] != atA.PersonID.String() {
 		t.Fatalf("the clash must be flagged with the email's person: %v", clash.Metadata)
 	}
+
+	// Each tenant keeps its own label for the person.
+	if _, err := svc.Update(ctx, b, atB.ID, UpdateInput{FirstName: strPtr("Mama Wanjiku")}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := client.Person.Get(ctx, *atA.PersonID); *p.FirstName != "Wanjiru" {
+		t.Fatalf("a tenant's label must not rename the shared person: %v", *p.FirstName)
+	}
+
+	// Deleting at A removes A's link only; B still has the person. The last link takes it away.
+	if err := svc.Delete(ctx, a, atA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := client.Person.Query().Where(person.ID(*atA.PersonID)).Exist(ctx); !ok {
+		t.Fatal("deleting at one tenant must keep the person for the others")
+	}
+	if c, err := client.Contact.Get(ctx, atB.ID); err != nil || c.PersonID == nil || *c.PersonID != *atA.PersonID {
+		t.Fatalf("tenant B's link must stay: %v %v", err, c)
+	}
+	if err := svc.Delete(ctx, b, atB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := client.Person.Query().Where(person.ID(*atA.PersonID)).Exist(ctx); ok {
+		t.Fatal("a person no tenant links to must go")
+	}
 }
