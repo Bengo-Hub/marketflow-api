@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 )
 
 // metaGraphBase is the Graph API root the enricher calls. Tests point it at a fake server.
@@ -244,6 +245,22 @@ func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFie
 		meta[k] = v
 	}
 	meta["meta_enriched_at"] = time.Now().UTC().Format(time.RFC3339)
+	// The webhook stored the lead before its details: drop what the form has now filled in from
+	// missing_contact (leads.MetaMissingContact), so the lead stops showing as missing an email or phone.
+	if missing, ok := meta[leads.MetaMissingContact].([]any); ok {
+		keep := []any{}
+		for _, m := range missing {
+			if (m == "email" && f.Email != "") || (m == "phone" && f.Phone != "") {
+				continue
+			}
+			keep = append(keep, m)
+		}
+		if len(keep) == 0 {
+			delete(meta, leads.MetaMissingContact)
+		} else {
+			meta[leads.MetaMissingContact] = keep
+		}
+	}
 	if f.WhatsAppConsent {
 		// The person ticked Yes to WhatsApp contact on the instant form: the nurture step's
 		// instant WhatsApp follow-up may run for this lead.

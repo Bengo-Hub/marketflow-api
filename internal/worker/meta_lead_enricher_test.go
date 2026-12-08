@@ -154,7 +154,7 @@ func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 	}
 	mkLead := func() *ent.Lead {
 		l, err := db.Lead.Create().SetTenantID(tid).SetSource("meta_ad").SetLeadType("customer").
-			SetMetadata(map[string]any{"meta_leadgen_id": "LG-1"}).Save(ctx)
+			SetMetadata(map[string]any{"meta_leadgen_id": "LG-1", "missing_contact": []any{"email", "phone"}}).Save(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,6 +198,9 @@ func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 		}
 		if _, ok := got.Metadata["meta_enriched_at"]; !ok || got.Metadata["meta_leadgen_id"] != "LG-1" {
 			t.Fatalf("metadata not kept or stamped: %+v", got.Metadata)
+		}
+		if _, stale := got.Metadata["missing_contact"]; stale {
+			t.Fatalf("missing_contact must be cleared once the details are in: %+v", got.Metadata)
 		}
 		n, _ := db.Contact.Query().Where(contact.TenantID(tid)).Count(ctx)
 		if n != 1 {
