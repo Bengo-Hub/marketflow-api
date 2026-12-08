@@ -142,6 +142,12 @@ type VideoAdInput struct {
 	// marketflow-ai sets it and the storyboard_ready message follows (os_turn.go).
 	AutoStoryboard bool `json:"auto_storyboard,omitempty"`
 
+	// Sound is the transition sounds (a whoosh on each cut, a chime on the end card): "auto"
+	// (default) or "off" (drama plan Phase 2). MusicMood is the owner's music mood, written
+	// into the script's mood when the script is written; "" lets the writer choose.
+	Sound     string `json:"sound,omitempty"`
+	MusicMood string `json:"music_mood,omitempty"`
+
 	// Autopilot marks a video an autopilot run makes in veto-window mode (metadata.autopilot,
 	// autopilot_hook.go). Only the worker's run sets it; a request body never can.
 	Autopilot map[string]any `json:"-"`
@@ -194,6 +200,14 @@ func (in *VideoAdInput) validate(brief *ent.CreativeBrief) error {
 	}
 	if !videoKinds[in.Kind] {
 		return invalid("kind must be template, presenter or presenter_premium")
+	}
+	switch in.Sound = strings.ToLower(strings.TrimSpace(in.Sound)); in.Sound {
+	case "", SoundAuto, SoundOff:
+	default:
+		return invalid("sound must be auto or off")
+	}
+	if in.MusicMood = strings.ToLower(strings.TrimSpace(in.MusicMood)); in.MusicMood != "" && !musicMoods[in.MusicMood] {
+		return invalid("music_mood must be one of " + strings.Join(MusicMoods, ", "))
 	}
 	if in.Kind == "" {
 		in.Kind = VideoTemplate
@@ -356,7 +370,7 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 		"photo_urls": in.PhotoURLs, "footage_urls": in.FootageURLs, "video_kind": in.Kind, metaAudioMode: in.AudioMode}
 	for k, v := range map[string]string{"voice": in.Voice, "delivery": in.Delivery, "voice_gender": in.VoiceGender,
 		"voice_accent": in.VoiceAccent, "actor_prompt": strings.TrimSpace(in.ActorPrompt), "music_url": in.MusicURL,
-		"approach": in.Approach, metaFaceID: in.FaceID} {
+		"approach": in.Approach, metaFaceID: in.FaceID, metaSound: in.Sound, metaMusicMood: in.MusicMood} {
 		if v != "" {
 			meta[k] = v
 		}
@@ -901,6 +915,11 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		r.failJob(ctx, v.ID, err)
 		return
 	}
+	// The music mood picked on the new ad form becomes the script's mood, so the script's own
+	// mood picker shows it and a later change there wins.
+	if m := str(meta[metaMusicMood]); m != "" {
+		reply.Script.Mood = m
+	}
 	copyFields := copyMap(v.Copy)
 	copyFields["script"] = toMap(reply.Script)
 	meta["script_cost_usd"] = reply.CostUSD
@@ -991,8 +1010,10 @@ type adCall struct {
 	SceneCache []any             `json:"scene_cache,omitempty"`
 	// MusicCache is the earlier version's generated music, reused for the same mood (WP1).
 	MusicCache map[string]any `json:"music_cache,omitempty"`
-	// Mood is the script's music mood, for the generated score.
+	// Mood is the script's music mood, for the generated score (seeded from the new ad form's choice).
 	Mood string `json:"mood,omitempty"`
+	// TransitionSounds "off" leaves out the whoosh on cuts and the end card chime; "" is auto.
+	TransitionSounds string `json:"transition_sounds,omitempty"`
 	// AILabel is the tenant's AI label choice (AILabelKey): false leaves out the on-screen
 	// "AI-generated" note on presenter ads. Always sent; marketflow-ai treats a missing value as on.
 	AILabel bool `json:"ai_label"`
@@ -1056,6 +1077,9 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		Headline: str(card["headline"]), Subline: str(card["subline"]), Price: str(card["price"]), CTA: str(card["cta"]),
 		Charge: charge, Kind: videoKind(v), MusicURL: str(meta["music_url"]), Mood: script.Mood,
 		AILabel: TenantAILabelText(ctx, r.db, v.TenantID)}
+	if str(meta[metaSound]) == SoundOff {
+		call.TransitionSounds = SoundOff
+	}
 	call.CueWords, call.LocalCues = cueWords(v), localCuesFor(ctx, r.db, v.TenantID)
 	call.People = castLookFor(ctx, r.db, v.TenantID)
 	call.BudgetUSD = floatOf(meta[metaBudgetUSD])
