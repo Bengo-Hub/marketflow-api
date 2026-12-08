@@ -268,6 +268,19 @@ func TestLeadReminderStepsOnce(t *testing.T) {
 	if at(3*time.Hour) != 0 {
 		t.Fatal("a contacted lead must not be reminded about")
 	}
+
+	// A lead Vera or the follow-up has answered is not reminded about until a hand-off.
+	l3, _ := db.Lead.Create().SetTenantID(tid).SetSource("dm").SetLeadType("customer").SetFirstName("Vera Carried").SetCreatedAt(created).Save(ctx)
+	db.Activity.Create().SetTenantID(tid).SetEntityType("lead").SetEntityID(l3.ID).SetActivityType("dm").
+		SetDirection("outbound").SetBody("Hi! Classes start Monday.").SetPerformedAt(created.Add(time.Minute)).
+		SetMetadata(map[string]any{"auto": true}).SaveX(ctx)
+	if at(3*time.Hour) != 0 {
+		t.Fatal("a lead the assistant is carrying must not be reminded about")
+	}
+	db.Lead.UpdateOneID(l3.ID).SetMetadata(map[string]any{"sales_handoff_at": created.Add(2 * time.Hour).Format(time.RFC3339)}).ExecX(ctx)
+	if at(3*time.Hour) != 1 || !strings.Contains(dataBody(sent()[len(sent())-1]), "Vera Carried") {
+		t.Fatal("a handed-off lead is reminded about")
+	}
 }
 
 // With the morning brief switched off, the daily list of uncontacted leads still goes out on its

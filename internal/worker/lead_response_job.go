@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
@@ -216,6 +217,11 @@ func (j *LeadResponse) remind(ctx context.Context, t *ent.Tenant, platform leadr
 		if reached == 0 || reached <= remindedStep(l) {
 			continue
 		}
+		// Vera or the follow-up is carrying the lead: no reminder until it hands over (owner,
+		// 2026-12-08: reminders came for leads Vera had answered).
+		if assistantCarrying(ctx, j.db, l) {
+			continue
+		}
 		ok, err := claimReminderStep(ctx, j.db, l.ID, reached, now)
 		if err != nil {
 			j.logger.Warn("reminder claim", zap.String("lead", l.ID.String()), zap.Error(err))
@@ -309,4 +315,28 @@ func reminderText(due []reminderDue, steps int, leadLink func(uuid.UUID) string,
 	parts = append(parts, "All leads still waiting: "+listLink,
 		"A lead stops counting as waiting once someone replies from the inbox, logs a call or email, books a meeting with them or changes its status.")
 	return subject, strings.Join(parts, "\n\n")
+}
+
+// assistantCarrying reports whether the lead is being looked after automatically: an automatic
+// message reached them (the follow-up sequence, Vera on WhatsApp, Vera in a Messenger or Instagram
+// DM) and nothing handed them to a person. Vera keeps answering until a hand-off (asks for a
+// person, a budget at or above the hand-off value, a banned claim, an answer she cannot give, no
+// credits), so the reminder waits for that. A lead nothing has reached yet is still reminded.
+func assistantCarrying(ctx context.Context, db *ent.Client, l *ent.Lead) bool {
+	if at, _ := l.Metadata["sales_handoff_at"].(string); at != "" {
+		return false
+	}
+	ids := []uuid.UUID{l.ID}
+	if c, _ := l.Metadata["contact_id"].(string); c != "" {
+		if id, err := uuid.Parse(c); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	n, err := db.Activity.Query().Where(activity.TenantID(l.TenantID), activity.EntityIDIn(ids...),
+		activity.DirectionEQ("outbound"), activity.PerformedAtGTE(l.CreatedAt),
+		// Handed off inside a DM thread: the reply told the person a team member will answer.
+		func(s *entsql.Selector) {
+			s.Where(entsql.ExprP("COALESCE(" + s.C(activity.FieldMetadata) + "->>'vera', '') <> 'handed off'"))
+		}).Count(ctx)
+	return err == nil && n > 0
 }
