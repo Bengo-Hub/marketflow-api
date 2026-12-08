@@ -100,7 +100,9 @@ func SendPrivate(ctx context.Context, db *ent.Client, keys *encryption.KeyProvid
 	if _, err := out.Save(ctx); err != nil {
 		return err
 	}
-	return MergeMetadata(ctx, db, a.ID, map[string]any{"private_replied_at": now.Format(time.RFC3339), "replied_at": now.Format(time.RFC3339)})
+	patch := map[string]any{"private_replied_at": now.Format(time.RFC3339), "replied_at": now.Format(time.RFC3339)}
+	handledBy(a, by, now, patch)
+	return MergeMetadata(ctx, db, a.ID, patch)
 }
 
 // PrivateReply handles POST /api/v1/inbox/{id}/private-reply {text}: the one private message a

@@ -155,4 +155,32 @@ func TestInboxListReplyHandledPromote(t *testing.T) {
 	if n := db.Lead.Query().Where(lead.TenantID(tid)).CountX(ctx); n != 1 {
 		t.Fatalf("one lead, got %d", n)
 	}
+	// Promoting an open item marks it handled by the lead; a handled item keeps its first mark.
+	serve(h.Promote, http.MethodPost, "/", old.ID.String(), tid, nil)
+	if md := db.Activity.GetX(ctx, old.ID).Metadata; md["handled_by"] != "lead" || md["handled_at"] == nil {
+		t.Fatalf("promoted item not handled: %v", md)
+	}
+	if md := db.Activity.GetX(ctx, newest.ID).Metadata; md["handled_by"] == "lead" {
+		t.Fatalf("an item handled earlier must keep its mark: %v", md)
+	}
+}
+
+func TestHandledByMarksRepliesOnce(t *testing.T) {
+	now := time.Now()
+	who := uuid.New()
+	patch := map[string]any{}
+	handledBy(&ent.Activity{Metadata: map[string]any{}}, &who, now, patch)
+	if patch["handled_by"] != who.String() || patch["handled_at"] == nil {
+		t.Fatalf("a person's reply: %v", patch)
+	}
+	patch = map[string]any{}
+	handledBy(&ent.Activity{Metadata: map[string]any{}}, nil, now, patch)
+	if patch["handled_by"] != "auto_reply" {
+		t.Fatalf("the automatic answer: %v", patch)
+	}
+	patch = map[string]any{}
+	handledBy(&ent.Activity{Metadata: map[string]any{"handled_at": "earlier"}}, &who, now, patch)
+	if len(patch) != 0 {
+		t.Fatalf("already handled must keep its mark: %v", patch)
+	}
 }

@@ -600,6 +600,8 @@ func main() {
 		go adsLauncher.Run(ctx)
 		// Backup to the leadgen webhook: live lead boosts' forms are read every 15 minutes (decision 279).
 		go adsmanager.NewLeadPoll(adsLauncher, leads.NewService(entClient, logger)).Run(ctx, sharedcache.ClaimPeriod)
+		// Every connected Page gets the leadgen, feed and messages webhooks, boost or not (Phase 8).
+		go worker.NewPageSubscriptions(entClient, keys, adsLauncher.Meta, logger).Run(ctx, sharedcache.ClaimPeriod)
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
 		go worker.NewAutopilotWeekly(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)

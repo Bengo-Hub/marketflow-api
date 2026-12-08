@@ -301,7 +301,25 @@ func Send(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, g *
 	if by != nil && a.EntityType == "lead" {
 		_, _ = leadresponse.MarkContacted(ctx, db, tid, a.EntityID, now)
 	}
-	return MergeMetadata(ctx, db, a.ID, map[string]any{"replied_at": now.Format(time.RFC3339)})
+	patch := map[string]any{"replied_at": now.Format(time.RFC3339)}
+	handledBy(a, by, now, patch)
+	return MergeMetadata(ctx, db, a.ID, patch)
+}
+
+// handledBy adds handled_at and handled_by to patch when a reply went out, so a replied item leaves
+// the open list on its own (Phase 8, 2026-12-08). handled_by is the person, or "auto_reply" for
+// the automatic answer. An item already handled keeps its first mark; a complaint answered
+// automatically never happens (only buyer tags are answered), so it stays open for a person.
+func handledBy(a *ent.Activity, by *uuid.UUID, now time.Time, patch map[string]any) {
+	if str(a.Metadata, "handled_at") != "" {
+		return
+	}
+	patch["handled_at"] = now.Format(time.RFC3339)
+	if by != nil {
+		patch["handled_by"] = by.String()
+	} else {
+		patch["handled_by"] = "auto_reply"
+	}
 }
 
 // accountToken is the token of the connected Page or Instagram account that received the item,
@@ -515,7 +533,13 @@ func (h *Handler) Promote(w http.ResponseWriter, r *http.Request) {
 			"This person is already a customer. The details were added to their contact's activity instead of a new lead.", nil)
 		return
 	}
-	if err := MergeMetadata(r.Context(), h.db, a.ID, map[string]any{"lead_id": lead.ID.String()}); err != nil {
+	// A promoted conversation is handled: the lead's follow-up takes it from here.
+	patch := map[string]any{"lead_id": lead.ID.String()}
+	if str(a.Metadata, "handled_at") == "" {
+		patch["handled_at"] = time.Now().UTC().Format(time.RFC3339)
+		patch["handled_by"] = "lead"
+	}
+	if err := MergeMetadata(r.Context(), h.db, a.ID, patch); err != nil {
 		h.logger.Warn("lead link not saved on the inbox item", zap.Error(err))
 	}
 	httpapi.JSON(w, http.StatusCreated, map[string]any{"lead_id": lead.ID.String()})
