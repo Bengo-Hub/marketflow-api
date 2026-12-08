@@ -196,6 +196,29 @@ func TestYouTubeAuditFixesStepsAndUndo(t *testing.T) {
 	if left := x.o.ytUnitsLeft(x.ctx); left != 2000-150 {
 		t.Fatalf("units left %d", left)
 	}
+	// The campaign page reads the audit by platform, without the channel's id; Undo data stays on
+	// the server, and a made-up platform is refused.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ads-setup/optimise?platform=youtube", nil)
+	req.Header.Set("X-Tenant-ID", x.a.TenantID.String())
+	rec := httptest.NewRecorder()
+	x.h.OptimiseLog(rec, req)
+	var page struct {
+		Changes []Change `json:"changes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || len(page.Changes) != 6 {
+		t.Fatalf("log %d %s", rec.Code, rec.Body.String())
+	}
+	for _, c := range page.Changes {
+		if c.Platform != "youtube" || len(c.Undo) != 0 {
+			t.Fatalf("listed %+v", c)
+		}
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/ads-setup/optimise?platform=myspace", nil)
+	req.Header.Set("X-Tenant-ID", x.a.TenantID.String())
+	rec = httptest.NewRecorder()
+	if x.h.OptimiseLog(rec, req); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad platform %d", rec.Code)
+	}
 
 	// The owner fixes the title in Studio: the step clears on the next run.
 	x.f.videos["v1"]["snippet"].(map[string]any)["title"] = "School fees in Nairobi, paid in parts"

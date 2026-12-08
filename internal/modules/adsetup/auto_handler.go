@@ -37,6 +37,7 @@ import (
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param account_id query string false "Connected account id"
 // @Param campaign_id query string false "Platform campaign id"
+// @Param platform query string false "google, meta, tiktok or youtube"
 // @Success 200 {object} map[string]interface{}
 // @Security bearerAuth
 // @Router /ads-setup/optimise [get]
@@ -60,6 +61,14 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q = q.Where(payloadIs("campaign_id", c))
+	}
+	// platform=youtube lists the YouTube audit without the channel's id (youtube_audit.go).
+	if p := r.URL.Query().Get("platform"); p != "" {
+		if p != "google" && p != "meta" && p != "tiktok" && p != "youtube" {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_platform", "platform is google, meta, tiktok or youtube", nil)
+			return
+		}
+		q = q.Where(payloadIs("platform", p))
 	}
 	// Rows are read deeper than the records shown, so retries of one change fold into one record.
 	rows, err := q.Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(300).All(r.Context())
