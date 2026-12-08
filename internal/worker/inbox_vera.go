@@ -6,12 +6,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/modules/inbox"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // Phase 8 steps 2 and 3 (owner, 2026-12-08): Vera answers Messenger and Instagram DMs on her own,
@@ -63,16 +66,23 @@ func showsIntent(intent, text string) bool {
 
 // WithVera lets Vera answer DMs and log leads (Phase 8). Without it the tagger keeps the fixed
 // automatic answer for DMs.
-func (t *InboxTagger) WithVera(keys *encryption.KeyProvider, g *inbox.Graph, ls *leads.Service) *InboxTagger {
+// hasFeature is the plan check (subscriptions ConsumerHasFeature: the platform owner passes, an
+// outage passes); nil skips it.
+func (t *InboxTagger) WithVera(keys *encryption.KeyProvider, g *inbox.Graph, ls *leads.Service, hasFeature func(ctx context.Context, tenantID, code string) bool) *InboxTagger {
 	t.vera = func(ctx context.Context, a *ent.Activity, intent string) bool {
-		return t.veraAnswer(ctx, keys, g, ls, a, intent)
+		return t.veraAnswer(ctx, keys, g, ls, hasFeature, a, intent)
 	}
 	return t
 }
 
+// VeraPlanFeature is the plan feature Vera needs to answer DMs: the AI chat agent (Lite and up),
+// the same assistant as the website widget. Her turns count against chat_turns_daily and the AI
+// credits like any other chat.
+const VeraPlanFeature = "ai_chat_agent"
+
 // veraAnswer handles one tagged DM. It reports whether Vera took it (so the fixed automatic answer
 // does not also go out).
-func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvider, g *inbox.Graph, ls *leads.Service, a *ent.Activity, intent string) bool {
+func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvider, g *inbox.Graph, ls *leads.Service, hasFeature func(ctx context.Context, tenantID, code string) bool, a *ent.Activity, intent string) bool {
 	platform, _ := a.Metadata["platform"].(string)
 	if a.ActivityType != "dm" || (platform != "facebook" && platform != "instagram") || intent == "complaint" {
 		return false
@@ -83,6 +93,15 @@ func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvid
 	}
 	if on, set := tn.Metadata[tenantAutoReplyKey].(bool); set && !on {
 		return false // the business switched its assistant off: the DM waits for a person
+	}
+	// The platform default, inherited unless the business chose (marketingos.VeraDMOn); off keeps the
+	// fixed automatic answer for DMs.
+	if !marketingos.VeraDMOn(tn.Metadata, svcconfig.Value(ctx, t.db, uuid.Nil, marketingos.PlatformVeraDMKey)) {
+		return false
+	}
+	// The plan: other tenants need the AI chat agent on their plan; the platform owner always has it.
+	if hasFeature != nil && !hasFeature(ctx, a.TenantID.String(), VeraPlanFeature) {
+		return false
 	}
 	text := ""
 	if a.Body != nil {

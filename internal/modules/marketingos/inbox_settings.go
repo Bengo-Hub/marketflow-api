@@ -69,6 +69,9 @@ func readInboxOverrides(meta map[string]any, s *Settings) {
 		s.InboxAutoReplyThreshold = &v
 	}
 	s.InboxCommentPrompt, _ = meta[InboxCommentPromptKey].(string)
+	if v, ok := meta[InboxVeraDMKey].(bool); ok {
+		s.InboxVeraDM = &v
+	}
 }
 
 // cleanInboxOverrides checks the thresholds and trims the public prompt. A nil threshold clears
@@ -117,5 +120,36 @@ func inboxOverrideValues(s Settings) map[string]any {
 	return map[string]any{
 		InboxIntentBarKey: val(s.InboxIntentThreshold), InboxReplyBarKey: val(s.InboxAutoReplyThreshold),
 		InboxCommentPromptKey: s.InboxCommentPrompt,
+		InboxVeraDMKey:        boolOrNil(s.InboxVeraDM),
 	}
+}
+
+// Vera in DMs (Phase 8, owner 2026-12-08): the platform sets the default in svcconfig
+// (PlatformVeraDMKey, "on" or "off", on when unset), a tenant inherits it and may choose
+// otherwise (tenant metadata InboxVeraDMKey; absent inherits). The plan gate (ai_chat_agent) is
+// checked where Vera runs, so a tenant's "on" never goes past its plan.
+const (
+	InboxVeraDMKey    = "inbox_vera_dm"
+	PlatformVeraDMKey = "inbox.vera_dm"
+)
+
+// PlatformVeraDM reads the platform default from its svcconfig value.
+func PlatformVeraDM(value string) bool {
+	return !strings.EqualFold(strings.TrimSpace(value), "off")
+}
+
+// VeraDMOn is the effective switch: the tenant's own choice, else the platform default.
+func VeraDMOn(meta map[string]any, platformValue string) bool {
+	if v, ok := meta[InboxVeraDMKey].(bool); ok {
+		return v
+	}
+	return PlatformVeraDM(platformValue)
+}
+
+// boolOrNil is nil for an unset choice, which removes the key so the platform default applies.
+func boolOrNil(p *bool) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }

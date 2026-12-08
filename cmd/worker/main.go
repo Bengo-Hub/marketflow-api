@@ -705,7 +705,9 @@ func main() {
 		go worker.NewInboxTagger(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
 			WithAutoReply(keys, inboxGraph).
 			// Vera answers Messenger and Instagram DMs and logs leads from them (Phase 8).
-			WithVera(keys, inboxGraph, leads.NewService(entClient, logger)).Run(ctx)
+			WithVera(keys, inboxGraph, leads.NewService(entClient, logger),
+				// The plan gate: AI chat agent on the tenant's plan (the platform owner always passes).
+				subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}).ConsumerHasFeature).Run(ctx)
 
 		pubWorker := publishing.NewWorker(pubStore, pubRunner, logger)
 		pubWorker.OnFailed = worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Notify

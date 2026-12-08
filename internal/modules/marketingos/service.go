@@ -25,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -63,6 +64,11 @@ type Settings struct {
 	InboxIntentThreshold    *float64 `json:"inbox_intent_threshold"`
 	InboxAutoReplyThreshold *float64 `json:"inbox_auto_reply_threshold"`
 	InboxCommentPrompt      string   `json:"inbox_comment_prompt"`
+	// InboxVeraDM is the tenant's choice for Vera answering Messenger and Instagram DMs (Phase 8);
+	// null inherits the platform default (svcconfig inbox.vera_dm). InboxVeraPlatform is that default,
+	// shown read only.
+	InboxVeraDM       *bool `json:"inbox_vera_dm"`
+	InboxVeraPlatform bool  `json:"inbox_vera_dm_platform"`
 	// Competitors are names, domains or Google advertiser ids (AR...) the weekly competitor
 	// scan looks up (Sprint 24), at most MaxCompetitors.
 	Competitors []string `json:"competitors"`
@@ -492,6 +498,8 @@ func (s *Service) GetSettings(ctx context.Context, tenantID uuid.UUID) (Settings
 	}
 	out.ContactEnrichment, out.ContactEnrichmentWeb = ContactEnrichmentSwitches(t.Metadata)
 	readInboxOverrides(t.Metadata, &out)
+	// The platform's default for Vera in DMs, shown so the owner sees what "inherit" means.
+	out.InboxVeraPlatform = PlatformVeraDM(svcconfig.Value(ctx, s.db, uuid.Nil, PlatformVeraDMKey))
 	readBoostOTPThreshold(t.Metadata, &out)
 	return out, nil
 }
