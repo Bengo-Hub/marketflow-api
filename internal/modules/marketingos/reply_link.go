@@ -2,13 +2,12 @@ package marketingos
 
 import (
 	"context"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
+	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 )
 
 // The link an automatic reply or a follow-up sends as {{profile_link}} (owner, 2026-12-08: the
@@ -38,29 +37,25 @@ func (s *Service) ReplyLink(ctx context.Context, tenantID uuid.UUID, portalBase 
 	if err != nil {
 		return "", LinkNone
 	}
-	base := strings.TrimRight(strings.TrimSpace(portalBase), "/")
-	if shareddefaults.IsFLP(t) && base != "" {
-		id := t.Slug
-		if t.FboDistribID != nil && strings.TrimSpace(*t.FboDistribID) != "" {
-			id = strings.TrimSpace(*t.FboDistribID)
-		}
-		if id != "" {
-			return base + "/p/" + url.PathEscape(id), LinkFBOPage
-		}
-	}
 	var a AccountFacts
 	if s.accountFacts != nil {
 		actx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		a, _ = s.accountFacts(actx, t.Slug)
 		cancel()
 	}
-	if w := webLink(websiteOf(t, a)); w != "" {
-		return w, LinkWebsite
-	}
+	// The one resolver (platform/actionlink), with the reply's own rule: a storefront only for a
+	// business that sells. No funnel here: an automatic answer points to the business itself.
+	c := actionlink.Candidates{Website: websiteOf(t, a), Profile: actionlink.ProfileURL(portalBase, t), Forever: actionlink.Forever(t)}
 	if sells(a.UseCases) {
-		if w := webLink(a.Storefront); w != "" {
-			return w, LinkStorefront
-		}
+		c.Storefront = a.Storefront
+	}
+	switch l := actionlink.Resolve(actionlink.Business, c); l.Kind {
+	case actionlink.KindProfile:
+		return l.URL, LinkFBOPage
+	case actionlink.KindWebsite:
+		return l.URL, LinkWebsite
+	case actionlink.KindStorefront:
+		return l.URL, LinkStorefront
 	}
 	return "", LinkNone
 }

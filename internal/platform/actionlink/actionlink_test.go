@@ -70,3 +70,15 @@ func TestTenantCandidates(t *testing.T) {
 		t.Errorf("auth-api's website must win, got %q", got)
 	}
 }
+
+// A Forever distributor's page leads, even with a website (owner, 2026-12-08).
+func TestForeverPageLeads(t *testing.T) {
+	c := Candidates{Website: "https://jane.example.com", Profile: "https://mf.example/p/254000123", Forever: true}
+	if l := Resolve(Business, c); l.Kind != KindProfile || l.URL != "https://mf.example/p/254000123" {
+		t.Fatalf("got %+v", l)
+	}
+	c.Forever = false
+	if l := Resolve(Business, c); l.Kind != KindWebsite {
+		t.Fatalf("everyone else gets the website first: %+v", l)
+	}
+}

@@ -48,6 +48,10 @@ type Candidates struct {
 	Storefront  string
 	Funnel      string
 	Profile     string
+	// Forever puts the MarketFlow profile page first. Automatic replies set it: a Forever
+	// distributor's replies always send its page (owner, 2026-12-08). The Page website and the
+	// presence profile keep the website first (owner, 2026-12-07).
+	Forever bool
 }
 
 // Link is a resolved link and its kind; a zero Link means there is none.
@@ -80,7 +84,11 @@ func Resolve(subject Subject, c Candidates) Link {
 // funnel, profile), so a page can show all of them with the first one marked as the main link.
 func Chain(c Candidates) []Link {
 	var out []Link
-	for _, l := range []Link{{c.Website, KindWebsite}, {c.Storefront, KindStorefront}, {c.Funnel, KindFunnel}, {c.Profile, KindProfile}} {
+	order := []Link{{c.Website, KindWebsite}, {c.Storefront, KindStorefront}, {c.Funnel, KindFunnel}, {c.Profile, KindProfile}}
+	if c.Forever {
+		order = []Link{{c.Profile, KindProfile}, {c.Website, KindWebsite}, {c.Storefront, KindStorefront}, {c.Funnel, KindFunnel}}
+	}
+	for _, l := range order {
 		if u := Web(l.URL); u != "" {
 			out = append(out, Link{URL: u, Kind: l.Kind})
 		}

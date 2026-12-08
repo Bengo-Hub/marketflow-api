@@ -38,8 +38,17 @@ func ProfileURL(portal string, t *ent.Tenant) string {
 	if portal == "" || t == nil || t.Slug == "" || !shareddefaults.IsFLP(t) {
 		return ""
 	}
-	return portal + "/p/" + url.PathEscape(t.Slug)
+	// Built with the distributor id when the business has one (owner, 2026-12-08); /p resolves
+	// either, so links made with the slug keep working.
+	id := t.Slug
+	if t.FboDistribID != nil && strings.TrimSpace(*t.FboDistribID) != "" {
+		id = strings.TrimSpace(*t.FboDistribID)
+	}
+	return portal + "/p/" + url.PathEscape(id)
 }
+
+// Forever reports a Forever distributor, whose profile page leads the chain (Candidates.Forever).
+func Forever(t *ent.Tenant) bool { return shareddefaults.IsFLP(t) }
 
 // NewestFunnel is the tenant's newest published lead page (/f/{slug}), "" without one.
 func NewestFunnel(ctx context.Context, db *ent.Client, t *ent.Tenant, portal string) string {
