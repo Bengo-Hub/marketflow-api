@@ -64,7 +64,8 @@ type WhatsAppTemplateConfig struct {
 // DefaultWhatsAppTemplateConfig is the names in the template policy doc and 15 minutes.
 func DefaultWhatsAppTemplateConfig() WhatsAppTemplateConfig {
 	return WhatsAppTemplateConfig{VideoReady: "mf_video_ready_v1_btn", PublishResult: "mf_publish_result_v1_btn",
-		DailyBrief: "mf_daily_brief_v1_btn", WeeklySummary: "mf_weekly_summary_v1_btn",
+		// The weekly summary is v2: Meta moved v1 to MARKETING (2026-11-21); v2 is UTILITY.
+		DailyBrief: "mf_daily_brief_v1_btn", WeeklySummary: "mf_weekly_summary_v2_btn",
 		IntegrationReconnect: "mf_integration_reconnect_v1_btn",
 		AdsChange:            "mf_ads_change_pending_v1_btn", AdsWeek: "mf_google_ads_week_v1_btn",
 		StatusTTL: 15 * time.Minute}
