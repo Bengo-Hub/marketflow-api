@@ -159,6 +159,17 @@ func MediaEncode(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[st
 	return Object(ctx, db, tenantID, MediaEncodeKey)
 }
 
+// MediaSafeZoneKey is the share of a vertical video ad kept clear of words (marketflow-ai
+// media/safe_zone.go): a JSON object with any of top, bottom and side as fractions of the frame.
+// Tenant fields over the platform's; marketflow-ai keeps Meta's Reels safe zone (top 0.14,
+// bottom 0.35, side 0.06) for a missing or out-of-range field (owner, 2026-12-08).
+const MediaSafeZoneKey = "media.safe_zone"
+
+// MediaSafeZone is the safe zone sent with every video ad render, or nil.
+func MediaSafeZone(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[string]any {
+	return Object(ctx, db, tenantID, MediaSafeZoneKey)
+}
+
 // SetTenant writes the tenant's own row for key (the platform row stays the default); a second
 // writer racing on the unique row updates it instead. description says where it was set.
 // SetPlatform writes the platform row of key (tenant_id NULL), creating it when missing. It is for

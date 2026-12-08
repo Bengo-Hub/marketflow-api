@@ -1032,6 +1032,9 @@ type adCall struct {
 	VideoIntro bool `json:"video_intro"`
 	// Encode is service_config media.encode (svcconfig.MediaEncode); omitted when unset.
 	Encode map[string]any `json:"encode,omitempty"`
+	// SafeZone is service_config media.safe_zone (svcconfig.MediaSafeZone): the margins of a
+	// vertical video kept clear of words; omitted when unset (Meta's Reels safe zone).
+	SafeZone map[string]any `json:"safe_zone,omitempty"`
 	// PlainStills are the stills without the in-scene logo, by scene id: a clip whose logo smears
 	// is made again from these (marketflow-ai media/branding.go).
 	PlainStills map[string]string `json:"plain_stills,omitempty"`
@@ -1109,6 +1112,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 	call.LogoPlate, call.LogoEveryScene = logoPlateFor(ctx, r.db, v.TenantID, b), logoEveryScene(ctx, r.db, v.TenantID)
 	call.VideoIntro = videoIntro(ctx, r.db, v.TenantID)
 	call.Encode = svcconfig.MediaEncode(ctx, r.db, v.TenantID)
+	call.SafeZone = svcconfig.MediaSafeZone(ctx, r.db, v.TenantID)
 	// Every kind sends its generated stills: a scene with no matching picture starts from one
 	// (frames.go in marketflow-ai), a template ad's included.
 	if sb, ok := meta["storyboard"].(map[string]any); ok {
