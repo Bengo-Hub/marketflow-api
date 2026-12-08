@@ -172,6 +172,11 @@ func (b ForeverBrandDefault) value(field string) any {
 	return out
 }
 
+// legacyOnboardingOffers are the featured product names onboarding copied into offers until it
+// stopped copying (2026-12-02). I froze them here because the featured list has since grown
+// (2026-12-04), and a tenant holding this older copy still got it from the default.
+var legacyOnboardingOffers = []string{"Aloe Vera Gel", "Arctic Sea", "Forever Kids", "Avocado Soap", "Bright Toothgel", "Forever Deodorant", "Aloe Lips"}
+
 // legacyBrandCopy: onboarding used to copy the Forever bio into positioning and the featured
 // product names into offers. A tenant still holding that copy got it from the default.
 func legacyBrandCopy(field string, v any) bool {
@@ -189,7 +194,7 @@ func legacyBrandCopy(field string, v any) bool {
 		if len(got) == 0 {
 			return false
 		}
-		for _, names := range [][]string{featuredNames(DefaultFLPOfferings), featuredNamesAny(Forever("offerings"))} {
+		for _, names := range [][]string{legacyOnboardingOffers, featuredNames(DefaultFLPOfferings), featuredNamesAny(Forever("offerings"))} {
 			if equalStrings(got, names) {
 				return true
 			}
