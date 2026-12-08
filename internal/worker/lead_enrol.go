@@ -63,6 +63,14 @@ func pickSequence(seqs []*ent.NurtureSequence, leadType, key string) *ent.Nurtur
 // a known person's new submission: it enrols only when no enrolment exists for this lead and
 // funnel yet.
 func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick func(), ev leadCreated, resubmitted bool) error {
+	_, err := enrolLeadWith(ctx, db, logger, kick, ev, resubmitted, false)
+	return err
+}
+
+// enrolLeadWith is enrolLead; existing lets the default follow-up enrol a lead from before lead
+// response went live (the platform owner's backlog run, FollowUpBacklog). It reports whether an
+// enrolment was made.
+func enrolLeadWith(ctx context.Context, db *ent.Client, logger *zap.Logger, kick func(), ev leadCreated, resubmitted, existing bool) (bool, error) {
 	// Only the tenant's own sequences. Platform templates (scope platform) live under the platform
 	// tenant's id and are offered to every tenant to copy.
 	seqs, err := db.NurtureSequence.Query().Where(
@@ -72,7 +80,7 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 		nurturesequence.ActiveEQ(true),
 	).Order(ent.Asc(nurturesequence.FieldCreatedAt), ent.Asc(nurturesequence.FieldID)).All(ctx)
 	if err != nil {
-		return fmt.Errorf("query sequences: %w", err)
+		return false, fmt.Errorf("query sequences: %w", err)
 	}
 	key := funnelKey(ev)
 	chosen := pickSequence(seqs, ev.LeadType, key)
@@ -88,17 +96,17 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 	}
 	if chosen == nil {
 		logger.Debug("no matching nurture sequence", zap.String("tenant", ev.TenantID.String()), zap.String("lead_type", ev.LeadType))
-		return nil
+		return false, nil
 	}
 	if leadresponse.IsDefault(chosen) {
-		if ok, err := defaultFollowUpApplies(ctx, db, ev.TenantID, ev.LeadID); err != nil || !ok {
-			return err
+		if ok, err := defaultFollowUpApplies(ctx, db, ev.TenantID, ev.LeadID, existing); err != nil || !ok {
+			return false, err
 		}
 	}
 
 	enrollment, err := enrolOnce(ctx, db, ev, chosen.ID, key, resubmitted)
 	if err != nil || enrollment == nil {
-		return err
+		return false, err
 	}
 	// Bump sequence counter (best-effort; not critical if it fails).
 	_, _ = db.NurtureSequence.UpdateOneID(chosen.ID).AddTotalEnrolled(1).Save(ctx)
@@ -108,8 +116,8 @@ func enrolLead(ctx context.Context, db *ent.Client, logger *zap.Logger, kick fun
 	logger.Info("lead auto-enrolled",
 		zap.String("tenant", ev.TenantID.String()), zap.String("lead", ev.LeadID.String()),
 		zap.String("sequence", chosen.ID.String()), zap.String("enrollment", enrollment.ID.String()),
-		zap.Bool("resubmitted", resubmitted))
-	return nil
+		zap.Bool("resubmitted", resubmitted), zap.Bool("backlog", existing))
+	return true, nil
 }
 
 // enrolOnce checks for an enrolment and makes one inside a transaction that holds an advisory
@@ -174,13 +182,17 @@ func enrolOnce(ctx context.Context, db *ent.Client, ev leadCreated, seqID uuid.U
 // defaultFollowUpApplies reports whether the tenant's copy of the default follow-up may enrol
 // this lead: the tenant has the follow-up switched on (its override, else the platform default)
 // and the lead arrived after lead response went live, so existing leads are never messaged.
-func defaultFollowUpApplies(ctx context.Context, db *ent.Client, tenantID, leadID uuid.UUID) (bool, error) {
+// existing lifts the date rule only, for the platform owner's backlog run (FollowUpBacklog).
+func defaultFollowUpApplies(ctx context.Context, db *ent.Client, tenantID, leadID uuid.UUID, existing bool) (bool, error) {
 	t, err := db.Tenant.Get(ctx, tenantID)
 	if err != nil {
 		return false, err
 	}
 	if s, _ := leadresponse.Load(ctx, db, t); !s.FollowUp {
 		return false, nil
+	}
+	if existing {
+		return true, nil
 	}
 	started, ok := leadresponse.StartedAt(ctx, db)
 	if !ok {

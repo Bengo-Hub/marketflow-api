@@ -151,6 +151,15 @@ func leadField(l *ent.Lead, field string) (any, bool) {
 		return v, true
 	case "score":
 		return float64(l.Score), true
+	case "replies":
+		// The lead's own WhatsApp messages to the business (worker countLeadReply).
+		n, _ := l.Metadata["wa_reply_count"].(float64)
+		return n, true
+	case "handoff_reason":
+		// Why the assistant passed the lead to the team: "asked for a person" or a budget at or
+		// above the hand-off value are buying signals.
+		v, _ := l.Metadata["sales_handoff_reason"].(string)
+		return v, true
 	}
 	return nil, false
 }

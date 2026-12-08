@@ -804,7 +804,11 @@ var runAdsDefaults = []configDefault{
 		`{"name":"Gave an email","conditions":{"field":"email","op":"exists"},"score_delta":10,"sort_order":3},` +
 		`{"name":"Said what they need","conditions":{"field":"interest","op":"exists"},"score_delta":10,"sort_order":4},` +
 		`{"name":"Came from a Google ad click","conditions":{"field":"gclid","op":"exists"},"score_delta":10,"sort_order":5},` +
-		`{"name":"Came from a paid ad","conditions":{"field":"utm_medium","op":"in","value":["cpc","ppc","paid","paid_social","paidsocial"]},"score_delta":10,"sort_order":6}]}`,
+		`{"name":"Came from a paid ad","conditions":{"field":"utm_medium","op":"in","value":["cpc","ppc","paid","paid_social","paidsocial"]},"score_delta":10,"sort_order":6},` +
+		// The conversation moving on raises the score (owner, 2026-12-08).
+		`{"name":"Replied to a follow-up","conditions":{"field":"replies","op":"gte","value":1},"score_delta":10,"sort_order":7},` +
+		`{"name":"Kept the conversation going","conditions":{"field":"replies","op":"gte","value":3},"score_delta":10,"sort_order":8},` +
+		`{"name":"Asked for a person or named a big budget","conditions":{"field":"handoff_reason","op":"in","value":["asked for a person","budget at or above the hand-off value"]},"score_delta":20,"sort_order":9}]}`,
 		"json", "Lead scoring rules every business uses until it saves its own in Settings, Lead scoring: {\"rules\":[{name, conditions {field, op, value}, score_delta, sort_order}]}. Scores are 0 to 100; 70 marks a lead qualified."},
 	// Search theme vocabulary (searchthemes.KeyVocab, owner 2026-12-01): Codevertex's own services
 	// by their page host, so their themes speak their market's words. Any tenant's offering on

@@ -137,7 +137,15 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 	// The lead wrote to the business: a lead still at new is now in contact (owner 2026-11-29,
 	// Owen Paul had to be moved by hand). Only new moves; a later status is never stepped back.
 	markLeadContacted(ctx, h.db, l.ID)
+	// Each message the lead sends counts towards their score (the "replies" scoring field).
+	countLeadReply(ctx, h.db, l, h.logger)
 	if !answer {
+		return nil
+	}
+	// The assistant has answered leadReplyCap times already: the team takes it from here.
+	prior := assistantReplies(ctx, h.db, l)
+	if prior >= leadReplyCap {
+		h.handOff(ctx, t, l, in.Text, fmt.Sprintf("the assistant has answered %d times", leadReplyCap))
 		return nil
 	}
 	// The business switched the assistant off (Sprint 23 L45): the message stays on the
@@ -159,6 +167,14 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 	ans, err := h.askLeadReply(ctx, t, l, in.Text, threshold)
 	if err != nil {
 		return err
+	}
+	// The third answer ends with the booking link and the team's contacts, then hands off, unless
+	// the lead was already handed off for another reason.
+	if !ans.Handoff {
+		var capped bool
+		if ans.Reply, capped = capReply(ans.Reply, prior+1, l.Status, t); capped {
+			ans.Handoff, ans.HandoffReason = true, fmt.Sprintf("the assistant answered %d times; the lead was sent the booking link and the team's contacts", leadReplyCap)
+		}
 	}
 	if ans.Reply != "" && h.notif != nil {
 		if err := h.notif.Send(ctx, l.TenantID.String(), notifications.Message{
@@ -183,15 +199,17 @@ func markLeadContacted(ctx context.Context, db *ent.Client, leadID uuid.UUID) {
 }
 
 func (h *WhatsAppAssistantHandler) askLeadReply(ctx context.Context, t *ent.Tenant, l *ent.Lead, text string, threshold float64) (leadReplyAnswer, error) {
-	return postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, l.ID.String(), text, threshold)
+	return postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, l.ID.String(), text, threshold, lastSentToLead(ctx, h.db, l))
 }
 
 // postLeadReply asks marketflow-ai's customer-safe assistant (Vera, lead-reply) to answer one
 // message. conversation keys the conversation: a lead id, or "contact:{id}" for a social DM whose
 // sender is not a lead yet (Phase 8). The WhatsApp follow-up and the social inbox both use it.
-func postLeadReply(ctx context.Context, hc *http.Client, aiURL, aiKey string, t *ent.Tenant, conversation, text string, threshold float64) (leadReplyAnswer, error) {
+// lastSent is the business's latest message the person is answering ("" when they wrote first).
+func postLeadReply(ctx context.Context, hc *http.Client, aiURL, aiKey string, t *ent.Tenant, conversation, text string, threshold float64, lastSent string) (leadReplyAnswer, error) {
 	body, _ := json.Marshal(map[string]any{
 		"tenant_id": t.ID.String(), "tenant_slug": t.Slug, "lead_id": conversation, "text": text, "handoff_value": threshold,
+		"last_sent": lastSent,
 		// The business's compliance rules apply to every reply (Sprint 23 L34).
 		"business_type": t.BusinessType,
 		// Claims the business never makes (brand context): an answer that makes one goes to the owner.
@@ -228,6 +246,10 @@ func (h *WhatsAppAssistantHandler) handOff(ctx context.Context, t *ent.Tenant, l
 	meta["sales_handoff_reason"] = reason
 	if err := h.db.Lead.UpdateOneID(l.ID).SetMetadata(meta).Exec(ctx); err != nil {
 		h.logger.Warn("hand-off not saved", zap.String("lead", l.ID.String()), zap.Error(err))
+	} else {
+		// Asking for a person or naming a big budget scores (the "handoff_reason" rule).
+		l.Metadata = meta
+		rescoreLead(ctx, h.db, l.TenantID, l.ID, h.logger)
 	}
 	if h.notif == nil {
 		return

@@ -119,7 +119,7 @@ func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvid
 		}
 	}
 	threshold, _ := tn.Metadata[tenantHandoffKey].(float64)
-	ans, err := postLeadReply(ctx, t.http, t.aiURL, t.aiKey, tn, conversation, text, threshold)
+	ans, err := postLeadReply(ctx, t.http, t.aiURL, t.aiKey, tn, conversation, text, threshold, "")
 	if err != nil {
 		// Vera unreachable: the DM stays open for a person, and nothing automatic goes out.
 		t.logger.Warn("vera dm reply failed", zap.String("activity", a.ID.String()), zap.Error(err))

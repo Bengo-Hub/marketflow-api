@@ -82,6 +82,8 @@ type RouterDeps struct {
 	AdminEncryptionKeyHandlers AdminEncryptionKeyHandlers
 	// Platform cost and margin report, monthly (platform owner only, Sprint 15).
 	AdminCostReport http.HandlerFunc
+	// AdminFollowUpBacklog enrols a tenant's never-contacted leads in its follow-up (dry run first).
+	AdminFollowUpBacklog http.HandlerFunc
 	// Reads the official Forever product photos again, kept at platform scope (platform owner).
 	AdminFLPOfficialPhotos http.Handler
 	// AdminResourcePools lists the brand resource pools and stores their files (platform owner).
@@ -1902,6 +1904,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				// Monthly provider cost against credits charged, per tenant (Sprint 15).
 				if deps.AdminCostReport != nil {
 					r.Get("/platform/cost-report", deps.AdminCostReport)
+				}
+				if deps.AdminFollowUpBacklog != nil {
+					r.Post("/leads/follow-up-backlog", deps.AdminFollowUpBacklog)
 				}
 
 				// Official Forever product photos for FLP ads, read from the verified sites (plan item 35).

@@ -1366,7 +1366,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdminTenantsHandlers: httpapi.AdminTenantsHandlers{
 			List: adminTenantsHandler.List,
 		},
-		AdminCostReport: costReportHandler.CostReport,
+		AdminCostReport:      costReportHandler.CostReport,
+		AdminFollowUpBacklog: worker.FollowUpBacklogHandler(entClient, logger.Named("leads.follow_up_backlog")),
 		AdminFLPOfficialPhotos: &creative.OfficialPhotoRefresher{DB: entClient, Pictures: brandImagesSvc,
 			Logger: logger.Named("creative.flp_official_photos")},
 		AdminBrandImagesLinkShared: brandImagesSvc.LinkSharedHandler,

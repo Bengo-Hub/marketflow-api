@@ -26,7 +26,7 @@ type Rule struct {
 // Fields are the lead fields a condition can test; Ops the tests.
 var (
 	Fields = []string{"source", "lead_type", "status", "interest", "email", "phone", "utm_source", "utm_medium",
-		"utm_campaign", "campaign", "funnel", "gclid", "score"}
+		"utm_campaign", "campaign", "funnel", "gclid", "score", "replies", "handoff_reason"}
 	Ops = []string{"eq", "neq", "in", "contains", "gte", "lte", "exists", "missing"}
 )
 
