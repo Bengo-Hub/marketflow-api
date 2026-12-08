@@ -124,7 +124,7 @@ func TestLeadFormAndCreative(t *testing.T) {
 	id, err := c.CreateLeadForm(ctx, "page-tok", "pg1", LeadFormInput{Name: "Holiday form", PrivacyURL: "https://shop.example/privacy", Questions: []string{"FULL_NAME", "PHONE"}, FollowUpURL: "https://shop.example/"})
 	f := forms["/v27.0/pg1/leadgen_forms"]
 	if err != nil || id != "form9" || f.Get("access_token") != "page-tok" ||
-		f.Get("questions") != `[{"key":"question1","type":"FULL_NAME"},{"key":"question2","type":"PHONE"}]` ||
+		f.Get("questions") != `[{"key":"full_name","type":"FULL_NAME"},{"key":"phone_number","type":"PHONE"}]` ||
 		f.Get("privacy_policy") != `{"link_text":"Privacy policy","url":"https://shop.example/privacy"}` || f.Get("follow_up_action_url") != "https://shop.example/" {
 		t.Fatalf("form: %v %v %v", id, err, f)
 	}

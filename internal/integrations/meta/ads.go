@@ -305,7 +305,7 @@ func (c *Client) CreateLeadForm(ctx context.Context, pageToken, pageID string, i
 	}
 	qs := make([]map[string]any, 0, len(in.Questions))
 	for i, q := range in.Questions {
-		qs = append(qs, map[string]any{"type": q, "key": fmt.Sprintf("question%d", i+1)})
+		qs = append(qs, map[string]any{"type": q, "key": questionKey(q, i)})
 	}
 	if in.AskWhatsAppConsent {
 		qs = append(qs, map[string]any{"type": "CUSTOM", "key": WhatsAppConsentKey,

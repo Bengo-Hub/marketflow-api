@@ -178,7 +178,54 @@ func parseMetaLeadFields(data []metaFieldDatum) metaLeadFields {
 			}
 		}
 	}
+	legacyQuestions(&out)
 	return out
+}
+
+// legacyQuestions reads the contact details out of forms MarketFlow made before 2026-12-08,
+// whose questions were keyed question1, question2, ... instead of Meta's standard names
+// (decision 281). An answer with an @ is the email, a phone-like answer is the phone and
+// question1 is the full name when nothing else named the person.
+func legacyQuestions(out *metaLeadFields) {
+	str := func(k string) string { s, _ := out.Answers[k].(string); return s }
+	for i := 1; i <= 10; i++ {
+		k := fmt.Sprintf("question%d", i)
+		v := str(k)
+		switch {
+		case v == "":
+			continue
+		case out.Email == "" && strings.Contains(v, "@") && !strings.ContainsAny(v, " \t"):
+			out.Email = v
+		case out.Phone == "" && phoneLike(v):
+			out.Phone = v
+		default:
+			continue
+		}
+		delete(out.Answers, k)
+	}
+	if v := str("question1"); v != "" && !strings.Contains(v, "@") && !phoneLike(v) && out.FirstName == "" && out.LastName == "" {
+		parts := strings.Fields(v)
+		out.FirstName = parts[0]
+		if len(parts) > 1 {
+			out.LastName = strings.Join(parts[1:], " ")
+		}
+		delete(out.Answers, "question1")
+	}
+}
+
+// phoneLike is true for a value made of digits and phone punctuation with 7 to 15 digits.
+func phoneLike(v string) bool {
+	digits := 0
+	for _, r := range v {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case strings.ContainsRune("+-() .", r):
+		default:
+			return false
+		}
+	}
+	return digits >= 7 && digits <= 15
 }
 
 func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFields) error {
@@ -228,6 +275,9 @@ func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFie
 		return fmt.Errorf("enrich lead: %w", err)
 	}
 
+	h.logger.Info("meta lead enriched", zap.String("lead", l.ID.String()),
+		zap.Bool("email", f.Email != ""), zap.Bool("phone", f.Phone != ""),
+		zap.Bool("name", f.FirstName != "" || f.LastName != ""), zap.Int("answers", len(f.Answers)))
 	if f.Email == "" && f.Phone == "" {
 		return nil // nothing to identify a contact by
 	}

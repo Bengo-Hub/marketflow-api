@@ -69,6 +69,35 @@ func TestParseMetaLeadFields(t *testing.T) {
 	}
 }
 
+// Forms made before decision 281 keyed their questions question1..3 (name, phone, email).
+func TestParseMetaLeadFieldsLegacyKeys(t *testing.T) {
+	got := parseMetaLeadFields([]metaFieldDatum{
+		{Name: "question1", Values: []string{"Jane Wanjiru"}},
+		{Name: "question2", Values: []string{"+254 712 345 678"}},
+		{Name: "question3", Values: []string{"jane@example.com"}},
+		{Name: "question4", Values: []string{"Tuesdays"}},
+	})
+	if got.FirstName != "Jane" || got.LastName != "Wanjiru" || got.Phone != "+254 712 345 678" || got.Email != "jane@example.com" {
+		t.Fatalf("legacy keys not mapped: %+v", got)
+	}
+	if len(got.Answers) != 1 || got.Answers["question4"] != "Tuesdays" {
+		t.Fatalf("only the unmapped answer stays: %v", got.Answers)
+	}
+	// Standard names win: a legacy answer never overwrites them.
+	got = parseMetaLeadFields([]metaFieldDatum{
+		{Name: "email", Values: []string{"real@example.com"}},
+		{Name: "question1", Values: []string{"other@example.com"}},
+	})
+	if got.Email != "real@example.com" {
+		t.Fatalf("standard email must win: %q", got.Email)
+	}
+	for v, want := range map[string]bool{"0712345678": true, "+1 (555) 010-9999": true, "12": false, "call me": false} {
+		if phoneLike(v) != want {
+			t.Fatalf("phoneLike(%q) != %v", v, want)
+		}
+	}
+}
+
 func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {
 		t.Skip("SKIP_POSTGRES_TESTS set")
