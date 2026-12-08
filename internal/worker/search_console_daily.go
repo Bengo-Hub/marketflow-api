@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/seo"
 )
 
 // SearchConsoleDaily is growth plan Phase 6 (owner 2026-12-07): once a day, for every connected
@@ -42,7 +43,7 @@ type SearchConsoleDaily struct {
 }
 
 // SearchConsoleMetaKey is the tenant metadata key the daily read writes.
-const SearchConsoleMetaKey = "search_console"
+const SearchConsoleMetaKey = seo.SearchConsoleMetaKey
 
 // scTopTerms bounds the terms kept per tenant; scRowLimit the rows read per property.
 const (
@@ -175,8 +176,14 @@ func (j *SearchConsoleDaily) save(ctx context.Context, tid uuid.UUID, s SearchTe
 	if err != nil {
 		return err
 	}
+	// The search terms are not a change to the business's page: keep updated_at, which the sitemap's
+	// lastmod and the IndexNow job read.
+	prev, err := j.db.Tenant.Query().Where(enttenant.ID(tid)).Select(enttenant.FieldUpdatedAt).Only(ctx)
+	if err != nil {
+		return err
+	}
 	col := enttenant.FieldMetadata
-	return j.db.Tenant.Update().Where(enttenant.ID(tid)).
+	return j.db.Tenant.Update().Where(enttenant.ID(tid)).SetUpdatedAt(prev.UpdatedAt).
 		Modify(func(u *sql.UpdateBuilder) {
 			u.Set(col, sql.ExprFunc(func(b *sql.Builder) {
 				b.WriteString("jsonb_set(COALESCE(" + col + ", '{}'::jsonb), '{" + SearchConsoleMetaKey + "}', ")
@@ -186,24 +193,12 @@ func (j *SearchConsoleDaily) save(ctx context.Context, tid uuid.UUID, s SearchTe
 		}).Exec(ctx)
 }
 
-// SearchTermsSummary is what a tenant's metadata holds after the daily read.
-type SearchTermsSummary struct {
-	UpdatedAt time.Time    `json:"updated_at"`
-	Start     string       `json:"start"`
-	End       string       `json:"end"`
-	Property  string       `json:"property"`
-	Terms     []SearchTerm `json:"terms"`
-}
-
-// SearchTerm is one query summed over the tenant's pages.
-type SearchTerm struct {
-	Query       string  `json:"query"`
-	Page        string  `json:"page"` // the page with the most impressions for it
-	Clicks      float64 `json:"clicks"`
-	Impressions float64 `json:"impressions"`
-	CTR         float64 `json:"ctr"`
-	Position    float64 `json:"position"` // impression-weighted average
-}
+// SearchTermsSummary and SearchTerm are the seo module's: the insights route reads what this job
+// writes.
+type (
+	SearchTermsSummary = seo.SearchTermsSummary
+	SearchTerm         = seo.SearchTerm
+)
 
 // TopSearchTerms sums rows per query (a query can reach several pages), keeps the page with the
 // most impressions, and returns the n terms with the most impressions.

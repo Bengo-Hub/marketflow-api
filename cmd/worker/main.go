@@ -680,6 +680,12 @@ func main() {
 		// Search Console (growth plan Phase 6): once a day, the platform sitemap is submitted and
 		// every connected property's search terms land on their tenants.
 		go worker.NewSearchConsoleDaily(entClient, keys, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
+		// Google reviews (Phase 6): read daily through ordering, drafted by Vera, 4 and 5 stars
+		// sent when the plan and the tenant allow, 1 to 3 stars a follow-up for a person.
+		seoSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
+		go worker.NewGBPReviewsDaily(entClient, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run(ctx)
+		// IndexNow: new or changed /p/ and /f/ pages, once a day per URL (key: seo.indexnow_key).
+		go worker.NewIndexNowDaily(entClient, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
 
 		// Endpoint discovery (Sprint 25, decision 61): each service's OpenAPI spec read once a week;
 		// new marketing-safe read routes wait for the platform owner's approval.
