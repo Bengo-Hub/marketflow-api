@@ -701,6 +701,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// One kit prepares every post and ad (owner 2026-11-25): the ad's lead page, its links, the
 	// caption and the contacts, for the Studio, WhatsApp, Run ads, Boost and the autopilot.
 	postKit := &creative.PostKit{Svc: creative.NewService(entClient, logger).WithLeadFunnels(funnelService.ForAds()),
+		Search: catalogueOfferings.Search,
 		Jobs: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Base: cfg.CrossService.PortalURL}

@@ -47,6 +47,9 @@ var DefaultPrivacyURL = "https://accounts.codevertexafrica.com/privacy"
 type PostKit struct {
 	Svc  *Service
 	Jobs *Renderer
+	// Search finds catalogue items so a caption can carry the page of what the ad is about
+	// (OfferingPage); nil skips it.
+	Search OfferingSearch
 	// Base is the portal's address, where lead pages are served (/f/{slug}).
 	Base string
 }
@@ -107,8 +110,18 @@ func (k *PostKit) Compose(ctx context.Context, v *ent.CreativeVersion, words str
 	if k.Jobs != nil {
 		p.Contacts = k.Jobs.ContactLines(ctx, v)
 	}
+	// The page of what the ad is about goes into the caption as its own line, after the sign-up link
+	// (owner, 2026-12-08); where the ad sends people (LeadURL, AdURL) stays the lead page or form.
+	offer := ""
+	if b != nil {
+		if page := k.OfferingPage(ctx, b); page != "" {
+			if tagged := postcaption.Tag(page, b.ID.String(), "social", "social"); tagged != "" {
+				offer = "More about it: " + tagged
+			}
+		}
+	}
 	p.Caption = postcaption.Compose(postcaption.Parts{Words: words, Title: title, Contacts: p.Contacts, Link: p.LeadURL,
-		PPB: postcaption.PPBLine(v.Metadata)})
+		Offer: offer, PPB: postcaption.PPBLine(v.Metadata)})
 	if t, err := k.Svc.db.Tenant.Get(ctx, v.TenantID); err == nil {
 		p.PrivacyURL = TenantPrivacyURL(t)
 	}

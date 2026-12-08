@@ -22,6 +22,9 @@ type Parts struct {
 	Title    string
 	Contacts []string
 	Link     string
+	// Offer is a line with the page of what the ad advertises ("More about the kids courses: https:...");
+	// it goes after the link and, like it, is never cut. It never replaces Link, the sign-up page.
+	Offer string
 	// PPB is the pharmacy approval line; it comes last and is never cut.
 	PPB string
 }
@@ -54,6 +57,7 @@ func Compose(p Parts) string {
 	}
 	add(strings.Join(contacts, "\n"))
 	add(p.Link)
+	add(p.Offer)
 	add(p.PPB)
 	end := strings.Join(tail, "\n\n")
 	if end == "" {

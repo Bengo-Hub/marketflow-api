@@ -511,13 +511,15 @@ func main() {
 			// A kept social or stock copy counts toward the plan's library, as in the API.
 			WithGuard(&library.Guard{DB: entClient, BrandImages: brandimages.Usage,
 				Ents: library.EntsOf(subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}))})
+		// The catalogue (inventory, POS, website, own offers) for the picker and for ad links.
+		workerOfferings := dealpricing.Offerings(entClient, dealpricing.Options{InventoryURL: cfg.API.InventoryURL, POSURL: cfg.API.POSURL,
+			InternalKey: cfg.API.InternalServiceKey, PlatformTenant: cfg.PlatformTenant,
+			Website: onboarding.NewWebsiteCatalog(cfg.API.WebsiteURL, sharedcache.New(rdb, logger)).WithPublicURL(cfg.API.WebsitePublicURL),
+			Brand:   placeFacts}, logger)
 		studioPicker := creative.NewPicker(creative.PickerSources{DB: entClient, Pictures: pickerImages,
 			Links: brandimages.NewLinker(mediaStore, brandImagesCfg.ListLinkTTL).Links, Cache: sharedcache.New(rdb, logger),
-			Offerings: dealpricing.Offerings(entClient, dealpricing.Options{InventoryURL: cfg.API.InventoryURL, POSURL: cfg.API.POSURL,
-				InternalKey: cfg.API.InternalServiceKey, PlatformTenant: cfg.PlatformTenant,
-				Website: onboarding.NewWebsiteCatalog(cfg.API.WebsiteURL, sharedcache.New(rdb, logger)).WithPublicURL(cfg.API.WebsitePublicURL),
-				Brand:   placeFacts}, logger),
-			Social: meta.NewClient("").WithSecret(metaSecret), SocialKeys: keys, Logger: logger})
+			Offerings: workerOfferings,
+			Social:    meta.NewClient("").WithSecret(metaSecret), SocialKeys: keys, Logger: logger})
 		reg.AutopilotPicker().Set(studioPicker.Preselected)
 		// The autopilot renders through a Studio with the same gates as the API's (plan feature,
 		// AI credits, brand images, the daily cap), so a storyboard settled here starts its render
@@ -534,6 +536,7 @@ func main() {
 		// Captions carry the contacts and the lead page link, like the Studio's and WhatsApp's; end
 		// cards show the link too.
 		postKit := &creative.PostKit{Svc: creative.NewService(entClient, logger).WithLeadFunnels(funnels.NewService(entClient, logger).ForAds()),
+			Search: workerOfferings.Search,
 			Jobs: creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
 				WithFacts(placeFacts.BusinessFacts, crawlerReader),
 			Base: cfg.API.PortalURL}
