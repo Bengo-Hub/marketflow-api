@@ -134,6 +134,7 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 				tokens:   NewMetaTokenResolver(db, keys, logger),
 				contacts: contacts.NewService(db, logger),
 				logger:   logger.Named("meta-lead-enricher"),
+				rescore:  leadScorer.rescore,
 			},
 			// CRM cross-service event consumers (Phase D)
 			&OrderingOrderCreatedHandler{db: db, svc: activitySvc, logger: logger.Named("crm-ordering")},

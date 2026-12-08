@@ -36,6 +36,10 @@ type MetaLeadEnricher struct {
 	hc        *http.Client
 	graphBase string
 	logger    *zap.Logger
+	// rescore scores the lead again once its details are in. The lead scorer also runs on
+	// lead.created, but usually before this fills the lead in, so it scored an empty lead 0
+	// (2026-12-08). Nil skips it.
+	rescore func(ctx context.Context, tenantID, leadID string) error
 }
 
 func (*MetaLeadEnricher) Subject() string { return "lead.created" }
@@ -278,6 +282,12 @@ func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFie
 	h.logger.Info("meta lead enriched", zap.String("lead", l.ID.String()),
 		zap.Bool("email", f.Email != ""), zap.Bool("phone", f.Phone != ""),
 		zap.Bool("name", f.FirstName != "" || f.LastName != ""), zap.Int("answers", len(f.Answers)))
+	if h.rescore != nil {
+		// Logged, not returned: a redelivery skips an enriched lead, so it could not retry this.
+		if err := h.rescore(ctx, l.TenantID.String(), l.ID.String()); err != nil {
+			h.logger.Warn("meta lead enriched but rescore failed", zap.String("lead", l.ID.String()), zap.Error(err))
+		}
+	}
 	if f.Email == "" && f.Phone == "" {
 		return nil // nothing to identify a contact by
 	}

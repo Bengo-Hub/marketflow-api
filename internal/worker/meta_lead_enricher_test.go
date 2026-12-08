@@ -146,9 +146,11 @@ func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 	}))
 	defer graph.Close()
 
+	var rescored []string
 	h := &MetaLeadEnricher{
 		db: db, tokens: NewMetaTokenResolver(db, nil, zap.NewNop()),
 		contacts: contacts.NewService(db, zap.NewNop()), hc: graph.Client(), graphBase: graph.URL, logger: zap.NewNop(),
+		rescore: func(_ context.Context, _, lead string) error { rescored = append(rescored, lead); return nil },
 	}
 	mkLead := func() *ent.Lead {
 		l, err := db.Lead.Create().SetTenantID(tid).SetSource("meta_ad").SetLeadType("customer").
@@ -190,6 +192,9 @@ func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 		}
 		if got.Email == nil || got.Phone == nil || got.FirstName == nil || *got.FirstName != "Jane" || got.QualificationAnswers["course"] != "Python" {
 			t.Fatalf("lead not enriched: %+v", got)
+		}
+		if len(rescored) != 1 || rescored[0] != l.ID.String() {
+			t.Fatalf("an enriched lead must be rescored once: %v", rescored)
 		}
 		if _, ok := got.Metadata["meta_enriched_at"]; !ok || got.Metadata["meta_leadgen_id"] != "LG-1" {
 			t.Fatalf("metadata not kept or stamped: %+v", got.Metadata)
