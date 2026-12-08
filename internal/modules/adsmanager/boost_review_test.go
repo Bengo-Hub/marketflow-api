@@ -24,3 +24,17 @@ func TestReviewTipsBudgetAndAdults(t *testing.T) {
 		t.Fatalf("a well set boost gets no tips: %+v", got)
 	}
 }
+
+func TestCopyTipsFold(t *testing.T) {
+	long := "Is your child glued to a screen? Tech Explorers is an 8-week, in-person class for kids aged 6 to 10 where they learn computers, art and coding games."
+	codes := map[string]bool{}
+	for _, tp := range copyTips(long+"\n\nSmall classes.", "Kisumu") {
+		codes[tp.Code] = true
+	}
+	if !codes["fold"] || !codes["place"] {
+		t.Fatalf("a long first line without the place gets both tips: %v", codes)
+	}
+	if got := copyTips("Kids 6 to 10 in Kisumu: learn to code in 8 weeks.\n\nMore details here.", "Kisumu"); len(got) != 0 {
+		t.Fatalf("a short opening with the place passes: %+v", got)
+	}
+}

@@ -40,6 +40,8 @@ type ReviewInput struct {
 	Cities          []meta.GeoCity `json:"cities,omitempty"`
 	AgeMin          int            `json:"age_min"`
 	Days            int            `json:"days"`
+	// Message is the primary text, checked against the fold (copyTips).
+	Message string `json:"message,omitempty"`
 	// Budget is the total in the ad account's currency (major units).
 	Budget   float64 `json:"budget"`
 	Currency string  `json:"currency"`
@@ -86,7 +88,11 @@ func (h *Handler) reviewTips(ctx context.Context, tid uuid.UUID, in ReviewInput)
 		tips = append(tips, Tip{Code: "adults", Apply: map[string]any{"age_min": 18},
 			Message: "A sign-up form collects names and phone numbers, so it is shown to adults: 18 and over. Your picture and words can still speak to children and teens; their parents sign up."})
 	}
-	return tips
+	city := ""
+	if h.BusinessCity != nil {
+		city = h.BusinessCity(ctx, tid)
+	}
+	return append(tips, copyTips(in.Message, city)...)
 }
 
 // localTip suggests the area around the business's city when the boost reaches whole countries.
@@ -186,4 +192,35 @@ func (h *Handler) GeoCities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]any{"cities": list})
+}
+
+// The text above the fold (owner, 2026-12-08: "apply the F rule"). People scan an ad's first line
+// left to right and drop down the left edge, and Meta shows about the first 125 characters of the
+// primary text before "See more" (Meta's ad text guidance). So the opening has to carry the hook
+// and, for a local business, the place; a first line that runs past the fold gets a tip.
+const foldChars = 125
+
+// copyTips checks the primary text's opening.
+func copyTips(message, city string) []Tip {
+	msg := strings.TrimSpace(message)
+	if msg == "" {
+		return nil
+	}
+	first := strings.TrimSpace(strings.SplitN(msg, "\n", 2)[0])
+	var tips []Tip
+	if len([]rune(first)) > foldChars {
+		tips = append(tips, Tip{Code: "fold",
+			Message: fmt.Sprintf("The first line is %d characters; Meta shows about %d before \"See more\". Put the hook and the offer in a first line under %d characters.", len([]rune(first)), foldChars, foldChars)})
+	}
+	if city != "" {
+		fold := []rune(msg)
+		if len(fold) > foldChars {
+			fold = fold[:foldChars]
+		}
+		if !strings.Contains(strings.ToLower(string(fold)), strings.ToLower(city)) {
+			tips = append(tips, Tip{Code: "place",
+				Message: fmt.Sprintf("Say %s before \"See more\": people decide in the first line whether the offer is for them, and a local class is only for people who can get there.", city)})
+		}
+	}
+	return tips
 }
