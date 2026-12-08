@@ -10,9 +10,11 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 // fakePictures is Brand images in the tenant's metadata, without object storage.
@@ -229,6 +231,13 @@ func TestCheckClipRefusesLongOrOddClips(t *testing.T) {
 	s := NewService(db, zap.NewNop())
 	tid := newTenant(t, db)
 	ctx := context.Background()
+	// The tenant's own limits, so the platform row in a shared database does not decide the test.
+	if err := svcconfig.SetTenant(ctx, db, tid, ClipUploadsKey, `{"max_seconds": 30, "max_mb": 200}`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.ServiceConfig.Delete().Where(serviceconfig.TenantID(tid)).Exec(context.Background())
+	})
 	for name, in := range map[string]UploadInput{
 		"too long": {Filename: "a.mp4", ContentType: "video/mp4", Size: 1 << 20, DurationMs: 45000},
 		"too big":  {Filename: "a.mp4", ContentType: "video/mp4", Size: 300 << 20, DurationMs: 10000},

@@ -18065,6 +18065,10 @@ const docTemplate = `{
         "adcampaigns.EndRequest": {
             "type": "object",
             "properties": {
+                "delete": {
+                    "description": "Delete removes the campaign on the platform (Meta DELETE instead of archive; Google and\nTikTok already remove it) and MarketFlow's own record of it, its leads kept and unlinked\n(owner, 2026-12-08: \"campaigns can be deleted on meta too not just locally\").",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
                 }
@@ -21454,6 +21458,9 @@ const docTemplate = `{
                 "music_licensed": {
                     "type": "boolean"
                 },
+                "music_mood": {
+                    "type": "string"
+                },
                 "music_url": {
                     "description": "MusicURL is an optional music bed under the voice. MusicLicensed is the owner's\nconfirmation that the track may be used in ads; a link without it is refused.",
                     "type": "string"
@@ -21491,6 +21498,10 @@ const docTemplate = `{
                 "seconds": {
                     "description": "15 to 60, default 30",
                     "type": "integer"
+                },
+                "sound": {
+                    "description": "Sound is the transition sounds (a whoosh on each cut, a chime on the end card): \"auto\"\n(default) or \"off\" (drama plan Phase 2). MusicMood is the owner's music mood, written\ninto the script's mood when the script is written; \"\" lets the writer choose.",
+                    "type": "string"
                 },
                 "subline": {
                     "type": "string"
