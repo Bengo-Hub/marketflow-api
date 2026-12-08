@@ -10,34 +10,84 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 )
 
-func TestRenderChatSummary(t *testing.T) {
+func chatFixture() *ent.ChatSession {
 	lead := uuid.New()
-	s := &ent.ChatSession{
+	return &ent.ChatSession{
+		ID:           uuid.New(),
 		StartedAt:    time.Date(2026, 12, 8, 7, 5, 0, 0, time.UTC),
 		MessageCount: 4,
 		Escalations:  1,
 		LeadID:       &lead,
+		Metadata:     map[string]any{},
 		Messages: []map[string]any{
 			{"role": "user", "content": "I can't access my gift registry"},
 			{"role": "assistant", "content": "Let me help."},
-			{"role": "user", "content": "It is the one for Eunice's birthday"},
+			{"role": "user", "content": "It is the one for\nEunice's birthday"},
 			{"role": "assistant", "content": "Found it."},
 		},
 	}
-	subject, body := renderChatSummary("Hadia", s, "https://marketflow.example/hadia/inbox")
+}
+
+func TestRenderChatSummaryCarriesTheWholeConversation(t *testing.T) {
+	subject, body := renderChatSummaries("Hadia", []chatPart{{s: chatFixture()}})
 	if subject != "Vera chat: I can't access my gift registry" {
 		t.Fatalf("subject %q", subject)
 	}
 	for _, want := range []string{
-		"Hello Hadia team,", "Tue 8 Dec at 10:05", "(4 messages)",
-		"- I can't access my gift registry\n- It is the one for Eunice's birthday",
-		"They left their details", "Vera passed them to your team", "https://marketflow.example/hadia/inbox",
+		"Hello Hadia team,", "Tue 8 Dec at 10:05",
+		"Visitor: I can't access my gift registry\n\nVera: Let me help.\n\nVisitor: It is the one for Eunice's birthday\n\nVera: Found it.",
+		"left their details", "Vera passed them to your team",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "Let me help") {
-		t.Error("only the visitor's questions are listed")
+	if strings.Contains(body, "/inbox") || strings.Contains(body, "http") {
+		t.Errorf("the email carries the conversation, not a link:\n%s", body)
+	}
+}
+
+func TestRenderChatSummariesOneEmailForSeveral(t *testing.T) {
+	a, b := chatFixture(), chatFixture()
+	b.Messages = append(b.Messages, map[string]any{"role": "user", "content": "Thanks"})
+	subject, body := renderChatSummaries("Hadia", []chatPart{{s: a}, {s: b, from: 4}})
+	if subject != "Vera: 2 website conversations" {
+		t.Fatalf("subject %q", subject)
+	}
+	for _, want := range []string{"2 conversations with Vera", "Conversation 1 of 2", "Conversation 2 of 2", "continued since the last email:\n\nVisitor: Thanks"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Count(body, "Found it.") != 1 {
+		t.Errorf("a continued conversation carries only its new part:\n%s", body)
+	}
+}
+
+func TestSummaryDue(t *testing.T) {
+	s := chatFixture()
+	if from, due := summaryDue(s); !due || from != 0 {
+		t.Fatalf("new session: %d %v", from, due)
+	}
+	// Marked before the count was kept: never again (no re-send of old chats).
+	s.Metadata[metaChatSummarySent] = "2026-12-08T17:02:10Z"
+	if _, due := summaryDue(s); due {
+		t.Fatal("a legacy-marked session is not due")
+	}
+	s.Metadata[metaChatSummaryCount] = float64(4) // as read back from JSON
+	if _, due := summaryDue(s); due {
+		t.Fatal("nothing new since the email")
+	}
+	s.Messages = append(s.Messages, map[string]any{"role": "assistant", "content": "Anything else?"})
+	if _, due := summaryDue(s); due {
+		t.Fatal("only Vera spoke since: not worth an email")
+	}
+	s.Messages = append(s.Messages, map[string]any{"role": "user", "content": "Yes, the date"})
+	if from, due := summaryDue(s); !due || from != 4 {
+		t.Fatalf("visitor carried on: %d %v", from, due)
+	}
+	s.Metadata[metaChatSummarySent] = "skipped"
+	if _, due := summaryDue(s); due {
+		t.Fatal("skipped stays skipped")
 	}
 }
