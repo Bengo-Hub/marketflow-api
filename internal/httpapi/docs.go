@@ -13529,6 +13529,27 @@ const docTemplate = `{
                 }
             }
         },
+        "/public/sitemap/funnels": {
+            "get": {
+                "description": "Slugs and last change of every published funnel of an active business, so the\nplatform's sitemap (and Search Console through it) covers every tenant's landing pages.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "Published funnel pages for the sitemap",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/public/sitemap/profiles": {
             "get": {
                 "description": "Slugs and last change of every active business with a MarketFlow public page\n(Forever distributors only; other businesses' /p links go to their own site).",
@@ -18269,6 +18290,10 @@ const docTemplate = `{
                 "undo": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "units": {
+                    "description": "Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).",
+                    "type": "integer"
                 }
             }
         },

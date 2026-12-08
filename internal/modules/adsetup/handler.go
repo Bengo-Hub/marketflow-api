@@ -40,9 +40,12 @@ const (
 	typeMeta   = "meta_ad_account"
 	typeTikTok = "tiktok_advertiser"
 	typePage   = "facebook_page"
+	// typeYouTube is a connected YouTube channel; it has no checklist, only the metadata audit
+	// (youtube_audit.go).
+	typeYouTube = "youtube_channel"
 )
 
-var platformOf = map[string]string{typeGoogle: "google", typeMeta: "meta", typeTikTok: "tiktok"}
+var platformOf = map[string]string{typeGoogle: "google", typeMeta: "meta", typeTikTok: "tiktok", typeYouTube: "youtube"}
 
 // The tenant's Meta Conversions API settings the conversions worker reads.
 const (

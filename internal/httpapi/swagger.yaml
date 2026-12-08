@@ -513,6 +513,9 @@ definitions:
       undo:
         additionalProperties: {}
         type: object
+      units:
+        description: Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).
+        type: integer
     type: object
   adsetup.Checklist:
     properties:
@@ -15728,6 +15731,22 @@ paths:
               type: string
             type: object
       summary: A provider's billing page
+      tags:
+      - Public
+  /public/sitemap/funnels:
+    get:
+      description: |-
+        Slugs and last change of every published funnel of an active business, so the
+        platform's sitemap (and Search Console through it) covers every tenant's landing pages.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Published funnel pages for the sitemap
       tags:
       - Public
   /public/sitemap/profiles:

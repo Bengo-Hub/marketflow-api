@@ -152,6 +152,8 @@ type Change struct {
 	Impact *Impact `json:"impact,omitempty"`
 	// RecType is the Google recommendation type a recommendation record is about.
 	RecType string `json:"rec_type,omitempty"`
+	// Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).
+	Units int `json:"units,omitempty"`
 }
 
 // Media is one picture or video on a change's card.
@@ -222,8 +224,12 @@ type AutoOptimiser struct {
 	WebhookBase string
 	// Portal is where lead and booking pages are served (/f/{slug}, /book/{slug}).
 	Portal string
-	Now    func() time.Time
-	Logger *zap.Logger
+	// YouTubeToken hands out a channel's access token and YouTubeAPI is the Data API base ("" for
+	// Google's), for the YouTube audit (youtube_audit.go).
+	YouTubeToken func(ctx context.Context, a *ent.ConnectedAccount) (string, error)
+	YouTubeAPI   string
+	Now          func() time.Time
+	Logger       *zap.Logger
 }
 
 // accountBudget bounds one account's run.
@@ -264,7 +270,7 @@ func (o *AutoOptimiser) tick(ctx context.Context) {
 		limit = n
 	}
 	rows, err := db.ConnectedAccount.Query().
-		Where(connectedaccount.AccountTypeIn(typeGoogle, typeMeta), connectedaccount.StatusEQ("active")).
+		Where(connectedaccount.AccountTypeIn(typeGoogle, typeMeta, typeYouTube, typeTikTok), connectedaccount.StatusEQ("active")).
 		Order(ent.Asc(connectedaccount.FieldID)).Limit(500).All(ctx)
 	if err != nil {
 		o.Logger.Warn("auto-optimiser: accounts", zap.Error(err))
@@ -338,8 +344,13 @@ func (h *Handler) googleAds(ctx context.Context, a *ent.ConnectedAccount) (googl
 
 // RunAccount runs one account's free fixes now.
 func (o *AutoOptimiser) RunAccount(ctx context.Context, a *ent.ConnectedAccount) error {
-	if a.AccountType == typeMeta {
+	switch a.AccountType {
+	case typeMeta:
 		return o.runMeta(ctx, a) // meta_auto.go
+	case typeYouTube:
+		return o.runYouTube(ctx, a) // youtube_audit.go
+	case typeTikTok:
+		return o.runTikTok(ctx, a) // tiktok_steps.go
 	}
 	ads, err := o.H.googleAds(ctx, a)
 	if err != nil {

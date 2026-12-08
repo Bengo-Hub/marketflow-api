@@ -150,8 +150,8 @@ const metaLastCheck = "auto_optimise_checked_at"
 // CheckNow is the owner's Check now: the free fixes with every refused change tried once more, the
 // Business Profile steps re-read, and a note on each open record the pass did not change.
 func (o *AutoOptimiser) CheckNow(ctx context.Context, a *ent.ConnectedAccount) error {
-	if a.AccountType == typeMeta {
-		err := o.runMeta(ctx, a) // meta_auto.go
+	if a.AccountType == typeMeta || a.AccountType == typeYouTube {
+		err := o.RunAccount(ctx, a) // meta_auto.go, youtube_audit.go
 		_ = googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaLastCheck: o.now().UTC().Format(time.RFC3339)})
 		return err
 	}
@@ -190,6 +190,9 @@ func (o *AutoOptimiser) closeOpen(ctx context.Context, ads google.Ads, a *ent.Co
 // RetryOne is Try again on one record: that change is tried once more now (the 7-day wait does not
 // apply), and the record is returned as it then is.
 func (o *AutoOptimiser) RetryOne(ctx context.Context, a *ent.ConnectedAccount, row *ent.AuditLog) (Change, error) {
+	if a.AccountType == typeMeta || a.AccountType == typeYouTube || a.AccountType == typeTikTok {
+		return o.ownRetryOne(ctx, a, row) // meta_adsets.go
+	}
 	ads, err := o.H.googleAds(ctx, a)
 	if err != nil {
 		return Change{}, err
