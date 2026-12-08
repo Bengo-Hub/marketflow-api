@@ -52,6 +52,7 @@ type Plan struct {
 	InstagramID    string
 	WhatsAppNumber string
 	Countries      []string
+	Cities         []meta.GeoCity // near the business: replaces the countries when set
 	AgeMin, AgeMax int
 	VideoURL       string
 	ThumbnailURL   string
@@ -212,7 +213,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 		case StageAdSet:
 			in := meta.AdSetInput{Name: p.Name, CampaignID: st.CampaignID, LifetimeBudget: budget, Start: p.Start, End: p.End,
-				PageID: p.PageID, Countries: p.Countries, AgeMin: p.AgeMin, AgeMax: p.AgeMax, AdvantageAudience: p.AdvantageAudience}
+				PageID: p.PageID, Countries: p.Countries, Cities: p.Cities, AgeMin: p.AgeMin, AgeMax: p.AgeMax, AdvantageAudience: p.AdvantageAudience}
 			switch p.Objective {
 			case "OUTCOME_ENGAGEMENT":
 				in.OptimizationGoal, in.DestinationType, in.WhatsAppNumber = "CONVERSATIONS", "WHATSAPP", p.WhatsAppNumber

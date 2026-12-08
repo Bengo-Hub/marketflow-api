@@ -746,6 +746,10 @@ type AdsHandlers struct {
 	// BudgetCheck is POST /ads/budget-check: the shared check of daily budgets, days and total
 	// cap against each selected platform's lowest daily budget (adbudget).
 	BudgetCheck http.HandlerFunc
+	// BoostReview is POST /ads/boost-review: tips (area, budget, adults) with their fix.
+	BoostReview http.HandlerFunc
+	// GeoCities is GET /ads/geo/cities: places a boost can target.
+	GeoCities   http.HandlerFunc
 	Boost       http.HandlerFunc
 	Get         http.HandlerFunc
 	ConfirmPaid http.HandlerFunc
@@ -1635,6 +1639,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					r.Post("/accounts/kes", deps.AdsHandlers.CreateKES)
 					r.Post("/quote", deps.AdsHandlers.Quote)
+					if deps.AdsHandlers.BoostReview != nil {
+						r.Post("/boost-review", deps.AdsHandlers.BoostReview)
+						r.Get("/geo/cities", deps.AdsHandlers.GeoCities)
+					}
 					if deps.AdsHandlers.BudgetCheck != nil {
 						r.Post("/budget-check", deps.AdsHandlers.BudgetCheck)
 					}

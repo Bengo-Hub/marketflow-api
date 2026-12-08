@@ -73,3 +73,23 @@ func sells(useCases []string) bool {
 	}
 	return false
 }
+
+// HeadOfficeCity is the city of the business's head office (auth-api outlets), or "" when the
+// account has none or auth-api cannot be read. The boost review uses it to suggest showing a local
+// business's ad near it.
+func (s *Service) HeadOfficeCity(ctx context.Context, tenantID uuid.UUID) string {
+	if s.accountFacts == nil {
+		return ""
+	}
+	t, err := s.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return ""
+	}
+	actx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	a, err := s.accountFacts(actx, t.Slug)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(a.City)
+}

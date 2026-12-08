@@ -160,7 +160,9 @@ type AdSetInput struct {
 	PageID           string
 	WhatsAppNumber   string
 	Countries        []string
-	AgeMin, AgeMax   int
+	// Cities, when set, replace the countries: a boost for a local business reaches people near it.
+	Cities         []GeoCity
+	AgeMin, AgeMax int
 	// AdvantageAudience sends targeting_automation.advantage_audience (1 on, 0 off); nil sends
 	// nothing (Meta's own default).
 	AdvantageAudience *bool
@@ -171,7 +173,7 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 	if in.LifetimeBudget <= 0 || in.End.IsZero() || !in.End.After(in.Start) {
 		return "", fmt.Errorf("meta ad set: a lifetime budget needs a later end time")
 	}
-	geo := map[string]any{"countries": in.Countries}
+	geo := geoLocations(in.Countries, in.Cities)
 	targeting := map[string]any{"geo_locations": geo}
 	if in.AgeMin > 0 {
 		targeting["age_min"] = in.AgeMin

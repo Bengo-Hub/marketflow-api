@@ -40,26 +40,27 @@ type stored struct {
 }
 
 type storedPlan struct {
-	AdAccountConnID string    `json:"ad_account_connected_id"`
-	PageConnID      string    `json:"page_connected_id"`
-	InstagramID     string    `json:"instagram_user_id,omitempty"`
-	Currency        string    `json:"currency"`
-	Budget          int64     `json:"budget"`
-	Start           time.Time `json:"start"`
-	End             time.Time `json:"end"`
-	Objective       string    `json:"objective"`
-	WhatsAppNumber  string    `json:"whatsapp_number,omitempty"`
-	Countries       []string  `json:"countries"`
-	AgeMin          int       `json:"age_min,omitempty"`
-	AgeMax          int       `json:"age_max,omitempty"`
-	AssetID         string    `json:"asset_id"`
-	ExtraAssetIDs   []string  `json:"extra_asset_ids,omitempty"`
-	Message         string    `json:"message"`
-	Headline        string    `json:"headline,omitempty"`
-	Link            string    `json:"link,omitempty"`
-	Welcome         string    `json:"welcome,omitempty"`
-	PrivacyURL      string    `json:"privacy_url,omitempty"` // leads: shown on the instant form
-	LaunchCharged   bool      `json:"launch_charged,omitempty"`
+	AdAccountConnID string         `json:"ad_account_connected_id"`
+	PageConnID      string         `json:"page_connected_id"`
+	InstagramID     string         `json:"instagram_user_id,omitempty"`
+	Currency        string         `json:"currency"`
+	Budget          int64          `json:"budget"`
+	Start           time.Time      `json:"start"`
+	End             time.Time      `json:"end"`
+	Objective       string         `json:"objective"`
+	WhatsAppNumber  string         `json:"whatsapp_number,omitempty"`
+	Countries       []string       `json:"countries"`
+	Cities          []meta.GeoCity `json:"cities,omitempty"`
+	AgeMin          int            `json:"age_min,omitempty"`
+	AgeMax          int            `json:"age_max,omitempty"`
+	AssetID         string         `json:"asset_id"`
+	ExtraAssetIDs   []string       `json:"extra_asset_ids,omitempty"`
+	Message         string         `json:"message"`
+	Headline        string         `json:"headline,omitempty"`
+	Link            string         `json:"link,omitempty"`
+	Welcome         string         `json:"welcome,omitempty"`
+	PrivacyURL      string         `json:"privacy_url,omitempty"` // leads: shown on the instant form
+	LaunchCharged   bool           `json:"launch_charged,omitempty"`
 }
 
 // Worker runs due launches. One pod per period (ClaimPeriod), at most Batch launches a tick.
@@ -200,7 +201,7 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 	features, audience := metaAutomation(ctx, w.DB, w.Gate, c.TenantID)
 	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget,
 		Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
-		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
+		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, Cities: sp.Cities, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
 		VideoURL: asset.URL, Message: sp.Message, Headline: sp.Headline, Link: sp.Link, Welcome: sp.Welcome,
 		PageToken: pageTok, PrivacyURL: sp.PrivacyURL, Extras: w.extraVariants(ctx, c.TenantID, sp.ExtraAssetIDs),
 		CreativeFeatures: features, AdvantageAudience: audience}, nil

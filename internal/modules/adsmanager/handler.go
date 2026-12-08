@@ -33,6 +33,8 @@ type Handler struct {
 	DB   *ent.Client
 	Keys *encryption.KeyProvider
 	Meta *meta.Client
+	// BusinessCity is the head office city (marketingos.HeadOfficeCity) for the boost review; nil skips the local tip.
+	BusinessCity func(ctx context.Context, tenantID uuid.UUID) string
 	// HasFeature reports a plan feature (paid_ads_launch means no launch charge).
 	HasFeature func(ctx context.Context, tenantID, feature string) bool
 	// Charge spends launch credits through marketflow-ai; nil means unmetered (development).
@@ -280,16 +282,19 @@ type BoostInput struct {
 	AssetID    string `json:"asset_id"`
 	// ExtraAssetIDs are up to two more approved videos run as more ads in the same ad set (away
 	// decision 23): the budget is shared, so the optimiser can pause the weaker ones.
-	ExtraAssetIDs  []string `json:"extra_asset_ids,omitempty"`
-	Objective      string   `json:"objective"` // whatsapp | leads | traffic
-	Countries      []string `json:"countries"`
-	AgeMin         int      `json:"age_min"`
-	AgeMax         int      `json:"age_max"`
-	Message        string   `json:"message"`
-	Headline       string   `json:"headline"`
-	Link           string   `json:"link"`
-	WhatsAppNumber string   `json:"whatsapp_number"`
-	Welcome        string   `json:"welcome"`
+	ExtraAssetIDs []string `json:"extra_asset_ids,omitempty"`
+	Objective     string   `json:"objective"` // whatsapp | leads | traffic
+	Countries     []string `json:"countries"`
+	// Cities, when set, target people near these cities instead of whole countries (keys from
+	// GET /ads/geo/cities).
+	Cities         []meta.GeoCity `json:"cities,omitempty"`
+	AgeMin         int            `json:"age_min"`
+	AgeMax         int            `json:"age_max"`
+	Message        string         `json:"message"`
+	Headline       string         `json:"headline"`
+	Link           string         `json:"link"`
+	WhatsAppNumber string         `json:"whatsapp_number"`
+	Welcome        string         `json:"welcome"`
 	// PrivacyURL is the business's privacy policy, required by Meta on a leads instant form.
 	PrivacyURL string    `json:"privacy_url"`
 	StartAt    time.Time `json:"start_at"`
@@ -354,6 +359,16 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.Countries) == 0 {
 		in.Countries = []string{"KE"}
+	}
+	if len(in.Cities) > 10 {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "choose at most 10 places", nil)
+		return
+	}
+	for _, c := range in.Cities {
+		if strings.TrimSpace(c.Key) == "" {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "each place needs its Meta key (from the place search)", nil)
+			return
+		}
 	}
 	q, acc, _, err := h.boostQuote(ctx, tid, in.QuoteInput)
 	if err != nil {
@@ -436,7 +451,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	id := uuid.New()
 	l := stored{Plan: storedPlan{AdAccountConnID: acc.ID.String(), PageConnID: page.ID.String(), Currency: q.Currency,
 		Budget: q.Budget, Start: start, End: start.AddDate(0, 0, q.Days), Objective: objective, WhatsAppNumber: in.WhatsAppNumber,
-		Countries: in.Countries, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
+		Countries: in.Countries, Cities: in.Cities, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
 		Headline: in.Headline, Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
 		State: State{Stage: StageCampaign}}
 	name := strings.TrimSpace(in.Headline)

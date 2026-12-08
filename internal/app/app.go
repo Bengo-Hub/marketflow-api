@@ -754,6 +754,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// launch and pause; launch credits go through marketflow-ai's charge route.
 	adsHandler := &adsmanager.Handler{DB: entClient, Keys: keyProvider,
 		Meta: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
+		// The boost review suggests the area around the head office (auth-api outlets).
+		BusinessCity: marketingOSService.HeadOfficeCity,
 		// Strict: paid_ads_launch waives the launch charge, so an outage must not grant it.
 		HasFeature: func(ctx context.Context, tenantID, feature string) bool {
 			return subsClient.StrictHasFeature(ctx, tenantID, feature)
@@ -1583,7 +1585,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdsHandlers: httpapi.AdsHandlers{
 			BoostPreset: adsHandler.BoostPresetFor,
 			AdAccounts:  adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
-			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, BudgetCheck: adsHandler.BudgetCheck, Boost: adsHandler.Boost,
+			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, BudgetCheck: adsHandler.BudgetCheck, BoostReview: adsHandler.BoostReview, GeoCities: adsHandler.GeoCities, Boost: adsHandler.Boost,
 			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Retry: adsHandler.Retry, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
 			BoostOTP:       adsHandler.BoostOTP,
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,
