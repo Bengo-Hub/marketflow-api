@@ -169,17 +169,17 @@ func TestHandledByMarksRepliesOnce(t *testing.T) {
 	now := time.Now()
 	who := uuid.New()
 	patch := map[string]any{}
-	handledBy(&ent.Activity{Metadata: map[string]any{}}, &who, now, patch)
+	handledBy(context.Background(), &ent.Activity{Metadata: map[string]any{}}, &who, now, patch)
 	if patch["handled_by"] != who.String() || patch["handled_at"] == nil {
 		t.Fatalf("a person's reply: %v", patch)
 	}
 	patch = map[string]any{}
-	handledBy(&ent.Activity{Metadata: map[string]any{}}, nil, now, patch)
+	handledBy(context.Background(), &ent.Activity{Metadata: map[string]any{}}, nil, now, patch)
 	if patch["handled_by"] != "auto_reply" {
 		t.Fatalf("the automatic answer: %v", patch)
 	}
 	patch = map[string]any{}
-	handledBy(&ent.Activity{Metadata: map[string]any{"handled_at": "earlier"}}, &who, now, patch)
+	handledBy(context.Background(), &ent.Activity{Metadata: map[string]any{"handled_at": "earlier"}}, &who, now, patch)
 	if len(patch) != 0 {
 		t.Fatalf("already handled must keep its mark: %v", patch)
 	}

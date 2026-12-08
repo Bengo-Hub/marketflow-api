@@ -302,24 +302,39 @@ func Send(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, g *
 		_, _ = leadresponse.MarkContacted(ctx, db, tid, a.EntityID, now)
 	}
 	patch := map[string]any{"replied_at": now.Format(time.RFC3339)}
-	handledBy(a, by, now, patch)
+	handledBy(ctx, a, by, now, patch)
 	return MergeMetadata(ctx, db, a.ID, patch)
 }
 
 // handledBy adds handled_at and handled_by to patch when a reply went out, so a replied item leaves
 // the open list on its own (Phase 8, 2026-12-08). handled_by is the person, or "auto_reply" for
-// the automatic answer. An item already handled keeps its first mark; a complaint answered
-// automatically never happens (only buyer tags are answered), so it stays open for a person.
-func handledBy(a *ent.Activity, by *uuid.UUID, now time.Time, patch map[string]any) {
+// the automatic answer, or the label WithHandler put on ctx ("vera"; "" leaves the item open, as
+// for a hand-off reply that tells the person a team member will answer). An item already handled
+// keeps its first mark; a complaint is never answered automatically (only buyer tags are), so it
+// stays open for a person.
+func handledBy(ctx context.Context, a *ent.Activity, by *uuid.UUID, now time.Time, patch map[string]any) {
 	if str(a.Metadata, "handled_at") != "" {
 		return
 	}
-	patch["handled_at"] = now.Format(time.RFC3339)
+	label := "auto_reply"
 	if by != nil {
-		patch["handled_by"] = by.String()
-	} else {
-		patch["handled_by"] = "auto_reply"
+		label = by.String()
+	} else if l, ok := ctx.Value(handlerKey{}).(string); ok {
+		label = l
 	}
+	if label == "" {
+		return
+	}
+	patch["handled_at"] = now.Format(time.RFC3339)
+	patch["handled_by"] = label
+}
+
+type handlerKey struct{}
+
+// WithHandler names who handles the item when an automatic reply goes out on ctx: "vera" for the
+// assistant, "" to leave the item open.
+func WithHandler(ctx context.Context, label string) context.Context {
+	return context.WithValue(ctx, handlerKey{}, label)
 }
 
 // accountToken is the token of the connected Page or Instagram account that received the item,
@@ -512,17 +527,7 @@ func (h *Handler) Promote(w http.ResponseWriter, r *http.Request) {
 		httpapi.JSON(w, http.StatusOK, map[string]any{"lead_id": id})
 		return
 	}
-	name := strings.TrimPrefix(str(a.Metadata, "sender_name"), "@")
-	in := leads.CreateInput{
-		TenantID: tid, Source: a.ActivityType, LeadType: "customer",
-		Metadata: map[string]any{"inbox_activity_id": a.ID.String(), "contact_id": a.EntityID.String(),
-			"platform": str(a.Metadata, "platform"), "post_id": str(a.Metadata, "post_id"), "ad_id": str(a.Metadata, "ad_id"),
-			"intent": str(a.Metadata, "intent")},
-	}
-	if name != "" {
-		in.FirstName = &name
-	}
-	lead, err := h.leads.Create(r.Context(), in)
+	lead, err := PromoteItem(r.Context(), h.db, h.leads, tid, a, "", "", true)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -533,16 +538,42 @@ func (h *Handler) Promote(w http.ResponseWriter, r *http.Request) {
 			"This person is already a customer. The details were added to their contact's activity instead of a new lead.", nil)
 		return
 	}
-	// A promoted conversation is handled: the lead's follow-up takes it from here.
+	httpapi.JSON(w, http.StatusCreated, map[string]any{"lead_id": lead.ID.String()})
+}
+
+// PromoteItem makes the inbox item's sender a lead (source comment or dm, with the post or ad they
+// came from), so lead.created scores, enrols and follows up. email and phone are what the person
+// wrote in the conversation, when known. markHandled marks the item handled by "lead" (the owner's
+// Promote); the worker's automatic lead leaves that to the reply. A known customer answers nil,
+// nil: the message stays on their contact. One person stays one lead (leads.Service.Create).
+func PromoteItem(ctx context.Context, db *ent.Client, ls *leads.Service, tid uuid.UUID, a *ent.Activity, email, phone string, markHandled bool) (*ent.Lead, error) {
+	name := strings.TrimPrefix(str(a.Metadata, "sender_name"), "@")
+	in := leads.CreateInput{
+		TenantID: tid, Source: a.ActivityType, LeadType: "customer",
+		Metadata: map[string]any{"inbox_activity_id": a.ID.String(), "contact_id": a.EntityID.String(),
+			"platform": str(a.Metadata, "platform"), "post_id": str(a.Metadata, "post_id"), "ad_id": str(a.Metadata, "ad_id"),
+			"intent": str(a.Metadata, "intent")},
+	}
+	if name != "" {
+		in.FirstName = &name
+	}
+	if email != "" {
+		in.Email = &email
+	}
+	if phone != "" {
+		in.Phone = &phone
+	}
+	lead, err := ls.Create(ctx, in)
+	if err != nil || lead == nil {
+		return lead, err
+	}
 	patch := map[string]any{"lead_id": lead.ID.String()}
-	if str(a.Metadata, "handled_at") == "" {
+	if markHandled && str(a.Metadata, "handled_at") == "" {
 		patch["handled_at"] = time.Now().UTC().Format(time.RFC3339)
 		patch["handled_by"] = "lead"
 	}
-	if err := MergeMetadata(r.Context(), h.db, a.ID, patch); err != nil {
-		h.logger.Warn("lead link not saved on the inbox item", zap.Error(err))
-	}
-	httpapi.JSON(w, http.StatusCreated, map[string]any{"lead_id": lead.ID.String()})
+	_ = MergeMetadata(ctx, db, a.ID, patch)
+	return lead, nil
 }
 
 func (h *Handler) load(w http.ResponseWriter, r *http.Request) (uuid.UUID, *ent.Activity, bool) {

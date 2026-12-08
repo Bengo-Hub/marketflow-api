@@ -46,6 +46,8 @@ type InboxTagger struct {
 	privateReply func(ctx context.Context, tid uuid.UUID, a *ent.Activity, text string) error
 	// senderName names a DM's sender when the webhook did not (Messenger never does); nil skips.
 	senderName func(ctx context.Context, a *ent.Activity)
+	// vera answers a tagged DM and logs a lead (inbox_vera.go); it reports whether it took the item.
+	vera func(ctx context.Context, a *ent.Activity, intent string) bool
 }
 
 // WithAutoReply turns on the guarded auto reply through the inbox's Graph sender.
@@ -177,6 +179,11 @@ func (t *InboxTagger) tick(ctx context.Context) (int, error) {
 			continue
 		}
 		done++
+		// Vera carries a DM conversation (Phase 8); comments keep the fixed private answer, and
+		// the person's reply in DM comes back here for Vera.
+		if t.vera != nil && patch["intent_status"] == "tagged" && t.vera(ctx, a, ans.Intent) {
+			continue
+		}
 		if patch["intent_status"] == "tagged" && strings.HasPrefix(ans.Intent, "buyer_") && ans.Confidence >= pol.ReplyBar {
 			t.autoReply(ctx, a, pol)
 		}

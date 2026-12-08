@@ -101,7 +101,7 @@ func SendPrivate(ctx context.Context, db *ent.Client, keys *encryption.KeyProvid
 		return err
 	}
 	patch := map[string]any{"private_replied_at": now.Format(time.RFC3339), "replied_at": now.Format(time.RFC3339)}
-	handledBy(a, by, now, patch)
+	handledBy(ctx, a, by, now, patch)
 	return MergeMetadata(ctx, db, a.ID, patch)
 }
 

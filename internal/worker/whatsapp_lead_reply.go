@@ -183,20 +183,27 @@ func markLeadContacted(ctx context.Context, db *ent.Client, leadID uuid.UUID) {
 }
 
 func (h *WhatsAppAssistantHandler) askLeadReply(ctx context.Context, t *ent.Tenant, l *ent.Lead, text string, threshold float64) (leadReplyAnswer, error) {
+	return postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, l.ID.String(), text, threshold)
+}
+
+// postLeadReply asks marketflow-ai's customer-safe assistant (Vera, lead-reply) to answer one
+// message. conversation keys the conversation: a lead id, or "contact:{id}" for a social DM whose
+// sender is not a lead yet (Phase 8). The WhatsApp follow-up and the social inbox both use it.
+func postLeadReply(ctx context.Context, hc *http.Client, aiURL, aiKey string, t *ent.Tenant, conversation, text string, threshold float64) (leadReplyAnswer, error) {
 	body, _ := json.Marshal(map[string]any{
-		"tenant_id": t.ID.String(), "tenant_slug": t.Slug, "lead_id": l.ID.String(), "text": text, "handoff_value": threshold,
+		"tenant_id": t.ID.String(), "tenant_slug": t.Slug, "lead_id": conversation, "text": text, "handoff_value": threshold,
 		// The business's compliance rules apply to every reply (Sprint 23 L34).
 		"business_type": t.BusinessType,
 		// Claims the business never makes (brand context): an answer that makes one goes to the owner.
 		"banned_claims": tenantBannedClaims(t),
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.aiURL+"/api/v1/internal/os/lead-reply", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, aiURL+"/api/v1/internal/os/lead-reply", bytes.NewReader(body))
 	if err != nil {
 		return leadReplyAnswer{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-API-Key", h.aiKey)
-	resp, err := h.http.Do(req)
+	req.Header.Set("X-API-Key", aiKey)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return leadReplyAnswer{}, fmt.Errorf("lead-reply: %w", err)
 	}

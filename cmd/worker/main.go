@@ -699,8 +699,11 @@ func main() {
 			logger).Run(ctx)
 
 		// Social inbox (Sprint 22): tags new comments and DMs with a buyer intent.
+		inboxGraph := inbox.NewGraph(meta.GraphURL).WithProof(metaSecret)
 		go worker.NewInboxTagger(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
-			WithAutoReply(keys, inbox.NewGraph(meta.GraphURL).WithProof(metaSecret)).Run(ctx)
+			WithAutoReply(keys, inboxGraph).
+			// Vera answers Messenger and Instagram DMs and logs leads from them (Phase 8).
+			WithVera(keys, inboxGraph, leads.NewService(entClient, logger)).Run(ctx)
 
 		pubWorker := publishing.NewWorker(pubStore, pubRunner, logger)
 		pubWorker.OnFailed = worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Notify
