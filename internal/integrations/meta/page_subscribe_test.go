@@ -36,12 +36,12 @@ func TestSubscribePageLeads(t *testing.T) {
 	if err := c.SubscribePageLeads(ctx, "ptok", "pg1"); err != nil {
 		t.Fatal(err)
 	}
-	if got := posted.Get("subscribed_fields"); got != "feed,leadgen" {
+	if got := posted.Get("subscribed_fields"); got != "feed,leadgen,messages,messaging_postbacks" {
 		t.Fatalf("subscribed_fields %q", got)
 	}
 
 	posted = nil
-	existing = `{"data":[{"id":"app1","subscribed_fields":["leadgen","feed"]}]}`
+	existing = `{"data":[{"id":"app1","subscribed_fields":["leadgen","feed","messages","messaging_postbacks"]}]}`
 	if err := c.SubscribePageLeads(ctx, "ptok", "pg1"); err != nil || posted != nil {
 		t.Fatalf("already subscribed: err %v, posted %v", err, posted)
 	}

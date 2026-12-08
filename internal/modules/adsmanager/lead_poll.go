@@ -99,12 +99,12 @@ func (p *LeadPoll) boost(ctx context.Context, c *ent.Campaign) error {
 	if err != nil {
 		return errors.New("the Facebook Page is no longer connected")
 	}
-	if !l.State.LeadsSubscribed {
-		if err := p.W.Meta.SubscribePageLeads(ctx, tok, pageID); err != nil {
-			l.State.LeadsError = err.Error()
-		} else {
-			l.State.LeadsSubscribed, l.State.LeadsError = true, ""
-		}
+	// Every pass, not only until it first works: a Page subscribed before PageWebhookFields grew
+	// (2026-12-08) gets the new fields. When every field is on it is two reads and no write.
+	if err := p.W.Meta.SubscribePageLeads(ctx, tok, pageID); err != nil {
+		l.State.LeadsError = err.Error()
+	} else {
+		l.State.LeadsSubscribed, l.State.LeadsError = true, ""
 	}
 	since := l.State.LeadsPolledAt
 	if since.IsZero() {
