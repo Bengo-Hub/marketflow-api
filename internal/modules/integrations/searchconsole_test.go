@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 )
 
@@ -36,5 +37,15 @@ func TestSearchConsoleDisconnectScope(t *testing.T) {
 	types := providerAccountTypes[providerSearchConsole]
 	if len(types) != 1 || types[0] != AccountSearchConsoleSite {
 		t.Fatalf("types %v", types)
+	}
+}
+
+// A connected property shows on the Search Console card; MarketFlow's Business Profile reference
+// row (no token, ordering keeps it) shows on no card.
+func TestSearchConsoleAccountsShowOnTheirCard(t *testing.T) {
+	sc := &ent.ConnectedAccount{Platform: PlatformGoogle, AccountType: AccountSearchConsoleSite}
+	bp := &ent.ConnectedAccount{Platform: PlatformGoogle, AccountType: "google_business_location"}
+	if providerOf(sc) != providerSearchConsole || providerOf(bp) != "" {
+		t.Fatalf("%q %q", providerOf(sc), providerOf(bp))
 	}
 }
