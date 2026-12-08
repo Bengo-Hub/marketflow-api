@@ -53,6 +53,11 @@ type PlannedPost struct {
 	At          *time.Time `json:"at,omitempty"`
 	// Note says what the platform will do differently (TikTok's privacy).
 	Note string `json:"note,omitempty"`
+	// Rendition is what this channel gets, and TextLength and TextLimit the caption's length as
+	// the channel counts it against its limit (0: no documented limit) (post_rendition.go).
+	Rendition  PostRendition `json:"rendition"`
+	TextLength int           `json:"text_length"`
+	TextLimit  int           `json:"text_limit,omitempty"`
 }
 
 // PostPlan is the whole post.
@@ -178,7 +183,9 @@ func (h *Handler) BuildPostPlan(ctx context.Context, tid, vid uuid.UUID, now tim
 	}
 	p.targets = targets
 	for _, tg := range targets {
-		post := PlannedPost{AccountID: tg.acc.ID.String(), Platform: tg.platform, DisplayName: tg.acc.DisplayName}
+		post := PlannedPost{AccountID: tg.acc.ID.String(), Platform: tg.platform, DisplayName: tg.acc.DisplayName,
+			Rendition: renditionFor(tg.platform, video, media, h.Store.CanReframe, h.Store.CanFitPhoto)}
+		post.TextLength, post.TextLimit = captionLength(tg.platform, p.Caption)
 		if times != nil {
 			// A window that is open now posts now.
 			if at := times.BestTime(tg.platform, now).UTC().Truncate(time.Second); at.After(now.Add(time.Minute)) {
