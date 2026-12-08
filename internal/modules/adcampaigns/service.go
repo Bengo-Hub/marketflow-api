@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/campaigns"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -451,16 +452,23 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 // EventEnded is the audit log event of a campaign ended from MarketFlow.
 const EventEnded = "ads.campaign_ended"
 
+// EventDeleted is the audit event of a campaign deleted on its platform and in MarketFlow.
+const EventDeleted = "ads.campaign_deleted"
+
 // End stops a running campaign for good on its platform (owners and admins only, routed by the
 // rbac gate): Google removes it, Meta archives it, TikTok deletes it. A MarketFlow record that
 // launched it becomes completed, which frees its videos for delete forever (creative
 // adBusyStatuses leaves completed out). The end is written to the audit log with who did it.
-func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, externalID, name, by string) error {
+func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, externalID, name, by string, purge bool) error {
 	acc, src, err := s.account(ctx, tid, platform, accountID)
 	if err != nil {
 		return err
 	}
-	if err := src.End(ctx, acc, externalID); err != nil {
+	end := src.End
+	if d, ok := src.(deleter); ok && purge {
+		end = d.Delete
+	}
+	if err := end(ctx, acc, externalID); err != nil {
 		return err
 	}
 	now := time.Now().UTC()
@@ -468,6 +476,14 @@ func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	var ended []string
 	for _, c := range locals {
 		if externalIDOf(c) != externalID {
+			continue
+		}
+		if purge {
+			if err := campaigns.PurgeRecord(ctx, s.db, tid, c.ID); err != nil {
+				s.logger.Warn("deleted campaign record not removed", zap.String("campaign", c.ID.String()), zap.Error(err))
+				continue
+			}
+			ended = append(ended, c.ID.String())
 			continue
 		}
 		meta := map[string]any{}
@@ -485,7 +501,11 @@ func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	if len(ended) > 0 {
 		payload["marketflow_campaigns"] = ended
 	}
-	if err := s.db.AuditLog.Create().SetTenantID(tid).SetScope("tenant").SetEvent(EventEnded).SetActor(orMF(by)).
+	event := EventEnded
+	if purge {
+		event = EventDeleted
+	}
+	if err := s.db.AuditLog.Create().SetTenantID(tid).SetScope("tenant").SetEvent(event).SetActor(orMF(by)).
 		SetSubjectType("connected_account").SetSubjectID(acc.ID).SetPayload(payload).Exec(ctx); err != nil {
 		s.logger.Warn("campaign end not logged", zap.String("campaign", externalID), zap.Error(err))
 	}

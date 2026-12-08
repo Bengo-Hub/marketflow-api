@@ -32,6 +32,12 @@ func (s *Service) DeletePermanent(ctx context.Context, tenantID, campaignID uuid
 	return nil
 }
 
+// PurgeRecord is DeletePermanent for callers outside this package (adcampaigns deleting a
+// campaign on its platform removes MarketFlow's record the same way).
+func PurgeRecord(ctx context.Context, client *ent.Client, tenantID, campaignID uuid.UUID) error {
+	return (&Service{client: client}).DeletePermanent(ctx, tenantID, campaignID)
+}
+
 func purgeCampaign(ctx context.Context, tx *ent.Tx, tid, id uuid.UUID) error {
 	if _, err := tx.Campaign.Query().Where(campaign.ID(id), campaign.TenantID(tid)).Only(ctx); err != nil {
 		return err

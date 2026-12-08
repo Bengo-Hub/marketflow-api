@@ -27,6 +27,11 @@ type Source interface {
 	End(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error
 }
 
+// deleter is a source whose delete differs from End: Meta archives on End and deletes here.
+type deleter interface {
+	Delete(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error
+}
+
 // --- Google Ads ---
 
 type googleSource struct {
@@ -211,6 +216,25 @@ func (s metaSource) End(ctx context.Context, acc *ent.ConnectedAccount, external
 	}
 	_, err = s.client.UpdateCampaign(ctx, tok, externalID, meta.CampaignInput{Status: "ARCHIVED"})
 	return err
+}
+
+// Delete removes the campaign on Meta (DELETE /{id}). One already deleted there (for example in
+// Ads Manager) counts as done, so MarketFlow's record can still be cleared.
+func (s metaSource) Delete(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error {
+	tok, err := s.token(ctx, acc)
+	if err != nil {
+		return err
+	}
+	if err := s.client.DeleteCampaign(ctx, tok, externalID); err != nil && !metaGone(err) {
+		return err
+	}
+	return nil
+}
+
+// metaGone says Meta answered that the object no longer exists.
+func metaGone(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "does not exist") || strings.Contains(m, "has been deleted")
 }
 
 func metaStatus(c meta.AccountCampaign) string {

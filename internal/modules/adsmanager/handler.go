@@ -439,9 +439,9 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		Countries: in.Countries, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
 		Headline: in.Headline, Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
 		State: State{Stage: StageCampaign}}
-	name := "Boost " + time.Now().UTC().Format("2 Jan 2006")
-	if in.Headline != "" {
-		name = in.Headline
+	name := strings.TrimSpace(in.Headline)
+	if name == "" {
+		name = boostName(h.briefTitle(ctx, asset.VersionID), in.Objective, start)
 	}
 	steps := boostSteps{
 		create: func() error {

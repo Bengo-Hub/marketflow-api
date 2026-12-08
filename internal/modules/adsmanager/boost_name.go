@@ -1,0 +1,49 @@
+package adsmanager
+
+import (
+	"context"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+)
+
+// boostGoals names each boost objective the way the owner reads it in Ads Manager.
+var boostGoals = map[string]string{"whatsapp": "WhatsApp chats", "leads": "Leads", "traffic": "Website visits"}
+
+// boostTitleMax keeps the campaign name readable in Ads Manager's list.
+const boostTitleMax = 60
+
+// boostName is the Meta campaign name when the owner typed no headline (2026-12-08: "Boost 7 Dec
+// 2026" said nothing about the ad): the ad's brief title, the goal and the start day, e.g.
+// "POS for small shops · Leads · 8 Dec 2026". With no title it keeps "Boost" in front.
+func boostName(title, objective string, start time.Time) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if utf8.RuneCountInString(title) > boostTitleMax {
+		r := []rune(title)
+		title = strings.TrimSpace(string(r[:boostTitleMax-1])) + "…"
+	}
+	if title == "" {
+		title = "Boost"
+	}
+	parts := []string{title}
+	if g := boostGoals[objective]; g != "" {
+		parts = append(parts, g)
+	}
+	return strings.Join(append(parts, start.UTC().Format("2 Jan 2006")), " · ")
+}
+
+// briefTitle is the title of the brief behind a version; "" when it cannot be read.
+func (h *Handler) briefTitle(ctx context.Context, versionID uuid.UUID) string {
+	b, err := h.DB.CreativeBrief.Query().
+		Where(creativebrief.HasVersionsWith(creativeversion.IDEQ(versionID))).
+		Select(creativebrief.FieldTitle).Only(ctx)
+	if err != nil {
+		return ""
+	}
+	return b.Title
+}

@@ -129,7 +129,7 @@ func TestListMergesAndSurvivesAFailingAccount(t *testing.T) {
 
 	// Ending it (item 25) completes MarketFlow's record, frees its videos and is audit logged.
 	t.Cleanup(func() { _, _ = db.AuditLog.Delete().Where(auditlog.TenantID(tid)).Exec(ctx) })
-	if err := svc.End(ctx, tid, Google, gAcc.ID.String(), "111", "Run ads", "owner@shop.example"); err != nil {
+	if err := svc.End(ctx, tid, Google, gAcc.ID.String(), "111", "Run ads", "owner@shop.example", false); err != nil {
 		t.Fatal(err)
 	}
 	got := db.Campaign.GetX(ctx, launched.ID)
@@ -139,7 +139,7 @@ func TestListMergesAndSurvivesAFailingAccount(t *testing.T) {
 	if n := db.AuditLog.Query().Where(auditlog.TenantID(tid), auditlog.EventEQ(EventEnded)).CountX(ctx); n != 1 {
 		t.Fatalf("audit rows = %d", n)
 	}
-	if err := svc.End(ctx, tid, Meta, uuid.NewString(), "1", "", ""); !errors.Is(err, ErrNoAccount) {
+	if err := svc.End(ctx, tid, Meta, uuid.NewString(), "1", "", "", false); !errors.Is(err, ErrNoAccount) {
 		t.Fatalf("unknown account: %v", err)
 	}
 }
