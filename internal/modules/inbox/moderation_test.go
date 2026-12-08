@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -230,5 +231,14 @@ func TestInboxHideUnhideDelete(t *testing.T) {
 	h.CanModerate = func(context.Context, uuid.UUID) bool { return false }
 	if rec := serve(h.Delete, http.MethodDelete, "/", other.ID.String(), tid, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("role check: %d", rec.Code)
+	}
+}
+
+func TestCommentNotFound(t *testing.T) {
+	if !commentNotFound(fmt.Errorf("hide comment: %w", &GraphError{Status: 400, Message: "(#100) Comment not found"})) {
+		t.Fatal("Meta's comment not found must count as gone")
+	}
+	if commentNotFound(&GraphError{Status: 400, Message: "(#200) Permissions error"}) || commentNotFound(errors.New("timeout")) {
+		t.Fatal("other errors are not gone")
 	}
 }

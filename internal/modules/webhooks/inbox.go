@@ -24,7 +24,7 @@ import (
 
 // InboxItem is one inbound comment or DM, whatever the platform.
 type InboxItem struct {
-	Platform   string // facebook | instagram
+	Platform   string // facebook | instagram | youtube (read by the worker, Phase 8)
 	AccountID  string // Page id or Instagram account id that received it
 	Kind       string // comment | dm
 	ExternalID string // comment id or message mid: the dedupe key
@@ -182,7 +182,7 @@ type InboxStore struct {
 	Logger *zap.Logger
 }
 
-var inboxAccountTypes = map[string]string{"facebook": "facebook_page", "instagram": "instagram_business"}
+var inboxAccountTypes = map[string]string{"facebook": "facebook_page", "instagram": "instagram_business", "youtube": "youtube_channel"}
 
 // Store saves the items and returns how many were new. A redelivered event is skipped by its
 // external id (indexed external_ref), so one comment is one Activity.

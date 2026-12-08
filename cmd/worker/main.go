@@ -604,6 +604,8 @@ func main() {
 		go adsmanager.NewLeadPoll(adsLauncher, leads.NewService(entClient, logger)).Run(ctx, sharedcache.ClaimPeriod)
 		// Every connected Page gets the leadgen, feed and messages webhooks, boost or not (Phase 8).
 		go worker.NewPageSubscriptions(entClient, keys, adsLauncher.Meta, logger).Run(ctx, sharedcache.ClaimPeriod)
+		// YouTube comments on connected channels come into the inbox every 30 minutes (Phase 8).
+		go worker.NewYouTubeComments(entClient, keys, logger).Run(ctx, sharedcache.ClaimPeriod)
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
 		go worker.NewAutopilotWeekly(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)

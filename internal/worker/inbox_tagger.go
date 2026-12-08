@@ -263,7 +263,8 @@ func (t *InboxTagger) autoReply(ctx context.Context, a *ent.Activity, pol *marke
 			text = strings.ReplaceAll(text, "{{"+k+"}}", sv)
 		}
 	}
-	if a.ActivityType == "comment" && t.privateReply != nil {
+	// YouTube has no private messages: its comments are answered publicly only.
+	if a.ActivityType == "comment" && t.privateReply != nil && a.Metadata["platform"] != "youtube" {
 		err := t.privateReply(ctx, a.TenantID, a, text)
 		if err == nil {
 			outcome := map[string]any{"auto_reply": "sent", "auto_reply_private": true}

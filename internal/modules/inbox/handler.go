@@ -269,13 +269,21 @@ func (h *Handler) send(ctx context.Context, tid uuid.UUID, a *ent.Activity, text
 
 // Send is the reply path, exported for the auto reply.
 func Send(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, g *Graph, tid uuid.UUID, a *ent.Activity, text string, by *uuid.UUID) error {
-	token, err := accountToken(ctx, db, keys, tid, a)
+	platform := str(a.Metadata, "platform")
+	var token string
+	var err error
+	if platform == "youtube" {
+		token, err = youtubeToken(ctx, db, keys, tid, a)
+	} else {
+		token, err = accountToken(ctx, db, keys, tid, a)
+	}
 	if err != nil {
 		return err
 	}
-	platform := str(a.Metadata, "platform")
 	var externalID string
-	if a.ActivityType == "dm" {
+	if platform == "youtube" {
+		externalID, err = YouTubeReply(ctx, token, derefOr(a.ExternalRef), text)
+	} else if a.ActivityType == "dm" {
 		externalID, err = g.SendDM(ctx, str(a.Metadata, "account_id"), token, str(a.Metadata, "sender_id"), text)
 	} else {
 		externalID, err = g.ReplyToComment(ctx, platform, derefOr(a.ExternalRef), token, text)
@@ -432,7 +440,9 @@ func (h *Handler) Hide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.graph.HideComment(r.Context(), platform, commentID, token, *in.Hidden); err != nil {
-		h.metaFailed(w, tid, "hide", err)
+		if !h.commentGone(w, r, a, err) {
+			h.metaFailed(w, tid, "hide", err)
+		}
 		return
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -470,7 +480,9 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.graph.DeleteComment(r.Context(), platform, commentID, token); err != nil {
-		h.metaFailed(w, tid, "delete", err)
+		if !h.commentGone(w, r, a, err) {
+			h.metaFailed(w, tid, "delete", err)
+		}
 		return
 	}
 	patch := map[string]any{"deleted_at": time.Now().UTC().Format(time.RFC3339)}
@@ -646,4 +658,29 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 	h.logger.Error("inbox request failed", zap.Error(err))
 	httpapi.Error(w, http.StatusInternalServerError, "internal_error", "something went wrong", nil)
+}
+
+// commentGone handles Meta's "Comment not found" (2026-12-08: the second of two identical comments
+// posted 30 seconds apart could not be hidden; Facebook had removed it). The comment is no longer
+// on the post, removed by the person or by Facebook, so the item is marked removed there
+// (deleted_at, deleted_by "platform") and the owner is told plainly. It reports whether it answered.
+func (h *Handler) commentGone(w http.ResponseWriter, r *http.Request, a *ent.Activity, err error) bool {
+	if !commentNotFound(err) {
+		return false
+	}
+	_ = MergeMetadata(r.Context(), h.db, a.ID, map[string]any{
+		"deleted_at": time.Now().UTC().Format(time.RFC3339), "deleted_by": "platform"})
+	httpapi.Error(w, http.StatusGone, "comment_gone",
+		"This comment is no longer on the post: the person or Facebook removed it. It is marked as removed here.", nil)
+	return true
+}
+
+// commentNotFound reports Meta's answer for a comment that no longer exists.
+func commentNotFound(err error) bool {
+	var ge *GraphError
+	if !errors.As(err, &ge) {
+		return false
+	}
+	m := strings.ToLower(ge.Message)
+	return strings.Contains(m, "comment not found") || strings.Contains(m, "does not exist")
 }
