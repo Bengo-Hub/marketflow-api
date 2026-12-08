@@ -317,6 +317,7 @@ type ContactHandlers struct {
 	BulkImport     http.HandlerFunc // POST /contacts/bulk-import — batch upsert (migrations)
 	Merge          http.HandlerFunc // POST /contacts/merge — fold duplicate contacts into one survivor
 	UpdateInternal http.HandlerFunc // PUT /internal/contacts/{id} — S2S edit (treasury/pos "edit customer")
+	PersonsReport  http.HandlerFunc // GET /admin/persons/duplicates-report: dry run of the person merge (platform owner)
 	DeleteInternal http.HandlerFunc // DELETE /internal/contacts/{id} — S2S delete (treasury "delete customer")
 	GetInternal    http.HandlerFunc // GET /internal/contacts/{id}?tenant_id= — S2S read by id
 	BatchInternal  http.HandlerFunc // POST /internal/contacts/batch — S2S read of up to 200 ids
@@ -1888,6 +1889,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 				// Tenant directory (drives /platform/tenants UI + tenant switcher).
 				r.Get("/tenants", deps.AdminTenantsHandlers.List)
+				// One person across tenants: read-only dry run before any merge (ids and counts only).
+				if deps.ContactHandlers.PersonsReport != nil {
+					r.Get("/persons/duplicates-report", deps.ContactHandlers.PersonsReport)
+				}
 				// Seed defaults, fill gaps only (dry run unless dry_run=false).
 				if deps.OnboardingHandlers.SeedAll != nil {
 					r.Post("/tenants/seed-defaults", deps.OnboardingHandlers.SeedAll)
