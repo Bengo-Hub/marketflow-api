@@ -24,6 +24,7 @@ type fakeGraph struct {
 	nVideo, nCreative, nAd int
 	// reviewByAd answers the review of a specific ad (extras); default is the review list.
 	reviewByAd map[string]string
+	dynamic    meta.DynamicCreativeInput
 }
 
 // Owner 2026-11-10: a leads boost uses a Meta instant form. One form per boost, made with the
@@ -81,6 +82,12 @@ func (f *fakeGraph) CreateAdCreative(_ context.Context, _, _ string, in meta.Cre
 		f.failCreative--
 		return "", errors.New("video still processing")
 	}
+	f.nCreative++
+	return seq("cr", f.nCreative), nil
+}
+func (f *fakeGraph) CreateDynamicCreative(_ context.Context, _, _ string, in meta.DynamicCreativeInput) (string, error) {
+	f.calls = append(f.calls, "dynamic-creative")
+	f.dynamic = in
 	f.nCreative++
 	return seq("cr", f.nCreative), nil
 }

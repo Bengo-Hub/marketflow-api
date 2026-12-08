@@ -66,7 +66,8 @@ func alreadyPausedByOptimiser(c *ent.Campaign) map[string]bool {
 // optimise pauses a live boost's clear losers. The ads share one ad-set lifetime budget, so the
 // money moves to the remaining ads without changing the approved total or end date.
 func (a *AdInsights) optimise(ctx context.Context, c *ent.Campaign, token string, st adsmanager.State, rows []meta.Insights, minSpend float64) {
-	if st.Stage != adsmanager.StageLive || len(st.Extras) == 0 || st.AdSetID == "" || st.LiveAt.IsZero() {
+	// A dynamic creative boost is one ad: Meta itself shifts delivery between its assets.
+	if st.Stage != adsmanager.StageLive || len(st.Extras) == 0 || st.Dynamic != nil || st.AdSetID == "" || st.LiveAt.IsZero() {
 		return
 	}
 	done := alreadyPausedByOptimiser(c)

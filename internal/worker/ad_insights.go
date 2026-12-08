@@ -181,6 +181,7 @@ func (a *AdInsights) syncCampaign(ctx context.Context, c *ent.Campaign) {
 				a.logger.Debug("ad insights skipped", zap.String("campaign", c.ID.String()), zap.Error(err))
 			} else {
 				a.creativeInsights(ctx, c, rows)
+				a.dynamicAssets(ctx, c, token, st, time.Now())
 				if a.optimiserOn {
 					a.optimise(ctx, c, token, st, rows, a.minSpendFor(ctx, c))
 				}

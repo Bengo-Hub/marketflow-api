@@ -169,6 +169,12 @@ type AdSetInput struct {
 	// AdvantageAudience sends targeting_automation.advantage_audience (1 on, 0 off); nil sends
 	// nothing (Meta's own default).
 	AdvantageAudience *bool
+	// DynamicCreative sends is_dynamic_creative=true: the ad set then holds one dynamic creative
+	// ad (dynamic_creative.go). Meta fixes it for the ad set's life.
+	DynamicCreative bool
+	// PixelID and CustomEventType make the promoted object a pixel event (OFFSITE_CONVERSIONS)
+	// instead of the Page.
+	PixelID, CustomEventType string
 }
 
 // CreateAdSet creates a PAUSED ad set. lifetime_budget always travels with end_time; daily_budget
@@ -206,6 +212,9 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 		targeting["targeting_automation"] = map[string]any{"advantage_audience": flag}
 	}
 	promoted := map[string]any{"page_id": in.PageID}
+	if in.PixelID != "" {
+		promoted = map[string]any{"pixel_id": in.PixelID, "custom_event_type": in.CustomEventType}
+	}
 	if in.WhatsAppNumber != "" {
 		promoted["whatsapp_phone_number"] = in.WhatsAppNumber
 	}
@@ -228,6 +237,9 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 	}
 	if in.DestinationType != "" {
 		form.Set("destination_type", in.DestinationType)
+	}
+	if in.DynamicCreative {
+		form.Set("is_dynamic_creative", "true")
 	}
 	var out struct {
 		ID string `json:"id"`

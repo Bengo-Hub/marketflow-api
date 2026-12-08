@@ -71,6 +71,9 @@ type Quote struct {
 	// is the budget to use when the one typed is under it.
 	MinBudget         int64 `json:"min_budget,omitempty"`
 	RecommendedBudget int64 `json:"recommended_budget,omitempty"`
+	// DynamicCreative: this business may run a website boost as one dynamic creative ad (the
+	// plan, the ads.meta.dynamic_creative switch and a Meta pixel), so the dialog offers it.
+	DynamicCreative bool `json:"dynamic_creative,omitempty"`
 	// BudgetMode is BudgetTotal or BudgetDaily. For a daily boost Budget is DailyBudget times Days
 	// (what the quoted days cost), MinDaily the smallest amount a day this account takes, and
 	// NoEndDate means it runs until paused, so it can spend more than Budget.

@@ -160,6 +160,8 @@ func (h *Handler) End(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrNoAccount):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
+	case errors.Is(err, ErrPausedInstead):
+		httpapi.JSON(w, http.StatusOK, map[string]any{"status": StatusPaused, "paused_instead": true, "message": ErrPausedInstead.Error()})
 	case err != nil:
 		h.logger.Warn("campaign end", zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "the platform did not end the campaign: "+safeErr(err), nil)

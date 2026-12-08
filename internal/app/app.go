@@ -765,12 +765,14 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	adsHandler := &adsmanager.Handler{DB: entClient, Keys: keyProvider,
 		Meta: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
 		// The boost review suggests the area around the head office (auth-api outlets).
-		BusinessCity: marketingOSService.HeadOfficeCity,
+		BusinessCity:    marketingOSService.HeadOfficeCity,
 		BusinessAddress: marketingOSService.HeadOfficeAddress,
 		// Strict: paid_ads_launch waives the launch charge, so an outage must not grant it.
 		HasFeature: func(ctx context.Context, tenantID, feature string) bool {
 			return subsClient.StrictHasFeature(ctx, tenantID, feature)
 		},
+		// Dynamic creative grants no money: the platform owner's bypass applies.
+		PlanFeature:   consumerFeatureGate,
 		Charge:        adsmanager.AICharge(cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey),
 		LaunchCredits: adsmanager.DefaultLaunchCredits, Enabled: adsmanager.MetaEnabled(entClient), Logger: logger.Named("ads"),
 		WABoost: adsmanager.WABoostDefaults{BudgetKES: cfg.Meta.WABoostBudgetKES, Days: cfg.Meta.WABoostDays, Objective: cfg.Meta.WABoostObjective},

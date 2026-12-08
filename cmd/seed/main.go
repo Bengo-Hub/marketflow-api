@@ -819,6 +819,8 @@ var runAdsDefaults = []configDefault{
 	{"ads.auto_optimise.crm_signals", "on", "string", "The auto-optimiser adds an audience signal from the CRM (what leads asked about, deals won, services, website) to asset groups without one (on or off)."},
 	{"ads.meta.advantage_creative", "on", "string", "Meta Advantage+ creative features on new Meta ads (on or off); a plan without the automatic improvements opts out."},
 	{"ads.meta.advantage_audience", "on", "string", "Meta Advantage+ audience on new Meta ad sets (on: ages become suggestions, 18 to 25 minimum, up to 65; off: the ages hold)."},
+	{"ads.meta.dynamic_creative", "off", "string", "Test my hooks and videos (on or off): a website boost of a business with a Meta pixel and the plan feature runs as one Meta dynamic creative ad mixing its hooks and videos, and the winner is read back. Off keeps every boost as it is."},
+	{"ads.meta.dynamic_creative_event", "LEAD", "string", "The Meta pixel event a dynamic creative website boost optimises for (OFFSITE_CONVERSIONS, Meta's rule for dynamic creative), for example LEAD or CONTENT_VIEW."},
 	{"ads.tiktok.smart_targeting", "on", "string", "TikTok Run ads: on keeps the ad group broad so TikTok's automatic targeting finds the audience (MarketFlow sets no interests or ages either way; the plan says so)."},
 	{"ads.google.brand_guidelines", "on", "string", "New Performance Max campaigns use Google's brand guidelines: business name, logo and brand colours on the campaign (on or off; fixed once a campaign exists)."},
 	// A running campaign's budget, limit and end date (plan section O; adcampaigns budget.go and

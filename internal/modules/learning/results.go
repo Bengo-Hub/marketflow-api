@@ -325,9 +325,14 @@ func plainWords(s string) string {
 	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), " ")
 }
 
-// hookOf is OpeningHook on one line, cut to hookLen.
+// hookOf is the version's proven hook (a dynamic boost's winner), else OpeningHook, on one line,
+// cut to hookLen.
 func hookOf(v *ent.CreativeVersion) string {
-	pick := strings.Join(strings.Fields(OpeningHook(v)), " ")
+	h := ProvenHookOf(v.Metadata)
+	if h == "" {
+		h = OpeningHook(v)
+	}
+	pick := strings.Join(strings.Fields(h), " ")
 	if r := []rune(pick); len(r) > hookLen {
 		pick = string(r[:hookLen]) + "..."
 	}

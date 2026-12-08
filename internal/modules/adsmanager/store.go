@@ -66,6 +66,8 @@ type storedPlan struct {
 	BudgetMode  string `json:"budget_mode,omitempty"`
 	DailyBudget int64  `json:"daily_budget,omitempty"`
 	Days        int    `json:"days,omitempty"`
+	// Dynamic: the owner asked for one dynamic creative ad (Test my hooks and videos).
+	Dynamic bool `json:"dynamic,omitempty"`
 }
 
 // Worker runs due launches. One pod per period (ClaimPeriod), at most Batch launches a tick.
@@ -208,7 +210,24 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 		return Plan{}, err
 	}
 	features, audience := metaAutomation(ctx, w.DB, w.Gate, c.TenantID)
+	// Dynamic creative is read afresh before the ad set exists: a switch turned off or a pixel
+	// removed since the boost was confirmed makes it an ordinary boost with extras. Once the ad
+	// set is dynamic, State.Dynamic keeps it so (Step).
+	var dyn struct {
+		on           bool
+		pixel, event string
+		hooks        []string
+	}
+	if sp.Dynamic {
+		dyn.pixel = TenantPixel(ctx, w.DB, c.TenantID)
+		dyn.on = DynamicSwitchOn(ctx, w.DB, c.TenantID) && dyn.pixel != ""
+		dyn.event = DynamicEvent(ctx, w.DB, c.TenantID)
+		if v, err := w.DB.CreativeVersion.Get(ctx, asset.VersionID); err == nil && v.TenantID == c.TenantID {
+			dyn.hooks = VersionHooks(v)
+		}
+	}
 	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget,
+		Dynamic: dyn.on, AssetID: sp.AssetID, Hooks: dyn.hooks, PixelID: dyn.pixel, PixelEvent: dyn.event,
 		BudgetMode: sp.BudgetMode, DailyBudget: sp.DailyBudget, Days: sp.Days, Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
 		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, Cities: sp.Cities, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
 		VideoURL: asset.URL, Message: sp.Message, Headline: sp.Headline, Description: sp.Description, Link: sp.Link, Welcome: sp.Welcome,

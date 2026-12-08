@@ -18,6 +18,7 @@ type Graph interface {
 	CreateAdSet(ctx context.Context, token, actID string, in meta.AdSetInput) (string, error)
 	UploadAdVideo(ctx context.Context, token, actID, fileURL, title string) (string, error)
 	CreateAdCreative(ctx context.Context, token, actID string, in meta.CreativeInput) (string, error)
+	CreateDynamicCreative(ctx context.Context, token, actID string, in meta.DynamicCreativeInput) (string, error)
 	CreateAd(ctx context.Context, token, actID, name, adSetID, creativeID string) (string, error)
 	CreateLeadForm(ctx context.Context, pageToken, pageID string, in meta.LeadFormInput) (string, error)
 	GetAdReview(ctx context.Context, token, adID string) (*meta.AdReview, error)
@@ -79,6 +80,14 @@ type Plan struct {
 	// both follow the plan and the business's choice (owner, 2026-12-01, plan M2).
 	CreativeFeatures  []string
 	AdvantageAudience *bool
+	// Dynamic runs the boost as one Meta dynamic creative ad (dynamic.go) mixing the main video,
+	// the extras and Hooks (the version's hook variants), optimised for PixelEvent on PixelID. It
+	// applies only when dynamicOn; otherwise the extras run as their own ads as before.
+	Dynamic    bool
+	AssetID    string // the main video's Studio asset, kept on the dynamic feed
+	Hooks      []string
+	PixelID    string
+	PixelEvent string
 }
 
 // Variant is one extra creative of a boost.
@@ -125,7 +134,10 @@ type State struct {
 	FundingSeen *FundingSeen `json:"funding_seen,omitempty"`
 	// Extras follow Plan.Extras by index.
 	Extras []ExtraState `json:"extras,omitempty"`
-	LiveAt time.Time    `json:"live_at,omitempty"`
+	// Dynamic is set when the ad set is made as a dynamic creative ad set; from then on the launch
+	// stays dynamic (the extras' videos go into the one creative, with no ads of their own).
+	Dynamic *DynamicState `json:"dynamic,omitempty"`
+	LiveAt  time.Time     `json:"live_at,omitempty"`
 	// LeadsSubscribed: the Page sends this app its form leads (lead_subscribe.go); LeadsError is
 	// the last refusal, tried again on the next review poll.
 	LeadsSubscribed bool   `json:"leads_subscribed,omitempty"`
@@ -239,6 +251,16 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			default:
 				in.OptimizationGoal = "LINK_CLICKS"
 			}
+			// The choice is kept before the call, so a retry makes the same kind of ad set.
+			if st.Dynamic == nil && dynamicOn(p) {
+				st.Dynamic = &DynamicState{}
+			}
+			if st.Dynamic != nil {
+				// Meta's docs: a dynamic creative ad set of a traffic campaign optimises for
+				// OFFSITE_CONVERSIONS, here the business's pixel event.
+				in.DynamicCreative, in.OptimizationGoal = true, "OFFSITE_CONVERSIONS"
+				in.PixelID, in.CustomEventType = p.PixelID, p.PixelEvent
+			}
 			id, err := g.CreateAdSet(ctx, p.Token, p.AdAccountID, in)
 			if err != nil {
 				return retry(err)
@@ -248,15 +270,49 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return st, err
 			}
 		case StageVideo:
-			id, err := g.UploadAdVideo(ctx, p.Token, p.AdAccountID, p.VideoURL, p.Name)
-			if err != nil {
-				return retry(err)
+			if st.VideoID == "" || st.Dynamic == nil {
+				id, err := g.UploadAdVideo(ctx, p.Token, p.AdAccountID, p.VideoURL, p.Name)
+				if err != nil {
+					return retry(err)
+				}
+				st.VideoID = id
+				if st.Dynamic != nil {
+					if err := save(ctx, st); err != nil {
+						return st, err
+					}
+				}
 			}
-			st.VideoID = id
+			if st.Dynamic != nil {
+				// The extras' videos join the one dynamic creative, so they are uploaded here.
+				if err := uploadExtras(ctx, g, p, &st, save); err != nil {
+					if errors.Is(err, errSave) {
+						return st, err
+					}
+					return retry(err)
+				}
+			}
 			if err := advance(StageCreative); err != nil {
 				return st, err
 			}
 		case StageCreative:
+			if st.Dynamic != nil {
+				in, err := dynamicCreativeInput(ctx, g, p, &st)
+				if err != nil {
+					return retry(err)
+				}
+				if _, err := meta.AssetFeedSpec(in); err != nil {
+					return fail(err.Error())
+				}
+				id, err := g.CreateDynamicCreative(ctx, p.Token, p.AdAccountID, in)
+				if err != nil {
+					return retry(err)
+				}
+				st.CreativeID = id
+				if err := advance(StageAd); err != nil {
+					return st, err
+				}
+				continue
+			}
 			cta := "LEARN_MORE"
 			if p.Objective == "OUTCOME_ENGAGEMENT" {
 				cta = "WHATSAPP_MESSAGE"
@@ -302,7 +358,8 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return retry(err)
 			}
 			st.AdID = id
-			if len(p.Extras) > 0 {
+			// A dynamic ad set holds one ad: the extras are already in its creative.
+			if len(p.Extras) > 0 && st.Dynamic == nil {
 				if err := advance(StageExtras); err != nil {
 					return st, err
 				}

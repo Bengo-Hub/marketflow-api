@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/modules/campaigns"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -31,6 +32,9 @@ import (
 var (
 	ErrNoAccount   = errors.New("ad account not found")
 	ErrNotToggable = errors.New("this campaign cannot be paused or resumed from MarketFlow")
+	// ErrPausedInstead: the campaign is a dynamic creative boost, which Meta does not let anyone
+	// delete or archive, so End paused it instead.
+	ErrPausedInstead = errors.New("a dynamic creative ad cannot be deleted or archived on Meta, so MarketFlow paused it instead")
 )
 
 // maxParallelReads bounds the platform reads one list makes at once (one small node).
@@ -450,6 +454,18 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 	return nil
 }
 
+// dynamicBoost reports whether a Meta campaign is a MarketFlow boost launched as a dynamic
+// creative ad (Meta's docs, read 2026-12-08: such an ad cannot be deleted or archived).
+func (s *Service) dynamicBoost(ctx context.Context, tid uuid.UUID, externalID string) bool {
+	locals, _ := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.PlatformEQ(Meta), campaign.MetaCampaignIDEQ(externalID)).Limit(5).All(ctx)
+	for _, c := range locals {
+		if adsmanager.IsDynamicBoost(c) {
+			return true
+		}
+	}
+	return false
+}
+
 // EventEnded is the audit log event of a campaign ended from MarketFlow.
 const EventEnded = "ads.campaign_ended"
 
@@ -461,6 +477,12 @@ const EventDeleted = "ads.campaign_deleted"
 // launched it becomes completed, which frees its videos for delete forever (creative
 // adBusyStatuses leaves completed out). The end is written to the audit log with who did it.
 func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, externalID, name, by string, purge bool) error {
+	if platform == Meta && s.dynamicBoost(ctx, tid, externalID) {
+		if err := s.SetActive(ctx, tid, platform, accountID, externalID, false); err != nil {
+			return err
+		}
+		return ErrPausedInstead
+	}
 	acc, src, err := s.account(ctx, tid, platform, accountID)
 	if err != nil {
 		return err

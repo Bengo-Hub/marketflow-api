@@ -40,6 +40,9 @@ type Handler struct {
 	BusinessAddress func(ctx context.Context, tenantID uuid.UUID) string
 	// HasFeature reports a plan feature (paid_ads_launch means no launch charge).
 	HasFeature func(ctx context.Context, tenantID, feature string) bool
+	// PlanFeature reports a plan feature with the platform owner's bypass (subscriptions
+	// ConsumerHasFeature), for features that grant no money: dynamic creative. nil allows it.
+	PlanFeature func(ctx context.Context, tenantID, feature string) bool
 	// Charge spends launch credits through marketflow-ai; nil means unmetered (development).
 	Charge func(ctx context.Context, tenantID uuid.UUID, units int64, key, desc string) (bool, error)
 	// CanLaunch gates launches (the approving roles); nil allows every member.
@@ -308,6 +311,7 @@ func (h *Handler) quote(ctx context.Context, tid uuid.UUID, in QuoteInput) (Quot
 			q.MinDaily = ceilDiv(q.MinBudget, int64(in.Days))
 		}
 	}
+	q.DynamicCreative = h.dynamicAvailable(ctx, tid) == ""
 	return q, acc, tok, nil
 }
 
@@ -316,6 +320,20 @@ func ceilDiv(a, b int64) int64 {
 		return 0
 	}
 	return (a + b - 1) / b
+}
+
+// dynamicAvailable says why this business cannot run a dynamic creative boost, "" when it can:
+// the plan feature (the platform owner passes), the switch and a Meta pixel.
+func (h *Handler) dynamicAvailable(ctx context.Context, tid uuid.UUID) string {
+	switch {
+	case h.PlanFeature != nil && !h.PlanFeature(ctx, tid.String(), FeatureDynamicCreative):
+		return "testing hooks and videos in one ad is on the Growth plan and up"
+	case !DynamicSwitchOn(ctx, h.DB, tid):
+		return "testing hooks and videos in one ad is not switched on yet"
+	case TenantPixel(ctx, h.DB, tid) == "":
+		return "testing hooks and videos needs your Meta pixel; set it up in Settings, Ads setup"
+	}
+	return ""
 }
 
 // BoostInput is the body of POST /ads/boosts: the confirmed quote plus the creative.
@@ -349,6 +367,9 @@ type BoostInput struct {
 	// OTPID and OTPCode confirm a boost at or above the tenant's threshold (POST /ads/boosts/otp).
 	OTPID   string `json:"otp_id,omitempty"`
 	OTPCode string `json:"otp_code,omitempty"`
+	// Dynamic runs a website boost as one Meta dynamic creative ad that mixes the video's hooks
+	// and the extra videos ("Test my hooks and videos"). Plan feature marketflow_dynamic_creative.
+	Dynamic bool `json:"dynamic,omitempty"`
 }
 
 var objectives = map[string]string{"whatsapp": "OUTCOME_ENGAGEMENT", "leads": "OUTCOME_LEADS", "traffic": "OUTCOME_TRAFFIC"}
@@ -404,6 +425,22 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	case objective == "OUTCOME_TRAFFIC" && !strings.HasPrefix(in.Link, "https://"):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "a link ad needs an https link", nil)
 		return
+	}
+	if in.Dynamic {
+		// Meta's docs allow a dynamic creative traffic ad set only with OFFSITE_CONVERSIONS (a
+		// pixel event), and an instant form or WhatsApp ad is not in the documented asset feed.
+		switch {
+		case objective != "OUTCOME_TRAFFIC":
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "testing hooks and videos in one ad runs on website ads only", nil)
+			return
+		case utf8.RuneCountInString(strings.TrimSpace(in.Message)) > meta.MaxFeedBodyRunes:
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("to test hooks the ad text must be at most %d characters", meta.MaxFeedBodyRunes), nil)
+			return
+		}
+		if why := h.dynamicAvailable(ctx, tid); why != "" {
+			httpapi.Error(w, http.StatusConflict, "dynamic_unavailable", why, nil)
+			return
+		}
 	}
 	if len(in.Countries) == 0 {
 		in.Countries = []string{"KE"}
@@ -519,7 +556,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		Budget: q.Budget, BudgetMode: q.BudgetMode, DailyBudget: q.DailyBudget, Days: q.Days,
 		Start: start, End: end, Objective: objective, WhatsAppNumber: in.WhatsAppNumber,
 		Countries: in.Countries, Cities: in.Cities, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
-		Headline: headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0},
+		Headline: headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0, Dynamic: in.Dynamic},
 		State: State{Stage: StageCampaign}}
 	steps := boostSteps{
 		create: func() error {
