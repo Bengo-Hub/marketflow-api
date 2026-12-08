@@ -949,6 +949,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Posting an owner's own upload costs AI credits per platform on a plan without it (owner,
 	// 2026-12-05; publishing.upload_post), spent through marketflow-ai's charge route.
+	publishingHandler.HasFeature = consumerFeatureGate
 	publishingHandler.UploadCharge = &publishing.UploadCharge{DB: entClient, HasFeature: consumerFeatureGate, InCatalog: subsClient.FeatureInCatalog,
 		Balance: creditBalance, Logger: logger.Named("publishing.upload_charge")}
 	if strings.TrimSpace(cfg.CrossService.AIURL) != "" {

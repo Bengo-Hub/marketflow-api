@@ -39,6 +39,7 @@ import (
 	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -574,7 +575,9 @@ func main() {
 				os.Getenv("MF_PUBLISHING_YOUTUBE_PRIVACY")),
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
-				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient))
+				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient),
+			// Business Profile updates go through ordering, which keeps the token (Phase 6).
+			publishing.NewGoogleBusiness(gbp.Client{Base: cfg.API.OrderingURL, Key: cfg.API.InternalServiceKey}))
 		if pubStore.CanReframe {
 			// A landscape or square ad goes to Shorts, Reels and TikTok as its 9:16 copy, made once.
 			pubRunner.WithReframer(&publishing.EntReframer{DB: entClient, AIURL: cfg.API.MarketFlowAIURL, ServiceKey: cfg.API.InternalServiceKey})

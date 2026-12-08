@@ -71,6 +71,9 @@ type Handler struct {
 	// UploadCharge prices and charges posting an owner's own upload (upload_charge.go); nil
 	// charges nothing.
 	UploadCharge *UploadCharge
+	// HasFeature is subscriptions ConsumerHasFeature, for the plan features of single channels
+	// (Business Profile posts); nil allows them.
+	HasFeature func(ctx context.Context, tenantID, feature string) bool
 	// now is the clock of the TikTok webhook signature check (tests set it).
 	now func() time.Time
 }
@@ -298,6 +301,11 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 				httpapi.Error(w, http.StatusBadRequest, "tiktok_options_required", msg, nil)
 				return
 			}
+		}
+		// Business Profile posts follow the plan (marketflow_gbp_posts, decision 272).
+		if platform == GoogleBusiness && h.HasFeature != nil && !h.HasFeature(ctx, tid.String(), FeatureGBPPosts) {
+			authclient.WriteFeatureLocked(w, FeatureGBPPosts, "/settings/billing")
+			return
 		}
 		if !h.Store.Enabled(ctx, platform) {
 			httpapi.Error(w, http.StatusConflict, "platform_disabled", fmt.Sprintf("posting to %s is not switched on yet", title(platform)), nil)
