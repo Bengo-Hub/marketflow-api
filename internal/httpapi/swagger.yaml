@@ -321,6 +321,12 @@ definitions:
     type: object
   adcampaigns.EndRequest:
     properties:
+      delete:
+        description: |-
+          Delete removes the campaign on the platform (Meta DELETE instead of archive; Google and
+          TikTok already remove it) and MarketFlow's own record of it, its leads kept and unlinked
+          (owner, 2026-12-08: "campaigns can be deleted on meta too not just locally").
+        type: boolean
       name:
         type: string
     type: object
@@ -2744,6 +2750,8 @@ definitions:
         type: string
       music_licensed:
         type: boolean
+      music_mood:
+        type: string
       music_url:
         description: |-
           MusicURL is an optional music bed under the voice. MusicLicensed is the owner's
@@ -2780,6 +2788,12 @@ definitions:
       seconds:
         description: 15 to 60, default 30
         type: integer
+      sound:
+        description: |-
+          Sound is the transition sounds (a whoosh on each cut, a chime on the end card): "auto"
+          (default) or "off" (drama plan Phase 2). MusicMood is the owner's music mood, written
+          into the script's mood when the script is written; "" lets the writer choose.
+        type: string
       subline:
         type: string
       tactics:
@@ -15728,6 +15742,22 @@ paths:
               type: string
             type: object
       summary: A provider's billing page
+      tags:
+      - Public
+  /public/sitemap/funnels:
+    get:
+      description: |-
+        Slugs and last change of every published funnel of an active business, so the
+        platform's sitemap (and Search Console through it) covers every tenant's landing pages.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Published funnel pages for the sitemap
       tags:
       - Public
   /public/sitemap/profiles:

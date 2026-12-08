@@ -13527,6 +13527,27 @@
                 }
             }
         },
+        "/public/sitemap/funnels": {
+            "get": {
+                "description": "Slugs and last change of every published funnel of an active business, so the\nplatform's sitemap (and Search Console through it) covers every tenant's landing pages.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "Published funnel pages for the sitemap",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/public/sitemap/profiles": {
             "get": {
                 "description": "Slugs and last change of every active business with a MarketFlow public page\n(Forever distributors only; other businesses' /p links go to their own site).",
@@ -17994,6 +18015,10 @@
         "adcampaigns.EndRequest": {
             "type": "object",
             "properties": {
+                "delete": {
+                    "description": "Delete removes the campaign on the platform (Meta DELETE instead of archive; Google and\nTikTok already remove it) and MarketFlow's own record of it, its leads kept and unlinked\n(owner, 2026-12-08: \"campaigns can be deleted on meta too not just locally\").",
+                    "type": "boolean"
+                },
                 "name": {
                     "type": "string"
                 }
@@ -21371,6 +21396,9 @@
                 "music_licensed": {
                     "type": "boolean"
                 },
+                "music_mood": {
+                    "type": "string"
+                },
                 "music_url": {
                     "description": "MusicURL is an optional music bed under the voice. MusicLicensed is the owner's\nconfirmation that the track may be used in ads; a link without it is refused.",
                     "type": "string"
@@ -21408,6 +21436,10 @@
                 "seconds": {
                     "description": "15 to 60, default 30",
                     "type": "integer"
+                },
+                "sound": {
+                    "description": "Sound is the transition sounds (a whoosh on each cut, a chime on the end card): \"auto\"\n(default) or \"off\" (drama plan Phase 2). MusicMood is the owner's music mood, written\ninto the script's mood when the script is written; \"\" lets the writer choose.",
+                    "type": "string"
                 },
                 "subline": {
                     "type": "string"
