@@ -44,6 +44,8 @@ type InboxTagger struct {
 	reply func(ctx context.Context, tid uuid.UUID, a *ent.Activity, text string) error
 	// privateReply sends a comment's one private message; nil sends only public replies.
 	privateReply func(ctx context.Context, tid uuid.UUID, a *ent.Activity, text string) error
+	// senderName names a DM's sender when the webhook did not (Messenger never does); nil skips.
+	senderName func(ctx context.Context, a *ent.Activity)
 }
 
 // WithAutoReply turns on the guarded auto reply through the inbox's Graph sender.
@@ -53,6 +55,11 @@ func (t *InboxTagger) WithAutoReply(keys *encryption.KeyProvider, g *inbox.Graph
 	}
 	t.privateReply = func(ctx context.Context, tid uuid.UUID, a *ent.Activity, text string) error {
 		return inbox.SendPrivate(ctx, t.db, keys, g, tid, a, text, nil)
+	}
+	t.senderName = func(ctx context.Context, a *ent.Activity) {
+		if _, err := inbox.FillSenderName(ctx, t.db, keys, g, a); err != nil {
+			t.logger.Info("dm sender not named", zap.String("activity", a.ID.String()), zap.Error(err))
+		}
 	}
 	return t
 }
@@ -132,6 +139,9 @@ func (t *InboxTagger) tick(ctx context.Context) (int, error) {
 		return &p
 	}
 	for _, a := range rows {
+		if t.senderName != nil {
+			t.senderName(ctx, a)
+		}
 		pol := policyOf(a.TenantID)
 		patch := map[string]any{"tagged_at": time.Now().UTC().Format(time.RFC3339)}
 		platform, _ := a.Metadata["platform"].(string)
