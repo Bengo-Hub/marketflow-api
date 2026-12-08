@@ -20,6 +20,11 @@ import (
 // builds Google's updateMask for description, regular_hours, primary_phone and website_uri only,
 // and keeps the profile's other phone numbers. Errors are {code, error}; 503 gbp_not_approved
 // means the Cloud project has no API access yet and must not be retried.
+//
+// OrderingGBP is a stand-in for the shared Business Profile client on branch seo-sc-connect
+// (internal/integrations/gbp, Location and UpdateLocation on the same routes, with its own
+// bounded retries). Once both branches are on main, GBPRemote takes that client through the
+// GBPClient interface and OrderingGBP is deleted, so there is one client.
 
 // CodeNotApproved is ordering's answer while Google has not approved Business Profile access.
 const CodeNotApproved = "gbp_not_approved"
