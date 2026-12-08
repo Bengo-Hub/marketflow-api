@@ -883,6 +883,16 @@ func Caption(v *ent.CreativeVersion, brief *ent.CreativeBrief) string {
 	return postcaption.Compose(postcaption.Parts{Words: captionWords(v, brief), PPB: postcaption.PPBLine(v.Metadata)})
 }
 
+// previewCaption is Caption plus the line with the page of what the ad is about, the same line
+// the posted caption carries (PostKit.OfferLine), so the heads-up and the veto page show it too.
+func (p *Pipeline) previewCaption(ctx context.Context, v *ent.CreativeVersion, brief *ent.CreativeBrief) string {
+	if p.Kit == nil {
+		return Caption(v, brief)
+	}
+	return postcaption.Compose(postcaption.Parts{Words: captionWords(v, brief), Offer: p.Kit.OfferLine(ctx, brief),
+		PPB: postcaption.PPBLine(v.Metadata)})
+}
+
 // postCaption is the whole caption: the words, the end card's contacts, the ad's lead page link and
 // the PPB line, through the same kit as the Studio and WhatsApp. It makes the lead page when the
 // ad has none.

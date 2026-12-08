@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 )
 
 // The page of what an ad is about, for its caption on every platform
@@ -19,6 +20,23 @@ import (
 
 // OfferingSearch finds catalogue items for a query (Offerings.Search).
 type OfferingSearch func(ctx context.Context, tenantID uuid.UUID, q string, limit int) ([]Offering, error)
+
+// OfferLine is the caption line with the tagged page of what the brief advertises ("More about it:
+// <page>"), "" when there is no page. Compose and the autopilot's caption previews both use it,
+// so every caption carries the same line.
+func (k *PostKit) OfferLine(ctx context.Context, b *ent.CreativeBrief) string {
+	if k == nil || b == nil {
+		return ""
+	}
+	page := k.OfferingPage(ctx, b)
+	if page == "" {
+		return ""
+	}
+	if tagged := postcaption.Tag(page, b.ID.String(), "social", "social"); tagged != "" {
+		return "More about it: " + tagged
+	}
+	return ""
+}
 
 // OfferingPage is the page of what the brief advertises, "" when there is none or no clear match.
 func (k *PostKit) OfferingPage(ctx context.Context, b *ent.CreativeBrief) string {

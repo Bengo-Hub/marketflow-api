@@ -1,6 +1,7 @@
 package autopublish
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,22 @@ func TestCaptionCarriesThePPBLine(t *testing.T) {
 	got := Caption(long, nil)
 	if len([]rune(got)) > postcaption.Limit || !strings.HasSuffix(got, "PPB approval ref. PPB/ADV/123") {
 		t.Fatalf("the line survives the limit: %d %q", len([]rune(got)), got[len(got)-40:])
+	}
+}
+
+// The autopilot's caption preview carries the same "More about it" line as the posted caption.
+func TestPreviewCaptionCarriesTheOfferLine(t *testing.T) {
+	b := &ent.CreativeBrief{ID: uuid.MustParse("12345678-0000-0000-0000-000000000000"), Title: "Kids coding",
+		Offering: map[string]any{"url": "https://school.example.com/kids"}}
+	v := &ent.CreativeVersion{Copy: map[string]any{"end_card": map[string]any{"headline": "Kids coding", "cta": "Sign up"}}}
+	p := &Pipeline{Deps: Deps{Kit: &creative.PostKit{}}}
+	got := p.previewCaption(context.Background(), v, b)
+	want := "More about it: https://school.example.com/kids?utm_campaign=ad-12345678&utm_medium=social&utm_source=social"
+	if !strings.Contains(got, want) {
+		t.Fatalf("preview misses the offer line:\n%s", got)
+	}
+	if (&Pipeline{}).previewCaption(context.Background(), v, b) != Caption(v, b) {
+		t.Fatal("without a kit the preview is the plain caption")
 	}
 }
 

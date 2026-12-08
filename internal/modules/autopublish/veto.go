@@ -291,7 +291,7 @@ func (p *Pipeline) Posts(ctx context.Context, tenantID uuid.UUID, agentID *uuid.
 		view.Steps, _ = st.Raw["steps"].([]any)
 		if b, err := p.Studio.Brief(ctx, tenantID, v.BriefID); err == nil {
 			view.Offering = offeringName(b)
-			view.Caption = Caption(v, b)
+			view.Caption = p.previewCaption(ctx, v, b)
 		}
 		if name, ok := names[st.AgentID]; ok {
 			view.AgentName = name
@@ -335,7 +335,7 @@ func (p *Pipeline) PublicView(ctx context.Context, versionID uuid.UUID) (PublicP
 		out.Business = t.Name
 	}
 	if b, err := p.Studio.Brief(ctx, v.TenantID, v.BriefID); err == nil {
-		out.Offering, out.Caption = offeringName(b), Caption(v, b)
+		out.Offering, out.Caption = offeringName(b), p.previewCaption(ctx, v, b)
 	}
 	if !st.PublishAt.IsZero() {
 		at := st.PublishAt

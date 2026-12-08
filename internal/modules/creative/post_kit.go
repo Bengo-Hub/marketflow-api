@@ -112,14 +112,7 @@ func (k *PostKit) Compose(ctx context.Context, v *ent.CreativeVersion, words str
 	}
 	// The page of what the ad is about goes into the caption as its own line, after the sign-up link
 	// (owner, 2026-12-08); where the ad sends people (LeadURL, AdURL) stays the lead page or form.
-	offer := ""
-	if b != nil {
-		if page := k.OfferingPage(ctx, b); page != "" {
-			if tagged := postcaption.Tag(page, b.ID.String(), "social", "social"); tagged != "" {
-				offer = "More about it: " + tagged
-			}
-		}
-	}
+	offer := k.OfferLine(ctx, b)
 	p.Caption = postcaption.Compose(postcaption.Parts{Words: words, Title: title, Contacts: p.Contacts, Link: p.LeadURL,
 		Offer: offer, PPB: postcaption.PPBLine(v.Metadata)})
 	if t, err := k.Svc.db.Tenant.Get(ctx, v.TenantID); err == nil {
