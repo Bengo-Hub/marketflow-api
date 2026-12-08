@@ -105,10 +105,12 @@ func (CreativeShare) Indexes() []ent.Index {
 		// The media guards: is this version shared right now.
 		index.Fields("version_id", "status"),
 		// One live share of a video per business: two requests or offers for the same video and
-		// business cannot both be pending or active.
+		// business cannot both be pending or active. The predicate is written exactly as Postgres
+		// stores it: a "(ARRAY[...])::text[]" cast is folded into each element when the index is
+		// made, so writing it that way read back different and every migrate rebuilt the index.
 		index.Fields("version_id", "target_tenant_id").
 			Unique().
 			StorageKey("creativeshare_live_pair").
-			Annotations(entsql.IndexWhere("((status)::text = ANY ((ARRAY['pending'::character varying, 'active'::character varying])::text[]))")),
+			Annotations(entsql.IndexWhere("((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('active'::character varying)::text]))")),
 	}
 }

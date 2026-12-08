@@ -782,7 +782,7 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{CreativeSharesColumns[3], CreativeSharesColumns[2]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'active'::character varying])::text[]))",
+					Where: "((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('active'::character varying)::text]))",
 				},
 			},
 		},
