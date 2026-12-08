@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -63,14 +64,8 @@ func bookingGoal(b *ent.CreativeBrief) bool {
 	return strings.EqualFold(strings.TrimSpace(g), "booking")
 }
 
-// bookingOpen reports a business whose booking page is on (not switched off in its profile).
-func bookingOpen(t *ent.Tenant) bool {
-	if t == nil || t.Slug == "" {
-		return false
-	}
-	on, set := t.Metadata["booking_enabled"].(bool)
-	return !set || on
-}
+// bookingOpen reports a business whose booking page is on (actionlink.BookingOpen, the one rule).
+func bookingOpen(t *ent.Tenant) bool { return actionlink.BookingOpen(t) }
 
 // tenantWebsite is the business's own https website, "" without one.
 func tenantWebsite(t *ent.Tenant) string {

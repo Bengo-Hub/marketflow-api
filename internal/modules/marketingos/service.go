@@ -300,6 +300,8 @@ type Service struct {
 	catalogue   Catalogue   // team_setup.go; nil reads offerings from the knowledge base only
 	// accountFacts reads the account record for business facts (business_facts.go); nil skips it.
 	accountFacts AccountSource
+	// funnelLink is the newest published lead page for PublicLink (public_link.go); nil skips it.
+	funnelLink func(ctx context.Context, t *ent.Tenant, portalBase string) string
 	// pageReader is the crawler fallback for business facts (business_facts.go); nil skips it.
 	pageReader PageReader
 	// platformSlug is the platform owner's tenant (PLATFORM_TENANT): the only exempt tenant.

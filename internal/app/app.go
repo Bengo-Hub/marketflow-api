@@ -62,6 +62,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
 	"github.com/bengobox/marketflow-api/internal/modules/onboarding"
 	"github.com/bengobox/marketflow-api/internal/modules/pipelines"
+	"github.com/bengobox/marketflow-api/internal/modules/presence"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/rbac"
 	"github.com/bengobox/marketflow-api/internal/modules/segments"
@@ -75,6 +76,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
@@ -536,6 +538,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			}
 			return marketingos.AccountFacts{Name: p.Name, Phone: p.ContactPhone, Email: p.ContactEmail, Website: p.Website, Storefront: p.Storefront,
 				Address: p.Address, City: p.City}, nil
+		}).
+		// The public link falls to the newest published lead page (action-link resolver, Phase 4).
+		WithFunnelLink(func(ctx context.Context, t *ent.Tenant, portal string) string {
+			return actionlink.NewestFunnel(ctx, entClient, t, portal)
 		}).
 		// Sites that add their address and hours in the browser are read through the crawler.
 		WithPageReader(crawlerReader).
@@ -1104,6 +1110,17 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// blocking the start; it stops with the app's context.
 	newRoleSync(cfg.Security.AuthServiceURL, cfg.CrossService.InternalServiceKey, logger).Start(ctx)
 
+	// One presence across every connected platform (growth plan Phase 7): auth-api's record through
+	// the shared tenant cache, the brand voice, the approved bios and the action-link resolver.
+	presenceHandler := &presence.Handler{Svc: presence.Wire(presence.Wiring{
+		DB: entClient, Keys: keyProvider, MetaSecret: meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret),
+		Cache: publicProfileCache, AuthURL: cfg.Security.AuthServiceURL, Syncer: tenantSyncer, Brand: marketingOSService,
+		Gate: adsGate, Portal: cfg.CrossService.PortalURL, AIURL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey,
+		OrderingURL: cfg.CrossService.OrderingURL}),
+		CanManage: func(r *http.Request, tid uuid.UUID) bool {
+			return rbacService.CallerHasAnyRole(r.Context(), tid, creative.ApprovalRoles...)
+		}, Logger: logger.Named("presence")}
+
 	// Public handlers
 	publicHandler := webhooks.NewPublicHandler(entClient, funnelService, leadService, meetingService, availabilitySvc, testimonialHandler, tenantSyncer, logger).
 		// White label hides "Powered by Codevertex" (Business plan); fail closed, never the demo bypass.
@@ -1162,6 +1179,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			// Delete for good, with the lead's meetings and their Google Calendar events.
 			DeletePermanent: leadHandler.DeletePermanent,
 		},
+		Presence: httpapi.PresenceHandlers{Get: presenceHandler.Get, Check: presenceHandler.Check, Push: presenceHandler.Push,
+			DraftBios: presenceHandler.DraftBios, ApproveBio: presenceHandler.ApproveBio, SetAutosync: presenceHandler.SetAutosync},
 		ConsentReconfirm: httpapi.ConsentReconfirmHandlers{Preview: consentHandler.Preview, Start: consentHandler.Start,
 			PublicView: consentHandler.PublicView, PublicAnswer: consentHandler.PublicAnswer},
 		ContactHandlers: httpapi.ContactHandlers{

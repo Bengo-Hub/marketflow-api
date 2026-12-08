@@ -43,6 +43,9 @@ type RouterDeps struct {
 	// ConsentReconfirm asks contacts whose opt-in has no recorded source to confirm it (owner
 	// 2026-12-01): the Settings card and the public confirm page. Nil parts are not mounted.
 	ConsentReconfirm ConsentReconfirmHandlers
+	// Presence is the one presence across connected platforms (growth plan Phase 7). Nil parts
+	// are not mounted.
+	Presence PresenceHandlers
 
 	// Knowledge base handlers
 	KnowledgeHandlers KnowledgeHandlers
@@ -278,6 +281,16 @@ type InternalLeadHandlers struct {
 	Patch  http.HandlerFunc // PATCH /internal/leads/{id}
 	Delete http.HandlerFunc // DELETE /internal/leads/{id} (marks lost)
 	Import http.HandlerFunc // POST /internal/leads/import (migrations, no lead.created)
+}
+
+// PresenceHandlers serve the presence page (presence.Handler).
+type PresenceHandlers struct {
+	Get         http.HandlerFunc // GET /presence
+	Check       http.HandlerFunc // POST /presence/check
+	Push        http.HandlerFunc // POST /presence/push
+	DraftBios   http.HandlerFunc // POST /presence/bios/draft
+	ApproveBio  http.HandlerFunc // PUT /presence/bios/{length}
+	SetAutosync http.HandlerFunc // PUT /presence/autosync
 }
 
 // ContactHandlers groups contact management HTTP handlers.
@@ -1103,6 +1116,18 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Delete("/{id}/permanent", deps.LeadHandlers.DeletePermanent)
 				}
 			})
+
+			// Presence profile (growth plan Phase 7)
+			if deps.Presence.Get != nil {
+				r.Route("/presence", func(r chi.Router) {
+					r.Get("/", deps.Presence.Get)
+					r.Post("/check", deps.Presence.Check)
+					r.Post("/push", deps.Presence.Push)
+					r.Post("/bios/draft", deps.Presence.DraftBios)
+					r.Put("/bios/{length}", deps.Presence.ApproveBio)
+					r.Put("/autosync", deps.Presence.SetAutosync)
+				})
+			}
 
 			// Contact management
 			r.Route("/contacts", func(r chi.Router) {

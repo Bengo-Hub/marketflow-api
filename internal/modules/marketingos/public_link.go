@@ -3,33 +3,35 @@ package marketingos
 import (
 	"context"
 	"errors"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
-	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
+	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 )
 
 // A business's one public link (owner, 2026-12-07: "Set my Page website" gave Codevertex its
-// MarketFlow /p/ page, which only Forever distributors use). In order:
+// MarketFlow /p/ page, which only Forever distributors use). It is the action-link resolver's
+// business chain (actionlink.Resolve, growth plan Phase 4):
 //  1. the business's own website: auth-api's (auth owns it), else the profile's socials website;
 //  2. else its storefront (auth-api's storefront URL);
-//  3. else, for a Forever Living (FBO) tenant only, its MarketFlow page /p/{slug}.
+//  3. else its newest published lead page (when the funnel lookup is wired);
+//  4. else, for a Forever Living (FBO) tenant only, its MarketFlow page /p/{slug}.
 //
 // BusinessFacts reads the website in the same order (websiteOf), so the assistant, the posters and
 // the Page link never disagree.
 
 // Sources of a public link.
 const (
-	LinkWebsite    = "website"
-	LinkStorefront = "storefront"
+	LinkWebsite    = actionlink.KindWebsite
+	LinkStorefront = actionlink.KindStorefront
+	LinkFunnel     = actionlink.KindFunnel
 	LinkFBOPage    = "fbo_page"
 )
 
-// ErrNoPublicLink is a business with no website or storefront that is not a Forever tenant.
+// ErrNoPublicLink is a business with no website, storefront or lead page that is not a Forever
+// tenant.
 var ErrNoPublicLink = errors.New("the business has no website or storefront yet")
 
 // websiteOf is the business's own website: auth-api's, else the profile's socials website.
@@ -41,9 +43,15 @@ func websiteOf(t *ent.Tenant, a AccountFacts) string {
 	return firstNonEmpty(a.Website, profile)
 }
 
+// WithFunnelLink lets PublicLink fall to the business's newest published lead page.
+func (s *Service) WithFunnelLink(f func(ctx context.Context, t *ent.Tenant, portalBase string) string) *Service {
+	s.funnelLink = f
+	return s
+}
+
 // PublicLink answers the business's public link and where it came from. portalBase is MarketFlow's
-// public address, for the FBO page. An unreadable account record (auth-api down) is an error, never
-// a quiet fall to a weaker link.
+// public address, for the lead page and the FBO page. An unreadable account record (auth-api down)
+// is an error, never a quiet fall to a weaker link.
 func (s *Service) PublicLink(ctx context.Context, tenantID uuid.UUID, portalBase string) (link, source string, err error) {
 	t, err := s.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
@@ -58,38 +66,20 @@ func (s *Service) PublicLink(ctx context.Context, tenantID uuid.UUID, portalBase
 			return "", "", err
 		}
 	}
-	if w := webLink(websiteOf(t, a)); w != "" {
-		return w, LinkWebsite, nil
+	c := actionlink.Candidates{Website: actionlink.Website(t, a.Website), Storefront: a.Storefront,
+		Profile: actionlink.ProfileURL(portalBase, t)}
+	if s.funnelLink != nil {
+		c.Funnel = s.funnelLink(ctx, t, portalBase)
 	}
-	if w := webLink(a.Storefront); w != "" {
-		return w, LinkStorefront, nil
+	l := actionlink.Resolve(actionlink.Business, c)
+	switch l.Kind {
+	case "":
+		return "", "", ErrNoPublicLink
+	case actionlink.KindProfile:
+		return l.URL, LinkFBOPage, nil
 	}
-	base := strings.TrimRight(strings.TrimSpace(portalBase), "/")
-	if shareddefaults.IsFLP(t) && base != "" && t.Slug != "" {
-		return base + "/p/" + url.PathEscape(t.Slug), LinkFBOPage, nil
-	}
-	return "", "", ErrNoPublicLink
+	return l.URL, l.Kind, nil
 }
 
-// webLink is raw as an absolute https link (a bare "example.com" gets https://), or "" when it is
-// not a public web address.
-func webLink(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || !strings.Contains(u.Host, ".") {
-		return ""
-	}
-	if u.Scheme == "http" {
-		u.Scheme = "https"
-	}
-	if u.Scheme != "https" {
-		return ""
-	}
-	return u.String()
-}
+// webLink is raw as an absolute https link (actionlink.Web).
+func webLink(raw string) string { return actionlink.Web(raw) }
