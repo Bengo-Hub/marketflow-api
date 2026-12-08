@@ -86,3 +86,46 @@ func urlsOf(v any) []string {
 	}
 	return out
 }
+
+// SetupAssets is what one campaign's setup list reads besides its links: how many logos it has
+// (its own and its asset groups') and every sitelink it shows (its own and the account's).
+type SetupAssets struct {
+	Logos     int      `json:"logos"`
+	Sitelinks []string `json:"sitelinks"`
+}
+
+// CampaignSetupAssets reads the campaign's logos and sitelinks; nothing is written.
+func (a Ads) CampaignSetupAssets(ctx context.Context, customerID, campaignID string) (SetupAssets, error) {
+	out := SetupAssets{Sitelinks: []string{}}
+	if !digitsOnly.MatchString(campaignID) {
+		return out, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
+	}
+	for _, q := range []string{
+		"SELECT asset_group_asset.field_type FROM asset_group_asset WHERE campaign.id = " + campaignID +
+			" AND asset_group_asset.field_type IN ('LOGO','LANDSCAPE_LOGO') AND asset_group_asset.status != 'REMOVED' LIMIT 100",
+		"SELECT campaign_asset.field_type, asset.final_urls FROM campaign_asset WHERE campaign.id = " + campaignID +
+			" AND campaign_asset.field_type IN ('LOGO','LANDSCAPE_LOGO','SITELINK') AND campaign_asset.status != 'REMOVED' LIMIT 200",
+		"SELECT customer_asset.field_type, asset.final_urls FROM customer_asset WHERE customer_asset.field_type = 'SITELINK' AND customer_asset.status != 'REMOVED' LIMIT 200",
+	} {
+		rows, err := a.search(ctx, customerID, q)
+		if err != nil {
+			return out, err
+		}
+		for _, r := range rows {
+			ft := text(obj(r, "assetGroupAsset"), "fieldType")
+			if ft == "" {
+				ft = text(obj(r, "campaignAsset"), "fieldType")
+			}
+			if ft == "" {
+				ft = text(obj(r, "customerAsset"), "fieldType")
+			}
+			switch ft {
+			case "LOGO", "LANDSCAPE_LOGO":
+				out.Logos++
+			case "SITELINK":
+				out.Sitelinks = append(out.Sitelinks, urlsOf(obj(r, "asset")["finalUrls"])...)
+			}
+		}
+	}
+	return out, nil
+}

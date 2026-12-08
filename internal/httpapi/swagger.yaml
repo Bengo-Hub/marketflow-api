@@ -8163,6 +8163,38 @@ paths:
         signals'
       tags:
       - Ads
+  /ads-setup/google/campaign-setup:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected Google Ads account id
+        in: query
+        name: account_id
+        required: true
+        type: string
+      - description: Google campaign id
+        in: query
+        name: campaign_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: 'A Google campaign''s setup list: lead page, booking link, lead form,
+        conversions, logo, privacy link'
+      tags:
+      - Ads
   /ads-setup/optimise:
     get:
       parameters:

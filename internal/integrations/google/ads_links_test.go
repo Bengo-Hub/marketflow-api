@@ -48,3 +48,28 @@ func TestCampaignLinks(t *testing.T) {
 		t.Fatal("a campaign id is digits only")
 	}
 }
+
+// Logos count from the groups and the campaign; sitelinks come from the campaign and the account.
+func TestCampaignSetupAssets(t *testing.T) {
+	answers := map[string]string{
+		"asset_group_asset": `{"results":[{"assetGroupAsset":{"fieldType":"LOGO"}}]}`,
+		"campaign_asset":    `{"results":[{"campaignAsset":{"fieldType":"LANDSCAPE_LOGO"}},{"campaignAsset":{"fieldType":"SITELINK"},"asset":{"finalUrls":["https://app.example/book/hadia"]}}]}`,
+		"customer_asset":    `{"results":[{"customerAsset":{"fieldType":"SITELINK"},"asset":{"finalUrls":["https://hadia.example/contact"]}}]}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		var q struct{ Query string }
+		_ = json.Unmarshal(b, &q)
+		_, rest, _ := strings.Cut(q.Query, " FROM ")
+		_, _ = io.WriteString(w, answers[strings.Fields(rest)[0]])
+	}))
+	defer srv.Close()
+	ads := Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "t"}
+	s, err := ads.CampaignSetupAssets(context.Background(), "1", "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(s); string(got) != `{"logos":2,"sitelinks":["https://app.example/book/hadia","https://hadia.example/contact"]}` {
+		t.Fatalf("got %s", got)
+	}
+}
