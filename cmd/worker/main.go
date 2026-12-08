@@ -482,6 +482,8 @@ func main() {
 		// The head office address and contacts come from auth-api (it owns tenants and outlets).
 		placeFacts := marketingos.NewService(entClient, nil, logger).WithPageReader(crawlerReader).
 			WithAccountFacts(tenant.NewSyncer(entClient, logger).AccountFacts)
+		// {{profile_link}} in automatic replies and follow-ups (marketingos.ReplyLink, owner 2026-12-08).
+		worker.SetReplyLink(placeFacts, cfg.API.PortalURL)
 		afterUse := &creative.AfterUse{DB: entClient, Notify: creative.EmailAfterUse(entClient, tokenNotif, cfg.API.PortalURL, logger), Logger: logger}
 		// An owner's upload is deleted as soon as its posts are out (owner, 2026-12-05).
 		if mediaStore != nil && mediaStore.Enabled() {

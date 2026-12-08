@@ -121,3 +121,67 @@ func TestPublicLinkFollowsTheBusiness(t *testing.T) {
 		t.Fatalf("auth-api down: %q %v", got, err)
 	}
 }
+
+// The reply link (owner, 2026-12-08): an FBO always gets /p/{distributor id}, then the website, then
+// a storefront only for a business that sells, else nothing (the caller sends the booking page).
+func TestReplyLinkOrder(t *testing.T) {
+	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {
+		t.Skip("SKIP_POSTGRES_TESTS set")
+	}
+	admin, err := sql.Open("pgx", publicLinkDSN)
+	if err != nil || admin.Ping() != nil {
+		t.Skip("local postgres unavailable")
+	}
+	defer admin.Close()
+	ctx := context.Background()
+	schemaName := "rlink_" + uuid.NewString()[:8]
+	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.ExecContext(context.Background(), "DROP SCHEMA "+schemaName+" CASCADE") })
+	sqlDB, err := sql.Open("pgx", publicLinkDSN+"&search_path="+schemaName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	if err := db.Schema.Create(ctx); err != nil {
+		t.Fatal(err)
+	}
+	accounts := map[string]AccountFacts{}
+	svc := NewService(db, nil, zap.NewNop()).WithAccountFacts(func(_ context.Context, slug string) (AccountFacts, error) {
+		return accounts[slug], nil
+	})
+	mk := func(slug, businessType, distrib string) uuid.UUID {
+		tn := db.Tenant.Create().SetID(uuid.New()).SetName(slug).SetSlug(slug).SetBusinessType(businessType)
+		if distrib != "" {
+			tn = tn.SetFboDistribID(distrib)
+		}
+		return tn.SaveX(ctx).ID
+	}
+	const portal = "https://marketflow.example.com"
+	cases := []struct {
+		name, slug, typ, distrib string
+		account                  AccountFacts
+		want, source             string
+	}{
+		{"FBO with a website still gets /p/ by distributor id", "jane", flp.BusinessType, "254000123456",
+			AccountFacts{Website: "https://jane.example.com"}, portal + "/p/254000123456", LinkFBOPage},
+		{"website first for everyone else", "codevertex", "saas", "",
+			AccountFacts{Website: "codevertexafrica.com", Storefront: "https://ordering.example.com/codevertex", UseCases: []string{"retail"}},
+			"https://codevertexafrica.com", LinkWebsite},
+		{"a seller with no website gets its storefront", "boi", "retail", "",
+			AccountFacts{Storefront: "https://ordering.example.com/boi", UseCases: []string{"Retail"}}, "https://ordering.example.com/boi", LinkStorefront},
+		{"a business that does not sell never gets a storefront", "clinic", "services", "",
+			AccountFacts{Storefront: "https://ordering.example.com/clinic", UseCases: []string{"hospital"}}, "", LinkNone},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			accounts[c.slug] = c.account
+			got, source := svc.ReplyLink(ctx, mk(c.slug, c.typ, c.distrib), portal)
+			if got != c.want || source != c.source {
+				t.Fatalf("got %q %q, want %q %q", got, source, c.want, c.source)
+			}
+		})
+	}
+}

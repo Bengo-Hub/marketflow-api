@@ -8,6 +8,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/google/uuid"
@@ -93,16 +94,23 @@ func resolveNurtureVariables(
 		if c := shareddefaults.Str(tn, "brand_primary_color"); hexColorRe.MatchString(c) {
 			putIfEmpty(vars, "brand_primary_color", c)
 		}
-		// The public link follows the tenant type: FLP tenants have their MarketFlow page at
-		// /p/{slug}; every other tenant's public face is its ordering storefront.
-		if strings.EqualFold(tn.BusinessType, tenantmod.BusinessTypeFLP) {
-			putIfEmpty(vars, "profile_link", "https://marketflow.codevertexafrica.com/p/"+tn.Slug)
-		} else {
-			putIfEmpty(vars, "profile_link", "https://ordering.codevertexafrica.com/"+tn.Slug)
-		}
 		// Every tenant can be booked at /book/{slug}, the standalone booking page (Sprint 23's
 		// instant follow-up links its booking button here).
-		putIfEmpty(vars, "booking_link", "https://marketflow.codevertexafrica.com/book/"+tn.Slug)
+		booking := "https://marketflow.codevertexafrica.com/book/" + tn.Slug
+		putIfEmpty(vars, "booking_link", booking)
+		// The public link (marketingos.ReplyLink, owner 2026-12-08): an FBO's /p/{distributor id},
+		// else the website, else the storefront of a business that sells, else the booking page.
+		// It used to send every non-FBO tenant to an ordering page it may not have.
+		link := ""
+		if replyLinkFor != nil {
+			link, _ = replyLinkFor(ctx, tenantID)
+		} else if strings.EqualFold(tn.BusinessType, tenantmod.BusinessTypeFLP) {
+			link = "https://marketflow.codevertexafrica.com/p/" + tn.Slug
+		}
+		if link == "" {
+			link = booking
+		}
+		putIfEmpty(vars, "profile_link", link)
 		// "Share your experience": the tenant's public testimonial link (/t/{slug}); what a
 		// customer sends there waits for the tenant's review (owner, 2026-11-24).
 		putIfEmpty(vars, "testimonial_link", "https://marketflow.codevertexafrica.com/t/"+tn.Slug)
@@ -213,4 +221,15 @@ func urlEncode(s string) string {
 		out = strings.ReplaceAll(out, k, v)
 	}
 	return out
+}
+
+// replyLinkFor resolves {{profile_link}} (marketingos.Service.ReplyLink); set once at start by
+// SetReplyLink. Nil keeps the FBO page for FBO tenants and the booking page for everyone else.
+var replyLinkFor func(ctx context.Context, tenantID uuid.UUID) (string, string)
+
+// SetReplyLink wires the {{profile_link}} resolver; portalBase is MarketFlow's public address.
+func SetReplyLink(svc *marketingos.Service, portalBase string) {
+	replyLinkFor = func(ctx context.Context, tenantID uuid.UUID) (string, string) {
+		return svc.ReplyLink(ctx, tenantID, portalBase)
+	}
 }

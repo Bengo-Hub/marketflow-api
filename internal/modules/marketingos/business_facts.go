@@ -29,6 +29,8 @@ import (
 // AccountFacts is the business's account record (auth-api), adapted by the app.
 type AccountFacts struct {
 	Name, Phone, Email, Website, Storefront string
+	// UseCases are the business verticals on the account (auth-api use_cases: retail, hospitality...).
+	UseCases []string
 	// Address and City are the head office outlet's (auth-api owns outlets).
 	Address, City string
 }

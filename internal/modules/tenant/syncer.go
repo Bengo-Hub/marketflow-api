@@ -697,5 +697,5 @@ func (s *Syncer) AccountFacts(ctx context.Context, slug string) (marketingos.Acc
 		return marketingos.AccountFacts{}, fmt.Errorf("account facts: %w", err)
 	}
 	return marketingos.AccountFacts{Name: p.Name, Phone: p.ContactPhone, Email: p.ContactEmail, Website: p.Website,
-		Storefront: p.Storefront, Address: p.Address, City: p.City}, nil
+		Storefront: p.Storefront, Address: p.Address, City: p.City, UseCases: p.UseCases}, nil
 }
