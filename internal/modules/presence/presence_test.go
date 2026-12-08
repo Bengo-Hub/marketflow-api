@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 )
 
@@ -154,15 +156,17 @@ func TestRetryGivesUp(t *testing.T) {
 	}
 }
 
-func TestOrderingGBP(t *testing.T) {
+func TestSharedGBP(t *testing.T) {
 	tid := uuid.New()
 	var body map[string]any
 	approved := true
+	var refused atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/s2s/"+tid.String()+"/google/location" || r.Header.Get("X-API-Key") != "k" {
 			t.Errorf("%s key %q", r.URL.Path, r.Header.Get("X-API-Key"))
 		}
 		if !approved {
+			refused.Add(1)
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte(`{"code":"gbp_not_approved","error":"waiting"}`))
 			return
@@ -174,7 +178,7 @@ func TestOrderingGBP(t *testing.T) {
 			`"websiteUri":"https://loaf.example.com/","regularHours":{"periods":[{"openDay":"MONDAY","openTime":{"hours":8},"closeDay":"MONDAY","closeTime":{"hours":17}}]}}`))
 	}))
 	defer srv.Close()
-	g := &GBPRemote{Client: &OrderingGBP{URL: srv.URL, Key: "k", HTTP: srv.Client()}}
+	g := &GBPRemote{Client: SharedGBP{C: gbp.Client{Base: srv.URL, Key: "k"}}}
 	have, err := g.Read(context.Background(), tid, Target{})
 	if err != nil || have["website"] != "https://loaf.example.com" || have["phone"] != "254712345678" || !strings.HasPrefix(have["hours"], "mon 08:00-17:00") {
 		t.Fatalf("%v %v", have, err)
@@ -190,5 +194,9 @@ func TestOrderingGBP(t *testing.T) {
 	_, err = g.Read(context.Background(), tid, Target{})
 	if !notApproved(err) || retryable(err) || !strings.Contains(plainError(err), "waiting for Google") {
 		t.Fatalf("not approved: %v", err)
+	}
+	// The shared client must not send a not-approved read again either.
+	if n := refused.Load(); n != 1 {
+		t.Fatalf("not approved was asked %d times, want 1", n)
 	}
 }

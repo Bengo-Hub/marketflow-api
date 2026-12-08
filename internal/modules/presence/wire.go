@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
@@ -64,7 +65,7 @@ func New(d Deps) *Service {
 		s.Remotes[YouTube] = &YouTubeRemote{HTTP: &http.Client{Timeout: 20 * time.Second}, Token: tokens.AccessToken}
 	}
 	if strings.TrimSpace(d.OrderingURL) != "" && d.OrderingKey != "" {
-		s.GBP = &GBPRemote{Client: &OrderingGBP{URL: d.OrderingURL, Key: d.OrderingKey}}
+		s.GBP = &GBPRemote{Client: SharedGBP{C: gbp.Client{Base: d.OrderingURL, Key: d.OrderingKey}}}
 	}
 	return s
 }
