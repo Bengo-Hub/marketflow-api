@@ -80,6 +80,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
+	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/planroom"
@@ -792,6 +793,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		PrivacyURL:  creative.TenantPrivacyURL,
 		AdText:      postKit.AdText,
 		BookingLink: postKit.BookingLink,
+		// A boost with no headline gets one from the field writer (meta_ad_headline).
+		Writer: &fieldsuggest.Client{URL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey},
 	}
 	// Run ads (item 64): one plan for Meta, Google Ads and TikTok after a video is approved. Meta
 	// runs through the boost above; Google Ads is created with the platform Google Ads client;

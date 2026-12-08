@@ -47,6 +47,8 @@ type ReviewInput struct {
 	// Budget is the total in the ad account's currency (major units).
 	Budget   float64 `json:"budget"`
 	Currency string  `json:"currency"`
+	// AssetID is the video being boosted: its brief feeds the suggested headline.
+	AssetID string `json:"asset_id,omitempty"`
 }
 
 // Tip is one recommendation with the change that applies it.
@@ -95,11 +97,19 @@ func (h *Handler) reviewTips(ctx context.Context, tid uuid.UUID, in ReviewInput)
 		city = h.BusinessCity(ctx, tid)
 	}
 	if strings.TrimSpace(in.Headline) == "" && strings.TrimSpace(in.Message) != "" {
-		tip := "Add a headline: the bold line under the video is the second thing people read. Name what it is and where"
-		if city != "" {
-			tip += ", for example \"(what you offer) in " + city + "\""
+		tip := Tip{Code: "headline"}
+		// The headline is written for the owner (headline.go), so the tip carries it to apply.
+		if s := h.reviewHeadline(ctx, tid, in); s != "" {
+			tip.Apply = map[string]any{"headline": s}
+			tip.Message = "Add a headline: the bold line under the video is the second thing people read. Try \"" + s + "\": it names what it is and where, in under 40 characters."
+		} else {
+			tip.Message = "Add a headline: the bold line under the video is the second thing people read. Name what it is and where"
+			if city != "" {
+				tip.Message += ", for example \"(what you offer) in " + city + "\""
+			}
+			tip.Message += ", in under 40 characters."
 		}
-		tips = append(tips, Tip{Code: "headline", Message: tip + ", in under 40 characters."})
+		tips = append(tips, tip)
 	}
 	return append(tips, copyTips(in.Message, city)...)
 }
