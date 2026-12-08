@@ -126,6 +126,9 @@ func TestShippedSeedSets(t *testing.T) {
 					codes[e.Category+"|"+*e.ProductCode] = true
 				}
 			}
+			if set.TenantSlug != "" {
+				return // a tenant's own set is new: no older create-only seed to account for
+			}
 			if len(set.Legacy) != len(entries) {
 				t.Fatalf("%d legacy rows for %d entries", len(set.Legacy), len(entries))
 			}

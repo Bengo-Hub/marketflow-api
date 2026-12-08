@@ -1,0 +1,263 @@
+[
+  {
+    "category": "help_your_registry",
+    "title": "Add gifts and cash funds",
+    "content": "List the things you want, from a shop link or by hand, and add cash funds with an optional target.\n\nAdd a gift by hand\n\nOpen your registry, go to Gifts and funds and choose Add a gift. Enter the name, the price,\nhow many you want and a photo if you have one. Guests see the price as a guide.\n\nAdd a gift from a shop link\n\nPaste the product link from a shop. Hadia fills in what it can read from the page: the name,\npicture and price. Check every field before you save, since shops do not always show the right\ndetails. Hadia checks linked gifts every week and shows a note on a gift when the shop's price\nchanged. Guests still see your price.\n\nAdd a cash fund\n\nA cash fund collects money towards something bigger, such as a honeymoon or school fees. Set a\ntarget if you want guests to see progress. Guests see how many people gave, never names or amounts.\n\nReorder, hide or archive\n\n- Drag gifts into the order you want guests to see.\n- Hide a gift to take it off the guest page for now.\n- Archive a gift you no longer want. A gift that already has reservations or money can be archived\nbut never deleted, so your gift log stays complete.",
+    "tags": [
+      "gifts",
+      "items",
+      "cash fund",
+      "link",
+      "add"
+    ],
+    "metadata": {
+      "help_slug": "add-gifts-and-funds",
+      "help_url": "https://hadiafrica.com/help/add-gifts-and-funds"
+    }
+  },
+  {
+    "category": "help_your_registry",
+    "title": "Close or cancel a registry",
+    "content": "Closing stops new gifts and can be undone within 90 days. Cancelling refunds guests and cannot be undone.\n\nOpen the registry and choose Close or cancel.\n\nClose\n\nClosing stops new gifts and reservations. Guests can still see the registry. Your money stays in it\nand can still be paid out. You can reopen it within 90 days.\n\nRegistries close by themselves 30 days after the event.\n\nCancel\n\nCancelling refunds guests and cannot be undone.\n\n- Guests can no longer reserve or give from the moment you confirm.\n- Each gift still in the registry goes back to the number that paid it.\n- The handling fee a guest paid is not refunded.\n- Money already paid out to you cannot be refunded from here.\n- Refunds may wait for approval by Hadia's finance team.\n\nAfter cancelling, the Refunds page lists every gift and where its refund has reached, and the\nstatement is ready once the cancellation finishes.\n\nA draft that never went live is simply removed when you cancel it.",
+    "tags": [
+      "close",
+      "cancel",
+      "refund",
+      "reopen",
+      "delete"
+    ],
+    "metadata": {
+      "help_slug": "close-or-cancel-a-registry",
+      "help_url": "https://hadiafrica.com/help/close-or-cancel-a-registry"
+    }
+  },
+  {
+    "category": "help_your_registry",
+    "title": "Run a registry with co-owners",
+    "content": "Invite up to three people to help with gifts and thank-yous. Money stays with you.\n\nOpen the registry and choose Co-owners.\n\nInvite someone\n\nEnter their phone number. They sign in to Hadia with that number and the registry appears in their\naccount. You can have up to three co-owners. Send them the ready WhatsApp message so they know to\nsign in.\n\nWhat a co-owner can do\n\nA co-owner can edit gifts and details, see the gift log and send thank-yous. Payouts, the payout\nnumber, Premium and cancelling stay with the owner. When a co-owner asks to publish, unpublish,\nchange who can see the registry or make a new link, you get the request to approve or decline.\n\nRemove someone or leave\n\nRemove a co-owner at any time; they stop seeing the registry at once. A co-owner can also leave.\nGifts and money are not affected.\n\nHand the registry over\n\nChoose Make owner on a co-owner. They accept with a code sent to their phone within 48 hours,\nand you stay on as a co-owner. Payouts pause for 48 hours after the handover.",
+    "tags": [
+      "co-owner",
+      "partner",
+      "family",
+      "invite",
+      "hand over"
+    ],
+    "metadata": {
+      "help_slug": "co-owners",
+      "help_url": "https://hadiafrica.com/help/co-owners"
+    }
+  },
+  {
+    "category": "help_getting_started",
+    "title": "Create your gift registry",
+    "content": "Sign in with your phone, pick the occasion, add the date and your first gifts. It takes a few minutes.\n\nSign in\n\nOpen hadiafrica.com and choose Create a registry. Enter your mobile number and the six digit code\nwe send you on WhatsApp or SMS. The first time, confirm that you are 18 or over and accept the terms\nand privacy notice, then add your name.\n\nFill in the basics\n\n1. Pick the occasion: a wedding, ruracio, birthday, baby shower, housewarming, graduation, church\nevent, harambee, maombolezi and others.\n2. Give the registry a name and the event date. The date must be today or later.\n3. Add a location, a cover photo and a few words for your guests if you like.\n\nHadia suggests a name and a short story for the occasion. Change them, or choose **Start blank\ninstead**.\n\nAdd gifts and save\n\nAdd your first gifts or cash funds (see Add gifts and cash funds). The\nregistry stays a draft, visible only to you, until you publish it.\n\nGood to know\n\n- You can have more than one registry, for example a wedding and a housewarming.\n- A 4% fee applies to money contributions. You see who pays it before you publish.",
+    "tags": [
+      "create",
+      "start",
+      "registry",
+      "sign in",
+      "occasion"
+    ],
+    "metadata": {
+      "help_slug": "create-a-registry",
+      "help_url": "https://hadiafrica.com/help/create-a-registry"
+    }
+  },
+  {
+    "category": "help_your_registry",
+    "title": "Find a registry when you have many",
+    "content": "Search by name and filter by status, occasion and event date on My registries.\n\nMy registries lists your registries newest first, 20 at a time. Tap Show more to load older\nones.\n\nOnce you have more than a few, a filter bar appears above the list:\n\n- Registry name: part of the name, in any case.\n- Status: draft, published, closed or cancelled.\n- Occasion: wedding, birthday and the rest.\n- Event between: two dates, both included.\n\nTap Apply filters. The filters stay in the page address, so you can bookmark a view. Tap **Clear\nfilters** to see everything again.",
+    "tags": [
+      "search",
+      "filter",
+      "many registries",
+      "find",
+      "dashboard"
+    ],
+    "metadata": {
+      "help_slug": "find-your-registries",
+      "help_url": "https://hadiafrica.com/help/find-your-registries"
+    }
+  },
+  {
+    "category": "help_account",
+    "title": "Get help from the Hadia team",
+    "content": "Search the help centre, chat with the assistant, or send us a message and follow your ticket.\n\nAsk the assistant\n\nThe chat button on hadiafrica.com answers most questions straight away and links to the right help\narticle.\n\nSend us a message\n\nOn the Help page, choose Contact us. Enter your phone or email and the code we send, then\ndescribe the problem. You get a ticket number to follow the answer.\n\nInclude the registry name or link, and a screenshot if something looks wrong.\n\nCall or WhatsApp us\n\nThe phone and WhatsApp buttons in the chat header and the footer reach our team directly.\n\nSomething looks like a scam\n\nDo not pay. Tell us with the link or a screenshot, and tell the host too. See\nHow to recognise a real Hadia message.",
+    "tags": [
+      "help",
+      "support",
+      "contact",
+      "ticket",
+      "problem",
+      "report"
+    ],
+    "metadata": {
+      "help_slug": "get-help",
+      "help_url": "https://hadiafrica.com/help/get-help"
+    }
+  },
+  {
+    "category": "help_gifts_and_guests",
+    "title": "Your gift log and thanking guests",
+    "content": "See every gift, reservation and money gift in one place, mark what arrived and send thank-yous on WhatsApp.\n\nOpen the registry and choose Gift log. It has tabs:\n\n- Listed: every gift with its state: open, reserved, bought or fund.\n- Reserved: gifts guests are holding (see Release, give away or move a reserved gift).\n- Bought: gifts guests say they bought. Tap Confirm received when it reaches you.\n- Money gifts: every contribution with the guest's name and message. Filter by status, how they\npaid, amount or date.\n- Ended: reservations that were released, moved or ran out.\n\nThank a guest\n\nOn a money gift, tap Thank. Hadia marks it thanked and opens a ready WhatsApp message you can\nedit and send. Changed your mind? Tap undo.\n\nA week after your event, Hadia sends you one reminder if some guests are not thanked yet. Switch it\noff in your account settings if you prefer.\n\nDownload a statement\n\nThe statement lists contributions, fees, payouts and refunds in one document, for your records.",
+    "tags": [
+      "gift log",
+      "thank you",
+      "received",
+      "statement",
+      "money gifts"
+    ],
+    "metadata": {
+      "help_slug": "gift-log-and-thank-yous",
+      "help_url": "https://hadiafrica.com/help/gift-log-and-thank-yous"
+    }
+  },
+  {
+    "category": "help_for_guests",
+    "title": "Give money with M-Pesa",
+    "content": "Choose a gift or fund, pick an amount, see the exact total and pay on the M-Pesa prompt.\n\nGive\n\n1. Open the registry and choose a gift or cash fund.\n2. Pick or type an amount.\n3. Check the total: your gift, the handling fee and the exact amount you pay.\n4. Enter your M-Pesa number and tap Pay.\n5. Enter your PIN on the M-Pesa prompt on your phone. Only there.\n\nYou get a receipt by WhatsApp or SMS, and the host is told about your gift. Add a message if you\nlike; only the host sees it.\n\nIf the prompt does not come\n\nThe page shows a paybill number and account to pay instead. Use exactly what it shows.\n\nWho sees what\n\nOther guests never see your name, amount or message. A fund shows only how many people gave.\n\nNever send money to a personal number because someone asked you to. See\nHow to recognise a real Hadia message.",
+    "tags": [
+      "guest",
+      "give",
+      "money",
+      "m-pesa",
+      "contribute",
+      "fee",
+      "paybill"
+    ],
+    "metadata": {
+      "help_slug": "give-money-with-m-pesa",
+      "help_url": "https://hadiafrica.com/help/give-money-with-m-pesa"
+    }
+  },
+  {
+    "category": "help_gifts_and_guests",
+    "title": "Release, give away or move a reserved gift",
+    "content": "A guest changed their mind? Release the gift, give it to another guest or move it to a different gift from your gift log.\n\nWhen a guest reserves a gift, nobody else can reserve it while it is held. If plans change, for\nexample a guest calls to say they will not buy it after all, you can sort it out yourself.\n\nFind the reservation\n\nOpen the registry, choose Gift log, then the Reserved tab. Each row shows the guest's name,\nthe gift, how many and until when it is held. The phone number is hidden. The eye button shows it to\nyou and your co-owners only.\n\nWhat you can do\n\n- Release: the gift becomes open again for any guest.\n- Give to someone else: enter the new guest's name and phone or email. The new guest gets their\nown link, and the first guest is told the reservation ended.\n- Move to another gift: the same guest keeps the reservation on a different open gift.\n- Mark as bought: when the guest tells you they bought it.\n\nEach action asks you to confirm first. The guests are told by WhatsApp, SMS or email, whichever is\nswitched on.\n\nReservations that end by themselves\n\nA reservation is held for a set number of days, never past the event day. The guest gets a reminder\ntwo days before it ends and can extend it once. If nobody marks it bought, it ends and the gift is\nopen again.",
+    "tags": [
+      "reservation",
+      "release",
+      "cancel",
+      "reassign",
+      "move",
+      "guest called"
+    ],
+    "metadata": {
+      "help_slug": "manage-reservations",
+      "help_url": "https://hadiafrica.com/help/manage-reservations"
+    }
+  },
+  {
+    "category": "help_money",
+    "title": "Add or change your payout number",
+    "content": "Your money goes to one verified M-Pesa number. Here is how to add or change it safely.\n\nPayouts go to the M-Pesa number you verify. Open Account, then Payout number.\n\nAdd or change it\n\n1. Enter the M-Pesa number.\n2. Enter the code Hadia sends to that number.\n3. Hadia checks the name M-Pesa holds for it.\n\nThe first payout to a new number waits 48 hours. If someone gets into your account and changes the\nnumber, that gives you time to notice and tell us.\n\nIf the name does not match\n\nWhen the M-Pesa name differs from the name on your account, payouts wait until our team reviews it.\nGet help from the Help page if you need it sooner.\n\nOnly the registry owner can change the payout number. Co-owners cannot.",
+    "tags": [
+      "payout number",
+      "m-pesa",
+      "change number",
+      "verify"
+    ],
+    "metadata": {
+      "help_slug": "payout-number",
+      "help_url": "https://hadiafrica.com/help/payout-number"
+    }
+  },
+  {
+    "category": "help_money",
+    "title": "Get your money: payouts",
+    "content": "Request a full or partial payout to your M-Pesa number from KES 500, and see why any money is held.\n\nRequest a payout\n\nOpen the registry and choose Payouts. You see the balance available now, anything held and why.\nRequest all of it or part of it, from KES 500. Before you confirm, Hadia shows the gross amount, the\ncommission and what reaches you.\n\nWhy money can be held\n\n- A new payout number waits 48 hours before its first payout. This protects you if someone\nchanges your number.\n- Card gifts are held for 14 days in case a card payment is disputed.\n- A name check: if the name M-Pesa holds for your number differs from your account, our team\nreviews it first.\n- A pause by Hadia: gifts still arrive while payouts are paused.\n\nWho pays Hadia's commission\n\nChoose on the Payouts page:\n\n- Guests pay it: the commission is added to each guest's handling fee, so every gift reaches you\nin full.\n- It comes out of my payouts: guests pay only the handling fee and Hadia takes its commission\nwhen you withdraw.\n\nA change applies from the next gift.\n\nAutomatic payouts\n\nRegistries close 30 days after the event, and what is left pays out to your number automatically.",
+    "tags": [
+      "payout",
+      "withdraw",
+      "m-pesa",
+      "hold",
+      "commission"
+    ],
+    "metadata": {
+      "help_slug": "payouts",
+      "help_url": "https://hadiafrica.com/help/payouts"
+    }
+  },
+  {
+    "category": "help_money",
+    "title": "What Premium adds",
+    "content": "A one-time payment for one registry: your own link, a printable list and quicker payouts.\n\nPremium is one payment for one registry. It never renews.\n\n- Your own link: your words after hadiafrica.com/r/ instead of a code.\n- A printable list: your gifts as a PDF or spreadsheet, to print or share at the event.\n- Quicker payouts.\n\nBuy Premium\n\nOpen the registry and choose Premium. Check the price, then pay with M-Pesa. Premium turns on as\nsoon as the payment reaches us, and the page updates by itself. If a payment fails, nothing changes\nand you can try again.\n\nPremium can be bought for a draft or live registry. Only the owner can buy it.",
+    "tags": [
+      "premium",
+      "custom link",
+      "print",
+      "upgrade"
+    ],
+    "metadata": {
+      "help_slug": "premium",
+      "help_url": "https://hadiafrica.com/help/premium"
+    }
+  },
+  {
+    "category": "help_your_registry",
+    "title": "Publish and share your registry",
+    "content": "Publishing opens your registry to guests. Then share the link on WhatsApp, by SMS or as a QR code.\n\nPublish\n\nWhen your gifts are ready, open the registry and choose Publish. Hadia opens a secure account\nthat holds the money guests give. If that takes a moment, the registry stays a draft with a calm\nnote, and it goes live by itself shortly after.\n\nShare the link\n\nAfter publishing you get a share sheet:\n\n- WhatsApp or SMS sends the link with a short message.\n- Copy link copies it to paste anywhere.\n- QR code to print on invitations or show at the event.\n\nEvery real link starts with hadiafrica.com/r/. Tell your guests to check that before they pay.\n\nMake a new link\n\nIf a link was shared with people it should not reach, make a new one from the registry's sharing\nsettings. The old link stops working at once.\n\nUnpublish\n\nUnpublishing takes the registry back to a draft. Guests can no longer open it until you publish\nagain.",
+    "tags": [
+      "publish",
+      "share",
+      "link",
+      "qr",
+      "whatsapp"
+    ],
+    "metadata": {
+      "help_slug": "publish-and-share",
+      "help_url": "https://hadiafrica.com/help/publish-and-share"
+    }
+  },
+  {
+    "category": "help_for_guests",
+    "title": "Reserve a gift as a guest",
+    "content": "Reserve a gift so nobody else buys it, then buy it yourself and mark it bought.\n\nReserve\n\nOpen the registry link from the host, pick a gift and tap Reserve. Enter your name, and your\nphone if you want reminders. The gift is held for you until a date shown on screen, so nobody else\nbuys it. You get a private link to manage your reservation. Keep it.\n\nIf someone reserves the last one just before you, Hadia offers you a money gift towards it instead.\n\nBuy it and mark it bought\n\nBuy the gift from any shop, then open your link and tap Mark as bought. The host sees it in\ntheir gift log.\n\nNeed more time, or changed your mind\n\n- Ask for more time: you can extend once, never past the event day.\n- Let it go: cancel the reservation from your link and the gift opens for other guests.\n\nWith a phone number added, Hadia reminds you two days before the hold ends and on the last day.",
+    "tags": [
+      "guest",
+      "reserve",
+      "buy",
+      "mark bought",
+      "extend",
+      "cancel reservation"
+    ],
+    "metadata": {
+      "help_slug": "reserve-a-gift",
+      "help_url": "https://hadiafrica.com/help/reserve-a-gift"
+    }
+  },
+  {
+    "category": "help_account",
+    "title": "Sign in and your account",
+    "content": "Hadia signs you in with your phone and a code. Here is what to do when the code does not come or you changed numbers.\n\nSigning in\n\nEnter your mobile number and the six digit code Hadia sends on WhatsApp or SMS. Hadia never asks for\nyour M-Pesa PIN.\n\nThe code does not arrive\n\n- Check that the number is right.\n- Wait a minute, then ask for a new code. Only the newest code works.\n- Check WhatsApp first, then SMS.\n\nYou changed your phone number\n\nYour registries belong to the account of the number you signed up with. If you no longer have that\nnumber, get help from the Help page and our team will check who you are before moving anything.\n\nYour data\n\nFrom Account, Privacy you can ask for a file of your data, or ask us to delete your account.\n\nA deletion removes your personal details for good. Financial records stay without your name,\nbecause the law requires them. Open registries, money still held or a payout in progress must be\nsettled first, and our team tells you the outcome.",
+    "tags": [
+      "sign in",
+      "login",
+      "code",
+      "otp",
+      "cannot access",
+      "account",
+      "delete"
+    ],
+    "metadata": {
+      "help_slug": "sign-in-and-account",
+      "help_url": "https://hadiafrica.com/help/sign-in-and-account"
+    }
+  },
+  {
+    "category": "help_your_registry",
+    "title": "Choose who can see your registry",
+    "content": "Public, anyone with the link, link and passcode, or only you. Changes apply at once.\n\nOpen the registry and choose Who can see it.\n\nSetting: Who can open it\nPublic: Anyone, and search engines can list it\nAnyone with the link: Only people you send the link to. Search engines do not list it\nLink and passcode: Guests need the link and a passcode you share with them\nOnly me: Nobody else, even with the link\n\nA passcode is 6 to 32 letters or numbers with no spaces. Share it together with the link.\n\nA registry about a child\n\nBaby showers and birthdays often hold a child's name, photo or birth details. Tick **This registry\nholds information about a child** if yours does. It then cannot be public, and photos stay off the\nguest page.",
+    "tags": [
+      "visibility",
+      "privacy",
+      "passcode",
+      "public",
+      "private"
+    ],
+    "metadata": {
+      "help_slug": "who-can-see-your-registry",
+      "help_url": "https://hadiafrica.com/help/who-can-see-your-registry"
+    }
+  }
+]

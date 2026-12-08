@@ -97,6 +97,10 @@ type SeedSet struct {
 	SourceKind string
 	// PlatformOnly sets are written only by a platform-scope run.
 	PlatformOnly bool
+	// TenantSlug binds a set to one tenant: every run writes it in tenant scope for that tenant,
+	// whatever the run's own scope, and skips it when the tenant does not exist yet (8 December
+	// 2026: a tenant's own help articles, e.g. Hadia's, for Vera to answer and cite).
+	TenantSlug string
 	// Entries reads the set's file.
 	Entries func() ([]PlatformEntry, error)
 	// Legacy lists the rows the old create-only seed made for this set's content.

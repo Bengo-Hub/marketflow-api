@@ -41,6 +41,9 @@ const KindTeamMember = "team_member"
 // Absent means on.
 const DailyBriefKey = "os_daily_brief"
 
+// ChatSummariesKey in Tenant.metadata switches the Vera chat summary emails off when false.
+const ChatSummariesKey = "chat_summaries"
+
 // BusinessTypeChosenKey in Tenant.metadata records when the business type was saved through the
 // profile (RFC 3339). Only the profile PATCH writes it (tenant.ReservedMetadataKeys).
 const BusinessTypeChosenKey = "business_type_chosen_at"
@@ -54,6 +57,10 @@ func BusinessTypeChosen(meta map[string]any) bool {
 // Settings are the tenant's Marketing OS switches.
 type Settings struct {
 	DailyBrief bool `json:"daily_brief"`
+	// ChatSummaries emails the tenant's admins a summary of each finished Vera widget
+	// conversation (7 December 2026). On unless switched off; nil on a save keeps it as it is, so
+	// a screen that does not know the switch never turns it off.
+	ChatSummaries *bool `json:"chat_summaries"`
 	// InboxAutoReply answers buyer comments and DMs with InboxReplyText (Sprint 22). Off by
 	// default; saving it on with a message is the owner's approval of that message.
 	InboxAutoReply bool   `json:"inbox_auto_reply"`
@@ -499,6 +506,11 @@ func (s *Service) GetSettings(ctx context.Context, tenantID uuid.UUID) (Settings
 		out.Inherited = append(out.Inherited, CustomerComplaintsKey)
 	}
 	out.ContactEnrichment, out.ContactEnrichmentWeb = ContactEnrichmentSwitches(t.Metadata)
+	summaries := true
+	if v, ok := t.Metadata[ChatSummariesKey].(bool); ok {
+		summaries = v
+	}
+	out.ChatSummaries = &summaries
 	readInboxOverrides(t.Metadata, &out)
 	// The platform's default for Vera in DMs, shown so the owner sees what "inherit" means.
 	out.InboxVeraPlatform = PlatformVeraDM(svcconfig.Value(ctx, s.db, uuid.Nil, PlatformVeraDMKey))
@@ -564,6 +576,9 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	}
 	for k, v := range inboxOverrideValues(in) {
 		values[k] = v
+	}
+	if in.ChatSummaries != nil {
+		values[ChatSummariesKey] = *in.ChatSummaries
 	}
 	if err := s.queueProfileClear(ctx, tenantID, in, values); err != nil {
 		return in, err

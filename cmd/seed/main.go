@@ -157,12 +157,22 @@ func syncSeedSets(ctx context.Context, db *sql.DB, tenantID uuid.UUID, scope str
 		if set.PlatformOnly && scope != knowledge.ScopePlatform {
 			continue
 		}
+		setScope, setTenant := scope, tenantID
+		if set.TenantSlug != "" {
+			// A tenant's own set always goes to that tenant, in tenant scope.
+			id, ok := tenantIDBySlug(ctx, db, set.TenantSlug)
+			if !ok {
+				log.Printf("  %s KB skipped: tenant %q not found", set.Name, set.TenantSlug)
+				continue
+			}
+			setScope, setTenant = knowledge.ScopeTenant, id
+		}
 		entries, err := set.Entries()
 		if err != nil {
 			log.Printf("Warning: %s KB not loaded: %v", set.Name, err)
 			continue
 		}
-		res, err := knowledge.SyncSeedSet(ctx, db, set, scope, tenantID, entries)
+		res, err := knowledge.SyncSeedSet(ctx, db, set, setScope, setTenant, entries)
 		if err != nil {
 			log.Printf("Warning: %s KB sync stopped: %v", set.Name, err)
 		}
@@ -174,6 +184,15 @@ func syncSeedSets(ctx context.Context, db *sql.DB, tenantID uuid.UUID, scope str
 		total += res.Created + res.Updated
 	}
 	return total
+}
+
+// tenantIDBySlug reads a tenant's id by slug; false when there is no such tenant.
+func tenantIDBySlug(ctx context.Context, db *sql.DB, slug string) (uuid.UUID, bool) {
+	var id uuid.UUID
+	if err := db.QueryRowContext(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&id); err != nil {
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 // ── Default nurture sequence templates ───────────────────────────────────

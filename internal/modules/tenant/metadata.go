@@ -42,6 +42,7 @@ var PublicMetadataKeys = []string{
 var ReservedMetadataKeys = []string{
 	marketingos.MetadataKey,
 	marketingos.DailyBriefKey,
+	marketingos.ChatSummariesKey,
 	// Written by the profile PATCH only when a business type is saved.
 	marketingos.BusinessTypeChosenKey,
 	OnboardingMetadataKey,

@@ -36,7 +36,25 @@ func SeedSets() []SeedSet {
 		{Name: "flp-business", SourceKind: SourceKindFLPBusinessSeed, Entries: FLPBusinessEntries, Legacy: flpBusinessLegacy},
 		{Name: "flp-compliance", SourceKind: SourceKindFLPComplianceSeed, Entries: FLPComplianceEntries, Legacy: flpComplianceLegacy},
 		{Name: "flp-market", SourceKind: SourceKindFLPMarketSeed, PlatformOnly: true, Entries: FLPMarketEntries},
+		{Name: "hadia-help", SourceKind: SourceKindHadiaHelpSeed, TenantSlug: "hadia", Entries: HadiaHelpEntries},
 	}
+}
+
+// SourceKindHadiaHelpSeed marks Hadia's help articles. It must never change.
+const SourceKindHadiaHelpSeed = "hadia_help_seed"
+
+// Hadia's help centre articles for Vera (8 December 2026). Generated from hadia-api
+// docs/help-articles by `go run ./tools/helpgen -kb <this file>` in hadia-api, the one source the
+// ticketing help centre also seeds from; do not edit it by hand. Each entry's metadata.help_url
+// is the live article, which Vera cites.
+//
+//go:embed hadia_help_kb.json
+var hadiaHelpKBFile []byte
+
+// HadiaHelpEntries returns Hadia's help articles shipped in this binary.
+func HadiaHelpEntries() ([]PlatformEntry, error) {
+	// No scope in the file: the set's TenantSlug makes every run write it in tenant scope.
+	return parseSeedEntries("hadia help knowledge base", hadiaHelpKBFile, "")
 }
 
 // Kenya tax and compliance guide, mirroring finance-service/treasury-api/docs/kenya-tax-reference.md

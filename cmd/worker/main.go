@@ -394,6 +394,10 @@ func main() {
 				WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger)).
 			Run(ctx)
 
+		// A summary of every finished Vera widget conversation to the tenant's admins, the
+		// platform copied by notifications-api's CC (owner, 7 December 2026).
+		go worker.NewChatSummaries(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)
+
 		// Marketing OS daily brief: 06:30 tenant time, once per tenant per day, to
 		// the tenant's admins. Numbers from marketflow-api, wording from marketflow-ai.
 		go worker.NewDailyBrief(entClient, marketingos.NewService(entClient, nil, logger), tokenNotif,
