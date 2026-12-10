@@ -31,7 +31,7 @@ var platformProvider = map[string]string{PlatformMeta: "meta_ads", PlatformTikTo
 // accountTypeProvider wins over platformProvider for an account type that is its own connection
 // on a platform with several (a YouTube channel on Google).
 var accountTypeProvider = map[string]string{AccountYouTubeChannel: providerYouTube, AccountGoogleAdsCustomer: providerGoogleAds,
-	AccountTikTokCreator: providerTikTok, AccountSearchConsoleSite: providerSearchConsole}
+	AccountTikTokCreator: providerTikTok, AccountSearchConsoleSite: providerSearchConsole, AccountTikTokBusiness: providerTikTokBusiness}
 
 // providerOf is the provider type a connected account shows under ("" for none).
 func providerOf(a *ent.ConnectedAccount) string {
@@ -43,7 +43,7 @@ func providerOf(a *ent.ConnectedAccount) string {
 
 var accountTypeOrder = map[string]int{
 	AccountFacebookPage: 0, AccountInstagramBusiness: 1, AccountMetaAdAccount: 2, AccountTikTokAdvertiser: 3,
-	AccountYouTubeChannel: 4, AccountTikTokCreator: 5,
+	AccountYouTubeChannel: 4, AccountTikTokCreator: 5, AccountTikTokBusiness: 6,
 }
 
 // accountSummaries groups a tenant's connected accounts by provider type: the default Page

@@ -14007,7 +14007,7 @@ paths:
         in: query
         name: handled
         type: boolean
-      - description: facebook or instagram
+      - description: facebook, instagram, youtube or tiktok
         in: query
         name: platform
         type: string
@@ -14559,6 +14559,54 @@ paths:
       - text/html
       responses: {}
       summary: Search Console OAuth callback
+      tags:
+      - Integrations
+  /integrations/tiktok-accounts/authorize:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: awaiting_tiktok_approval
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Start the TikTok comments connection (API for Business Accounts API)
+      tags:
+      - Integrations
+  /integrations/tiktok-accounts/callback:
+    get:
+      parameters:
+      - description: Authorization code (TikTok API for Business)
+        in: query
+        name: auth_code
+        type: string
+      - description: Authorization code (alternate name)
+        in: query
+        name: code
+        type: string
+      - description: Signed state
+        in: query
+        name: state
+        required: true
+        type: string
+      produces:
+      - text/html
+      responses: {}
+      summary: TikTok comments OAuth callback
       tags:
       - Integrations
   /integrations/tiktok-creator/authorize:

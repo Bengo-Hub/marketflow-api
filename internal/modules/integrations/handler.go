@@ -65,6 +65,8 @@ type Handler struct {
 	// tiktokOAuth is TikTok's token, revoke and user info endpoints (tiktok_creator.go); the zero
 	// value is TikTok's own, tests point it at a fake.
 	tiktokOAuth tiktok.OAuth
+	// tiktokAccounts is the API for Business Accounts API (tiktok_business.go); nil uses TikTok's own.
+	tiktokAccounts *tiktok.AccountsClient
 	// states makes connect states single use and bindBrowser ties them to the starting browser
 	// (oauth_state.go); nil states keeps the signed state alone (tests).
 	states      stateStore

@@ -1354,6 +1354,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			TikTokCallback:                    integrationsHandler.TikTokCallback,
 			TikTokCreatorAuthorize:            integrationsHandler.TikTokCreatorAuthorize,
 			TikTokCreatorCallback:             integrationsHandler.TikTokCreatorCallback,
+			TikTokBusinessAuthorize:           integrationsHandler.TikTokBusinessAuthorize,
+			TikTokBusinessCallback:            integrationsHandler.TikTokBusinessCallback,
 			YouTubeAuthorize:                  integrationsHandler.YouTubeAuthorize,
 			YouTubeCallback:                   integrationsHandler.YouTubeCallback,
 			GoogleAdsAuthorize:                integrationsHandler.GoogleAdsAuthorize,

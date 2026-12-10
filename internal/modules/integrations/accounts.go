@@ -37,20 +37,21 @@ const (
 // connects, so a disconnect revokes both.
 var providerPlatforms = map[string]string{"meta_ads": PlatformMeta, "tiktok_ads": PlatformTikTok,
 	providerYouTube: PlatformGoogle, providerGoogleAds: PlatformGoogle, providerTikTok: PlatformTikTok,
-	providerSearchConsole: PlatformGoogle}
+	providerSearchConsole: PlatformGoogle, providerTikTokBusiness: PlatformTikTok}
 
 // providerAccountTypes narrows a disconnect to the provider's own account types where one
 // platform has several connections: disconnecting YouTube must not touch a Google Ads customer,
 // and TikTok for Business (advertisers) and the posting connection (creators) are separate.
 var providerAccountTypes = map[string][]string{providerYouTube: {AccountYouTubeChannel},
 	providerGoogleAds: {AccountGoogleAdsCustomer}, "tiktok_ads": {AccountTikTokAdvertiser},
-	providerTikTok: {AccountTikTokCreator}, providerSearchConsole: {AccountSearchConsoleSite}}
+	providerTikTok: {AccountTikTokCreator}, providerSearchConsole: {AccountSearchConsoleSite},
+	providerTikTokBusiness: {AccountTikTokBusiness}}
 
 // accountOnlyProviders keep no tenant ProviderSetting rows: their ConnectedAccount rows are the
 // whole connection.
 // Google Ads is one too: its customers are ConnectedAccounts with no tenant ProviderSetting row,
 // so without it the card read "Not connected" after a successful connect (2026-11-24).
-var accountOnlyProviders = []string{providerYouTube, providerTikTok, providerGoogleAds, providerSearchConsole}
+var accountOnlyProviders = []string{providerYouTube, providerTikTok, providerGoogleAds, providerSearchConsole, providerTikTokBusiness}
 
 // account is one external asset found at connect time.
 type account struct {

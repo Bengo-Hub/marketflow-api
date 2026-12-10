@@ -21,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/go-chi/chi/v5"
@@ -89,7 +90,7 @@ type Item struct {
 // @Param intent query string false "an intent tag, or buyer for every buyer_* tag"
 // @Param open query bool false "only items not yet handled (same as handled=false)"
 // @Param handled query bool false "true: only handled items; false: only items not yet handled"
-// @Param platform query string false "facebook or instagram"
+// @Param platform query string false "facebook, instagram, youtube or tiktok"
 // @Param from query string false "arrived on or after this day (YYYY-MM-DD)"
 // @Param to query string false "arrived on or before this day (YYYY-MM-DD)"
 // @Param cursor query string false "next_cursor of the previous page"
@@ -132,8 +133,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			s.Where(entsql.ExprP(not + "jsonb_exists(COALESCE(" + s.C(activity.FieldMetadata) + ", '{}'::jsonb), 'handled_at')"))
 		})
 	}
-	// The channel: facebook or instagram (metadata platform).
-	if p := q.Get("platform"); p == "facebook" || p == "instagram" {
+	// The channel: facebook, instagram, youtube or tiktok (metadata platform).
+	if p := q.Get("platform"); p == "facebook" || p == "instagram" || p == "youtube" || p == "tiktok" {
 		query = query.Where(func(s *entsql.Selector) {
 			s.Where(entsql.P(func(b *entsql.Builder) { b.WriteString(s.C(activity.FieldMetadata) + "->>'platform' = ").Arg(p) }))
 		})
@@ -244,6 +245,10 @@ func (h *Handler) Reply(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "text is required (at most 1,000 characters)", nil)
 		return
 	}
+	if str(a.Metadata, "platform") == "tiktok" && utf8.RuneCountInString(strings.TrimSpace(in.Text)) > tiktok.MaxCommentReply {
+		httpapi.Error(w, http.StatusBadRequest, "too_long", "TikTok replies can be at most 150 characters", nil)
+		return
+	}
 	if str(a.Metadata, "deleted_at") != "" {
 		httpapi.Error(w, http.StatusConflict, "comment_deleted", "the comment was deleted", nil)
 		return
@@ -278,9 +283,12 @@ func Send(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, g *
 	platform := str(a.Metadata, "platform")
 	var token string
 	var err error
-	if platform == "youtube" {
+	switch platform {
+	case "youtube":
 		token, err = youtubeToken(ctx, db, keys, tid, a)
-	} else {
+	case "tiktok":
+		token, err = tiktokToken(ctx, db, keys, tid, a)
+	default:
 		token, err = accountToken(ctx, db, keys, tid, a)
 	}
 	if err != nil {
@@ -289,6 +297,8 @@ func Send(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, g *
 	var externalID string
 	if platform == "youtube" {
 		externalID, err = YouTubeReply(ctx, token, derefOr(a.ExternalRef), text)
+	} else if platform == "tiktok" {
+		externalID, err = tiktokReply(ctx, token, a, text)
 	} else if a.ActivityType == "dm" {
 		externalID, err = g.SendDM(ctx, str(a.Metadata, "account_id"), token, str(a.Metadata, "sender_id"), text)
 	} else {
@@ -368,14 +378,14 @@ func accountToken(ctx context.Context, db *ent.Client, keys *encryption.KeyProvi
 	return token, nil
 }
 
-// ErrNotComment: only Facebook Page and Instagram comments can be hidden or deleted.
+// ErrNotComment: only Facebook Page, Instagram and TikTok comments can be hidden or deleted.
 var ErrNotComment = errors.New("only comments can be hidden or deleted")
 
 // moderationTarget is the platform and comment id to hide or delete, or ErrNotComment for a DM, a
 // WhatsApp item or a comment without its id.
 func moderationTarget(a *ent.Activity) (platform, commentID string, err error) {
 	platform = str(a.Metadata, "platform")
-	if a.ActivityType != "comment" || (platform != "facebook" && platform != "instagram") || derefOr(a.ExternalRef) == "" {
+	if a.ActivityType != "comment" || (platform != "facebook" && platform != "instagram" && platform != "tiktok") || derefOr(a.ExternalRef) == "" {
 		return "", "", ErrNotComment
 	}
 	return platform, *a.ExternalRef, nil
@@ -401,7 +411,12 @@ func (h *Handler) moderate(w http.ResponseWriter, r *http.Request) (uuid.UUID, *
 		httpapi.Error(w, http.StatusConflict, "already_deleted", "this comment was already deleted", nil)
 		return uuid.Nil, nil, "", "", "", false
 	}
-	token, err := accountToken(r.Context(), h.db, h.keys, tid, a)
+	var token string
+	if platform == "tiktok" {
+		token, err = tiktokToken(r.Context(), h.db, h.keys, tid, a)
+	} else {
+		token, err = accountToken(r.Context(), h.db, h.keys, tid, a)
+	}
 	if err != nil {
 		httpapi.Error(w, http.StatusConflict, "not_connected", "this page or account is no longer connected; reconnect it to moderate comments", nil)
 		return uuid.Nil, nil, "", "", "", false
@@ -445,7 +460,13 @@ func (h *Handler) Hide(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.graph.HideComment(r.Context(), platform, commentID, token, *in.Hidden); err != nil {
+	var err error
+	if platform == "tiktok" {
+		err = tiktokHide(r.Context(), token, a, *in.Hidden)
+	} else {
+		err = h.graph.HideComment(r.Context(), platform, commentID, token, *in.Hidden)
+	}
+	if err != nil {
 		if !h.commentGone(w, r, a, err) {
 			h.metaFailed(w, tid, "hide", err)
 		}
@@ -485,7 +506,13 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.graph.DeleteComment(r.Context(), platform, commentID, token); err != nil {
+	var err error
+	if platform == "tiktok" {
+		err = tiktokDelete(r.Context(), token, a)
+	} else {
+		err = h.graph.DeleteComment(r.Context(), platform, commentID, token)
+	}
+	if err != nil {
 		if !h.commentGone(w, r, a, err) {
 			h.metaFailed(w, tid, "delete", err)
 		}

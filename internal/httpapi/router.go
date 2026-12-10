@@ -429,6 +429,8 @@ type IntegrationsHandlers struct {
 	TikTokCallback                    http.HandlerFunc
 	TikTokCreatorAuthorize            http.HandlerFunc
 	TikTokCreatorCallback             http.HandlerFunc
+	TikTokBusinessAuthorize           http.HandlerFunc
+	TikTokBusinessCallback            http.HandlerFunc
 	YouTubeAuthorize                  http.HandlerFunc
 	YouTubeCallback                   http.HandlerFunc
 	GoogleAdsAuthorize                http.HandlerFunc
@@ -1331,6 +1333,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.With(planIntegration("tiktok")).Get("/tiktok/authorize", deps.IntegrationsHandlers.TikTokAuthorize)
 				if deps.IntegrationsHandlers.TikTokCreatorAuthorize != nil {
 					r.With(planIntegration("tiktok-creator")).Get("/tiktok-creator/authorize", deps.IntegrationsHandlers.TikTokCreatorAuthorize)
+					r.With(planIntegration("tiktok-accounts")).Get("/tiktok-accounts/authorize", deps.IntegrationsHandlers.TikTokBusinessAuthorize)
 				}
 				if deps.IntegrationsHandlers.YouTubeAuthorize != nil {
 					r.With(planIntegration("youtube")).Get("/youtube/authorize", deps.IntegrationsHandlers.YouTubeAuthorize)
@@ -2087,6 +2090,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		r.With(readLimit).Get("/integrations/tiktok/callback", deps.IntegrationsHandlers.TikTokCallback)
 		if deps.IntegrationsHandlers.TikTokCreatorCallback != nil {
 			r.With(readLimit).Get("/integrations/tiktok-creator/callback", deps.IntegrationsHandlers.TikTokCreatorCallback)
+			r.With(readLimit).Get("/integrations/tiktok-accounts/callback", deps.IntegrationsHandlers.TikTokBusinessCallback)
 		}
 		if deps.IntegrationsHandlers.YouTubeCallback != nil {
 			r.With(readLimit).Get("/integrations/youtube/callback", deps.IntegrationsHandlers.YouTubeCallback)

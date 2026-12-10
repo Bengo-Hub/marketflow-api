@@ -15,12 +15,13 @@ const LimitKey = "max_integrations"
 
 // countedProviders are the connections that count toward max_integrations: one each, however
 // many Pages, channels or ad accounts it brings.
-var countedProviders = []string{providerGoogleCalendar, "meta_ads", "tiktok_ads", providerYouTube, providerGoogleAds, providerTikTok}
+var countedProviders = []string{providerGoogleCalendar, "meta_ads", "tiktok_ads", providerYouTube, providerGoogleAds, providerTikTok, providerTikTokBusiness}
 
 // AuthorizeProviders maps each /integrations/{route}/authorize route to the provider it connects.
 var AuthorizeProviders = map[string]string{
 	"google": providerGoogleCalendar, "meta": "meta_ads", "tiktok": "tiktok_ads",
 	"tiktok-creator": providerTikTok, "youtube": providerYouTube, "google-ads": providerGoogleAds,
+	"tiktok-accounts": providerTikTokBusiness,
 }
 
 // ConnectedProviders is the set of counted providers the tenant has connected: tenant provider

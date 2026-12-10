@@ -10048,7 +10048,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "facebook or instagram",
+                        "description": "facebook, instagram, youtube or tiktok",
                         "name": "platform",
                         "in": "query"
                     },
@@ -10849,6 +10849,81 @@ const docTemplate = `{
                         "name": "code",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signed state",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/integrations/tiktok-accounts/authorize": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Start the TikTok comments connection (API for Business Accounts API)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "awaiting_tiktok_approval",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/tiktok-accounts/callback": {
+            "get": {
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "TikTok comments OAuth callback",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Authorization code (TikTok API for Business)",
+                        "name": "auth_code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Authorization code (alternate name)",
+                        "name": "code",
+                        "in": "query"
                     },
                     {
                         "type": "string",
