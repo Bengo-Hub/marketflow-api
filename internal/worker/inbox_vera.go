@@ -119,7 +119,15 @@ func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvid
 		}
 	}
 	threshold, _ := tn.Metadata[tenantHandoffKey].(float64)
-	ans, err := postLeadReply(ctx, t.http, t.aiURL, t.aiKey, tn, conversation, text, threshold, "")
+	// A DM is chat text (no markdown); a known lead also brings the campaign it answered. DMs have
+	// no reply cap yet, so no reply number goes with them.
+	sales := map[string]any{"channel": platform + "_dm"}
+	if lid, err := uuid.Parse(conversation); err == nil {
+		if l, err := t.db.Lead.Get(ctx, lid); err == nil && l.TenantID == a.TenantID {
+			sales = leadSalesPayload(ctx, t.db, l, platform+"_dm", 0, 0, false)
+		}
+	}
+	ans, err := postLeadReply(ctx, t.http, t.aiURL, t.aiKey, tn, conversation, text, threshold, "", sales)
 	if err != nil {
 		// Vera unreachable: the DM stays open for a person, and nothing automatic goes out.
 		t.logger.Warn("vera dm reply failed", zap.String("activity", a.ID.String()), zap.Error(err))

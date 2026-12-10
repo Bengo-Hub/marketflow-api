@@ -142,10 +142,11 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 	if !answer {
 		return nil
 	}
-	// The assistant has answered leadReplyCap times already: the team takes it from here.
+	// The assistant has answered capN times already: the team takes it from here.
+	capN := salesReplyCap(ctx, h.db, l.TenantID)
 	prior := assistantReplies(ctx, h.db, l)
-	if prior >= leadReplyCap {
-		h.handOff(ctx, t, l, in.Text, fmt.Sprintf("the assistant has answered %d times", leadReplyCap))
+	if prior >= capN {
+		h.handOff(ctx, t, l, in.Text, fmt.Sprintf("the assistant has answered %d times", capN))
 		return nil
 	}
 	// The business switched the assistant off (Sprint 23 L45): the message stays on the
@@ -164,16 +165,19 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 		return nil
 	}
 
-	ans, err := h.askLeadReply(ctx, t, l, in.Text, threshold)
+	// The campaign the lead answered, and where this reply sits under the cap (Vera sales brief).
+	n := prior + 1
+	sales := leadSalesPayload(ctx, h.db, l, "whatsapp", n, capN, n >= capN)
+	ans, err := postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, l.ID.String(), in.Text, threshold, lastSentToLead(ctx, h.db, l), sales)
 	if err != nil {
 		return err
 	}
-	// The third answer ends with the booking link and the team's contacts, then hands off, unless
-	// the lead was already handed off for another reason.
+	// The last answer ends with the offer page, the booking link and the team's contacts, then
+	// hands off, unless the lead was already handed off for another reason.
 	if !ans.Handoff {
 		var capped bool
-		if ans.Reply, capped = capReply(ans.Reply, prior+1, l.Status, t); capped {
-			ans.Handoff, ans.HandoffReason = true, fmt.Sprintf("the assistant answered %d times; the lead was sent the booking link and the team's contacts", leadReplyCap)
+		if ans.Reply, capped = capReply(ans.Reply, n, capN, l.Status, t, leadCloseInfo(ctx, h.db, l)); capped {
+			ans.Handoff, ans.HandoffReason = true, fmt.Sprintf("the assistant answered %d times; the lead was sent the booking link and the team's contacts", capN)
 		}
 	}
 	if ans.Reply != "" && h.notif != nil {
@@ -198,23 +202,24 @@ func markLeadContacted(ctx context.Context, db *ent.Client, leadID uuid.UUID) {
 		SetStatus("contacted").SetContactedAt(time.Now().UTC()).Save(ctx)
 }
 
-func (h *WhatsAppAssistantHandler) askLeadReply(ctx context.Context, t *ent.Tenant, l *ent.Lead, text string, threshold float64) (leadReplyAnswer, error) {
-	return postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, l.ID.String(), text, threshold, lastSentToLead(ctx, h.db, l))
-}
-
 // postLeadReply asks marketflow-ai's customer-safe assistant (Vera, lead-reply) to answer one
 // message. conversation keys the conversation: a lead id, or "contact:{id}" for a social DM whose
 // sender is not a lead yet (Phase 8). The WhatsApp follow-up and the social inbox both use it.
 // lastSent is the business's latest message the person is answering ("" when they wrote first).
-func postLeadReply(ctx context.Context, hc *http.Client, aiURL, aiKey string, t *ent.Tenant, conversation, text string, threshold float64, lastSent string) (leadReplyAnswer, error) {
-	body, _ := json.Marshal(map[string]any{
+// sales is the campaign context (leadSalesPayload), nil when there is none.
+func postLeadReply(ctx context.Context, hc *http.Client, aiURL, aiKey string, t *ent.Tenant, conversation, text string, threshold float64, lastSent string, sales map[string]any) (leadReplyAnswer, error) {
+	payload := map[string]any{
 		"tenant_id": t.ID.String(), "tenant_slug": t.Slug, "lead_id": conversation, "text": text, "handoff_value": threshold,
 		"last_sent": lastSent,
 		// The business's compliance rules apply to every reply (Sprint 23 L34).
 		"business_type": t.BusinessType,
 		// Claims the business never makes (brand context): an answer that makes one goes to the owner.
 		"banned_claims": tenantBannedClaims(t),
-	})
+	}
+	for k, v := range sales {
+		payload[k] = v
+	}
+	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, aiURL+"/api/v1/internal/os/lead-reply", bytes.NewReader(body))
 	if err != nil {
 		return leadReplyAnswer{}, err

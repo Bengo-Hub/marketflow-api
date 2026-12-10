@@ -12,10 +12,10 @@ func TestCapReplyEndsTheThirdAnswer(t *testing.T) {
 	tn := &ent.Tenant{Name: "Urban Loft", Slug: "urban-loft", WhatsappNumber: &wa,
 		Metadata: map[string]any{"contact_email": "hello@example.com"}}
 
-	if got, off := capReply("Sure, we deliver.", 2, "contacted", tn); off || got != "Sure, we deliver." {
+	if got, off := capReply("Sure, we deliver.", 2, 3, "contacted", tn, closeInfo{}); off || got != "Sure, we deliver." {
 		t.Fatalf("second answer changed: %q %v", got, off)
 	}
-	got, off := capReply("Sure, we deliver.", 3, "contacted", tn)
+	got, off := capReply("Sure, we deliver.", 3, 3, "contacted", tn, closeInfo{})
 	if !off {
 		t.Fatal("third answer must hand the lead to the team")
 	}
@@ -24,14 +24,50 @@ func TestCapReplyEndsTheThirdAnswer(t *testing.T) {
 			t.Fatalf("closing reply %q lacks %q", got, want)
 		}
 	}
-	if got, off := capReply("Great, see you then.", 3, "qualified", tn); !off || strings.Contains(got, "/book/") {
+	if got, off := capReply("Great, see you then.", 3, 3, "qualified", tn, closeInfo{}); !off || strings.Contains(got, "/book/") {
 		t.Fatalf("a qualified lead gets no sales close: %q %v", got, off)
+	}
+	// A business that allows 5 answers is not closed at the third.
+	if _, off := capReply("Yes.", 3, 5, "contacted", tn, closeInfo{}); off {
+		t.Fatal("cap 5: the third answer must not close")
 	}
 }
 
 func TestClosingLineWithoutContacts(t *testing.T) {
-	got := closingLine(&ent.Tenant{Name: "X", Slug: "x"})
+	got := closingLine(&ent.Tenant{Name: "X", Slug: "x"}, closeInfo{})
 	if !strings.Contains(got, "/book/x") || strings.Contains(got, " on ") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// The close block (Vera sales brief, 9 December 2026): the offer page unless it was sent already,
+// the business's own sales line first, directions and the map.
+func TestClosingLineSalesBlock(t *testing.T) {
+	wa := "254712345678"
+	tn := &ent.Tenant{Name: "Digitika", Slug: "codevertex", WhatsappNumber: &wa}
+	offer := "https://codevertexafrica.com/digitika?category=kids#courses"
+	ci := closeInfo{OfferLink: offer, Phone: "+254 700 000 111", Email: "sales@example.com",
+		MapsURL: "https://maps.example.com/x", Directions: "Pioneer House, 3rd floor, Kisumu"}
+	got := closingLine(tn, ci)
+	for _, want := range []string{offer, "+254700000111", "+254712345678", "sales@example.com", "Pioneer House", "https://maps.example.com/x"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("close block lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "+254700000111") > strings.Index(got, "+254712345678") {
+		t.Fatal("the sales line comes before the WhatsApp number")
+	}
+	ci.Sent = []string{offer}
+	if strings.Contains(closingLine(tn, ci), offer) {
+		t.Fatal("an offer page already sent is not sent again")
+	}
+}
+
+func TestLeadSource(t *testing.T) {
+	if s := leadSource(&ent.Lead{Metadata: map[string]any{"meta_form_id": "1"}}); !strings.Contains(s, "lead form") {
+		t.Fatalf("got %q", s)
+	}
+	if s := leadSource(&ent.Lead{Source: "website_form"}); !strings.Contains(s, "website") {
+		t.Fatalf("got %q", s)
 	}
 }

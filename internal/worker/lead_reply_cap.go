@@ -50,9 +50,17 @@ func lastSentToLead(ctx context.Context, db *ent.Client, l *ent.Lead) string {
 	return strings.TrimSpace(*a.Body)
 }
 
-// closingLine ends the capped conversation: book a call, or reach the team.
-func closingLine(t *ent.Tenant) string {
+// closingLine ends the capped conversation: the offer's page (when not sent yet), book a call or
+// reach the team, and how to find the business. Plain text, one item per line, for WhatsApp.
+func closingLine(t *ent.Tenant, ci closeInfo) string {
+	sent := map[string]bool{}
+	for _, u := range ci.Sent {
+		sent[u] = true
+	}
 	var b strings.Builder
+	if ci.OfferLink != "" && !sent[ci.OfferLink] {
+		fmt.Fprintf(&b, "Full details: %s\n", ci.OfferLink)
+	}
 	b.WriteString("If you'd like to take this further, you can book a call here: https://marketflow.codevertexafrica.com/book/")
 	b.WriteString(t.Slug)
 	var contacts []string
@@ -68,25 +76,40 @@ func closingLine(t *ent.Tenant) string {
 		}
 		contacts = append(contacts, n)
 	}
+	// The business's own sales line first, then its WhatsApp number and profile contacts.
+	addPhone(ci.Phone)
 	if t.WhatsappNumber != nil {
 		addPhone(*t.WhatsappNumber)
 	}
 	if p, _ := t.Metadata["contact_phone"].(string); p != "" {
 		addPhone(p)
 	}
-	if e, _ := t.Metadata["contact_email"].(string); strings.Contains(e, "@") {
-		contacts = append(contacts, strings.TrimSpace(e))
+	email := strings.TrimSpace(ci.Email)
+	if !strings.Contains(email, "@") {
+		email, _ = t.Metadata["contact_email"].(string)
+		email = strings.TrimSpace(email)
+	}
+	if strings.Contains(email, "@") {
+		contacts = append(contacts, email)
 	}
 	if len(contacts) > 0 {
 		fmt.Fprintf(&b, ", or reach the %s team on %s", t.Name, strings.Join(contacts, " or "))
 	}
-	b.WriteString(". The team will also follow up with you personally.")
+	b.WriteString(".")
+	if d := strings.TrimSpace(ci.Directions); d != "" {
+		fmt.Fprintf(&b, "\nFind us: %s", d)
+	}
+	if m := strings.TrimSpace(ci.MapsURL); strings.HasPrefix(m, "https://") && !sent[m] {
+		fmt.Fprintf(&b, "\nMap: %s", m)
+	}
+	b.WriteString("\nThe team will also follow up with you personally.")
 	return b.String()
 }
 
-// capReply is what the n-th answer (1-based) sends, and whether the lead then goes to the team.
-func capReply(reply string, n int, status string, t *ent.Tenant) (string, bool) {
-	if n < leadReplyCap {
+// capReply is what the n-th answer (1-based) sends with capN answers allowed, and whether the lead
+// then goes to the team.
+func capReply(reply string, n, capN int, status string, t *ent.Tenant, ci closeInfo) (string, bool) {
+	if n < capN {
 		return reply, false
 	}
 	if convincedStatuses[strings.ToLower(status)] {
@@ -94,9 +117,9 @@ func capReply(reply string, n int, status string, t *ent.Tenant) (string, bool) 
 	}
 	reply = strings.TrimSpace(reply)
 	if reply == "" {
-		return closingLine(t), true
+		return closingLine(t, ci), true
 	}
-	return reply + "\n\n" + closingLine(t), true
+	return reply + "\n\n" + closingLine(t, ci), true
 }
 
 // countLeadReply adds one to the lead's WhatsApp message count and rescores the lead, so a lead

@@ -6,9 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/bengobox/marketflow-api/internal/ent"
-	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
@@ -247,29 +245,7 @@ func SetReplyLink(svc *marketingos.Service, portalBase string) {
 // campaignOfferLink is the landing page of the boost a lead came from: the boost whose instant
 // form the lead filled (lead metadata meta_form_id, the boost's launch state meta_lead_form_id),
 // with its plan link. "" when the lead did not come from a boost or the boost had no link.
+// The lead's own campaign id is read first (leadCampaign).
 func campaignOfferLink(ctx context.Context, db *ent.Client, ld *ent.Lead) string {
-	if ld == nil || db == nil {
-		return ""
-	}
-	form, _ := ld.Metadata["meta_form_id"].(string)
-	if strings.TrimSpace(form) == "" {
-		return ""
-	}
-	c, err := db.Campaign.Query().Where(campaign.TenantID(ld.TenantID), func(s *entsql.Selector) {
-		s.Where(entsql.P(func(b *entsql.Builder) {
-			b.WriteString(s.C(campaign.FieldMetadata) + "->'launch'->'state'->>'meta_lead_form_id' = ")
-			b.Arg(form)
-		}))
-	}).First(ctx)
-	if err != nil {
-		return ""
-	}
-	launch, _ := c.Metadata["launch"].(map[string]any)
-	plan, _ := launch["plan"].(map[string]any)
-	link, _ := plan["link"].(string)
-	link = strings.TrimSpace(link)
-	if !strings.HasPrefix(link, "https://") {
-		return ""
-	}
-	return link
+	return planLink(campaignPlan(leadCampaign(ctx, db, ld)))
 }
