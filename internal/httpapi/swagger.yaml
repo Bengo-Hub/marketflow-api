@@ -711,13 +711,41 @@ definitions:
       asset_id:
         type: string
       budget:
+        description: Budget is the total for the days, or with budget_mode "daily"
+          the amount for each day.
         type: integer
+      budget_mode:
+        description: |-
+          BudgetMode is "total" (the default: one lifetime budget for the dates) or "daily" (Budget
+          every day, owner 2026-12-08).
+        type: string
+      cities:
+        description: |-
+          Cities, when set, target people near these cities instead of whole countries (keys from
+          GET /ads/geo/cities).
+        items:
+          $ref: '#/definitions/meta.GeoCity'
+        type: array
+      confirm_no_end:
+        description: |-
+          ConfirmNoEnd is the owner's yes to a daily boost with no end date: it spends every day until
+          paused, so without it the boost is answered 409 confirm_no_end.
+        type: boolean
       countries:
         items:
           type: string
         type: array
       days:
         type: integer
+      description:
+        description: Description is the line under the headline; empty uses the head
+          office address (BusinessAddress).
+        type: string
+      dynamic:
+        description: |-
+          Dynamic runs a website boost as one Meta dynamic creative ad that mixes the video's hooks
+          and the extra videos ("Test my hooks and videos"). Plan feature marketflow_dynamic_creative.
+        type: boolean
       extra_asset_ids:
         description: |-
           ExtraAssetIDs are up to two more approved videos run as more ads in the same ad set (away
@@ -731,6 +759,10 @@ definitions:
         type: string
       message:
         type: string
+      no_end_date:
+        description: NoEndDate runs a daily boost until it is paused; Days is then
+          the days it is quoted for.
+        type: boolean
       objective:
         description: whatsapp | leads | traffic
         type: string
@@ -998,10 +1030,23 @@ definitions:
       budget:
         description: whole units, paid to Meta by the client
         type: integer
+      budget_mode:
+        description: |-
+          BudgetMode is BudgetTotal or BudgetDaily. For a daily boost Budget is DailyBudget times Days
+          (what the quoted days cost), MinDaily the smallest amount a day this account takes, and
+          NoEndDate means it runs until paused, so it can spend more than Budget.
+        type: string
       currency:
         type: string
+      daily_budget:
+        type: integer
       days:
         type: integer
+      dynamic_creative:
+        description: |-
+          DynamicCreative: this business may run a website boost as one dynamic creative ad (the
+          plan, the ads.meta.dynamic_creative switch and a Meta pixel), so the dialog offers it.
+        type: boolean
       funding:
         $ref: '#/definitions/adsmanager.Funding'
       launch_credits:
@@ -1013,6 +1058,10 @@ definitions:
           minimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget
           is the budget to use when the one typed is under it.
         type: integer
+      min_daily:
+        type: integer
+      no_end_date:
+        type: boolean
       recommended_budget:
         type: integer
       shortfall:
@@ -3856,6 +3905,10 @@ definitions:
       owner_user_id:
         description: Assigned owner user_id from auth-service
         type: string
+      person_id:
+        description: The one Person this tenant's contact links to (identity shared
+          across tenants, 2026-12-07); nil until linked
+        type: string
       phone:
         description: E.164 format
         type: string
@@ -3905,6 +3958,10 @@ definitions:
         items:
           $ref: '#/definitions/ent.Deal'
         type: array
+      person:
+        allOf:
+        - $ref: '#/definitions/ent.Person'
+        description: Person holds the value of the person edge.
       scheduled_meetings:
         description: ScheduledMeetings holds the value of the scheduled_meetings edge.
         items:
@@ -4862,6 +4919,51 @@ definitions:
         - $ref: '#/definitions/ent.Tenant'
         description: Tenant holds the value of the tenant edge.
     type: object
+  ent.Person:
+    properties:
+      created_at:
+        description: CreatedAt holds the value of the "created_at" field.
+        type: string
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.PersonEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the PersonQuery when eager-loading is set.
+      email:
+        description: as first given
+        type: string
+      email_normalized:
+        description: lower(trim(email)); unique across the platform
+        type: string
+      first_name:
+        description: FirstName holds the value of the "first_name" field.
+        type: string
+      id:
+        description: ID of the ent.
+        type: string
+      last_name:
+        description: LastName holds the value of the "last_name" field.
+        type: string
+      phone:
+        description: as first given
+        type: string
+      phone_e164:
+        description: E.164, numbers without a country code read as Kenyan; unique
+          across the platform
+        type: string
+      updated_at:
+        description: UpdatedAt holds the value of the "updated_at" field.
+        type: string
+    type: object
+  ent.PersonEdges:
+    properties:
+      contacts:
+        description: Contacts holds the value of the contacts edge.
+        items:
+          $ref: '#/definitions/ent.Contact'
+        type: array
+    type: object
   ent.Pipeline:
     properties:
       created_at:
@@ -5593,6 +5695,15 @@ definitions:
       subheadline:
         type: string
     type: object
+  gbp.Keyword:
+    properties:
+      below_threshold:
+        type: boolean
+      keyword:
+        type: string
+      value:
+        type: integer
+    type: object
   google.RecMetrics:
     properties:
       all_conversions:
@@ -5985,6 +6096,12 @@ definitions:
           BoostOTPThresholdKES is the boost total (KES) from which a launch needs a WhatsApp
           confirmation code; null means the default (boost_otp_setting.go), 0 turns it off.
         type: integer
+      chat_summaries:
+        description: |-
+          ChatSummaries emails the tenant's admins a summary of each finished Vera widget
+          conversation (7 December 2026). On unless switched off; nil on a save keeps it as it is, so
+          a screen that does not know the switch never turns it off.
+        type: boolean
       competitors:
         description: |-
           Competitors are names, domains or Google advertiser ids (AR...) the weekly competitor
@@ -6023,6 +6140,14 @@ definitions:
         type: number
       inbox_reply_text:
         type: string
+      inbox_vera_dm:
+        description: |-
+          InboxVeraDM is the tenant's choice for Vera answering Messenger and Instagram DMs (Phase 8);
+          null inherits the platform default (svcconfig inbox.vera_dm). InboxVeraPlatform is that default,
+          shown read only.
+        type: boolean
+      inbox_vera_dm_platform:
+        type: boolean
       inherited:
         description: Inherited names the lists shown from the shared Forever market
           research (read only).
@@ -6178,6 +6303,21 @@ definitions:
       status:
         type: string
     type: object
+  meta.GeoCity:
+    properties:
+      country_code:
+        type: string
+      key:
+        type: string
+      name:
+        type: string
+      radius_km:
+        description: RadiusKm is the radius around the city (Meta takes 10 to 80 km
+          for a city; 0 sends none).
+        type: integer
+      region:
+        type: string
+    type: object
   onboarding.Checklist:
     properties:
       complete:
@@ -6318,6 +6458,227 @@ definitions:
       name:
         type: string
     type: object
+  presence.Bio:
+    properties:
+      approved:
+        $ref: '#/definitions/presence.BioVersion'
+      draft:
+        type: string
+      history:
+        items:
+          $ref: '#/definitions/presence.BioVersion'
+        type: array
+      limit:
+        type: integer
+    type: object
+  presence.BioVersion:
+    properties:
+      at:
+        type: string
+      by:
+        type: string
+      text:
+        type: string
+      version:
+        type: integer
+    type: object
+  presence.Bios:
+    additionalProperties:
+      $ref: '#/definitions/presence.Bio'
+    type: object
+  presence.Capability:
+    properties:
+      checked:
+        type: string
+      doc_url:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/presence.FieldCap'
+        type: array
+      label:
+        type: string
+      mode:
+        type: string
+      note:
+        type: string
+      platform:
+        type: string
+    type: object
+  presence.Diff:
+    properties:
+      field:
+        type: string
+      ours:
+        type: string
+      theirs:
+        type: string
+    type: object
+  presence.Field:
+    properties:
+      source:
+        type: string
+      value:
+        type: string
+    type: object
+  presence.FieldCap:
+    properties:
+      from:
+        description: bio_short, bio_medium, bio_long, link, phone, hours, keywords
+        type: string
+      key:
+        type: string
+      label:
+        type: string
+      limit:
+        type: integer
+    type: object
+  presence.FieldView:
+    properties:
+      differs:
+        type: boolean
+      key:
+        type: string
+      label:
+        type: string
+      limit:
+        type: integer
+      ours:
+        type: string
+      theirs:
+        type: string
+    type: object
+  presence.LinkField:
+    properties:
+      kind:
+        type: string
+      source:
+        type: string
+      url:
+        type: string
+    type: object
+  presence.PlaceView:
+    properties:
+      check_url:
+        type: string
+      edit_url:
+        type: string
+      external_id:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/presence.FieldView'
+        type: array
+      key:
+        type: string
+      mode:
+        type: string
+      name:
+        type: string
+      note:
+        type: string
+      platform:
+        type: string
+      record:
+        $ref: '#/definitions/presence.Record'
+    type: object
+  presence.Profile:
+    properties:
+      address:
+        $ref: '#/definitions/presence.Field'
+      bios:
+        $ref: '#/definitions/presence.Bios'
+      booking:
+        $ref: '#/definitions/presence.LinkField'
+      categories:
+        items:
+          type: string
+        type: array
+      categories_source:
+        type: string
+      email:
+        $ref: '#/definitions/presence.Field'
+      hours:
+        allOf:
+        - $ref: '#/definitions/presence.Field'
+        description: Value is the canonical text (hours.go)
+      links:
+        items:
+          $ref: '#/definitions/presence.LinkField'
+        type: array
+      logo:
+        $ref: '#/definitions/presence.Field'
+      main_link:
+        $ref: '#/definitions/presence.LinkField'
+      name:
+        $ref: '#/definitions/presence.Field'
+      phone:
+        $ref: '#/definitions/presence.Field'
+      review_url:
+        $ref: '#/definitions/presence.Field'
+      voice:
+        $ref: '#/definitions/presence.Field'
+      whatsapp:
+        $ref: '#/definitions/presence.Field'
+    type: object
+  presence.PushRecord:
+    properties:
+      at:
+        type: string
+      by:
+        type: string
+      confirmed:
+        type: boolean
+      error:
+        type: string
+      fields:
+        items:
+          type: string
+        type: array
+      unconfirmed:
+        items:
+          type: string
+        type: array
+    type: object
+  presence.Record:
+    properties:
+      checked_at:
+        type: string
+      diffs:
+        items:
+          $ref: '#/definitions/presence.Diff'
+        type: array
+      error:
+        type: string
+      name:
+        type: string
+      platform:
+        type: string
+      push:
+        $ref: '#/definitions/presence.PushRecord'
+      waiting:
+        description: Google has not approved Business Profile access yet
+        type: boolean
+    type: object
+  presence.View:
+    properties:
+      autosync:
+        type: boolean
+      autosync_plan:
+        type: boolean
+      can_manage:
+        type: boolean
+      capabilities:
+        items:
+          $ref: '#/definitions/presence.Capability'
+        type: array
+      places:
+        items:
+          $ref: '#/definitions/presence.PlaceView'
+        type: array
+      profile:
+        $ref: '#/definitions/presence.Profile'
+    type: object
   publishing.CreatorInfo:
     properties:
       avatar_url:
@@ -6409,6 +6770,16 @@ definitions:
         type: string
       platform:
         type: string
+      rendition:
+        allOf:
+        - $ref: '#/definitions/publishing.PostRendition'
+        description: |-
+          Rendition is what this channel gets, and TextLength and TextLimit the caption's length as
+          the channel counts it against its limit (0: no documented limit) (post_rendition.go).
+      text_length:
+        type: integer
+      text_limit:
+        type: integer
     type: object
   publishing.PostPlan:
     properties:
@@ -6452,6 +6823,15 @@ definitions:
           or poster on a plan that does not include posting it; upload_charge.go); nil for a made ad.
       version_id:
         type: string
+    type: object
+  publishing.PostRendition:
+    properties:
+      height:
+        type: integer
+      kind:
+        type: string
+      width:
+        type: integer
     type: object
   publishing.ScheduleInput:
     properties:
@@ -6599,6 +6979,147 @@ definitions:
       recommended:
         type: boolean
       source:
+        type: string
+    type: object
+  seo.Insights:
+    properties:
+      business_profile:
+        $ref: '#/definitions/seo.ProfileStatus'
+      features:
+        additionalProperties:
+          type: boolean
+        type: object
+      search_console:
+        properties:
+          connect_path:
+            description: ConnectPath is the route that returns Google's consent link.
+            type: string
+          connected:
+            type: boolean
+          properties:
+            items:
+              $ref: '#/definitions/seo.SearchConsoleProperty'
+            type: array
+          summary:
+            $ref: '#/definitions/seo.SearchTermsSummary'
+        type: object
+    type: object
+  seo.ProfilePerformance:
+    properties:
+      from:
+        type: string
+      keywords:
+        items:
+          $ref: '#/definitions/gbp.Keyword'
+        type: array
+      message:
+        type: string
+      state:
+        type: string
+      to:
+        type: string
+      totals:
+        additionalProperties:
+          format: int64
+          type: integer
+        type: object
+    type: object
+  seo.ProfileStatus:
+    properties:
+      account_id:
+        type: string
+      linked:
+        description: 'Linked: the tenant has said MarketFlow may use the profile (AccountBusinessProfile
+          row).'
+        type: boolean
+      location_name:
+        type: string
+      message:
+        type: string
+      review_url:
+        type: string
+      state:
+        type: string
+    type: object
+  seo.ReplyState:
+    properties:
+      draft:
+        type: string
+      drafted_at:
+        type: string
+      error:
+        type: string
+      sent_at:
+        type: string
+      sent_by:
+        description: '"vera" for an automatic reply, else the user id'
+        type: string
+      status:
+        type: string
+      text:
+        description: what Google shows
+        type: string
+    type: object
+  seo.ReviewView:
+    properties:
+      author_name:
+        type: string
+      contact_id:
+        type: string
+      created_at:
+        type: string
+      follow_up_task_id:
+        type: string
+      id:
+        type: string
+      reply:
+        $ref: '#/definitions/seo.ReplyState'
+      stars:
+        type: integer
+      text:
+        type: string
+    type: object
+  seo.SearchConsoleProperty:
+    properties:
+      id:
+        type: string
+      label:
+        type: string
+      property:
+        type: string
+      status:
+        type: string
+    type: object
+  seo.SearchTerm:
+    properties:
+      clicks:
+        type: number
+      ctr:
+        type: number
+      impressions:
+        type: number
+      page:
+        description: the page with the most impressions for it
+        type: string
+      position:
+        description: impression-weighted average
+        type: number
+      query:
+        type: string
+    type: object
+  seo.SearchTermsSummary:
+    properties:
+      end:
+        type: string
+      property:
+        type: string
+      start:
+        type: string
+      terms:
+        items:
+          $ref: '#/definitions/seo.SearchTerm'
+        type: array
+      updated_at:
         type: string
     type: object
   sequences.createSequenceRequest:
@@ -8228,6 +8749,10 @@ paths:
         in: query
         name: campaign_id
         type: string
+      - description: google, meta, tiktok or youtube
+        in: query
+        name: platform
+        type: string
       produces:
       - application/json
       responses:
@@ -8490,6 +9015,29 @@ paths:
       security:
       - bearerAuth: []
       summary: What the Boost dialog starts with
+      tags:
+      - Ads
+  /ads/boost-review:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Tips for a boost before it goes out
       tags:
       - Ads
   /ads/boosts:
@@ -8939,6 +9487,41 @@ paths:
       security:
       - bearerAuth: []
       summary: Pause or resume a platform campaign
+      tags:
+      - Ads
+  /ads/geo/cities:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: city name
+        in: query
+        name: q
+        required: true
+        type: string
+      - description: two-letter country code
+        in: query
+        name: country
+        type: string
+      - description: connected Meta ad account id
+        in: query
+        name: ad_account_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Find a city to target
       tags:
       - Ads
   /ads/google/accounts:
@@ -13933,6 +14516,51 @@ paths:
       summary: Meta deauthorize callback
       tags:
       - Integrations
+  /integrations/search-console/authorize:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Start the Search Console connection for a tenant
+      tags:
+      - Integrations
+  /integrations/search-console/callback:
+    get:
+      parameters:
+      - description: Authorization code
+        in: query
+        name: code
+        required: true
+        type: string
+      - description: Signed state
+        in: query
+        name: state
+        required: true
+        type: string
+      produces:
+      - text/html
+      responses: {}
+      summary: Search Console OAuth callback
+      tags:
+      - Integrations
   /integrations/tiktok-creator/authorize:
     get:
       parameters:
@@ -14688,10 +15316,36 @@ paths:
       summary: Delete a lead for good
       tags:
       - Leads
+  /leads/{id}/stop-automation:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Lead UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Stop every automatic message to a lead
+      tags:
+      - Leads
   /leads/export:
     get:
-      description: Returns leads matching the given filters as a downloadable CSV
-        file
+      description: Returns leads matching the given filters as a CSV (default), PDF
+        or Excel file. PDF and Excel hold at most 2000 leads.
       parameters:
       - description: Tenant UUID
         in: header
@@ -14718,8 +15372,13 @@ paths:
         in: query
         name: q
         type: string
+      - description: csv (default), pdf or xlsx
+        in: query
+        name: format
+        type: string
       produces:
       - text/csv
+      - application/pdf
       responses:
         "200":
           description: CSV file
@@ -14727,7 +15386,7 @@ paths:
             type: file
       security:
       - bearerAuth: []
-      summary: Export leads as CSV
+      summary: Export leads as CSV, PDF or Excel
       tags:
       - Leads
   /library/usage:
@@ -15343,6 +16002,79 @@ paths:
       summary: Update a pipeline stage
       tags:
       - Pipelines
+  /presence:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/presence.View'
+      summary: The presence profile and its places
+      tags:
+      - Presence
+  /presence/autosync:
+    put:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Switch automatic profile sync
+      tags:
+      - Presence
+  /presence/bios/{length}:
+    put:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/presence.Bios'
+      summary: Approve a bio
+      tags:
+      - Presence
+  /presence/bios/draft:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/presence.Bios'
+      summary: Draft the bios with the writer
+      tags:
+      - Presence
+  /presence/check:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/presence.Record'
+      summary: Read one place now and list what differs
+      tags:
+      - Presence
+  /presence/push:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/presence.Record'
+      summary: Push the presence profile to one place
+      tags:
+      - Presence
   /public/autopilot/veto/{token}:
     get:
       parameters:
@@ -15646,6 +16378,24 @@ paths:
           schema:
             $ref: '#/definitions/httpapi.ErrorResponse'
       summary: Record a funnel step view
+      tags:
+      - Public
+  /public/indexnow-key:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: The platform's IndexNow key, for the key file the UI serves
       tags:
       - Public
   /public/leads/{slug}:
@@ -16496,6 +17246,253 @@ paths:
       summary: Re-evaluate segment rules and update member count
       tags:
       - CRM - Segments
+  /seo/business-profile/link:
+    delete:
+      description: Ordering's connection stays as it is; only MarketFlow's reference
+        is turned off.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - bearerAuth: []
+      summary: Stop MarketFlow using the Business Profile
+      tags:
+      - SEO
+    post:
+      description: |-
+        Keeps a reference to ordering's location (no token) so reviews, posts and the
+        profile's numbers can be read. Refused while Google access or the connection is missing.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/seo.ProfileStatus'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Let MarketFlow use the Business Profile ordering is connected to
+      tags:
+      - SEO
+  /seo/business-profile/performance:
+    get:
+      description: |-
+        Read through ordering. state is connected, not_connected, waiting_google
+        (Google has not granted API access; not retried) or unavailable.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/seo.ProfilePerformance'
+      security:
+      - bearerAuth: []
+      summary: The Business Profile's last 28 days and last month's search keywords
+      tags:
+      - SEO
+  /seo/insights:
+    get:
+      description: |-
+        The last daily Search Console read (top terms with clicks, impressions, CTR,
+        position and page), the connected properties and the Business Profile status read
+        from ordering. waiting_google means Google has not granted API access yet.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/seo.Insights'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Search terms and the Business Profile status for the tenant
+      tags:
+      - SEO
+  /seo/reviews:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: The tenant's Google reviews with their reply drafts
+      tags:
+      - SEO
+  /seo/reviews/{id}/draft:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Review id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/seo.ReviewView'
+      security:
+      - bearerAuth: []
+      summary: Save an edited reply without sending it
+      tags:
+      - SEO
+  /seo/reviews/{id}/redraft:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Review id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/seo.ReviewView'
+      security:
+      - bearerAuth: []
+      summary: Ask Vera for a new draft in the review's language
+      tags:
+      - SEO
+  /seo/reviews/{id}/send:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Review id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/seo.ReviewView'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Send a reply to Google (a sent reply may be sent again to change it)
+      tags:
+      - SEO
+  /seo/reviews/settings:
+    put:
+      consumes:
+      - application/json
+      description: 1 to 3 star reviews always wait for a person. Needs the review
+        replies plan feature.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Let Vera send 4 and 5 star replies by herself
+      tags:
+      - SEO
+  /seo/search-themes:
+    get:
+      description: |-
+        Terms from Search Console with impressions but a low CTR (seo.themes.min_impressions,
+        seo.themes.max_ctr), as a setup list item for the Google campaign page. Read only.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Search terms to add as Performance Max search themes
+      tags:
+      - SEO
   /sequences:
     get:
       description: Returns paginated nurture sequences with optional filters

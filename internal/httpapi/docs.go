@@ -1586,6 +1586,12 @@ const docTemplate = `{
                         "description": "Platform campaign id",
                         "name": "campaign_id",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "google, meta, tiktok or youtube",
+                        "name": "platform",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2256,6 +2262,43 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/adsmanager.BoostPreset"
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/boost-review": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Tips for a boost before it goes out",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -2949,6 +2992,60 @@ const docTemplate = `{
                         "description": "Tenant UUID",
                         "name": "X-Tenant-ID",
                         "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/geo/cities": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Find a city to target",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "city name",
+                        "name": "q",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "two-letter country code",
+                        "name": "country",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "connected Meta ad account id",
+                        "name": "ad_account_id",
+                        "in": "query",
                         "required": true
                     }
                 ],
@@ -10694,6 +10791,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/integrations/search-console/authorize": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Start the Search Console connection for a tenant",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/search-console/callback": {
+            "get": {
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Search Console OAuth callback",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Authorization code",
+                        "name": "code",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signed state",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
         "/integrations/tiktok-creator/authorize": {
             "get": {
                 "security": [
@@ -11711,14 +11878,15 @@ const docTemplate = `{
                         "bearerAuth": []
                     }
                 ],
-                "description": "Returns leads matching the given filters as a downloadable CSV file",
+                "description": "Returns leads matching the given filters as a CSV (default), PDF or Excel file. PDF and Excel hold at most 2000 leads.",
                 "produces": [
-                    "text/csv"
+                    "text/csv",
+                    "application/pdf"
                 ],
                 "tags": [
                     "Leads"
                 ],
-                "summary": "Export leads as CSV",
+                "summary": "Export leads as CSV, PDF or Excel",
                 "parameters": [
                     {
                         "type": "string",
@@ -11755,6 +11923,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Search name, email or phone",
                         "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "csv (default), pdf or xlsx",
+                        "name": "format",
                         "in": "query"
                     }
                 ],
@@ -11955,6 +12129,47 @@ const docTemplate = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/stop-automation": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Leads"
+                ],
+                "summary": "Stop every automatic message to a lead",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Lead UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
                         }
                     }
                 }
@@ -12915,6 +13130,121 @@ const docTemplate = `{
                 }
             }
         },
+        "/presence": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "The presence profile and its places",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.View"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/autosync": {
+            "put": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Switch automatic profile sync",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/bios/draft": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Draft the bios with the writer",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Bios"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/bios/{length}": {
+            "put": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Approve a bio",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Bios"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/check": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Read one place now and list what differs",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Record"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/push": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Push the presence profile to one place",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Record"
+                        }
+                    }
+                }
+            }
+        },
         "/public/autopilot/veto/{token}": {
             "get": {
                 "produces": [
@@ -13362,6 +13692,34 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/public/indexnow-key": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Public"
+                ],
+                "summary": "The platform's IndexNow key, for the key file the UI serves",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -14663,6 +15021,384 @@ const docTemplate = `{
                         "in": "path",
                         "required": true
                     },
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/business-profile/link": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Keeps a reference to ordering's location (no token) so reviews, posts and the\nprofile's numbers can be read. Refused while Google access or the connection is missing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Let MarketFlow use the Business Profile ordering is connected to",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/seo.ProfileStatus"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Ordering's connection stays as it is; only MarketFlow's reference is turned off.",
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Stop MarketFlow using the Business Profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/seo/business-profile/performance": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Read through ordering. state is connected, not_connected, waiting_google\n(Google has not granted API access; not retried) or unavailable.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "The Business Profile's last 28 days and last month's search keywords",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/seo.ProfilePerformance"
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/insights": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "The last daily Search Console read (top terms with clicks, impressions, CTR,\nposition and page), the connected properties and the Business Profile status read\nfrom ordering. waiting_google means Google has not granted API access yet.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Search terms and the Business Profile status for the tenant",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/seo.Insights"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/reviews": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "The tenant's Google reviews with their reply drafts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/reviews/settings": {
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "1 to 3 star reviews always wait for a person. Needs the review replies plan feature.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Let Vera send 4 and 5 star replies by herself",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/reviews/{id}/draft": {
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Save an edited reply without sending it",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Review id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/seo.ReviewView"
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/reviews/{id}/redraft": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Ask Vera for a new draft in the review's language",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Review id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/seo.ReviewView"
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/reviews/{id}/send": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Send a reply to Google (a sent reply may be sent again to change it)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Review id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/seo.ReviewView"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/seo/search-themes": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Terms from Search Console with impressions but a low CTR (seo.themes.min_impressions,\nseo.themes.max_ctr), as a setup list item for the Google campaign page. Read only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SEO"
+                ],
+                "summary": "Search terms to add as Performance Max search themes",
+                "parameters": [
                     {
                         "type": "string",
                         "description": "Tenant UUID",
@@ -18618,7 +19354,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "budget": {
+                    "description": "Budget is the total for the days, or with budget_mode \"daily\" the amount for each day.",
                     "type": "integer"
+                },
+                "budget_mode": {
+                    "description": "BudgetMode is \"total\" (the default: one lifetime budget for the dates) or \"daily\" (Budget\nevery day, owner 2026-12-08).",
+                    "type": "string"
+                },
+                "cities": {
+                    "description": "Cities, when set, target people near these cities instead of whole countries (keys from\nGET /ads/geo/cities).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meta.GeoCity"
+                    }
+                },
+                "confirm_no_end": {
+                    "description": "ConfirmNoEnd is the owner's yes to a daily boost with no end date: it spends every day until\npaused, so without it the boost is answered 409 confirm_no_end.",
+                    "type": "boolean"
                 },
                 "countries": {
                     "type": "array",
@@ -18628,6 +19380,14 @@ const docTemplate = `{
                 },
                 "days": {
                     "type": "integer"
+                },
+                "description": {
+                    "description": "Description is the line under the headline; empty uses the head office address (BusinessAddress).",
+                    "type": "string"
+                },
+                "dynamic": {
+                    "description": "Dynamic runs a website boost as one Meta dynamic creative ad that mixes the video's hooks\nand the extra videos (\"Test my hooks and videos\"). Plan feature marketflow_dynamic_creative.",
+                    "type": "boolean"
                 },
                 "extra_asset_ids": {
                     "description": "ExtraAssetIDs are up to two more approved videos run as more ads in the same ad set (away\ndecision 23): the budget is shared, so the optimiser can pause the weaker ones.",
@@ -18644,6 +19404,10 @@ const docTemplate = `{
                 },
                 "message": {
                     "type": "string"
+                },
+                "no_end_date": {
+                    "description": "NoEndDate runs a daily boost until it is paused; Days is then the days it is quoted for.",
+                    "type": "boolean"
                 },
                 "objective": {
                     "description": "whatsapp | leads | traffic",
@@ -19003,11 +19767,22 @@ const docTemplate = `{
                     "description": "whole units, paid to Meta by the client",
                     "type": "integer"
                 },
+                "budget_mode": {
+                    "description": "BudgetMode is BudgetTotal or BudgetDaily. For a daily boost Budget is DailyBudget times Days\n(what the quoted days cost), MinDaily the smallest amount a day this account takes, and\nNoEndDate means it runs until paused, so it can spend more than Budget.",
+                    "type": "string"
+                },
                 "currency": {
                     "type": "string"
                 },
+                "daily_budget": {
+                    "type": "integer"
+                },
                 "days": {
                     "type": "integer"
+                },
+                "dynamic_creative": {
+                    "description": "DynamicCreative: this business may run a website boost as one dynamic creative ad (the\nplan, the ads.meta.dynamic_creative switch and a Meta pixel), so the dialog offers it.",
+                    "type": "boolean"
                 },
                 "funding": {
                     "$ref": "#/definitions/adsmanager.Funding"
@@ -19019,6 +19794,12 @@ const docTemplate = `{
                 "min_budget": {
                     "description": "MinBudget is the smallest total this account takes for these days (Meta's own account\nminimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget\nis the budget to use when the one typed is under it.",
                     "type": "integer"
+                },
+                "min_daily": {
+                    "type": "integer"
+                },
+                "no_end_date": {
+                    "type": "boolean"
                 },
                 "recommended_budget": {
                     "type": "integer"
@@ -22961,6 +23742,10 @@ const docTemplate = `{
                     "description": "Assigned owner user_id from auth-service",
                     "type": "string"
                 },
+                "person_id": {
+                    "description": "The one Person this tenant's contact links to (identity shared across tenants, 2026-12-07); nil until linked",
+                    "type": "string"
+                },
                 "phone": {
                     "description": "E.164 format",
                     "type": "string"
@@ -23026,6 +23811,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ent.Deal"
                     }
+                },
+                "person": {
+                    "description": "Person holds the value of the person edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Person"
+                        }
+                    ]
                 },
                 "scheduled_meetings": {
                     "description": "ScheduledMeetings holds the value of the scheduled_meetings edge.",
@@ -24368,6 +25161,67 @@ const docTemplate = `{
                 }
             }
         },
+        "ent.Person": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the PersonQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.PersonEdges"
+                        }
+                    ]
+                },
+                "email": {
+                    "description": "as first given",
+                    "type": "string"
+                },
+                "email_normalized": {
+                    "description": "lower(trim(email)); unique across the platform",
+                    "type": "string"
+                },
+                "first_name": {
+                    "description": "FirstName holds the value of the \"first_name\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "last_name": {
+                    "description": "LastName holds the value of the \"last_name\" field.",
+                    "type": "string"
+                },
+                "phone": {
+                    "description": "as first given",
+                    "type": "string"
+                },
+                "phone_e164": {
+                    "description": "E.164, numbers without a country code read as Kenyan; unique across the platform",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.PersonEdges": {
+            "type": "object",
+            "properties": {
+                "contacts": {
+                    "description": "Contacts holds the value of the contacts edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.Contact"
+                    }
+                }
+            }
+        },
         "ent.Pipeline": {
             "type": "object",
             "properties": {
@@ -25397,6 +26251,20 @@ const docTemplate = `{
                 }
             }
         },
+        "gbp.Keyword": {
+            "type": "object",
+            "properties": {
+                "below_threshold": {
+                    "type": "boolean"
+                },
+                "keyword": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "integer"
+                }
+            }
+        },
         "google.RecMetrics": {
             "type": "object",
             "properties": {
@@ -25945,6 +26813,10 @@ const docTemplate = `{
                     "description": "BoostOTPThresholdKES is the boost total (KES) from which a launch needs a WhatsApp\nconfirmation code; null means the default (boost_otp_setting.go), 0 turns it off.",
                     "type": "integer"
                 },
+                "chat_summaries": {
+                    "description": "ChatSummaries emails the tenant's admins a summary of each finished Vera widget\nconversation (7 December 2026). On unless switched off; nil on a save keeps it as it is, so\na screen that does not know the switch never turns it off.",
+                    "type": "boolean"
+                },
                 "competitors": {
                     "description": "Competitors are names, domains or Google advertiser ids (AR...) the weekly competitor\nscan looks up (Sprint 24), at most MaxCompetitors.",
                     "type": "array",
@@ -25984,6 +26856,13 @@ const docTemplate = `{
                 },
                 "inbox_reply_text": {
                     "type": "string"
+                },
+                "inbox_vera_dm": {
+                    "description": "InboxVeraDM is the tenant's choice for Vera answering Messenger and Instagram DMs (Phase 8);\nnull inherits the platform default (svcconfig inbox.vera_dm). InboxVeraPlatform is that default,\nshown read only.",
+                    "type": "boolean"
+                },
+                "inbox_vera_dm_platform": {
+                    "type": "boolean"
                 },
                 "inherited": {
                     "description": "Inherited names the lists shown from the shared Forever market research (read only).",
@@ -26212,6 +27091,27 @@ const docTemplate = `{
                 }
             }
         },
+        "meta.GeoCity": {
+            "type": "object",
+            "properties": {
+                "country_code": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "radius_km": {
+                    "description": "RadiusKm is the radius around the city (Meta takes 10 to 80 km for a city; 0 sends none).",
+                    "type": "integer"
+                },
+                "region": {
+                    "type": "string"
+                }
+            }
+        },
         "onboarding.Checklist": {
             "type": "object",
             "properties": {
@@ -26423,6 +27323,345 @@ const docTemplate = `{
                 }
             }
         },
+        "presence.Bio": {
+            "type": "object",
+            "properties": {
+                "approved": {
+                    "$ref": "#/definitions/presence.BioVersion"
+                },
+                "draft": {
+                    "type": "string"
+                },
+                "history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.BioVersion"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                }
+            }
+        },
+        "presence.BioVersion": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "presence.Bios": {
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/definitions/presence.Bio"
+            }
+        },
+        "presence.Capability": {
+            "type": "object",
+            "properties": {
+                "checked": {
+                    "type": "string"
+                },
+                "doc_url": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.FieldCap"
+                    }
+                },
+                "label": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                }
+            }
+        },
+        "presence.Diff": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "ours": {
+                    "type": "string"
+                },
+                "theirs": {
+                    "type": "string"
+                }
+            }
+        },
+        "presence.Field": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "presence.FieldCap": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "bio_short, bio_medium, bio_long, link, phone, hours, keywords",
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer"
+                }
+            }
+        },
+        "presence.FieldView": {
+            "type": "object",
+            "properties": {
+                "differs": {
+                    "type": "boolean"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "ours": {
+                    "type": "string"
+                },
+                "theirs": {
+                    "type": "string"
+                }
+            }
+        },
+        "presence.LinkField": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "presence.PlaceView": {
+            "type": "object",
+            "properties": {
+                "check_url": {
+                    "type": "string"
+                },
+                "edit_url": {
+                    "type": "string"
+                },
+                "external_id": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.FieldView"
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "record": {
+                    "$ref": "#/definitions/presence.Record"
+                }
+            }
+        },
+        "presence.Profile": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "bios": {
+                    "$ref": "#/definitions/presence.Bios"
+                },
+                "booking": {
+                    "$ref": "#/definitions/presence.LinkField"
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "categories_source": {
+                    "type": "string"
+                },
+                "email": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "hours": {
+                    "description": "Value is the canonical text (hours.go)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/presence.Field"
+                        }
+                    ]
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.LinkField"
+                    }
+                },
+                "logo": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "main_link": {
+                    "$ref": "#/definitions/presence.LinkField"
+                },
+                "name": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "phone": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "review_url": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "voice": {
+                    "$ref": "#/definitions/presence.Field"
+                },
+                "whatsapp": {
+                    "$ref": "#/definitions/presence.Field"
+                }
+            }
+        },
+        "presence.PushRecord": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "confirmed": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "unconfirmed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "presence.Record": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "diffs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.Diff"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "push": {
+                    "$ref": "#/definitions/presence.PushRecord"
+                },
+                "waiting": {
+                    "description": "Google has not approved Business Profile access yet",
+                    "type": "boolean"
+                }
+            }
+        },
+        "presence.View": {
+            "type": "object",
+            "properties": {
+                "autosync": {
+                    "type": "boolean"
+                },
+                "autosync_plan": {
+                    "type": "boolean"
+                },
+                "can_manage": {
+                    "type": "boolean"
+                },
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.Capability"
+                    }
+                },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.PlaceView"
+                    }
+                },
+                "profile": {
+                    "$ref": "#/definitions/presence.Profile"
+                }
+            }
+        },
         "publishing.CreatorInfo": {
             "type": "object",
             "properties": {
@@ -26548,6 +27787,20 @@ const docTemplate = `{
                 },
                 "platform": {
                     "type": "string"
+                },
+                "rendition": {
+                    "description": "Rendition is what this channel gets, and TextLength and TextLimit the caption's length as\nthe channel counts it against its limit (0: no documented limit) (post_rendition.go).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/publishing.PostRendition"
+                        }
+                    ]
+                },
+                "text_length": {
+                    "type": "integer"
+                },
+                "text_limit": {
+                    "type": "integer"
                 }
             }
         },
@@ -26607,6 +27860,20 @@ const docTemplate = `{
                 },
                 "version_id": {
                     "type": "string"
+                }
+            }
+        },
+        "publishing.PostRendition": {
+            "type": "object",
+            "properties": {
+                "height": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "width": {
+                    "type": "integer"
                 }
             }
         },
@@ -26800,6 +28067,217 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "seo.Insights": {
+            "type": "object",
+            "properties": {
+                "business_profile": {
+                    "$ref": "#/definitions/seo.ProfileStatus"
+                },
+                "features": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                },
+                "search_console": {
+                    "type": "object",
+                    "properties": {
+                        "connect_path": {
+                            "description": "ConnectPath is the route that returns Google's consent link.",
+                            "type": "string"
+                        },
+                        "connected": {
+                            "type": "boolean"
+                        },
+                        "properties": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/seo.SearchConsoleProperty"
+                            }
+                        },
+                        "summary": {
+                            "$ref": "#/definitions/seo.SearchTermsSummary"
+                        }
+                    }
+                }
+            }
+        },
+        "seo.ProfilePerformance": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "keywords": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/gbp.Keyword"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "totals": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            }
+        },
+        "seo.ProfileStatus": {
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "linked": {
+                    "description": "Linked: the tenant has said MarketFlow may use the profile (AccountBusinessProfile row).",
+                    "type": "boolean"
+                },
+                "location_name": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "review_url": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "seo.ReplyState": {
+            "type": "object",
+            "properties": {
+                "draft": {
+                    "type": "string"
+                },
+                "drafted_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "sent_by": {
+                    "description": "\"vera\" for an automatic reply, else the user id",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "text": {
+                    "description": "what Google shows",
+                    "type": "string"
+                }
+            }
+        },
+        "seo.ReviewView": {
+            "type": "object",
+            "properties": {
+                "author_name": {
+                    "type": "string"
+                },
+                "contact_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "follow_up_task_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "reply": {
+                    "$ref": "#/definitions/seo.ReplyState"
+                },
+                "stars": {
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "seo.SearchConsoleProperty": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "property": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "seo.SearchTerm": {
+            "type": "object",
+            "properties": {
+                "clicks": {
+                    "type": "number"
+                },
+                "ctr": {
+                    "type": "number"
+                },
+                "impressions": {
+                    "type": "number"
+                },
+                "page": {
+                    "description": "the page with the most impressions for it",
+                    "type": "string"
+                },
+                "position": {
+                    "description": "impression-weighted average",
+                    "type": "number"
+                },
+                "query": {
+                    "type": "string"
+                }
+            }
+        },
+        "seo.SearchTermsSummary": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "type": "string"
+                },
+                "property": {
+                    "type": "string"
+                },
+                "start": {
+                    "type": "string"
+                },
+                "terms": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/seo.SearchTerm"
+                    }
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }
