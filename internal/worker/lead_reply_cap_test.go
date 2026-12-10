@@ -89,6 +89,11 @@ func TestFillCloseFromFacts(t *testing.T) {
 	if set.MapsURL != "https://maps.example.com/x" {
 		t.Fatal("a map link the business set is kept")
 	}
+	sales := closeInfo{}
+	fillCloseFromFacts(&sales, marketingos.BusinessFacts{Email: "info@example.com", SalesEmail: "sales@example.com"})
+	if sales.Email != "sales@example.com" {
+		t.Fatalf("the sales mailbox comes before the contact email, got %q", sales.Email)
+	}
 }
 
 func TestEmailList(t *testing.T) {

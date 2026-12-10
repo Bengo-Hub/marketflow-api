@@ -16,7 +16,8 @@ import (
 // 9 and 10 December 2026: Codevertex's new-lead alerts reached a personal Gmail because that
 // account is an admin of the tenant). The first of these that holds an address wins:
 //  1. leads.alert_email, the tenant's own setting (one or more addresses, comma separated);
-//  2. the contact email of the tenant in auth-api (SSO owns the tenant profile);
+//  2. the tenant's sales mailbox in auth-api, else its contact email there (SSO owns the tenant
+//     profile; a business names sales, legal and billing addresses in it, owner 10 December 2026);
 //  3. the MarketFlow profile's contact_email;
 //  4. the tenant's admins (marketflow_admin, fbo_owner), as before.
 
@@ -38,7 +39,7 @@ func leadAlertRecipients(ctx context.Context, db *ent.Client, t *ent.Tenant) ([]
 		actx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		a, err := accountFactsFor(actx, t.Slug)
 		cancel()
-		if got := emailList(a.Email); err == nil && len(got) > 0 {
+		if got := emailList(a.Mailbox("sales")); err == nil && len(got) > 0 {
 			return got, nil
 		}
 	}

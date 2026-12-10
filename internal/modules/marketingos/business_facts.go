@@ -33,6 +33,18 @@ type AccountFacts struct {
 	UseCases []string
 	// Address and City are the head office outlet's (auth-api owns outlets).
 	Address, City string
+	// Mailboxes are the business's dedicated addresses by kind (sales, legal, billing), from the
+	// tenant's auth-api metadata "mailboxes". Empty kinds fall back to Email (see Mailbox).
+	Mailboxes map[string]string
+}
+
+// Mailbox is the business's address for kind (sales, legal, billing): the dedicated one when the
+// business named it in its profile, else its contact email (owner, 10 December 2026).
+func (a AccountFacts) Mailbox(kind string) string {
+	if m := strings.TrimSpace(a.Mailboxes[kind]); m != "" {
+		return m
+	}
+	return a.Email
 }
 
 // AccountSource reads the account record by tenant slug.
@@ -52,8 +64,10 @@ type BusinessFacts struct {
 	Phone    string `json:"phone,omitempty"`
 	WhatsApp string `json:"whatsapp,omitempty"`
 	Email    string `json:"email,omitempty"`
-	Website  string `json:"website,omitempty"`
-	Address  string `json:"address,omitempty"`
+	// SalesEmail is the business's sales mailbox when it named one in its profile; empty otherwise.
+	SalesEmail string `json:"sales_email,omitempty"`
+	Website    string `json:"website,omitempty"`
+	Address    string `json:"address,omitempty"`
 	// City is the head office's town (auth-api outlet metadata.city).
 	City string `json:"city,omitempty"`
 	// AddressSource is "account" (the SSO head office) or "website".
@@ -109,6 +123,7 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 			if out.Email == "" {
 				out.Email = a.Email
 			}
+			out.SalesEmail = strings.TrimSpace(a.Mailboxes["sales"])
 			if a.Address != "" {
 				out.Address, out.City, out.AddressSource = a.Address, a.City, "account"
 			}

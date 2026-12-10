@@ -200,6 +200,9 @@ func fillCloseFromFacts(ci *closeInfo, f marketingos.BusinessFacts) {
 		ci.Phone = strings.TrimSpace(f.Phone)
 	}
 	if ci.Email == "" {
+		ci.Email = strings.TrimSpace(f.SalesEmail)
+	}
+	if ci.Email == "" {
 		ci.Email = strings.TrimSpace(f.Email)
 	}
 	if ci.Directions == "" {

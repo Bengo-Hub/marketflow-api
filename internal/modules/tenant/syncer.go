@@ -517,6 +517,23 @@ type AuthProfile struct {
 	// active outlet. Empty when the tenant has no outlet with an address.
 	Address string `json:"address,omitempty"`
 	City    string `json:"city,omitempty"`
+	// Mailboxes are the dedicated sales, legal and billing addresses from metadata "mailboxes".
+	Mailboxes map[string]string `json:"mailboxes,omitempty"`
+}
+
+// metadataMailboxes reads auth-api's tenant metadata "mailboxes" ({"sales": "...", ...}).
+func metadataMailboxes(meta map[string]any) map[string]string {
+	in, _ := meta["mailboxes"].(map[string]any)
+	out := map[string]string{}
+	for k, v := range in {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			out[k] = strings.TrimSpace(s)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // AuthProfile reads a tenant's business details from auth-api, bounded by ctx, and reuses a
@@ -593,6 +610,7 @@ func (s *Syncer) fetchAuthProfile(ctx context.Context, slug string) (*AuthProfil
 	p := &AuthProfile{
 		Name: t.Name, Country: t.Country, LogoURL: t.LogoURL, Website: t.Website, Storefront: t.StorefrontDomain,
 		ContactEmail: t.ContactEmail, ContactPhone: t.ContactPhone, OrgSize: t.OrgSize,
+		Mailboxes: metadataMailboxes(t.Metadata),
 	}
 	for _, u := range append([]string{t.UseCase}, t.UseCases...) {
 		if u = strings.TrimSpace(u); u != "" && !slices.Contains(p.UseCases, u) {
@@ -697,5 +715,5 @@ func (s *Syncer) AccountFacts(ctx context.Context, slug string) (marketingos.Acc
 		return marketingos.AccountFacts{}, fmt.Errorf("account facts: %w", err)
 	}
 	return marketingos.AccountFacts{Name: p.Name, Phone: p.ContactPhone, Email: p.ContactEmail, Website: p.Website,
-		Storefront: p.Storefront, Address: p.Address, City: p.City, UseCases: p.UseCases}, nil
+		Storefront: p.Storefront, Address: p.Address, City: p.City, UseCases: p.UseCases, Mailboxes: p.Mailboxes}, nil
 }
