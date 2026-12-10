@@ -211,7 +211,14 @@ func (s *Service) callerAccess(ctx context.Context, tenantID uuid.UUID) callerAc
 	if err != nil {
 		return fallback
 	}
-	return s.localAccess(ctx, tenantID, authID, fallback)
+	local := s.localAccess(ctx, tenantID, authID, fallback)
+	// A sign-in role that restricts (the app reviewer) wins over a broader stored role: on
+	// 10 December 2026 the Meta review account, moved back to codevertex as marketflow_reviewer,
+	// still held an fbo_owner row an admin had given it, and saw the whole app.
+	if len(fallback.roles) > 0 && restrictedRole(local.roles) == "" {
+		return fallback
+	}
+	return local
 }
 
 // localAccess reads the stored MarketFlow roles of the SSO user authID in the tenant, or

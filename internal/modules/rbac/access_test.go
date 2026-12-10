@@ -56,4 +56,19 @@ func TestMyAccess(t *testing.T) {
 	if code, _ := get(admin, false, "not-a-uuid"); code != http.StatusBadRequest {
 		t.Errorf("no tenant: %d", code)
 	}
+
+	// A stored broader role never widens a sign-in that says reviewer (10 December 2026: the Meta
+	// review account kept an fbo_owner row and saw the whole app).
+	c := &authclient.Claims{TenantID: tenant.String(), Roles: []string{"marketflow_reviewer"}}
+	c.Subject = admin.String()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/me/access", nil)
+	r.Header.Set("X-Tenant-ID", tenant.String())
+	r = r.WithContext(authclient.ContextWithClaims(r.Context(), c))
+	w := httptest.NewRecorder()
+	s.MyAccess(w, r)
+	var b body
+	_ = json.Unmarshal(w.Body.Bytes(), &b)
+	if b.Role != RoleAppReviewer || !b.Restricted {
+		t.Errorf("reviewer sign-in over a stored admin row: %+v", b)
+	}
 }
