@@ -130,7 +130,7 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{ActivitiesColumns[12]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "(((activity_type)::text = ANY ((ARRAY['comment'::character varying, 'dm'::character varying])::text[])) AND ((metadata ->> 'intent_status'::text) = 'pending'::text))",
+					Where: "(((activity_type)::text = ANY (ARRAY[('comment'::character varying)::text, ('dm'::character varying)::text])) AND ((metadata ->> 'intent_status'::text) = 'pending'::text))",
 				},
 			},
 		},
@@ -836,7 +836,7 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{CreativeVersionsColumns[14]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'rendering'::character varying])::text[]))",
+					Where: "((status)::text = ANY (ARRAY[('queued'::character varying)::text, ('rendering'::character varying)::text]))",
 				},
 			},
 			{
@@ -1836,7 +1836,7 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{PublishJobsColumns[8], PublishJobsColumns[7]},
 				Annotation: &entsql.IndexAnnotation{
-					Where: "((status)::text = ANY ((ARRAY['pending'::character varying, 'uploading'::character varying, 'processing'::character varying])::text[]))",
+					Where: "((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('uploading'::character varying)::text, ('processing'::character varying)::text]))",
 				},
 			},
 			{

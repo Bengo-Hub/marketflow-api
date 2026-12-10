@@ -110,6 +110,6 @@ func (Activity) Indexes() []ent.Index {
 		// Atlas compares them as text, so any other spelling rebuilds the index on every migrate.
 		index.Fields("performed_at").
 			StorageKey("activities_inbox_pending").
-			Annotations(entsql.IndexWhere("(((activity_type)::text = ANY ((ARRAY['comment'::character varying, 'dm'::character varying])::text[])) AND ((metadata ->> 'intent_status'::text) = 'pending'::text))")),
+			Annotations(entsql.IndexWhere("(((activity_type)::text = ANY (ARRAY[('comment'::character varying)::text, ('dm'::character varying)::text])) AND ((metadata ->> 'intent_status'::text) = 'pending'::text))")),
 	}
 }

@@ -3,6 +3,7 @@ package creative
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -49,11 +50,17 @@ func (k *PostKit) OfferingPage(ctx context.Context, b *ent.CreativeBrief) string
 	if k.Search == nil || strings.TrimSpace(b.Title) == "" {
 		return ""
 	}
+	key, now := offeringPageKey(b.TenantID, b.Title), time.Now()
+	if page, ok := cachedOfferingPage(key, now); ok {
+		return page
+	}
 	found, err := k.Search(ctx, b.TenantID, b.Title, 5)
 	if err != nil {
 		return ""
 	}
-	return BestOfferingPage(b.Title, found)
+	page := BestOfferingPage(b.Title, found)
+	storeOfferingPage(key, page, now)
+	return page
 }
 
 // BestOfferingPage is the page of the offering whose name shares the most words with the theme,
