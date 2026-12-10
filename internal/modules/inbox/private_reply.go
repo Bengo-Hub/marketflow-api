@@ -93,7 +93,7 @@ func SendPrivate(ctx context.Context, db *ent.Client, keys *encryption.KeyProvid
 		SetActivityType("dm").SetDirection("outbound").SetBody(text).SetSource(platform).
 		SetExternalRef(msgID).SetPerformedAt(now).
 		SetMetadata(map[string]any{"platform": platform, "in_reply_to": a.ID.String(), "intent_status": "outbound",
-			"private_reply": true, "thread_id": platform + ":" + str(a.Metadata, "sender_id"), "auto": by == nil})
+			"private_reply": true, "thread_id": platform + ":" + str(a.Metadata, "sender_id"), "auto": by == nil, "sent_by": sentBy(ctx, by)})
 	if by != nil {
 		out.SetPerformedBy(*by)
 	}

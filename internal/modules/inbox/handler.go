@@ -75,6 +75,8 @@ type Item struct {
 	CanPrivateReply    bool   `json:"can_private_reply"`
 	PrivateReplyWindow string `json:"private_reply_window,omitempty"`
 	PrivateRepliedAt   string `json:"private_replied_at,omitempty"`
+	// Replies: the answers that went out for this item, oldest first (replies.go).
+	Replies []ReplyItem `json:"replies,omitempty"`
 }
 
 // List handles GET /api/v1/inbox?kind=&intent=&platform=&handled=&from=&to=&cursor=&limit=: newest first, keyset
@@ -169,6 +171,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	for _, a := range rows {
 		resp.Data = append(resp.Data, toItem(a, now))
+	}
+	// The thread is extra context: a failure is logged and the list still loads.
+	if err := attachReplies(r.Context(), h.db, tid, rows, resp.Data); err != nil {
+		h.logger.Warn("inbox replies not loaded", zap.String("tenant", tid.String()), zap.Error(err))
 	}
 	httpapi.JSON(w, http.StatusOK, resp)
 }
@@ -297,7 +303,7 @@ func Send(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, g *
 		SetActivityType(a.ActivityType).SetDirection("outbound").SetBody(text).SetSource(platform).
 		SetExternalRef(externalID).SetPerformedAt(now).
 		SetMetadata(map[string]any{"platform": platform, "in_reply_to": a.ID.String(), "intent_status": "outbound",
-			"thread_id": str(a.Metadata, "thread_id"), "auto": by == nil})
+			"thread_id": str(a.Metadata, "thread_id"), "auto": by == nil, "sent_by": sentBy(ctx, by)})
 	if by != nil {
 		out.SetPerformedBy(*by)
 	}
