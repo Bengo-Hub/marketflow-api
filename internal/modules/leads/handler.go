@@ -356,10 +356,11 @@ func (h *Handler) DeletePermanent(w http.ResponseWriter, r *http.Request) {
 }
 
 // Export handles GET /api/v1/leads/export
-// @Summary Export leads as CSV
-// @Description Returns leads matching the given filters as a downloadable CSV file
+// @Summary Export leads as CSV, PDF or Excel
+// @Description Returns leads matching the given filters as a CSV (default), PDF or Excel file. PDF and Excel hold at most 2000 leads.
 // @Tags Leads
 // @Produce text/csv
+// @Produce application/pdf
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param source query string false "Filter by source"
 // @Param lead_type query string false "Filter by type"
@@ -368,6 +369,7 @@ func (h *Handler) DeletePermanent(w http.ResponseWriter, r *http.Request) {
 // @Success 200 {file} file "CSV file"
 // @Security bearerAuth
 // @Param q query string false "Search name, email or phone"
+// @Param format query string false "csv (default), pdf or xlsx"
 // @Router /leads/export [get]
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := extractTenantID(r)
@@ -404,6 +406,12 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 			eod := t.Add(24*time.Hour - time.Nanosecond)
 			input.To = &eod
 		}
+	}
+
+	// CSV streams below and stays the default; PDF and Excel go through the shared reports module.
+	if f := r.URL.Query().Get("format"); f != "" && f != "csv" {
+		h.exportDocument(w, r, input, f)
+		return
 	}
 
 	w.Header().Set("Content-Type", "text/csv")
