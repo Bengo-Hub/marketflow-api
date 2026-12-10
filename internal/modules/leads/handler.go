@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
+	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -278,8 +279,53 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "update_failed", "failed to update lead", nil)
 		return
 	}
+	// A person moving the lead on (contacted, qualified, converted, lost) is handling it: the
+	// follow-up and the assistant stop at once, so nothing automatic contradicts them.
+	if req.Status != nil && *req.Status != "" && *req.Status != leadStatusNew {
+		if _, err := h.service.TeamTookOver(r.Context(), tenantID, leadID, leadresponse.TakeoverStatus); err != nil {
+			h.logger.Warn("stop automatic messages", zap.String("lead", leadID.String()), zap.Error(err))
+		} else if fresh, err := h.service.Get(r.Context(), tenantID, leadID); err == nil {
+			result = fresh
+		}
+	}
 
 	httpapi.JSON(w, http.StatusOK, result)
+}
+
+const leadStatusNew = "new"
+
+// StopAutomation handles POST /api/v1/leads/{id}/stop-automation: "Stop automatic messages" on
+// the lead page. The running follow-ups end now and the assistant stops answering the lead.
+// @Summary Stop every automatic message to a lead
+// @Tags Leads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Lead UUID"
+// @Success 200 {object} map[string]interface{}
+// @Security bearerAuth
+// @Router /leads/{id}/stop-automation [post]
+func (h *Handler) StopAutomation(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := extractTenantID(r)
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "missing or invalid X-Tenant-ID header", nil)
+		return
+	}
+	leadID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid lead ID", nil)
+		return
+	}
+	n, err := h.service.TeamTookOver(r.Context(), tenantID, leadID, leadresponse.TakeoverManual)
+	if ent.IsNotFound(err) {
+		httpapi.Error(w, http.StatusNotFound, "not_found", "lead not found", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("stop automatic messages", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "stop_failed", "could not stop automatic messages", nil)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"stopped_follow_ups": n})
 }
 
 // Delete handles DELETE /api/v1/leads/{id}

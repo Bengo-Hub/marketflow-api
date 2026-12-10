@@ -1180,6 +1180,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			List:   leadHandler.List,
 			Get:    leadHandler.Get,
 			Update: leadHandler.Update,
+			StopAutomation: leadHandler.StopAutomation,
 			Delete: leadHandler.Delete,
 			Export: leadHandler.Export,
 			// Delete for good, with the lead's meetings and their Google Calendar events.

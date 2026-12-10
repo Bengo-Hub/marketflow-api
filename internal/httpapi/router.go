@@ -268,6 +268,8 @@ type LeadHandlers struct {
 	Update http.HandlerFunc
 	Delete http.HandlerFunc
 	Export http.HandlerFunc
+	// StopAutomation ends the lead's follow-ups and silences the assistant for it.
+	StopAutomation http.HandlerFunc
 	// DeletePermanent removes a lead for good (admins only); Delete marks it lost.
 	DeletePermanent http.HandlerFunc
 }
@@ -1116,6 +1118,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Get("/export", deps.LeadHandlers.Export)
 				r.Get("/{id}", deps.LeadHandlers.Get)
 				r.Put("/{id}", deps.LeadHandlers.Update)
+				if deps.LeadHandlers.StopAutomation != nil {
+					r.Post("/{id}/stop-automation", deps.LeadHandlers.StopAutomation)
+				}
 				r.Delete("/{id}", deps.LeadHandlers.Delete)
 				if deps.LeadHandlers.DeletePermanent != nil {
 					r.Delete("/{id}/permanent", deps.LeadHandlers.DeletePermanent)

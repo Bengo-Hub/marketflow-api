@@ -15,7 +15,6 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
-	"github.com/bengobox/marketflow-api/internal/modules/rbac"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 )
@@ -82,7 +81,7 @@ func (h *NewLeadAlertHandler) FlushBookings(ctx context.Context, t *ent.Tenant) 
 			continue
 		}
 		if emails == nil {
-			if emails, err = rbac.TenantAdminEmails(ctx, h.db, t.ID, rbac.NoticeRoles); err != nil || len(emails) == 0 {
+			if emails, err = leadAlertRecipients(ctx, h.db, t); err != nil || len(emails) == 0 {
 				return sent, err
 			}
 		}

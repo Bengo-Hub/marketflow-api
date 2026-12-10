@@ -78,6 +78,11 @@ func (s *Service) Log(ctx context.Context, in CreateInput) (*ent.Activity, error
 		if _, err := leadresponse.MarkContacted(ctx, s.client, in.TenantID, in.EntityID, result.PerformedAt); err != nil {
 			s.logger.Warn("mark lead contacted", zap.String("lead", in.EntityID.String()), zap.Error(err))
 		}
+		// The person handling the lead now speaks for the business: the assistant stops answering
+		// it and any follow-up ends at once (owner, 10 December 2026).
+		if _, err := leadresponse.TeamTookOver(ctx, s.client, in.TenantID, in.EntityID, leadresponse.TakeoverActivity, result.PerformedAt); err != nil {
+			s.logger.Warn("stop automatic messages", zap.String("lead", in.EntityID.String()), zap.Error(err))
+		}
 	}
 	s.logger.Info("activity logged",
 		zap.String("entity_type", in.EntityType),

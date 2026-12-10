@@ -17,7 +17,6 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
-	"github.com/bengobox/marketflow-api/internal/modules/rbac"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 )
@@ -149,7 +148,7 @@ func (h *NewLeadAlertHandler) alert(ctx context.Context, t *ent.Tenant, include 
 	if len(claimed) == 0 {
 		return 0, nil
 	}
-	emails, err := rbac.TenantAdminEmails(ctx, h.db, t.ID, rbac.NoticeRoles)
+	emails, err := leadAlertRecipients(ctx, h.db, t)
 	if err != nil || len(emails) == 0 {
 		return 0, err
 	}

@@ -10,10 +10,17 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
+	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
+
+// TeamTookOver stops every automatic message to the lead (leadresponse.TeamTookOver): a person
+// on the team changed its status or pressed "Stop automatic messages".
+func (s *Service) TeamTookOver(ctx context.Context, tenantID, leadID uuid.UUID, reason string) (int, error) {
+	return leadresponse.TeamTookOver(ctx, s.client, tenantID, leadID, reason, time.Now())
+}
 
 // Service handles lead business logic.
 type Service struct {

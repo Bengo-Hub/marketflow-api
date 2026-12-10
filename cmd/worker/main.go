@@ -508,6 +508,12 @@ func main() {
 			items, err := replyItems.Search(ctx, tenantID, "", 1)
 			return err == nil && len(items) > 0
 		}), cfg.API.PortalURL)
+		// The closing lead reply's contacts and directions come from the same facts: auth-api's
+		// tenant profile first, then the website (owner, 10 December 2026).
+		worker.SetBusinessFacts(placeFacts.BusinessFacts)
+		// Lead, booking and hand-off alerts go to the tenant's own mailbox (leads.alert_email, else
+		// its auth-api contact email) before its admins (owner, 10 December 2026).
+		worker.SetAccountFacts(tenant.NewSyncer(entClient, logger).AccountFacts)
 		afterUse := &creative.AfterUse{DB: entClient, Notify: creative.EmailAfterUse(entClient, tokenNotif, cfg.API.PortalURL, logger), Logger: logger}
 		// An owner's upload is deleted as soon as its posts are out (owner, 2026-12-05).
 		if mediaStore != nil && mediaStore.Enabled() {

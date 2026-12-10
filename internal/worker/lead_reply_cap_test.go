@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 )
 
 func TestCapReplyEndsTheThirdAnswer(t *testing.T) {
@@ -69,5 +70,33 @@ func TestLeadSource(t *testing.T) {
 	}
 	if s := leadSource(&ent.Lead{Source: "website_form"}); !strings.Contains(s, "website") {
 		t.Fatalf("got %q", s)
+	}
+}
+
+// Codevertex set no sales.* values: the close block reads auth-api's profile and the website.
+func TestFillCloseFromFacts(t *testing.T) {
+	ci := closeInfo{Email: "own@example.com"}
+	fillCloseFromFacts(&ci, marketingos.BusinessFacts{Phone: "+254 743 793 901", Email: "info@example.com",
+		Address: "Pioneer House, Oginga-Odinga Road, Kisumu CBD, Kenya"})
+	if ci.Phone != "+254 743 793 901" || ci.Email != "own@example.com" || !strings.Contains(ci.Directions, "Pioneer House") {
+		t.Fatalf("got %+v", ci)
+	}
+	if !strings.HasPrefix(ci.MapsURL, "https://www.google.com/maps/search/?api=1&query=Pioneer+House") {
+		t.Fatalf("map link %q", ci.MapsURL)
+	}
+	set := closeInfo{MapsURL: "https://maps.example.com/x"}
+	fillCloseFromFacts(&set, marketingos.BusinessFacts{Address: "Somewhere"})
+	if set.MapsURL != "https://maps.example.com/x" {
+		t.Fatal("a map link the business set is kept")
+	}
+}
+
+func TestEmailList(t *testing.T) {
+	got := emailList("sales@example.com, Bad Address; info@example.com SALES@example.com")
+	if len(got) != 2 || got[0] != "sales@example.com" || got[1] != "info@example.com" {
+		t.Fatalf("got %v", got)
+	}
+	if len(emailList("")) != 0 {
+		t.Fatal("empty")
 	}
 }

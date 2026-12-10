@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -161,8 +163,19 @@ type closeInfo struct {
 	Sent []string
 }
 
+// businessFactsFor reads the business's own facts (marketingos.Service.BusinessFacts): auth-api's
+// tenant profile (phone, email, head office address), then the website. Set once by
+// SetBusinessFacts; nil leaves the close block to the sales.* settings and the tenant row.
+var businessFactsFor func(ctx context.Context, tenantID uuid.UUID) (marketingos.BusinessFacts, error)
+
+// SetBusinessFacts wires the business facts the closing lead reply reads.
+func SetBusinessFacts(f func(ctx context.Context, tenantID uuid.UUID) (marketingos.BusinessFacts, error)) {
+	businessFactsFor = f
+}
+
 // leadCloseInfo reads the business's sales contacts: its own sales.* settings (never a platform
-// row: one business's phone must never reach another's leads), else the tenant profile.
+// row: one business's phone must never reach another's leads), else its facts from auth-api and
+// its website (nothing is copied: a change in SSO shows in the next closing reply).
 func leadCloseInfo(ctx context.Context, db *ent.Client, l *ent.Lead) closeInfo {
 	ci := closeInfo{
 		Phone:      svcconfig.TenantValue(ctx, db, l.TenantID, keySalesPhone),
@@ -172,5 +185,27 @@ func leadCloseInfo(ctx context.Context, db *ent.Client, l *ent.Lead) closeInfo {
 		Sent:       sentLinks(ctx, db, l),
 	}
 	ci.OfferLink = planLink(campaignPlan(leadCampaign(ctx, db, l)))
+	if businessFactsFor != nil && (ci.Phone == "" || ci.Email == "" || ci.Directions == "") {
+		if f, err := businessFactsFor(ctx, l.TenantID); err == nil {
+			fillCloseFromFacts(&ci, f)
+		}
+	}
 	return ci
+}
+
+// fillCloseFromFacts fills what the sales.* settings left empty from the business's facts; the
+// map link is a search for the address when the business set none.
+func fillCloseFromFacts(ci *closeInfo, f marketingos.BusinessFacts) {
+	if ci.Phone == "" {
+		ci.Phone = strings.TrimSpace(f.Phone)
+	}
+	if ci.Email == "" {
+		ci.Email = strings.TrimSpace(f.Email)
+	}
+	if ci.Directions == "" {
+		ci.Directions = strings.TrimSpace(f.Address)
+	}
+	if ci.MapsURL == "" && strings.TrimSpace(f.Address) != "" {
+		ci.MapsURL = "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(strings.TrimSpace(f.Address))
+	}
 }

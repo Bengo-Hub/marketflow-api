@@ -259,7 +259,7 @@ func (h *WhatsAppAssistantHandler) handOff(ctx context.Context, t *ent.Tenant, l
 	if h.notif == nil {
 		return
 	}
-	emails, err := tenantAdminEmails(ctx, h.db, l.TenantID, tokenNoticeRoles)
+	emails, err := leadAlertRecipients(ctx, h.db, t)
 	if err != nil || len(emails) == 0 {
 		return
 	}
