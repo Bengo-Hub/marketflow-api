@@ -177,19 +177,9 @@ func SetBusinessFacts(f func(ctx context.Context, tenantID uuid.UUID) (marketing
 // row: one business's phone must never reach another's leads), else its facts from auth-api and
 // its website (nothing is copied: a change in SSO shows in the next closing reply).
 func leadCloseInfo(ctx context.Context, db *ent.Client, l *ent.Lead) closeInfo {
-	ci := closeInfo{
-		Phone:      svcconfig.TenantValue(ctx, db, l.TenantID, keySalesPhone),
-		Email:      svcconfig.TenantValue(ctx, db, l.TenantID, keySalesEmail),
-		MapsURL:    svcconfig.TenantValue(ctx, db, l.TenantID, keySalesMapsURL),
-		Directions: svcconfig.TenantValue(ctx, db, l.TenantID, keySalesDirections),
-		Sent:       sentLinks(ctx, db, l),
-	}
+	ci := tenantCloseInfo(ctx, db, l.TenantID)
+	ci.Sent = sentLinks(ctx, db, l)
 	ci.OfferLink = planLink(campaignPlan(leadCampaign(ctx, db, l)))
-	if businessFactsFor != nil && (ci.Phone == "" || ci.Email == "" || ci.Directions == "") {
-		if f, err := businessFactsFor(ctx, l.TenantID); err == nil {
-			fillCloseFromFacts(&ci, f)
-		}
-	}
 	return ci
 }
 

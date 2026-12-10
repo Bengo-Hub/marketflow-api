@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -119,13 +120,29 @@ func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvid
 		}
 	}
 	threshold, _ := tn.Metadata[tenantHandoffKey].(float64)
-	// A DM is chat text (no markdown); a known lead also brings the campaign it answered. DMs have
-	// no reply cap yet, so no reply number goes with them.
-	sales := map[string]any{"channel": platform + "_dm"}
+	// A DM is chat text (no markdown); a known lead also brings the campaign it answered. DMs carry
+	// the same reply cap as a lead's WhatsApp chat (inbox_vera_cap.go).
+	capN := salesReplyCap(ctx, t.db, a.TenantID)
+	prior := veraDMAnswers(ctx, t.db, a)
+	var ld *ent.Lead
 	if lid, err := uuid.Parse(conversation); err == nil {
 		if l, err := t.db.Lead.Get(ctx, lid); err == nil && l.TenantID == a.TenantID {
-			sales = leadSalesPayload(ctx, t.db, l, platform+"_dm", 0, 0, false)
+			ld = l
 		}
+	}
+	if ld != nil && teamHandlesLead(ld) {
+		// A person has taken this lead over: Vera does not answer, the DM waits for them.
+		_ = inbox.MergeMetadata(ctx, t.db, a.ID, map[string]any{"vera": "skipped", "vera_handoff_reason": "the team is handling this lead"})
+		return true
+	}
+	if prior >= capN {
+		_ = inbox.MergeMetadata(ctx, t.db, a.ID, map[string]any{"vera": "skipped", "vera_handoff_reason": fmt.Sprintf("the assistant has answered %d times", capN)})
+		return true
+	}
+	n := prior + 1
+	sales := map[string]any{"channel": platform + "_dm", "reply_number": n, "reply_cap": capN, "closing": n >= capN}
+	if ld != nil {
+		sales = leadSalesPayload(ctx, t.db, ld, platform+"_dm", n, capN, n >= capN)
 	}
 	ans, err := postLeadReply(ctx, t.http, t.aiURL, t.aiKey, tn, conversation, text, threshold, "", sales)
 	if err != nil {
@@ -136,6 +153,17 @@ func (t *InboxTagger) veraAnswer(ctx context.Context, keys *encryption.KeyProvid
 	}
 	if strings.TrimSpace(ans.Reply) == "" {
 		return true
+	}
+	if !ans.Handoff && n >= capN {
+		// The last answer Vera gives here: it ends with the closing block, then a person takes over.
+		status, ci := "", tenantCloseInfo(ctx, t.db, a.TenantID)
+		if ld != nil {
+			status, ci = ld.Status, leadCloseInfo(ctx, t.db, ld)
+		}
+		var capped bool
+		if ans.Reply, capped = capReply(ans.Reply, n, capN, status, tn, ci); capped {
+			ans.Handoff, ans.HandoffReason = true, fmt.Sprintf("the assistant answered %d times; the person was sent the booking link and the team's contacts", capN)
+		}
 	}
 	label := "vera"
 	if ans.Handoff {
