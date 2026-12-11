@@ -393,6 +393,7 @@ func (h *Handler) Get360(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "contact not found", nil)
 		return
 	}
+	h.service.ReadThrough(r.Context(), result.Contact)
 
 	httpapi.JSON(w, http.StatusOK, result)
 }
