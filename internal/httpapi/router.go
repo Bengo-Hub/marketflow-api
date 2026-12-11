@@ -322,6 +322,7 @@ type ContactHandlers struct {
 	Merge          http.HandlerFunc // POST /contacts/merge — fold duplicate contacts into one survivor
 	UpdateInternal http.HandlerFunc // PUT /internal/contacts/{id} — S2S edit (treasury/pos "edit customer")
 	PersonsReport  http.HandlerFunc // GET /admin/persons/duplicates-report: dry run of the person merge (platform owner)
+	PersonsLink    http.HandlerFunc // POST /admin/persons/link-unlinked: links keyed contacts to persons (platform owner)
 	DeleteInternal http.HandlerFunc // DELETE /internal/contacts/{id} — S2S delete (treasury "delete customer")
 	GetInternal    http.HandlerFunc // GET /internal/contacts/{id}?tenant_id= — S2S read by id
 	BatchInternal  http.HandlerFunc // POST /internal/contacts/batch — S2S read of up to 200 ids
@@ -1902,6 +1903,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 				// One person across tenants: read-only dry run before any merge (ids and counts only).
 				if deps.ContactHandlers.PersonsReport != nil {
 					r.Get("/persons/duplicates-report", deps.ContactHandlers.PersonsReport)
+				}
+				// The merge itself (owner, 10 December 2026): same rule as a new contact, safe to rerun.
+				if deps.ContactHandlers.PersonsLink != nil {
+					r.Post("/persons/link-unlinked", deps.ContactHandlers.PersonsLink)
 				}
 				// Seed defaults, fill gaps only (dry run unless dry_run=false).
 				if deps.OnboardingHandlers.SeedAll != nil {

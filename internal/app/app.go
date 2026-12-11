@@ -1209,6 +1209,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			GetInternal:    contactHandler.InternalGet,
 			BatchInternal:  contactHandler.InternalBatch,
 			PersonsReport:  contactHandler.PersonsReport,
+			PersonsLink:    contactHandler.PersonsLink,
 		},
 		KnowledgeHandlers: httpapi.KnowledgeHandlers{
 			CreateEntry: kbHandler.CreateEntry,
