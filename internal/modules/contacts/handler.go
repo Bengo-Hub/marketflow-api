@@ -200,6 +200,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "list_failed", "failed to list contacts", nil)
 		return
 	}
+	h.service.ReadThrough(r.Context(), results...)
 
 	httpapi.JSON(w, http.StatusOK, pagination.NewResponse(results, total, p))
 }
@@ -231,6 +232,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "contact not found", nil)
 		return
 	}
+	h.service.ReadThrough(r.Context(), result)
 
 	httpapi.JSON(w, http.StatusOK, result)
 }
@@ -636,6 +638,7 @@ func (h *Handler) InternalGet(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "contact not found", nil)
 		return
 	}
+	h.service.ReadThrough(r.Context(), c)
 	httpapi.JSON(w, http.StatusOK, identityView(c))
 }
 
@@ -665,6 +668,7 @@ func (h *Handler) InternalBatch(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "batch_failed", "failed to load contacts", nil)
 		return
 	}
+	h.service.ReadThrough(r.Context(), rows...)
 	data := make([]map[string]any, 0, len(rows))
 	for _, c := range rows {
 		data = append(data, identityView(c))

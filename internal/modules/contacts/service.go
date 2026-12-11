@@ -52,6 +52,9 @@ type Service struct {
 	removeCalendarEvent CalendarEventRemover
 	// contactLimit holds contacts to the plan's max_contacts (WithContactLimit); nil keeps all.
 	contactLimit ContactLimit
+	// identityCodes confirms changes to a shared person's email or phone (persons_identity.go);
+	// nil turns the feature off.
+	identityCodes *IdentityCodes
 }
 
 // NewService creates a new contact service.

@@ -323,6 +323,12 @@ type ContactHandlers struct {
 	UpdateInternal http.HandlerFunc // PUT /internal/contacts/{id} — S2S edit (treasury/pos "edit customer")
 	PersonsReport  http.HandlerFunc // GET /admin/persons/duplicates-report: dry run of the person merge (platform owner)
 	PersonsLink    http.HandlerFunc // POST /admin/persons/link-unlinked: links keyed contacts to persons (platform owner)
+	// Persons phase 2: a code-confirmed change to the shared email or phone (tenant), and the
+	// identity conflict review (platform owner).
+	IdentityStart     http.HandlerFunc // POST /contacts/{id}/identity/start
+	IdentityConfirm   http.HandlerFunc // POST /contacts/{id}/identity/confirm
+	IdentityConflicts http.HandlerFunc // GET /admin/persons/conflicts
+	IdentityResolve   http.HandlerFunc // POST /admin/persons/conflicts/{contactID}/resolve
 	DeleteInternal http.HandlerFunc // DELETE /internal/contacts/{id} — S2S delete (treasury "delete customer")
 	GetInternal    http.HandlerFunc // GET /internal/contacts/{id}?tenant_id= — S2S read by id
 	BatchInternal  http.HandlerFunc // POST /internal/contacts/batch — S2S read of up to 200 ids
@@ -1160,6 +1166,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Get("/{id}", deps.ContactHandlers.Get)
 				r.Put("/{id}", deps.ContactHandlers.Update)
 				r.Delete("/{id}", deps.ContactHandlers.Delete)
+				if deps.ContactHandlers.IdentityStart != nil {
+					// Changing the shared email or phone needs a code sent to the new detail.
+					r.Post("/{id}/identity/start", deps.ContactHandlers.IdentityStart)
+					r.Post("/{id}/identity/confirm", deps.ContactHandlers.IdentityConfirm)
+				}
 				if deps.ContactHandlers.Get360 != nil {
 					r.Get("/{id}/360", deps.ContactHandlers.Get360)
 				}
@@ -1907,6 +1918,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				// The merge itself (owner, 10 December 2026): same rule as a new contact, safe to rerun.
 				if deps.ContactHandlers.PersonsLink != nil {
 					r.Post("/persons/link-unlinked", deps.ContactHandlers.PersonsLink)
+				}
+				// Identity conflicts (phone of one person, email of another): the owner reviews.
+				if deps.ContactHandlers.IdentityConflicts != nil {
+					r.Get("/persons/conflicts", deps.ContactHandlers.IdentityConflicts)
+					r.Post("/persons/conflicts/{contactID}/resolve", deps.ContactHandlers.IdentityResolve)
 				}
 				// Seed defaults, fill gaps only (dry run unless dry_run=false).
 				if deps.OnboardingHandlers.SeedAll != nil {

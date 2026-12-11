@@ -293,6 +293,26 @@ func (p *PlatformWhatsApp) SendOTP(ctx context.Context, to, code, key string) er
 	})
 }
 
+// SendEmailOTP sends a one-time code by email from the platform tenant, for a code that must
+// reach an address rather than a WhatsApp number (a customer's new email on a shared person).
+func (p *PlatformWhatsApp) SendEmailOTP(ctx context.Context, to, code, key string) error {
+	if p == nil || p.notif == nil {
+		return nil
+	}
+	id, err := p.platformID(ctx)
+	if err != nil {
+		return err
+	}
+	return p.notif.Send(ctx, id.String(), notifications.Message{
+		Channel:        "email",
+		Recipient:      to,
+		Subject:        "Your confirmation code",
+		Body:           "Your confirmation code is " + code + ". Give it to the business that asked you for it. It expires in 10 minutes. If you did not ask for this, ignore this email.",
+		Metadata:       map[string]string{"source": p.source, "kind": "contact_identity_otp"},
+		IdempotencyKey: key,
+	})
+}
+
 // videoReadyParams are mf_video_ready's parameters: the business and the ad's title.
 func (p *PlatformWhatsApp) videoReadyParams(ctx context.Context, tenantID uuid.UUID, versionID string) []string {
 	business, title := "your business", "your video ad"

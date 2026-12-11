@@ -370,7 +370,16 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	leadService := leads.NewService(entClient, logger).WithLeadLimit(planroom.LeadLimit{O: planOverage})
 	leadHandler := leads.NewHandler(leadService, logger)
 
-	contactService := contacts.NewService(entClient, logger).WithContactLimit(planroom.ContactLimit{O: planOverage})
+	identitySender := creative.NewPlatformWhatsApp(entClient,
+		notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}),
+		cfg.Security.PlatformTenant, "marketflow-api")
+	contactService := contacts.NewService(entClient, logger).WithContactLimit(planroom.ContactLimit{O: planOverage}).
+		// Persons phase 2: a code to the new email or phone confirms a change to the shared person.
+		WithIdentityCodes(&contacts.IdentityCodes{
+			Store:        contacts.RedisCodeStore{RDB: redisClient},
+			SendWhatsApp: identitySender.SendOTP,
+			SendEmail:    identitySender.SendEmailOTP,
+		})
 	segmentService := segments.NewService(entClient, logger)
 	contactHandler := contacts.NewHandler(contactService, logger,
 		contacts.WithSegmentFilter(segmentService.MemberPredicates),
@@ -1210,6 +1219,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			BatchInternal:  contactHandler.InternalBatch,
 			PersonsReport:  contactHandler.PersonsReport,
 			PersonsLink:    contactHandler.PersonsLink,
+			IdentityStart:     contactHandler.StartIdentityChange,
+			IdentityConfirm:   contactHandler.ConfirmIdentityChange,
+			IdentityConflicts: contactHandler.IdentityConflicts,
+			IdentityResolve:   contactHandler.ResolveIdentityConflict,
 		},
 		KnowledgeHandlers: httpapi.KnowledgeHandlers{
 			CreateEntry: kbHandler.CreateEntry,
