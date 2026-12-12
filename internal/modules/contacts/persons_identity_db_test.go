@@ -139,6 +139,15 @@ func TestIdentityChange_CodeToNewNumberChangesSharedPerson(t *testing.T) {
 	if got.PhoneE164 == nil || *got.PhoneE164 != newPhone {
 		t.Fatalf("person phone = %v, want %s", got.PhoneE164, newPhone)
 	}
+	// The stored copy at tenant B is synced too, not only the read-through view.
+	stored, err := client.Contact.Get(ctx, cb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Phone == nil || *stored.Phone != newPhone || stored.PhoneSubscriberDigits == nil ||
+		*stored.PhoneSubscriberDigits != nationalSubscriberDigits(newPhone) {
+		t.Fatalf("tenant B's stored copy = %v / %v, want the new number", stored.Phone, stored.PhoneSubscriberDigits)
+	}
 	rb, err := svc.Get(ctx, tb, cb.ID)
 	if err != nil {
 		t.Fatal(err)

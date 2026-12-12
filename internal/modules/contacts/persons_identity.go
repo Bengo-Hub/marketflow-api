@@ -206,8 +206,8 @@ func (s *Service) StartIdentityChange(ctx context.Context, tenantID, contactID u
 }
 
 // ConfirmIdentityChange checks the code and changes the shared person's email or phone, with this
-// tenant's own copy, in one transaction. Every other tenant linked to the person reads the new
-// value through the person.
+// tenant's own copy, in one transaction. Then every other tenant's linked copy is brought up to
+// date (syncLinkedCopies), so a copy is never stale.
 func (s *Service) ConfirmIdentityChange(ctx context.Context, tenantID, contactID uuid.UUID, field, value, code string) (*ent.Contact, error) {
 	codes := s.identityCodes
 	if codes == nil || codes.Store == nil {
@@ -283,7 +283,57 @@ func (s *Service) ConfirmIdentityChange(ctx context.Context, tenantID, contactID
 	}
 	s.logger.Info("shared identity changed by code", zap.String("contact_id", contactID.String()),
 		zap.String("person_id", p.ID.String()), zap.String("field", field))
+	s.syncLinkedCopies(ctx, p.ID, c.ID, field, given, key)
 	return updated, nil
+}
+
+// syncLinkedCopies writes a confirmed change into every other tenant's copy of the person, so the
+// copy stays a current cache of the person (owner, 12 December 2026: keep the copies, synced, and
+// drop nothing). Each contact is updated with its contact.updated event in its own transaction,
+// after the change itself has committed: one tenant's row that cannot take the value (its own
+// unique index already holds it on another contact) is logged and skipped, and never undoes the
+// customer's confirmed change. A contact flagged with an identity conflict keeps its own copy.
+func (s *Service) syncLinkedCopies(ctx context.Context, personID, exceptID uuid.UUID, field, given, key string) {
+	others, err := s.client.Contact.Query().
+		Where(contact.PersonID(personID), contact.IDNEQ(exceptID)).All(ctx)
+	if err != nil {
+		s.logger.Warn("identity change: linked copies not read", zap.String("person_id", personID.String()), zap.Error(err))
+		return
+	}
+	for _, o := range others {
+		if hasIdentityConflict(o) {
+			continue
+		}
+		if err := s.syncOneCopy(ctx, o, field, given, key); err != nil {
+			s.logger.Warn("identity change: a linked copy was not updated",
+				zap.String("contact_id", o.ID.String()), zap.String("field", field), zap.Error(err))
+		}
+	}
+}
+
+func (s *Service) syncOneCopy(ctx context.Context, o *ent.Contact, field, given, key string) error {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	cu := tx.Contact.UpdateOneID(o.ID)
+	if field == "email" {
+		cu.SetEmail(given).SetEmailNormalized(key)
+	} else {
+		cu.SetPhone(given)
+		if digits := nationalSubscriberDigits(given); digits != "" {
+			cu.SetPhoneSubscriberDigits(digits)
+		}
+	}
+	updated, err := cu.Save(ctx)
+	if err == nil {
+		err = outbox.Enqueue(ctx, tx.OutboxEvent, contactUpdatedEvent(updated, []string{field}))
+	}
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }
 
 // ReadThrough shows each linked contact's email and phone as the shared person holds them, in
