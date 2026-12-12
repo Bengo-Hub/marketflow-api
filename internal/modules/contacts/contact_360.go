@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
+	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/ent/task"
 	"github.com/google/uuid"
@@ -148,24 +149,44 @@ func s2sGet(ctx context.Context, hc *http.Client, url, serviceKey string) map[st
 	return m
 }
 
-// ByEmail finds a contact by email within a tenant (S2S minimal lookup).
+// ByEmail finds a contact by email within a tenant (S2S minimal lookup). The shared person is
+// asked first, so a confirmed email change made through another tenant still finds this tenant's
+// contact; the copied columns (normalised, then the raw value) are the fallback.
 func (s *Service) ByEmail(ctx context.Context, tenantID uuid.UUID, email string) (*ent.Contact, error) {
+	if c := s.contactViaPerson(ctx, tenantID, &email, nil); c != nil {
+		s.ReadThrough(ctx, c)
+		return c, nil
+	}
 	c, err := s.client.Contact.Query().
-		Where(contact.TenantID(tenantID), contact.EmailEQ(strings.ToLower(email))).
+		Where(contact.TenantID(tenantID), contact.Or(
+			contact.EmailNormalizedEQ(normalizeEmail(email)),
+			contact.EmailEQ(strings.ToLower(email)))).
 		First(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("contact not found: %w", err)
 	}
+	s.ReadThrough(ctx, c)
 	return c, nil
 }
 
-// ByPhone finds a contact by phone number within a tenant (S2S minimal lookup).
+// ByPhone finds a contact by phone number within a tenant (S2S minimal lookup). The shared
+// person is asked first by E.164, then the copied columns by subscriber digits and the raw value,
+// so 0712..., 254712... and +254712... all find the same contact.
 func (s *Service) ByPhone(ctx context.Context, tenantID uuid.UUID, phone string) (*ent.Contact, error) {
+	if c := s.contactViaPerson(ctx, tenantID, nil, &phone); c != nil {
+		s.ReadThrough(ctx, c)
+		return c, nil
+	}
+	preds := []predicate.Contact{contact.PhoneEQ(phone)}
+	if d := nationalSubscriberDigits(phone); d != "" {
+		preds = append(preds, contact.PhoneSubscriberDigitsEQ(d))
+	}
 	c, err := s.client.Contact.Query().
-		Where(contact.TenantID(tenantID), contact.PhoneEQ(phone)).
+		Where(contact.TenantID(tenantID), contact.Or(preds...)).
 		First(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("contact not found: %w", err)
 	}
+	s.ReadThrough(ctx, c)
 	return c, nil
 }

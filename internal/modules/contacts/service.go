@@ -110,9 +110,22 @@ func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
-// findExistingContact runs Create's dedup lookup (email first, then phone) — extracted so the
-// initial optimistic check and the post-constraint-error re-resolve use the exact same logic.
-func (s *Service) findExistingContact(ctx context.Context, tenantID uuid.UUID, emailNorm, phoneDigits string) (*ent.Contact, error) {
+// findExistingContact runs Create's dedup lookup, extracted so the initial optimistic check and the
+// post-constraint-error re-resolve use the exact same logic. The shared person decides first
+// (persons phase 3): the person holding this email or phone, then this tenant's contact linked to
+// it. That catches a contact whose copied columns still hold an old value after a confirmed
+// change. The copied columns (email first, then phone) are the fallback for unlinked contacts.
+func (s *Service) findExistingContact(ctx context.Context, tenantID uuid.UUID, email, phone *string) (*ent.Contact, error) {
+	if c := s.contactViaPerson(ctx, tenantID, email, phone); c != nil {
+		return c, nil
+	}
+	emailNorm, phoneDigits := "", ""
+	if email != nil {
+		emailNorm = normalizeEmail(*email)
+	}
+	if phone != nil {
+		phoneDigits = nationalSubscriberDigits(*phone)
+	}
 	if emailNorm != "" {
 		if existing, err := s.client.Contact.Query().
 			Where(contact.TenantID(tenantID), contact.EmailNormalizedEQ(emailNorm)).
@@ -158,7 +171,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 		phoneDigits = nationalSubscriberDigits(*in.Phone)
 	}
 
-	if existing, _ := s.findExistingContact(ctx, in.TenantID, emailNorm, phoneDigits); existing != nil {
+	if existing, _ := s.findExistingContact(ctx, in.TenantID, in.Email, in.Phone); existing != nil {
 		s.logger.Info("contact already exists, returning existing", zap.String("id", existing.ID.String()))
 		return existing, nil
 	}
@@ -241,7 +254,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 	}
 	if err != nil {
 		if ent.IsConstraintError(err) {
-			if existing, ferr := s.findExistingContact(ctx, in.TenantID, emailNorm, phoneDigits); ferr == nil && existing != nil {
+			if existing, ferr := s.findExistingContact(ctx, in.TenantID, in.Email, in.Phone); ferr == nil && existing != nil {
 				s.logger.Info("contact create lost a race, returning the winner",
 					zap.String("id", existing.ID.String()))
 				return existing, nil

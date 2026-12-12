@@ -117,7 +117,7 @@ func (s *Service) upsertOne(ctx context.Context, tenantID uuid.UUID, row BulkImp
 	if row.Phone != nil {
 		phoneDigits = nationalSubscriberDigits(*row.Phone)
 	}
-	if existing, _ := s.findExistingContact(ctx, tenantID, emailNorm, phoneDigits); existing != nil {
+	if existing, _ := s.findExistingContact(ctx, tenantID, row.Email, row.Phone); existing != nil {
 		if row.SubscribedEmail && !existing.SubscribedEmail {
 			if err := s.client.Contact.UpdateOne(existing).SetSubscribedEmail(true).
 				SetMetadata(mergeContactMeta(existing.Metadata, row.Metadata)).Exec(ctx); err != nil {
@@ -171,7 +171,7 @@ func (s *Service) upsertOne(ctx context.Context, tenantID uuid.UUID, row BulkImp
 		if ent.IsConstraintError(err) {
 			// Lost a race against a concurrent import/upsert of the same phone/email — the row IS
 			// represented, just by the winner's contact, not a failure to report.
-			if existing, ferr := s.findExistingContact(ctx, tenantID, emailNorm, phoneDigits); ferr == nil && existing != nil {
+			if existing, ferr := s.findExistingContact(ctx, tenantID, row.Email, row.Phone); ferr == nil && existing != nil {
 				return existing.ID, "existing", nil
 			}
 			// Otherwise it's our own requested id colliding — surface a clear error rather than

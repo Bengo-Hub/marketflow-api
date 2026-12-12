@@ -106,6 +106,39 @@ func (s *Service) resolvePerson(ctx context.Context, in CreateInput) (linkResult
 	return linkResult{}, fmt.Errorf("create person: still racing after 3 attempts")
 }
 
+// contactViaPerson finds this tenant's contact through the shared person, then the tenant's
+// contact linked to it. The person is chosen as resolvePerson links: when the phone and the email
+// belong to different people the phone's person wins and the email's is not used, so a clash is
+// never deduplicated onto the email's contact. Otherwise whichever key matches a person. Nil when
+// no person matches or the tenant has no contact for that person.
+func (s *Service) contactViaPerson(ctx context.Context, tenantID uuid.UUID, email, phone *string) *ent.Contact {
+	k := keysOf(email, phone)
+	byPhone, err := s.personBy(ctx, person.PhoneE164EQ(k.phone), k.phone != "")
+	if err != nil {
+		return nil
+	}
+	byEmail, err := s.personBy(ctx, person.EmailNormalizedEQ(k.email), k.email != "")
+	if err != nil {
+		return nil
+	}
+	var p *ent.Person
+	switch {
+	case byPhone != nil:
+		p = byPhone
+	case byEmail != nil:
+		p = byEmail
+	default:
+		return nil
+	}
+	c, err := s.client.Contact.Query().
+		Where(contact.TenantID(tenantID), contact.PersonID(p.ID)).
+		First(ctx)
+	if err != nil {
+		return nil
+	}
+	return c
+}
+
 // personBy reads the person matching where, nil when there is none or ok is false (no key given).
 func (s *Service) personBy(ctx context.Context, where predicate.Person, ok bool) (*ent.Person, error) {
 	if !ok {
