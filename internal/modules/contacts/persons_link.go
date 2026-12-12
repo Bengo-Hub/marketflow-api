@@ -80,6 +80,20 @@ func (s *Service) seenInFirstPass(c *ent.Contact) bool {
 	return c.Email != nil && *c.Email != "" && c.Phone != nil && *c.Phone != ""
 }
 
+// LinkPerson links a contact made outside Create (the tenant syncer, event consumers) to its
+// person, by the same rules as Create: find or create the person by E.164 phone and normalised
+// email, flag a clash, and never give one tenant two contacts for the same person. An already
+// linked contact, or one with no email or phone, is left alone. Failures are logged, not
+// returned: the contact stands without its link and the platform owner's link-unlinked run
+// picks it up later.
+func (s *Service) LinkPerson(ctx context.Context, c *ent.Contact) {
+	if c == nil || c.PersonID != nil {
+		return
+	}
+	var res PersonsLinkResult
+	s.linkOne(ctx, c, &res)
+}
+
 func (s *Service) linkOne(ctx context.Context, c *ent.Contact, res *PersonsLinkResult) {
 	k := keysOf(c.Email, c.Phone)
 	if k.email == "" && k.phone == "" {

@@ -89,6 +89,33 @@ func TestLookups_GoThroughThePerson(t *testing.T) {
 		t.Fatalf("search by the new email = %v, %v; want tenant B's contact", found, err)
 	}
 
+	// An opt-out by the new number reaches B's contact through the person.
+	if err := MarkOptedOut(ctx, client, tb, "phone", nationalSubscriberDigits(newPhone), "2026-12-12T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	marked, err := client.Contact.Get(ctx, cb.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := marked.Metadata[OptedOutKey].(map[string]any); out["phone"] == nil {
+		t.Fatalf("the opt-out by the new number did not reach tenant B's contact: %v", marked.Metadata)
+	}
+
+	// A contact made outside Create (the syncer, event consumers) is linked by LinkPerson.
+	tc := uuid.New()
+	seedTenant(t, client, tc)
+	t.Cleanup(func() { _, _ = client.Contact.Delete().Where(contact.TenantID(tc)).Exec(context.Background()) })
+	raw, err := client.Contact.Create().SetTenantID(tc).SetContactType("customer").
+		SetLifecycleStage("customer").SetPhone(local).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.LinkPerson(ctx, raw)
+	linked, _ := client.Contact.Get(ctx, raw.ID)
+	if linked.PersonID == nil || *linked.PersonID != p.ID {
+		t.Fatalf("LinkPerson linked %v, want the person %s", linked.PersonID, p.ID)
+	}
+
 	// An unknown number still misses.
 	if _, err := svc.ByPhone(ctx, tb, "+25477700"+digits4()); err == nil {
 		t.Fatal("an unknown number must not be found")

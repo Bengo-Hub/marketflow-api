@@ -328,11 +328,15 @@ func (s *Syncer) upsertPlatformCustomer(ctx context.Context, remote *authTenant)
 	if owner.LastName != "" {
 		builder = builder.SetLastName(owner.LastName)
 	}
-	if _, err := builder.Save(ctx); err != nil {
+	created, err := builder.Save(ctx)
+	if err != nil {
 		s.logger.Warn("platform CRM: upsert owner contact failed",
 			zap.String("tenant_slug", remote.Slug), zap.Error(err))
 		return
 	}
+	// One person across tenants: the owner's platform contact links to the same person as their
+	// contacts at other tenants (persons phase 3).
+	contacts.NewService(s.client, s.logger).LinkPerson(ctx, created)
 	s.logger.Info("platform CRM: tenant owner recorded as platform customer",
 		zap.String("tenant_slug", remote.Slug))
 }

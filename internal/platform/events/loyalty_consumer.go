@@ -8,6 +8,7 @@ import (
 	eventslib "github.com/Bengo-Hub/shared-events"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"go.uber.org/zap"
@@ -125,9 +126,17 @@ func (c *LoyaltyConsumer) handle(msg *nats.Msg) {
 			First(ctx)
 	}
 	if existing == nil && p.CustomerPhone != "" {
-		existing, err = c.db.Contact.Query().
-			Where(contact.TenantID(tenantID), contact.PhoneEQ(p.CustomerPhone)).
-			First(ctx)
+		// The shared match: the phone's last nine digits on the copied column or on the linked
+		// person, so 07..., 2547... and +2547... all find the customer.
+		_, digits := contacts.NormalizedKeys("", p.CustomerPhone)
+		if people, perr := contacts.PersonContacts(ctx, c.db, tenantID, "", digits); perr == nil && len(people) > 0 {
+			existing, err = people[0], nil
+		} else {
+			// Rows saved before the normalised column was filled match on the raw phone.
+			existing, err = c.db.Contact.Query().
+				Where(contact.TenantID(tenantID), contact.PhoneEQ(p.CustomerPhone)).
+				First(ctx)
+		}
 	}
 	if existing == nil {
 		c.logger.Debug("loyalty.tier_upgraded: no CRM contact found, skipping metadata update",

@@ -25,9 +25,14 @@ const markOptedOut = ` SET metadata = (CASE WHEN jsonb_typeof(metadata) = 'objec
 // MarkOptedOut records an opt-out on the person's contacts and leads: channel is "email" with the
 // normalised address, or "phone" with its last nine digits.
 func MarkOptedOut(ctx context.Context, db *ent.Client, tenantID uuid.UUID, channel, key, at string) error {
+	// Contacts match on the copied column or on their linked person (persons phase 3), so an
+	// opt-out reaches a contact whose copy is stale after a confirmed change elsewhere. Leads have
+	// no person and keep matching on their own columns.
 	match := map[string][2]string{
-		"email": {"email_normalized = $2", "LOWER(TRIM(email)) = $2"},
-		"phone": {"phone_subscriber_digits = $2", "RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 9) = $2"},
+		"email": {"(email_normalized = $2 OR person_id IN (SELECT id FROM persons WHERE email_normalized = $2))",
+			"LOWER(TRIM(email)) = $2"},
+		"phone": {"(phone_subscriber_digits = $2 OR person_id IN (SELECT id FROM persons WHERE RIGHT(phone_e164, 9) = $2))",
+			"RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 9) = $2"},
 	}[channel]
 	for i, table := range []string{"contacts", "leads"} {
 		if _, err := db.ExecContext(ctx, "UPDATE "+table+markOptedOut+match[i], tenantID, key, channel, at); err != nil {

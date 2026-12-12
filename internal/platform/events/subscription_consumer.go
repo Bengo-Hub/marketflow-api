@@ -8,6 +8,7 @@ import (
 	eventslib "github.com/Bengo-Hub/shared-events"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"go.uber.org/zap"
@@ -107,10 +108,19 @@ func (c *SubscriptionConsumer) upsertTenantAdminContact(tenantID uuid.UUID, p su
 
 	// Scope the dedupe by tenant: the same admin email under two different tenants must
 	// be two distinct contacts, otherwise one tenant's activation overwrites the other's.
-	existing, err := c.orm.Contact.Query().
-		Where(contact.EmailEQ(p.AdminEmail), contact.TenantIDEQ(tenantID)).
-		Only(ctx)
-	if err != nil && !ent.IsNotFound(err) {
+	// The match is the shared one (normalised email, or the linked person's email), so an admin
+	// whose address differs only in case, or was confirmed through another tenant, is found.
+	var existing *ent.Contact
+	people, err := contacts.PersonContacts(ctx, c.orm, tenantID, p.AdminEmail, "")
+	if err != nil {
+		return err
+	}
+	if len(people) > 0 {
+		existing = people[0]
+	} else if existing, err = c.orm.Contact.Query().
+		// Rows saved before the normalised column was filled match on the raw email.
+		Where(contact.EmailEqualFold(p.AdminEmail), contact.TenantIDEQ(tenantID)).
+		First(ctx); err != nil && !ent.IsNotFound(err) {
 		return err
 	}
 
@@ -125,17 +135,22 @@ func (c *SubscriptionConsumer) upsertTenantAdminContact(tenantID uuid.UUID, p su
 		enrichment["admin_user_id"] = p.AdminUserID
 	}
 
-	if ent.IsNotFound(err) {
-		// Create new contact
-		_, err = c.orm.Contact.Create().
+	if existing == nil {
+		// Create the contact with its normalised email (Create's dedup key) and link its person.
+		created, err := c.orm.Contact.Create().
 			SetTenantID(tenantID).
 			SetEmail(p.AdminEmail).
+			SetEmailNormalized(strings.ToLower(strings.TrimSpace(p.AdminEmail))).
 			SetNillableFirstName(&firstName).
 			SetNillableLastName(nullStr(lastName)).
 			SetContactType("platform_tenant").
 			SetEnrichmentData(enrichment).
 			Save(ctx)
-		return err
+		if err != nil {
+			return err
+		}
+		contacts.NewService(c.orm, c.logger).LinkPerson(ctx, created)
+		return nil
 	}
 
 	// Update existing contact with latest subscription info
