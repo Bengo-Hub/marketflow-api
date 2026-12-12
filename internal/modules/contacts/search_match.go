@@ -2,6 +2,7 @@ package contacts
 
 import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 )
@@ -22,6 +23,13 @@ func matchQuery(q string) predicate.Contact {
 			contact.LastNameContainsFold(t),
 			contact.EmailContainsFold(t),
 			contact.PhoneContainsFold(t),
+			// The shared person's email and phone (persons phase 3), so a contact found by a
+			// confirmed new detail does not depend on this tenant's copy being current.
+			contact.HasPersonWith(person.Or(
+				person.EmailContainsFold(t),
+				person.PhoneContainsFold(t),
+				person.PhoneE164Contains(t),
+			)),
 		))
 	}
 	return contact.And(each...)

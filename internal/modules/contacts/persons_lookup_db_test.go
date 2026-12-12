@@ -78,6 +78,17 @@ func TestLookups_GoThroughThePerson(t *testing.T) {
 		t.Fatalf("tenant B holds %d contacts, want 1", n)
 	}
 
+	// The shared matcher (known-customer checks, lead deals, opt-outs, the tenant syncer) and the
+	// contact search follow the person as well.
+	people, err := PersonContacts(ctx, client, tb, newEmail, nationalSubscriberDigits(local))
+	if err != nil || len(people) != 1 || people[0].ID != cb.ID {
+		t.Fatalf("PersonContacts by the new details = %v, %v; want tenant B's contact", people, err)
+	}
+	found, err := client.Contact.Query().Where(contact.TenantID(tb), matchQuery(newEmail[:8])).All(ctx)
+	if err != nil || len(found) != 1 || found[0].ID != cb.ID {
+		t.Fatalf("search by the new email = %v, %v; want tenant B's contact", found, err)
+	}
+
 	// An unknown number still misses.
 	if _, err := svc.ByPhone(ctx, tb, "+25477700"+digits4()); err == nil {
 		t.Fatal("an unknown number must not be found")

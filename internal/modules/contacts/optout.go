@@ -8,6 +8,8 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
+	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 )
 
 // OptedOutKey is the contact and lead metadata key holding when the person opted out, per channel
@@ -40,17 +42,22 @@ func MarkOptedOut(ctx context.Context, db *ent.Client, tenantID uuid.UUID, chann
 func PersonContacts(ctx context.Context, db *ent.Client, tenantID uuid.UUID, email, phoneDigits string) ([]*ent.Contact, error) {
 	q := db.Contact.Query().Where(contact.TenantID(tenantID)).Order(ent.Asc(contact.FieldCreatedAt), ent.Asc(contact.FieldID)).Limit(20)
 	email = strings.ToLower(strings.TrimSpace(email))
-	switch {
-	case email != "" && len(phoneDigits) == 9:
-		q = q.Where(contact.Or(contact.EmailNormalized(email), contact.PhoneSubscriberDigits(phoneDigits)))
-	case email != "":
-		q = q.Where(contact.EmailNormalized(email))
-	case len(phoneDigits) == 9:
-		q = q.Where(contact.PhoneSubscriberDigits(phoneDigits))
-	default:
+	// Each key matches the copied column, or the shared person when the contact is linked to one
+	// (persons phase 3): a confirmed change made through another tenant leaves this tenant's copy
+	// stale, but its person carries the new value.
+	var keys []predicate.Contact
+	if email != "" {
+		keys = append(keys, contact.EmailNormalized(email),
+			contact.HasPersonWith(person.EmailNormalized(email)))
+	}
+	if len(phoneDigits) == 9 {
+		keys = append(keys, contact.PhoneSubscriberDigits(phoneDigits),
+			contact.HasPersonWith(person.PhoneE164HasSuffix(phoneDigits)))
+	}
+	if len(keys) == 0 {
 		return nil, nil
 	}
-	return q.All(ctx)
+	return q.Where(contact.Or(keys...)).All(ctx)
 }
 
 // OptedOut reports whether the person asked not to be contacted: a recorded opt-out for a channel
