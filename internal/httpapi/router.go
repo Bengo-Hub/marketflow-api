@@ -927,6 +927,8 @@ type SegmentHandlers struct {
 	Update   http.HandlerFunc
 	Delete   http.HandlerFunc
 	Evaluate http.HandlerFunc
+	// ListInternal is GET /internal/segments?tenant_id= (service key), the broadcast audience picker.
+	ListInternal http.HandlerFunc
 }
 
 // PublicLimits are per-IP request limits per minute on the public routes, each with its own
@@ -2078,6 +2080,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					// Registered before /contacts/{id} so "reach" is never read as a contact id.
 					if deps.ContactHandlers.ReachInternal != nil {
 						r.Get("/contacts/reach", deps.ContactHandlers.ReachInternal)
+					}
+					if deps.SegmentHandlers.ListInternal != nil {
+						r.Get("/segments", deps.SegmentHandlers.ListInternal)
 					}
 					// Static paths above and /contacts/batch win over /contacts/{id} in chi.
 					if deps.ContactHandlers.BatchInternal != nil {

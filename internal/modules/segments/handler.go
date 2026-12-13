@@ -93,6 +93,26 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, pagination.NewResponse(out, total, p))
 }
 
+// ListInternal handles GET /api/v1/internal/segments?tenant_id= (service key): the tenant's
+// segments for notifications-api's broadcast audience picker, id, name and member count only.
+func (h *Handler) ListInternal(w http.ResponseWriter, r *http.Request) {
+	tid, err := uuid.Parse(r.URL.Query().Get("tenant_id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "missing_tenant", "tenant_id query parameter required", nil)
+		return
+	}
+	segs, _, err := h.svc.List(r.Context(), tid, 200, 0)
+	if err != nil {
+		httpapi.Error(w, http.StatusInternalServerError, "list_failed", "failed to list segments", nil)
+		return
+	}
+	out := make([]map[string]any, 0, len(segs))
+	for _, s := range segs {
+		out = append(out, map[string]any{"id": s.ID, "name": s.Name, "member_count": s.MemberCount, "entity_type": s.EntityType})
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
 // Get handles GET /api/v1/segments/{id}.
 // @Summary Get a segment
 // @Tags CRM - Segments
