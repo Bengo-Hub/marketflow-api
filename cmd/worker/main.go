@@ -397,6 +397,8 @@ func main() {
 		// A summary of every finished Vera widget conversation to the tenant's admins, the
 		// platform copied by notifications-api's CC (owner, 7 December 2026).
 		go worker.NewChatSummaries(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)
+		// A visitor Vera handed to the team: the business is told within a minute (chat_handoff.go).
+		go worker.NewChatHandoffs(entClient, tokenNotif, logger).Run(ctx)
 
 		// Marketing OS daily brief: 06:30 tenant time, once per tenant per day, to
 		// the tenant's admins. Numbers from marketflow-api, wording from marketflow-ai.
