@@ -24,6 +24,7 @@ func applyMergedIdentity(upd *ent.ContactUpdateOne, survivor *ent.Contact, dups 
 	lastOrder := survivor.LastOrderAt
 	totalCC, totalOrders := survivor.TotalCc, survivor.TotalOrders
 	stage, kind := survivor.LifecycleStage, survivor.ContactType
+	birthday := birthdayOf(survivor)
 
 	meta := make(map[string]any, len(survivor.Metadata))
 	for k, v := range survivor.Metadata {
@@ -46,6 +47,9 @@ func applyMergedIdentity(upd *ent.ContactUpdateOne, survivor *ent.Contact, dups 
 		}
 		if blank(flp) && !blank(d.FlpCustomerID) {
 			flp = d.FlpCustomerID
+		}
+		if birthday == nil {
+			birthday = birthdayOf(d)
 		}
 		if lead == nil {
 			lead = d.LeadID
@@ -88,6 +92,9 @@ func applyMergedIdentity(upd *ent.ContactUpdateOne, survivor *ent.Contact, dups 
 	upd.SetNillableFirstName(first).SetNillableLastName(last).SetNillableFlpCustomerID(flp).
 		SetNillableLeadID(lead).SetNillableAccountID(account).SetNillableOwnerUserID(owner).
 		SetNillableLastOrderAt(lastOrder)
+	if birthday != nil {
+		upd.SetBirthMonth(birthday.Month).SetBirthDay(birthday.Day).SetNillableBirthYear(birthday.Year)
+	}
 	return upd
 }
 

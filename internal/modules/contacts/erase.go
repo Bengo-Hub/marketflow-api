@@ -248,6 +248,7 @@ func (s *Service) erase(ctx context.Context, tx *ent.Tx, tenantID, contactID uui
 		ClearPhone().ClearPhoneSubscriberDigits().
 		SetFirstName(ErasedName).ClearLastName().
 		ClearFlpCustomerID().ClearEnrichmentData().ClearProductInterests().
+		ClearBirthMonth().ClearBirthDay().ClearBirthYear().
 		SetSubscribedEmail(false).SetSubscribedSms(false).
 		ClearPersonID(). // this tenant lets go of the shared person; others keep it
 		SetMetadata(meta).
@@ -546,7 +547,8 @@ func erasedIdentityFields(c *ent.Contact) []string {
 // hasPersonalExtras reports personal data outside the identity fields that erasing clears.
 func hasPersonalExtras(c *ent.Contact) bool {
 	if c.EmailNormalized != nil || c.PhoneSubscriberDigits != nil || c.FlpCustomerID != nil ||
-		len(c.EnrichmentData) > 0 || len(c.ProductInterests) > 0 || c.SubscribedEmail || c.SubscribedSms {
+		len(c.EnrichmentData) > 0 || len(c.ProductInterests) > 0 || c.SubscribedEmail || c.SubscribedSms ||
+		c.BirthMonth != nil || c.BirthDay != nil || c.BirthYear != nil {
 		return true
 	}
 	for k := range c.Metadata {

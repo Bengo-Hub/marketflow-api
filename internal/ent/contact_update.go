@@ -419,6 +419,87 @@ func (_u *ContactUpdate) SetNillableSubscribedSms(v *bool) *ContactUpdate {
 	return _u
 }
 
+// SetBirthMonth sets the "birth_month" field.
+func (_u *ContactUpdate) SetBirthMonth(v int) *ContactUpdate {
+	_u.mutation.ResetBirthMonth()
+	_u.mutation.SetBirthMonth(v)
+	return _u
+}
+
+// SetNillableBirthMonth sets the "birth_month" field if the given value is not nil.
+func (_u *ContactUpdate) SetNillableBirthMonth(v *int) *ContactUpdate {
+	if v != nil {
+		_u.SetBirthMonth(*v)
+	}
+	return _u
+}
+
+// AddBirthMonth adds value to the "birth_month" field.
+func (_u *ContactUpdate) AddBirthMonth(v int) *ContactUpdate {
+	_u.mutation.AddBirthMonth(v)
+	return _u
+}
+
+// ClearBirthMonth clears the value of the "birth_month" field.
+func (_u *ContactUpdate) ClearBirthMonth() *ContactUpdate {
+	_u.mutation.ClearBirthMonth()
+	return _u
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (_u *ContactUpdate) SetBirthDay(v int) *ContactUpdate {
+	_u.mutation.ResetBirthDay()
+	_u.mutation.SetBirthDay(v)
+	return _u
+}
+
+// SetNillableBirthDay sets the "birth_day" field if the given value is not nil.
+func (_u *ContactUpdate) SetNillableBirthDay(v *int) *ContactUpdate {
+	if v != nil {
+		_u.SetBirthDay(*v)
+	}
+	return _u
+}
+
+// AddBirthDay adds value to the "birth_day" field.
+func (_u *ContactUpdate) AddBirthDay(v int) *ContactUpdate {
+	_u.mutation.AddBirthDay(v)
+	return _u
+}
+
+// ClearBirthDay clears the value of the "birth_day" field.
+func (_u *ContactUpdate) ClearBirthDay() *ContactUpdate {
+	_u.mutation.ClearBirthDay()
+	return _u
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (_u *ContactUpdate) SetBirthYear(v int) *ContactUpdate {
+	_u.mutation.ResetBirthYear()
+	_u.mutation.SetBirthYear(v)
+	return _u
+}
+
+// SetNillableBirthYear sets the "birth_year" field if the given value is not nil.
+func (_u *ContactUpdate) SetNillableBirthYear(v *int) *ContactUpdate {
+	if v != nil {
+		_u.SetBirthYear(*v)
+	}
+	return _u
+}
+
+// AddBirthYear adds value to the "birth_year" field.
+func (_u *ContactUpdate) AddBirthYear(v int) *ContactUpdate {
+	_u.mutation.AddBirthYear(v)
+	return _u
+}
+
+// ClearBirthYear clears the value of the "birth_year" field.
+func (_u *ContactUpdate) ClearBirthYear() *ContactUpdate {
+	_u.mutation.ClearBirthYear()
+	return _u
+}
+
 // SetMetadata sets the "metadata" field.
 func (_u *ContactUpdate) SetMetadata(v map[string]interface{}) *ContactUpdate {
 	_u.mutation.SetMetadata(v)
@@ -621,6 +702,16 @@ func (_u *ContactUpdate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *ContactUpdate) check() error {
+	if v, ok := _u.mutation.BirthMonth(); ok {
+		if err := contact.BirthMonthValidator(v); err != nil {
+			return &ValidationError{Name: "birth_month", err: fmt.Errorf(`ent: validator failed for field "Contact.birth_month": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.BirthDay(); ok {
+		if err := contact.BirthDayValidator(v); err != nil {
+			return &ValidationError{Name: "birth_day", err: fmt.Errorf(`ent: validator failed for field "Contact.birth_day": %w`, err)}
+		}
+	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Contact.tenant"`)
 	}
@@ -745,6 +836,33 @@ func (_u *ContactUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.SubscribedSms(); ok {
 		_spec.SetField(contact.FieldSubscribedSms, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.BirthMonth(); ok {
+		_spec.SetField(contact.FieldBirthMonth, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBirthMonth(); ok {
+		_spec.AddField(contact.FieldBirthMonth, field.TypeInt, value)
+	}
+	if _u.mutation.BirthMonthCleared() {
+		_spec.ClearField(contact.FieldBirthMonth, field.TypeInt)
+	}
+	if value, ok := _u.mutation.BirthDay(); ok {
+		_spec.SetField(contact.FieldBirthDay, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBirthDay(); ok {
+		_spec.AddField(contact.FieldBirthDay, field.TypeInt, value)
+	}
+	if _u.mutation.BirthDayCleared() {
+		_spec.ClearField(contact.FieldBirthDay, field.TypeInt)
+	}
+	if value, ok := _u.mutation.BirthYear(); ok {
+		_spec.SetField(contact.FieldBirthYear, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBirthYear(); ok {
+		_spec.AddField(contact.FieldBirthYear, field.TypeInt, value)
+	}
+	if _u.mutation.BirthYearCleared() {
+		_spec.ClearField(contact.FieldBirthYear, field.TypeInt)
 	}
 	if value, ok := _u.mutation.Metadata(); ok {
 		_spec.SetField(contact.FieldMetadata, field.TypeJSON, value)
@@ -1381,6 +1499,87 @@ func (_u *ContactUpdateOne) SetNillableSubscribedSms(v *bool) *ContactUpdateOne 
 	return _u
 }
 
+// SetBirthMonth sets the "birth_month" field.
+func (_u *ContactUpdateOne) SetBirthMonth(v int) *ContactUpdateOne {
+	_u.mutation.ResetBirthMonth()
+	_u.mutation.SetBirthMonth(v)
+	return _u
+}
+
+// SetNillableBirthMonth sets the "birth_month" field if the given value is not nil.
+func (_u *ContactUpdateOne) SetNillableBirthMonth(v *int) *ContactUpdateOne {
+	if v != nil {
+		_u.SetBirthMonth(*v)
+	}
+	return _u
+}
+
+// AddBirthMonth adds value to the "birth_month" field.
+func (_u *ContactUpdateOne) AddBirthMonth(v int) *ContactUpdateOne {
+	_u.mutation.AddBirthMonth(v)
+	return _u
+}
+
+// ClearBirthMonth clears the value of the "birth_month" field.
+func (_u *ContactUpdateOne) ClearBirthMonth() *ContactUpdateOne {
+	_u.mutation.ClearBirthMonth()
+	return _u
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (_u *ContactUpdateOne) SetBirthDay(v int) *ContactUpdateOne {
+	_u.mutation.ResetBirthDay()
+	_u.mutation.SetBirthDay(v)
+	return _u
+}
+
+// SetNillableBirthDay sets the "birth_day" field if the given value is not nil.
+func (_u *ContactUpdateOne) SetNillableBirthDay(v *int) *ContactUpdateOne {
+	if v != nil {
+		_u.SetBirthDay(*v)
+	}
+	return _u
+}
+
+// AddBirthDay adds value to the "birth_day" field.
+func (_u *ContactUpdateOne) AddBirthDay(v int) *ContactUpdateOne {
+	_u.mutation.AddBirthDay(v)
+	return _u
+}
+
+// ClearBirthDay clears the value of the "birth_day" field.
+func (_u *ContactUpdateOne) ClearBirthDay() *ContactUpdateOne {
+	_u.mutation.ClearBirthDay()
+	return _u
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (_u *ContactUpdateOne) SetBirthYear(v int) *ContactUpdateOne {
+	_u.mutation.ResetBirthYear()
+	_u.mutation.SetBirthYear(v)
+	return _u
+}
+
+// SetNillableBirthYear sets the "birth_year" field if the given value is not nil.
+func (_u *ContactUpdateOne) SetNillableBirthYear(v *int) *ContactUpdateOne {
+	if v != nil {
+		_u.SetBirthYear(*v)
+	}
+	return _u
+}
+
+// AddBirthYear adds value to the "birth_year" field.
+func (_u *ContactUpdateOne) AddBirthYear(v int) *ContactUpdateOne {
+	_u.mutation.AddBirthYear(v)
+	return _u
+}
+
+// ClearBirthYear clears the value of the "birth_year" field.
+func (_u *ContactUpdateOne) ClearBirthYear() *ContactUpdateOne {
+	_u.mutation.ClearBirthYear()
+	return _u
+}
+
 // SetMetadata sets the "metadata" field.
 func (_u *ContactUpdateOne) SetMetadata(v map[string]interface{}) *ContactUpdateOne {
 	_u.mutation.SetMetadata(v)
@@ -1596,6 +1795,16 @@ func (_u *ContactUpdateOne) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *ContactUpdateOne) check() error {
+	if v, ok := _u.mutation.BirthMonth(); ok {
+		if err := contact.BirthMonthValidator(v); err != nil {
+			return &ValidationError{Name: "birth_month", err: fmt.Errorf(`ent: validator failed for field "Contact.birth_month": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.BirthDay(); ok {
+		if err := contact.BirthDayValidator(v); err != nil {
+			return &ValidationError{Name: "birth_day", err: fmt.Errorf(`ent: validator failed for field "Contact.birth_day": %w`, err)}
+		}
+	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Contact.tenant"`)
 	}
@@ -1737,6 +1946,33 @@ func (_u *ContactUpdateOne) sqlSave(ctx context.Context) (_node *Contact, err er
 	}
 	if value, ok := _u.mutation.SubscribedSms(); ok {
 		_spec.SetField(contact.FieldSubscribedSms, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.BirthMonth(); ok {
+		_spec.SetField(contact.FieldBirthMonth, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBirthMonth(); ok {
+		_spec.AddField(contact.FieldBirthMonth, field.TypeInt, value)
+	}
+	if _u.mutation.BirthMonthCleared() {
+		_spec.ClearField(contact.FieldBirthMonth, field.TypeInt)
+	}
+	if value, ok := _u.mutation.BirthDay(); ok {
+		_spec.SetField(contact.FieldBirthDay, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBirthDay(); ok {
+		_spec.AddField(contact.FieldBirthDay, field.TypeInt, value)
+	}
+	if _u.mutation.BirthDayCleared() {
+		_spec.ClearField(contact.FieldBirthDay, field.TypeInt)
+	}
+	if value, ok := _u.mutation.BirthYear(); ok {
+		_spec.SetField(contact.FieldBirthYear, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBirthYear(); ok {
+		_spec.AddField(contact.FieldBirthYear, field.TypeInt, value)
+	}
+	if _u.mutation.BirthYearCleared() {
+		_spec.ClearField(contact.FieldBirthYear, field.TypeInt)
 	}
 	if value, ok := _u.mutation.Metadata(); ok {
 		_spec.SetField(contact.FieldMetadata, field.TypeJSON, value)

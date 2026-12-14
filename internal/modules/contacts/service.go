@@ -77,6 +77,8 @@ type CreateInput struct {
 	FLPCustomerID    *string
 	ProductInterests []string
 	Metadata         map[string]any
+	// Birthday is set on a new contact. Validate it first (ValidateBirthday).
+	Birthday *Birthday
 }
 
 // UpdateInput contains the data to update a contact.
@@ -93,6 +95,9 @@ type UpdateInput struct {
 	SubscribedEmail  *bool
 	SubscribedSMS    *bool
 	Metadata         map[string]any
+	// Birthday replaces the contact's birthday; ClearBirthday removes it.
+	Birthday      *Birthday
+	ClearBirthday bool
 }
 
 // ListInput contains filtering/pagination for listing contacts.
@@ -241,6 +246,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Contact, err
 	}
 	if in.Metadata != nil {
 		builder.SetMetadata(in.Metadata)
+	}
+	if in.Birthday != nil {
+		builder.SetBirthMonth(in.Birthday.Month).SetBirthDay(in.Birthday.Day).SetNillableBirthYear(in.Birthday.Year)
 	}
 
 	result, err := builder.Save(ctx)
@@ -427,6 +435,17 @@ func (s *Service) Update(ctx context.Context, tenantID, contactID uuid.UUID, in 
 	}
 	if in.SubscribedSMS != nil {
 		builder.SetSubscribedSms(*in.SubscribedSMS)
+	}
+	switch {
+	case in.Birthday != nil:
+		builder.SetBirthMonth(in.Birthday.Month).SetBirthDay(in.Birthday.Day)
+		if in.Birthday.Year != nil {
+			builder.SetBirthYear(*in.Birthday.Year)
+		} else {
+			builder.ClearBirthYear()
+		}
+	case in.ClearBirthday:
+		builder.ClearBirthMonth().ClearBirthDay().ClearBirthYear()
 	}
 	meta := in.Metadata
 	// Ticking "subscribed" is the business recording that this person agreed to marketing: keep

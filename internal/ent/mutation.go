@@ -12070,6 +12070,12 @@ type ContactMutation struct {
 	appendproduct_interests   []string
 	subscribed_email          *bool
 	subscribed_sms            *bool
+	birth_month               *int
+	addbirth_month            *int
+	birth_day                 *int
+	addbirth_day              *int
+	birth_year                *int
+	addbirth_year             *int
 	metadata                  *map[string]interface{}
 	created_at                *time.Time
 	updated_at                *time.Time
@@ -13192,6 +13198,216 @@ func (m *ContactMutation) ResetSubscribedSms() {
 	m.subscribed_sms = nil
 }
 
+// SetBirthMonth sets the "birth_month" field.
+func (m *ContactMutation) SetBirthMonth(i int) {
+	m.birth_month = &i
+	m.addbirth_month = nil
+}
+
+// BirthMonth returns the value of the "birth_month" field in the mutation.
+func (m *ContactMutation) BirthMonth() (r int, exists bool) {
+	v := m.birth_month
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBirthMonth returns the old "birth_month" field's value of the Contact entity.
+// If the Contact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ContactMutation) OldBirthMonth(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBirthMonth is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBirthMonth requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBirthMonth: %w", err)
+	}
+	return oldValue.BirthMonth, nil
+}
+
+// AddBirthMonth adds i to the "birth_month" field.
+func (m *ContactMutation) AddBirthMonth(i int) {
+	if m.addbirth_month != nil {
+		*m.addbirth_month += i
+	} else {
+		m.addbirth_month = &i
+	}
+}
+
+// AddedBirthMonth returns the value that was added to the "birth_month" field in this mutation.
+func (m *ContactMutation) AddedBirthMonth() (r int, exists bool) {
+	v := m.addbirth_month
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBirthMonth clears the value of the "birth_month" field.
+func (m *ContactMutation) ClearBirthMonth() {
+	m.birth_month = nil
+	m.addbirth_month = nil
+	m.clearedFields[contact.FieldBirthMonth] = struct{}{}
+}
+
+// BirthMonthCleared returns if the "birth_month" field was cleared in this mutation.
+func (m *ContactMutation) BirthMonthCleared() bool {
+	_, ok := m.clearedFields[contact.FieldBirthMonth]
+	return ok
+}
+
+// ResetBirthMonth resets all changes to the "birth_month" field.
+func (m *ContactMutation) ResetBirthMonth() {
+	m.birth_month = nil
+	m.addbirth_month = nil
+	delete(m.clearedFields, contact.FieldBirthMonth)
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (m *ContactMutation) SetBirthDay(i int) {
+	m.birth_day = &i
+	m.addbirth_day = nil
+}
+
+// BirthDay returns the value of the "birth_day" field in the mutation.
+func (m *ContactMutation) BirthDay() (r int, exists bool) {
+	v := m.birth_day
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBirthDay returns the old "birth_day" field's value of the Contact entity.
+// If the Contact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ContactMutation) OldBirthDay(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBirthDay is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBirthDay requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBirthDay: %w", err)
+	}
+	return oldValue.BirthDay, nil
+}
+
+// AddBirthDay adds i to the "birth_day" field.
+func (m *ContactMutation) AddBirthDay(i int) {
+	if m.addbirth_day != nil {
+		*m.addbirth_day += i
+	} else {
+		m.addbirth_day = &i
+	}
+}
+
+// AddedBirthDay returns the value that was added to the "birth_day" field in this mutation.
+func (m *ContactMutation) AddedBirthDay() (r int, exists bool) {
+	v := m.addbirth_day
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBirthDay clears the value of the "birth_day" field.
+func (m *ContactMutation) ClearBirthDay() {
+	m.birth_day = nil
+	m.addbirth_day = nil
+	m.clearedFields[contact.FieldBirthDay] = struct{}{}
+}
+
+// BirthDayCleared returns if the "birth_day" field was cleared in this mutation.
+func (m *ContactMutation) BirthDayCleared() bool {
+	_, ok := m.clearedFields[contact.FieldBirthDay]
+	return ok
+}
+
+// ResetBirthDay resets all changes to the "birth_day" field.
+func (m *ContactMutation) ResetBirthDay() {
+	m.birth_day = nil
+	m.addbirth_day = nil
+	delete(m.clearedFields, contact.FieldBirthDay)
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (m *ContactMutation) SetBirthYear(i int) {
+	m.birth_year = &i
+	m.addbirth_year = nil
+}
+
+// BirthYear returns the value of the "birth_year" field in the mutation.
+func (m *ContactMutation) BirthYear() (r int, exists bool) {
+	v := m.birth_year
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBirthYear returns the old "birth_year" field's value of the Contact entity.
+// If the Contact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ContactMutation) OldBirthYear(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBirthYear is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBirthYear requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBirthYear: %w", err)
+	}
+	return oldValue.BirthYear, nil
+}
+
+// AddBirthYear adds i to the "birth_year" field.
+func (m *ContactMutation) AddBirthYear(i int) {
+	if m.addbirth_year != nil {
+		*m.addbirth_year += i
+	} else {
+		m.addbirth_year = &i
+	}
+}
+
+// AddedBirthYear returns the value that was added to the "birth_year" field in this mutation.
+func (m *ContactMutation) AddedBirthYear() (r int, exists bool) {
+	v := m.addbirth_year
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBirthYear clears the value of the "birth_year" field.
+func (m *ContactMutation) ClearBirthYear() {
+	m.birth_year = nil
+	m.addbirth_year = nil
+	m.clearedFields[contact.FieldBirthYear] = struct{}{}
+}
+
+// BirthYearCleared returns if the "birth_year" field was cleared in this mutation.
+func (m *ContactMutation) BirthYearCleared() bool {
+	_, ok := m.clearedFields[contact.FieldBirthYear]
+	return ok
+}
+
+// ResetBirthYear resets all changes to the "birth_year" field.
+func (m *ContactMutation) ResetBirthYear() {
+	m.birth_year = nil
+	m.addbirth_year = nil
+	delete(m.clearedFields, contact.FieldBirthYear)
+}
+
 // SetMetadata sets the "metadata" field.
 func (m *ContactMutation) SetMetadata(value map[string]interface{}) {
 	m.metadata = &value
@@ -13590,7 +13806,7 @@ func (m *ContactMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ContactMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 27)
 	if m.tenant != nil {
 		fields = append(fields, contact.FieldTenantID)
 	}
@@ -13654,6 +13870,15 @@ func (m *ContactMutation) Fields() []string {
 	if m.subscribed_sms != nil {
 		fields = append(fields, contact.FieldSubscribedSms)
 	}
+	if m.birth_month != nil {
+		fields = append(fields, contact.FieldBirthMonth)
+	}
+	if m.birth_day != nil {
+		fields = append(fields, contact.FieldBirthDay)
+	}
+	if m.birth_year != nil {
+		fields = append(fields, contact.FieldBirthYear)
+	}
 	if m.metadata != nil {
 		fields = append(fields, contact.FieldMetadata)
 	}
@@ -13713,6 +13938,12 @@ func (m *ContactMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscribedEmail()
 	case contact.FieldSubscribedSms:
 		return m.SubscribedSms()
+	case contact.FieldBirthMonth:
+		return m.BirthMonth()
+	case contact.FieldBirthDay:
+		return m.BirthDay()
+	case contact.FieldBirthYear:
+		return m.BirthYear()
 	case contact.FieldMetadata:
 		return m.Metadata()
 	case contact.FieldCreatedAt:
@@ -13770,6 +14001,12 @@ func (m *ContactMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldSubscribedEmail(ctx)
 	case contact.FieldSubscribedSms:
 		return m.OldSubscribedSms(ctx)
+	case contact.FieldBirthMonth:
+		return m.OldBirthMonth(ctx)
+	case contact.FieldBirthDay:
+		return m.OldBirthDay(ctx)
+	case contact.FieldBirthYear:
+		return m.OldBirthYear(ctx)
 	case contact.FieldMetadata:
 		return m.OldMetadata(ctx)
 	case contact.FieldCreatedAt:
@@ -13932,6 +14169,27 @@ func (m *ContactMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSubscribedSms(v)
 		return nil
+	case contact.FieldBirthMonth:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBirthMonth(v)
+		return nil
+	case contact.FieldBirthDay:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBirthDay(v)
+		return nil
+	case contact.FieldBirthYear:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBirthYear(v)
+		return nil
 	case contact.FieldMetadata:
 		v, ok := value.(map[string]interface{})
 		if !ok {
@@ -13967,6 +14225,15 @@ func (m *ContactMutation) AddedFields() []string {
 	if m.addtotal_orders != nil {
 		fields = append(fields, contact.FieldTotalOrders)
 	}
+	if m.addbirth_month != nil {
+		fields = append(fields, contact.FieldBirthMonth)
+	}
+	if m.addbirth_day != nil {
+		fields = append(fields, contact.FieldBirthDay)
+	}
+	if m.addbirth_year != nil {
+		fields = append(fields, contact.FieldBirthYear)
+	}
 	return fields
 }
 
@@ -13979,6 +14246,12 @@ func (m *ContactMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedTotalCc()
 	case contact.FieldTotalOrders:
 		return m.AddedTotalOrders()
+	case contact.FieldBirthMonth:
+		return m.AddedBirthMonth()
+	case contact.FieldBirthDay:
+		return m.AddedBirthDay()
+	case contact.FieldBirthYear:
+		return m.AddedBirthYear()
 	}
 	return nil, false
 }
@@ -14001,6 +14274,27 @@ func (m *ContactMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddTotalOrders(v)
+		return nil
+	case contact.FieldBirthMonth:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBirthMonth(v)
+		return nil
+	case contact.FieldBirthDay:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBirthDay(v)
+		return nil
+	case contact.FieldBirthYear:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBirthYear(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Contact numeric field %s", name)
@@ -14051,6 +14345,15 @@ func (m *ContactMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(contact.FieldProductInterests) {
 		fields = append(fields, contact.FieldProductInterests)
+	}
+	if m.FieldCleared(contact.FieldBirthMonth) {
+		fields = append(fields, contact.FieldBirthMonth)
+	}
+	if m.FieldCleared(contact.FieldBirthDay) {
+		fields = append(fields, contact.FieldBirthDay)
+	}
+	if m.FieldCleared(contact.FieldBirthYear) {
+		fields = append(fields, contact.FieldBirthYear)
 	}
 	if m.FieldCleared(contact.FieldMetadata) {
 		fields = append(fields, contact.FieldMetadata)
@@ -14110,6 +14413,15 @@ func (m *ContactMutation) ClearField(name string) error {
 		return nil
 	case contact.FieldProductInterests:
 		m.ClearProductInterests()
+		return nil
+	case contact.FieldBirthMonth:
+		m.ClearBirthMonth()
+		return nil
+	case contact.FieldBirthDay:
+		m.ClearBirthDay()
+		return nil
+	case contact.FieldBirthYear:
+		m.ClearBirthYear()
 		return nil
 	case contact.FieldMetadata:
 		m.ClearMetadata()
@@ -14184,6 +14496,15 @@ func (m *ContactMutation) ResetField(name string) error {
 		return nil
 	case contact.FieldSubscribedSms:
 		m.ResetSubscribedSms()
+		return nil
+	case contact.FieldBirthMonth:
+		m.ResetBirthMonth()
+		return nil
+	case contact.FieldBirthDay:
+		m.ResetBirthDay()
+		return nil
+	case contact.FieldBirthYear:
+		m.ResetBirthYear()
 		return nil
 	case contact.FieldMetadata:
 		m.ResetMetadata()

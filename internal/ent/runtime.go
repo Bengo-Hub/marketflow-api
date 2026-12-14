@@ -416,12 +416,20 @@ func init() {
 	contactDescSubscribedSms := contactFields[21].Descriptor()
 	// contact.DefaultSubscribedSms holds the default value on creation for the subscribed_sms field.
 	contact.DefaultSubscribedSms = contactDescSubscribedSms.Default.(bool)
+	// contactDescBirthMonth is the schema descriptor for birth_month field.
+	contactDescBirthMonth := contactFields[22].Descriptor()
+	// contact.BirthMonthValidator is a validator for the "birth_month" field. It is called by the builders before save.
+	contact.BirthMonthValidator = contactDescBirthMonth.Validators[0].(func(int) error)
+	// contactDescBirthDay is the schema descriptor for birth_day field.
+	contactDescBirthDay := contactFields[23].Descriptor()
+	// contact.BirthDayValidator is a validator for the "birth_day" field. It is called by the builders before save.
+	contact.BirthDayValidator = contactDescBirthDay.Validators[0].(func(int) error)
 	// contactDescCreatedAt is the schema descriptor for created_at field.
-	contactDescCreatedAt := contactFields[23].Descriptor()
+	contactDescCreatedAt := contactFields[26].Descriptor()
 	// contact.DefaultCreatedAt holds the default value on creation for the created_at field.
 	contact.DefaultCreatedAt = contactDescCreatedAt.Default.(func() time.Time)
 	// contactDescUpdatedAt is the schema descriptor for updated_at field.
-	contactDescUpdatedAt := contactFields[24].Descriptor()
+	contactDescUpdatedAt := contactFields[27].Descriptor()
 	// contact.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	contact.DefaultUpdatedAt = contactDescUpdatedAt.Default.(func() time.Time)
 	// contact.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

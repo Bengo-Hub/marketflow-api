@@ -151,6 +151,21 @@ func SubscribedSms(v bool) predicate.Contact {
 	return predicate.Contact(sql.FieldEQ(FieldSubscribedSms, v))
 }
 
+// BirthMonth applies equality check predicate on the "birth_month" field. It's identical to BirthMonthEQ.
+func BirthMonth(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldEQ(FieldBirthMonth, v))
+}
+
+// BirthDay applies equality check predicate on the "birth_day" field. It's identical to BirthDayEQ.
+func BirthDay(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldEQ(FieldBirthDay, v))
+}
+
+// BirthYear applies equality check predicate on the "birth_year" field. It's identical to BirthYearEQ.
+func BirthYear(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldEQ(FieldBirthYear, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.Contact {
 	return predicate.Contact(sql.FieldEQ(FieldCreatedAt, v))
@@ -1164,6 +1179,156 @@ func SubscribedSmsEQ(v bool) predicate.Contact {
 // SubscribedSmsNEQ applies the NEQ predicate on the "subscribed_sms" field.
 func SubscribedSmsNEQ(v bool) predicate.Contact {
 	return predicate.Contact(sql.FieldNEQ(FieldSubscribedSms, v))
+}
+
+// BirthMonthEQ applies the EQ predicate on the "birth_month" field.
+func BirthMonthEQ(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldEQ(FieldBirthMonth, v))
+}
+
+// BirthMonthNEQ applies the NEQ predicate on the "birth_month" field.
+func BirthMonthNEQ(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldNEQ(FieldBirthMonth, v))
+}
+
+// BirthMonthIn applies the In predicate on the "birth_month" field.
+func BirthMonthIn(vs ...int) predicate.Contact {
+	return predicate.Contact(sql.FieldIn(FieldBirthMonth, vs...))
+}
+
+// BirthMonthNotIn applies the NotIn predicate on the "birth_month" field.
+func BirthMonthNotIn(vs ...int) predicate.Contact {
+	return predicate.Contact(sql.FieldNotIn(FieldBirthMonth, vs...))
+}
+
+// BirthMonthGT applies the GT predicate on the "birth_month" field.
+func BirthMonthGT(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldGT(FieldBirthMonth, v))
+}
+
+// BirthMonthGTE applies the GTE predicate on the "birth_month" field.
+func BirthMonthGTE(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldGTE(FieldBirthMonth, v))
+}
+
+// BirthMonthLT applies the LT predicate on the "birth_month" field.
+func BirthMonthLT(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldLT(FieldBirthMonth, v))
+}
+
+// BirthMonthLTE applies the LTE predicate on the "birth_month" field.
+func BirthMonthLTE(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldLTE(FieldBirthMonth, v))
+}
+
+// BirthMonthIsNil applies the IsNil predicate on the "birth_month" field.
+func BirthMonthIsNil() predicate.Contact {
+	return predicate.Contact(sql.FieldIsNull(FieldBirthMonth))
+}
+
+// BirthMonthNotNil applies the NotNil predicate on the "birth_month" field.
+func BirthMonthNotNil() predicate.Contact {
+	return predicate.Contact(sql.FieldNotNull(FieldBirthMonth))
+}
+
+// BirthDayEQ applies the EQ predicate on the "birth_day" field.
+func BirthDayEQ(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldEQ(FieldBirthDay, v))
+}
+
+// BirthDayNEQ applies the NEQ predicate on the "birth_day" field.
+func BirthDayNEQ(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldNEQ(FieldBirthDay, v))
+}
+
+// BirthDayIn applies the In predicate on the "birth_day" field.
+func BirthDayIn(vs ...int) predicate.Contact {
+	return predicate.Contact(sql.FieldIn(FieldBirthDay, vs...))
+}
+
+// BirthDayNotIn applies the NotIn predicate on the "birth_day" field.
+func BirthDayNotIn(vs ...int) predicate.Contact {
+	return predicate.Contact(sql.FieldNotIn(FieldBirthDay, vs...))
+}
+
+// BirthDayGT applies the GT predicate on the "birth_day" field.
+func BirthDayGT(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldGT(FieldBirthDay, v))
+}
+
+// BirthDayGTE applies the GTE predicate on the "birth_day" field.
+func BirthDayGTE(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldGTE(FieldBirthDay, v))
+}
+
+// BirthDayLT applies the LT predicate on the "birth_day" field.
+func BirthDayLT(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldLT(FieldBirthDay, v))
+}
+
+// BirthDayLTE applies the LTE predicate on the "birth_day" field.
+func BirthDayLTE(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldLTE(FieldBirthDay, v))
+}
+
+// BirthDayIsNil applies the IsNil predicate on the "birth_day" field.
+func BirthDayIsNil() predicate.Contact {
+	return predicate.Contact(sql.FieldIsNull(FieldBirthDay))
+}
+
+// BirthDayNotNil applies the NotNil predicate on the "birth_day" field.
+func BirthDayNotNil() predicate.Contact {
+	return predicate.Contact(sql.FieldNotNull(FieldBirthDay))
+}
+
+// BirthYearEQ applies the EQ predicate on the "birth_year" field.
+func BirthYearEQ(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldEQ(FieldBirthYear, v))
+}
+
+// BirthYearNEQ applies the NEQ predicate on the "birth_year" field.
+func BirthYearNEQ(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldNEQ(FieldBirthYear, v))
+}
+
+// BirthYearIn applies the In predicate on the "birth_year" field.
+func BirthYearIn(vs ...int) predicate.Contact {
+	return predicate.Contact(sql.FieldIn(FieldBirthYear, vs...))
+}
+
+// BirthYearNotIn applies the NotIn predicate on the "birth_year" field.
+func BirthYearNotIn(vs ...int) predicate.Contact {
+	return predicate.Contact(sql.FieldNotIn(FieldBirthYear, vs...))
+}
+
+// BirthYearGT applies the GT predicate on the "birth_year" field.
+func BirthYearGT(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldGT(FieldBirthYear, v))
+}
+
+// BirthYearGTE applies the GTE predicate on the "birth_year" field.
+func BirthYearGTE(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldGTE(FieldBirthYear, v))
+}
+
+// BirthYearLT applies the LT predicate on the "birth_year" field.
+func BirthYearLT(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldLT(FieldBirthYear, v))
+}
+
+// BirthYearLTE applies the LTE predicate on the "birth_year" field.
+func BirthYearLTE(v int) predicate.Contact {
+	return predicate.Contact(sql.FieldLTE(FieldBirthYear, v))
+}
+
+// BirthYearIsNil applies the IsNil predicate on the "birth_year" field.
+func BirthYearIsNil() predicate.Contact {
+	return predicate.Contact(sql.FieldIsNull(FieldBirthYear))
+}
+
+// BirthYearNotNil applies the NotNil predicate on the "birth_year" field.
+func BirthYearNotNil() predicate.Contact {
+	return predicate.Contact(sql.FieldNotNull(FieldBirthYear))
 }
 
 // MetadataIsNil applies the IsNil predicate on the "metadata" field.

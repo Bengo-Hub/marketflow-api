@@ -556,6 +556,9 @@ var (
 		{Name: "product_interests", Type: field.TypeJSON, Nullable: true},
 		{Name: "subscribed_email", Type: field.TypeBool, Default: false},
 		{Name: "subscribed_sms", Type: field.TypeBool, Default: false},
+		{Name: "birth_month", Type: field.TypeInt, Nullable: true},
+		{Name: "birth_day", Type: field.TypeInt, Nullable: true},
+		{Name: "birth_year", Type: field.TypeInt, Nullable: true},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
@@ -571,19 +574,19 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "contacts_accounts_contacts",
-				Columns:    []*schema.Column{ContactsColumns[22]},
+				Columns:    []*schema.Column{ContactsColumns[25]},
 				RefColumns: []*schema.Column{AccountsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "contacts_persons_contacts",
-				Columns:    []*schema.Column{ContactsColumns[23]},
+				Columns:    []*schema.Column{ContactsColumns[26]},
 				RefColumns: []*schema.Column{PersonsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "contacts_tenants_contacts",
-				Columns:    []*schema.Column{ContactsColumns[24]},
+				Columns:    []*schema.Column{ContactsColumns[27]},
 				RefColumns: []*schema.Column{TenantsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -592,42 +595,47 @@ var (
 			{
 				Name:    "contact_tenant_id_email",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[1]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[1]},
 			},
 			{
 				Name:    "contact_tenant_id_phone",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[2]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[2]},
 			},
 			{
 				Name:    "contact_tenant_id_contact_type",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[7]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[7]},
 			},
 			{
 				Name:    "contact_tenant_id_last_order_at",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[12]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[12]},
 			},
 			{
 				Name:    "contact_tenant_id_lifecycle_stage",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[14]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[14]},
 			},
 			{
 				Name:    "contact_tenant_id_owner_user_id",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[13]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[13]},
 			},
 			{
 				Name:    "contact_account_id",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[22]},
+				Columns: []*schema.Column{ContactsColumns[25]},
+			},
+			{
+				Name:    "contact_tenant_id_birth_month_birth_day",
+				Unique:  false,
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[19], ContactsColumns[20]},
 			},
 			{
 				Name:    "contact_tenant_id_person_id",
 				Unique:  true,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[23]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[26]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(person_id IS NOT NULL)",
 				},
@@ -635,7 +643,7 @@ var (
 			{
 				Name:    "contact_metadata",
 				Unique:  false,
-				Columns: []*schema.Column{ContactsColumns[19]},
+				Columns: []*schema.Column{ContactsColumns[22]},
 				Annotation: &entsql.IndexAnnotation{
 					Type: "GIN",
 				},
@@ -643,7 +651,7 @@ var (
 			{
 				Name:    "contact_tenant_id_email_normalized",
 				Unique:  true,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[3]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[3]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((email_normalized)::text <> ''::text)",
 				},
@@ -651,7 +659,7 @@ var (
 			{
 				Name:    "contact_tenant_id_phone_subscriber_digits",
 				Unique:  true,
-				Columns: []*schema.Column{ContactsColumns[24], ContactsColumns[4]},
+				Columns: []*schema.Column{ContactsColumns[27], ContactsColumns[4]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((phone_subscriber_digits)::text <> ''::text)",
 				},

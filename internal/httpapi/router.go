@@ -318,6 +318,10 @@ type ContactHandlers struct {
 	UpsertByPhone  http.HandlerFunc // POST /internal/contacts/upsert — S2S create-or-get by phone
 	SearchInternal http.HandlerFunc // GET /internal/contacts/search — S2S name/email/phone search
 	ReachInternal  http.HandlerFunc // GET /internal/contacts/reach: S2S keyset list with consent flags (broadcast audiences)
+
+	// GET /internal/contacts/birthdays: S2S keyset list of contacts born on a month and day.
+	BirthdaysInternal http.HandlerFunc
+
 	BulkImport     http.HandlerFunc // POST /contacts/bulk-import — batch upsert (migrations)
 	Merge          http.HandlerFunc // POST /contacts/merge — fold duplicate contacts into one survivor
 	UpdateInternal http.HandlerFunc // PUT /internal/contacts/{id} — S2S edit (treasury/pos "edit customer")
@@ -2080,6 +2084,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					// Registered before /contacts/{id} so "reach" is never read as a contact id.
 					if deps.ContactHandlers.ReachInternal != nil {
 						r.Get("/contacts/reach", deps.ContactHandlers.ReachInternal)
+					}
+					// Also before /contacts/{id}: notifications-api's daily birthday greetings.
+					if deps.ContactHandlers.BirthdaysInternal != nil {
+						r.Get("/contacts/birthdays", deps.ContactHandlers.BirthdaysInternal)
 					}
 					if deps.SegmentHandlers.ListInternal != nil {
 						r.Get("/segments", deps.SegmentHandlers.ListInternal)

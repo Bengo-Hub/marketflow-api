@@ -22,6 +22,11 @@ type bulkImportRowRequest struct {
 	Metadata       map[string]any `json:"metadata"`
 	// SubscribedEmail is the person's own email opt-in (a newsletter signup).
 	SubscribedEmail bool `json:"subscribed_email"`
+	// Birthday is {"month","day","year"?} or a "DD/MM", "DD/MM/YYYY", "YYYY-MM-DD" or "MM-DD"
+	// string. An invalid one fails only its row.
+	Birthday BirthdayField `json:"birthday" swaggertype:"object"`
+	// AltPhone is a second phone number, kept in metadata.alt_phone.
+	AltPhone string `json:"alt_phone"`
 }
 
 // MaxBulkImportRows is the most contacts one bulk-import request may carry.
@@ -29,6 +34,10 @@ const MaxBulkImportRows = 1000
 
 type bulkImportRequest struct {
 	Contacts []bulkImportRowRequest `json:"contacts"`
+	// UpdateExisting fills the empty fields (birthday, first and last name, email, alt phone) of
+	// contacts a row matches by phone or email, never replacing a value; those rows report
+	// "updated".
+	UpdateExisting bool `json:"update_existing"`
 }
 
 // BulkImport handles POST /api/v1/contacts/bulk-import.
@@ -72,7 +81,14 @@ func (h *Handler) BulkImport(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]BulkImportRow, 0, len(req.Contacts))
 	for _, c := range req.Contacts {
+		invalid := ""
+		if c.Birthday.Err != nil {
+			invalid = c.Birthday.Err.Error()
+		}
 		rows = append(rows, BulkImportRow{
+			Birthday:        c.Birthday.Value,
+			AltPhone:        c.AltPhone,
+			Invalid:         invalid,
 			ExternalRef:     c.ExternalRef,
 			ID:              c.ID,
 			Email:           c.Email,
@@ -90,7 +106,10 @@ func (h *Handler) BulkImport(w http.ResponseWriter, r *http.Request) {
 	// sync or migration (internal route, service key) keeps every row (owner, 2026-12-02).
 	claims, _ := authclient.ClaimsFromContext(r.Context())
 	stopAtLimit := claims == nil || !claims.IsService
-	result, err := h.service.BulkImport(r.Context(), tenantID, rows, stopAtLimit)
+	result, err := h.service.BulkImport(r.Context(), tenantID, rows, BulkImportOptions{
+		StopAtLimit:    stopAtLimit,
+		UpdateExisting: req.UpdateExisting,
+	})
 	if err != nil {
 		h.logger.Error("bulk import failed", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "bulk_import_failed", "failed to bulk import contacts", nil)

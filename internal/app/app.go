@@ -1211,6 +1211,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			UpsertByPhone:  contactHandler.UpsertByPhone,
 			SearchInternal: contactHandler.SearchInternal,
 			ReachInternal:  contactHandler.ReachInternal,
+
+			BirthdaysInternal: contactHandler.BirthdaysInternal,
+
 			BulkImport:     contactHandler.BulkImport,
 			Merge:          contactHandler.Merge,
 			UpdateInternal: contactHandler.UpdateInternal,

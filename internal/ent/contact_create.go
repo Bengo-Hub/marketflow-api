@@ -300,6 +300,48 @@ func (_c *ContactCreate) SetNillableSubscribedSms(v *bool) *ContactCreate {
 	return _c
 }
 
+// SetBirthMonth sets the "birth_month" field.
+func (_c *ContactCreate) SetBirthMonth(v int) *ContactCreate {
+	_c.mutation.SetBirthMonth(v)
+	return _c
+}
+
+// SetNillableBirthMonth sets the "birth_month" field if the given value is not nil.
+func (_c *ContactCreate) SetNillableBirthMonth(v *int) *ContactCreate {
+	if v != nil {
+		_c.SetBirthMonth(*v)
+	}
+	return _c
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (_c *ContactCreate) SetBirthDay(v int) *ContactCreate {
+	_c.mutation.SetBirthDay(v)
+	return _c
+}
+
+// SetNillableBirthDay sets the "birth_day" field if the given value is not nil.
+func (_c *ContactCreate) SetNillableBirthDay(v *int) *ContactCreate {
+	if v != nil {
+		_c.SetBirthDay(*v)
+	}
+	return _c
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (_c *ContactCreate) SetBirthYear(v int) *ContactCreate {
+	_c.mutation.SetBirthYear(v)
+	return _c
+}
+
+// SetNillableBirthYear sets the "birth_year" field if the given value is not nil.
+func (_c *ContactCreate) SetNillableBirthYear(v *int) *ContactCreate {
+	if v != nil {
+		_c.SetBirthYear(*v)
+	}
+	return _c
+}
+
 // SetMetadata sets the "metadata" field.
 func (_c *ContactCreate) SetMetadata(v map[string]interface{}) *ContactCreate {
 	_c.mutation.SetMetadata(v)
@@ -504,6 +546,16 @@ func (_c *ContactCreate) check() error {
 	if _, ok := _c.mutation.SubscribedSms(); !ok {
 		return &ValidationError{Name: "subscribed_sms", err: errors.New(`ent: missing required field "Contact.subscribed_sms"`)}
 	}
+	if v, ok := _c.mutation.BirthMonth(); ok {
+		if err := contact.BirthMonthValidator(v); err != nil {
+			return &ValidationError{Name: "birth_month", err: fmt.Errorf(`ent: validator failed for field "Contact.birth_month": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.BirthDay(); ok {
+		if err := contact.BirthDayValidator(v); err != nil {
+			return &ValidationError{Name: "birth_day", err: fmt.Errorf(`ent: validator failed for field "Contact.birth_day": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Contact.created_at"`)}
 	}
@@ -620,6 +672,18 @@ func (_c *ContactCreate) createSpec() (*Contact, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SubscribedSms(); ok {
 		_spec.SetField(contact.FieldSubscribedSms, field.TypeBool, value)
 		_node.SubscribedSms = value
+	}
+	if value, ok := _c.mutation.BirthMonth(); ok {
+		_spec.SetField(contact.FieldBirthMonth, field.TypeInt, value)
+		_node.BirthMonth = &value
+	}
+	if value, ok := _c.mutation.BirthDay(); ok {
+		_spec.SetField(contact.FieldBirthDay, field.TypeInt, value)
+		_node.BirthDay = &value
+	}
+	if value, ok := _c.mutation.BirthYear(); ok {
+		_spec.SetField(contact.FieldBirthYear, field.TypeInt, value)
+		_node.BirthYear = &value
 	}
 	if value, ok := _c.mutation.Metadata(); ok {
 		_spec.SetField(contact.FieldMetadata, field.TypeJSON, value)
@@ -1132,6 +1196,78 @@ func (u *ContactUpsert) UpdateSubscribedSms() *ContactUpsert {
 	return u
 }
 
+// SetBirthMonth sets the "birth_month" field.
+func (u *ContactUpsert) SetBirthMonth(v int) *ContactUpsert {
+	u.Set(contact.FieldBirthMonth, v)
+	return u
+}
+
+// UpdateBirthMonth sets the "birth_month" field to the value that was provided on create.
+func (u *ContactUpsert) UpdateBirthMonth() *ContactUpsert {
+	u.SetExcluded(contact.FieldBirthMonth)
+	return u
+}
+
+// AddBirthMonth adds v to the "birth_month" field.
+func (u *ContactUpsert) AddBirthMonth(v int) *ContactUpsert {
+	u.Add(contact.FieldBirthMonth, v)
+	return u
+}
+
+// ClearBirthMonth clears the value of the "birth_month" field.
+func (u *ContactUpsert) ClearBirthMonth() *ContactUpsert {
+	u.SetNull(contact.FieldBirthMonth)
+	return u
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (u *ContactUpsert) SetBirthDay(v int) *ContactUpsert {
+	u.Set(contact.FieldBirthDay, v)
+	return u
+}
+
+// UpdateBirthDay sets the "birth_day" field to the value that was provided on create.
+func (u *ContactUpsert) UpdateBirthDay() *ContactUpsert {
+	u.SetExcluded(contact.FieldBirthDay)
+	return u
+}
+
+// AddBirthDay adds v to the "birth_day" field.
+func (u *ContactUpsert) AddBirthDay(v int) *ContactUpsert {
+	u.Add(contact.FieldBirthDay, v)
+	return u
+}
+
+// ClearBirthDay clears the value of the "birth_day" field.
+func (u *ContactUpsert) ClearBirthDay() *ContactUpsert {
+	u.SetNull(contact.FieldBirthDay)
+	return u
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (u *ContactUpsert) SetBirthYear(v int) *ContactUpsert {
+	u.Set(contact.FieldBirthYear, v)
+	return u
+}
+
+// UpdateBirthYear sets the "birth_year" field to the value that was provided on create.
+func (u *ContactUpsert) UpdateBirthYear() *ContactUpsert {
+	u.SetExcluded(contact.FieldBirthYear)
+	return u
+}
+
+// AddBirthYear adds v to the "birth_year" field.
+func (u *ContactUpsert) AddBirthYear(v int) *ContactUpsert {
+	u.Add(contact.FieldBirthYear, v)
+	return u
+}
+
+// ClearBirthYear clears the value of the "birth_year" field.
+func (u *ContactUpsert) ClearBirthYear() *ContactUpsert {
+	u.SetNull(contact.FieldBirthYear)
+	return u
+}
+
 // SetMetadata sets the "metadata" field.
 func (u *ContactUpsert) SetMetadata(v map[string]interface{}) *ContactUpsert {
 	u.Set(contact.FieldMetadata, v)
@@ -1616,6 +1752,90 @@ func (u *ContactUpsertOne) SetSubscribedSms(v bool) *ContactUpsertOne {
 func (u *ContactUpsertOne) UpdateSubscribedSms() *ContactUpsertOne {
 	return u.Update(func(s *ContactUpsert) {
 		s.UpdateSubscribedSms()
+	})
+}
+
+// SetBirthMonth sets the "birth_month" field.
+func (u *ContactUpsertOne) SetBirthMonth(v int) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetBirthMonth(v)
+	})
+}
+
+// AddBirthMonth adds v to the "birth_month" field.
+func (u *ContactUpsertOne) AddBirthMonth(v int) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.AddBirthMonth(v)
+	})
+}
+
+// UpdateBirthMonth sets the "birth_month" field to the value that was provided on create.
+func (u *ContactUpsertOne) UpdateBirthMonth() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdateBirthMonth()
+	})
+}
+
+// ClearBirthMonth clears the value of the "birth_month" field.
+func (u *ContactUpsertOne) ClearBirthMonth() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearBirthMonth()
+	})
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (u *ContactUpsertOne) SetBirthDay(v int) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetBirthDay(v)
+	})
+}
+
+// AddBirthDay adds v to the "birth_day" field.
+func (u *ContactUpsertOne) AddBirthDay(v int) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.AddBirthDay(v)
+	})
+}
+
+// UpdateBirthDay sets the "birth_day" field to the value that was provided on create.
+func (u *ContactUpsertOne) UpdateBirthDay() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdateBirthDay()
+	})
+}
+
+// ClearBirthDay clears the value of the "birth_day" field.
+func (u *ContactUpsertOne) ClearBirthDay() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearBirthDay()
+	})
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (u *ContactUpsertOne) SetBirthYear(v int) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetBirthYear(v)
+	})
+}
+
+// AddBirthYear adds v to the "birth_year" field.
+func (u *ContactUpsertOne) AddBirthYear(v int) *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.AddBirthYear(v)
+	})
+}
+
+// UpdateBirthYear sets the "birth_year" field to the value that was provided on create.
+func (u *ContactUpsertOne) UpdateBirthYear() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdateBirthYear()
+	})
+}
+
+// ClearBirthYear clears the value of the "birth_year" field.
+func (u *ContactUpsertOne) ClearBirthYear() *ContactUpsertOne {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearBirthYear()
 	})
 }
 
@@ -2275,6 +2495,90 @@ func (u *ContactUpsertBulk) SetSubscribedSms(v bool) *ContactUpsertBulk {
 func (u *ContactUpsertBulk) UpdateSubscribedSms() *ContactUpsertBulk {
 	return u.Update(func(s *ContactUpsert) {
 		s.UpdateSubscribedSms()
+	})
+}
+
+// SetBirthMonth sets the "birth_month" field.
+func (u *ContactUpsertBulk) SetBirthMonth(v int) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetBirthMonth(v)
+	})
+}
+
+// AddBirthMonth adds v to the "birth_month" field.
+func (u *ContactUpsertBulk) AddBirthMonth(v int) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.AddBirthMonth(v)
+	})
+}
+
+// UpdateBirthMonth sets the "birth_month" field to the value that was provided on create.
+func (u *ContactUpsertBulk) UpdateBirthMonth() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdateBirthMonth()
+	})
+}
+
+// ClearBirthMonth clears the value of the "birth_month" field.
+func (u *ContactUpsertBulk) ClearBirthMonth() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearBirthMonth()
+	})
+}
+
+// SetBirthDay sets the "birth_day" field.
+func (u *ContactUpsertBulk) SetBirthDay(v int) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetBirthDay(v)
+	})
+}
+
+// AddBirthDay adds v to the "birth_day" field.
+func (u *ContactUpsertBulk) AddBirthDay(v int) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.AddBirthDay(v)
+	})
+}
+
+// UpdateBirthDay sets the "birth_day" field to the value that was provided on create.
+func (u *ContactUpsertBulk) UpdateBirthDay() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdateBirthDay()
+	})
+}
+
+// ClearBirthDay clears the value of the "birth_day" field.
+func (u *ContactUpsertBulk) ClearBirthDay() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearBirthDay()
+	})
+}
+
+// SetBirthYear sets the "birth_year" field.
+func (u *ContactUpsertBulk) SetBirthYear(v int) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.SetBirthYear(v)
+	})
+}
+
+// AddBirthYear adds v to the "birth_year" field.
+func (u *ContactUpsertBulk) AddBirthYear(v int) *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.AddBirthYear(v)
+	})
+}
+
+// UpdateBirthYear sets the "birth_year" field to the value that was provided on create.
+func (u *ContactUpsertBulk) UpdateBirthYear() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.UpdateBirthYear()
+	})
+}
+
+// ClearBirthYear clears the value of the "birth_year" field.
+func (u *ContactUpsertBulk) ClearBirthYear() *ContactUpsertBulk {
+	return u.Update(func(s *ContactUpsert) {
+		s.ClearBirthYear()
 	})
 }
 

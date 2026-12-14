@@ -64,6 +64,12 @@ type Contact struct {
 	SubscribedEmail bool `json:"subscribed_email,omitempty"`
 	// Opted in for SMS and WhatsApp marketing. Off until the person agrees; see subscribed_email
 	SubscribedSms bool `json:"subscribed_sms,omitempty"`
+	// Birthday month, 1 to 12
+	BirthMonth *int `json:"birth_month,omitempty"`
+	// Birthday day of month, 1 to 31 (29 February allowed)
+	BirthDay *int `json:"birth_day,omitempty"`
+	// Birth year when the customer gave it, 1900 to the current year
+	BirthYear *int `json:"birth_year,omitempty"`
 	// Metadata holds the value of the "metadata" field.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
@@ -168,7 +174,7 @@ func (*Contact) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case contact.FieldTotalCc:
 			values[i] = new(sql.NullFloat64)
-		case contact.FieldTotalOrders:
+		case contact.FieldTotalOrders, contact.FieldBirthMonth, contact.FieldBirthDay, contact.FieldBirthYear:
 			values[i] = new(sql.NullInt64)
 		case contact.FieldEmail, contact.FieldPhone, contact.FieldEmailNormalized, contact.FieldPhoneSubscriberDigits, contact.FieldFirstName, contact.FieldLastName, contact.FieldContactType, contact.FieldFlpCustomerID, contact.FieldLifecycleStage:
 			values[i] = new(sql.NullString)
@@ -338,6 +344,27 @@ func (_m *Contact) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field subscribed_sms", values[i])
 			} else if value.Valid {
 				_m.SubscribedSms = value.Bool
+			}
+		case contact.FieldBirthMonth:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field birth_month", values[i])
+			} else if value.Valid {
+				_m.BirthMonth = new(int)
+				*_m.BirthMonth = int(value.Int64)
+			}
+		case contact.FieldBirthDay:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field birth_day", values[i])
+			} else if value.Valid {
+				_m.BirthDay = new(int)
+				*_m.BirthDay = int(value.Int64)
+			}
+		case contact.FieldBirthYear:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field birth_year", values[i])
+			} else if value.Valid {
+				_m.BirthYear = new(int)
+				*_m.BirthYear = int(value.Int64)
 			}
 		case contact.FieldMetadata:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -511,6 +538,21 @@ func (_m *Contact) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("subscribed_sms=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SubscribedSms))
+	builder.WriteString(", ")
+	if v := _m.BirthMonth; v != nil {
+		builder.WriteString("birth_month=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.BirthDay; v != nil {
+		builder.WriteString("birth_day=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.BirthYear; v != nil {
+		builder.WriteString("birth_year=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("metadata=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Metadata))

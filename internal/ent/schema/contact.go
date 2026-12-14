@@ -105,6 +105,23 @@ func (Contact) Fields() []ent.Field {
 			Default(false).
 			Comment("Opted in for SMS and WhatsApp marketing. Off until the person agrees; see subscribed_email"),
 
+		// Birthday, kept per tenant like consent. Month and day come together; the year is
+		// optional because most customers share only the day. contacts.ValidateBirthday checks them.
+		field.Int("birth_month").
+			Optional().
+			Nillable().
+			Range(1, 12).
+			Comment("Birthday month, 1 to 12"),
+		field.Int("birth_day").
+			Optional().
+			Nillable().
+			Range(1, 31).
+			Comment("Birthday day of month, 1 to 31 (29 February allowed)"),
+		field.Int("birth_year").
+			Optional().
+			Nillable().
+			Comment("Birth year when the customer gave it, 1900 to the current year"),
+
 		field.JSON("metadata", map[string]any{}).
 			Optional(),
 
@@ -150,6 +167,8 @@ func (Contact) Indexes() []ent.Index {
 		index.Fields("tenant_id", "lifecycle_stage"),
 		index.Fields("tenant_id", "owner_user_id"),
 		index.Fields("account_id"),
+		// The daily birthday run asks for one tenant's contacts born on a given month and day.
+		index.Fields("tenant_id", "birth_month", "birth_day"),
 		// One link per tenant and person: a tenant never holds two contacts for the same person.
 		index.Fields("tenant_id", "person_id").
 			Unique().

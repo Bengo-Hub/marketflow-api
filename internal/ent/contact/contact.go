@@ -57,6 +57,12 @@ const (
 	FieldSubscribedEmail = "subscribed_email"
 	// FieldSubscribedSms holds the string denoting the subscribed_sms field in the database.
 	FieldSubscribedSms = "subscribed_sms"
+	// FieldBirthMonth holds the string denoting the birth_month field in the database.
+	FieldBirthMonth = "birth_month"
+	// FieldBirthDay holds the string denoting the birth_day field in the database.
+	FieldBirthDay = "birth_day"
+	// FieldBirthYear holds the string denoting the birth_year field in the database.
+	FieldBirthYear = "birth_year"
 	// FieldMetadata holds the string denoting the metadata field in the database.
 	FieldMetadata = "metadata"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
@@ -145,6 +151,9 @@ var Columns = []string{
 	FieldProductInterests,
 	FieldSubscribedEmail,
 	FieldSubscribedSms,
+	FieldBirthMonth,
+	FieldBirthDay,
+	FieldBirthYear,
 	FieldMetadata,
 	FieldCreatedAt,
 	FieldUpdatedAt,
@@ -173,6 +182,10 @@ var (
 	DefaultSubscribedEmail bool
 	// DefaultSubscribedSms holds the default value on creation for the "subscribed_sms" field.
 	DefaultSubscribedSms bool
+	// BirthMonthValidator is a validator for the "birth_month" field. It is called by the builders before save.
+	BirthMonthValidator func(int) error
+	// BirthDayValidator is a validator for the "birth_day" field. It is called by the builders before save.
+	BirthDayValidator func(int) error
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -284,6 +297,21 @@ func BySubscribedEmail(opts ...sql.OrderTermOption) OrderOption {
 // BySubscribedSms orders the results by the subscribed_sms field.
 func BySubscribedSms(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubscribedSms, opts...).ToFunc()
+}
+
+// ByBirthMonth orders the results by the birth_month field.
+func ByBirthMonth(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBirthMonth, opts...).ToFunc()
+}
+
+// ByBirthDay orders the results by the birth_day field.
+func ByBirthDay(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBirthDay, opts...).ToFunc()
+}
+
+// ByBirthYear orders the results by the birth_year field.
+func ByBirthYear(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBirthYear, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

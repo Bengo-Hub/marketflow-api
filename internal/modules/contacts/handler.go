@@ -73,6 +73,8 @@ type createContactRequest struct {
 	FLPCustomerID    *string        `json:"flp_customer_id"`
 	ProductInterests []string       `json:"product_interests"`
 	Metadata         map[string]any `json:"metadata"`
+	// Birthday is {"month","day","year"?} or a "DD/MM", "DD/MM/YYYY", "YYYY-MM-DD" or "MM-DD" string.
+	Birthday BirthdayField `json:"birthday" swaggertype:"object"`
 }
 
 type updateContactRequest struct {
@@ -88,6 +90,25 @@ type updateContactRequest struct {
 	SubscribedEmail  *bool          `json:"subscribed_email"`
 	SubscribedSMS    *bool          `json:"subscribed_sms"`
 	Metadata         map[string]any `json:"metadata"`
+	// Birthday as on create; null or "" removes it, leaving the key out keeps it.
+	Birthday BirthdayField `json:"birthday" swaggertype:"object"`
+}
+
+// birthdayUpdate turns a request's birthday key into the update fields.
+func birthdayUpdate(f BirthdayField) (b *Birthday, clear bool) {
+	if !f.Present {
+		return nil, false
+	}
+	return f.Value, f.Value == nil
+}
+
+// badBirthday answers 400 invalid_birthday when the request's birthday did not parse.
+func badBirthday(w http.ResponseWriter, f BirthdayField) bool {
+	if f.Err == nil {
+		return false
+	}
+	httpapi.Error(w, http.StatusBadRequest, "invalid_birthday", f.Err.Error(), nil)
+	return true
 }
 
 // Create handles POST /api/v1/contacts
@@ -139,6 +160,9 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_email", "email is not a valid email address", nil)
 		return
 	}
+	if badBirthday(w, req.Birthday) {
+		return
+	}
 
 	result, err := h.service.Create(r.Context(), CreateInput{
 		TenantID:         tenantID,
@@ -151,6 +175,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		FLPCustomerID:    req.FLPCustomerID,
 		ProductInterests: req.ProductInterests,
 		Metadata:         req.Metadata,
+		Birthday:         req.Birthday.Value,
 	})
 	if err != nil {
 		h.logger.Error("failed to create contact", zap.Error(err))
@@ -158,7 +183,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpapi.JSON(w, http.StatusCreated, result)
+	httpapi.JSON(w, http.StatusCreated, contactView(result))
 }
 
 // List handles GET /api/v1/contacts
@@ -202,7 +227,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	h.service.ReadThrough(r.Context(), results...)
 
-	httpapi.JSON(w, http.StatusOK, pagination.NewResponse(results, total, p))
+	httpapi.JSON(w, http.StatusOK, pagination.NewResponse(contactViews(results), total, p))
 }
 
 // Get handles GET /api/v1/contacts/{id}
@@ -234,7 +259,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	h.service.ReadThrough(r.Context(), result)
 
-	httpapi.JSON(w, http.StatusOK, result)
+	httpapi.JSON(w, http.StatusOK, contactView(result))
 }
 
 // Update handles PUT /api/v1/contacts/{id}
@@ -266,6 +291,10 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
 		return
 	}
+	if badBirthday(w, req.Birthday) {
+		return
+	}
+	bday, clearBday := birthdayUpdate(req.Birthday)
 
 	result, err := h.service.Update(r.Context(), tenantID, contactID, UpdateInput{
 		Email:            req.Email,
@@ -280,6 +309,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		SubscribedEmail:  req.SubscribedEmail,
 		SubscribedSMS:    req.SubscribedSMS,
 		Metadata:         req.Metadata,
+		Birthday:         bday,
+		ClearBirthday:    clearBday,
 	})
 	if err != nil {
 		h.logger.Error("failed to update contact", zap.Error(err))
@@ -287,7 +318,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpapi.JSON(w, http.StatusOK, result)
+	httpapi.JSON(w, http.StatusOK, contactView(result))
 }
 
 type mergeContactsRequest struct {
@@ -454,6 +485,9 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		SubscribedEmail *bool  `json:"subscribed_email"`
 		SubscribedSMS   *bool  `json:"subscribed_sms"`
 		ConsentAt       string `json:"consent_at"` // RFC 3339, when the person agreed; default now
+		// Birthday as on POST /contacts. It fills an existing contact's birthday only when it has
+		// none; it never replaces one.
+		Birthday BirthdayField `json:"birthday"`
 	}
 	if err := httpapi.DecodeJSON(r, &req); err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
@@ -461,6 +495,9 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Phone == "" && req.Email == "" {
 		httpapi.Error(w, http.StatusBadRequest, "missing_identifier", "at least one of phone or email is required", nil)
+		return
+	}
+	if badBirthday(w, req.Birthday) {
 		return
 	}
 	patch, perr := upsertMeta(req.Source, req.Metadata)
@@ -500,6 +537,7 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		FirstName:   firstName,
 		LastName:    lastName,
 		ContactType: "customer",
+		Birthday:    req.Birthday.Value,
 	}
 	if req.Phone != "" {
 		inp.Phone = &req.Phone
@@ -530,19 +568,19 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 	}
 	if changed {
 		up.Metadata = merged
+	}
+	if req.Birthday.Value != nil && c.BirthMonth == nil {
+		up.Birthday = req.Birthday.Value
+		changed = true
+	}
+	if changed {
 		if updated, uerr := h.service.Update(r.Context(), tenantID, c.ID, up); uerr != nil {
-			h.logger.Warn("upsert contact: metadata merge failed", zap.String("contact_id", c.ID.String()), zap.Error(uerr))
+			h.logger.Warn("upsert contact: update of an existing contact failed", zap.String("contact_id", c.ID.String()), zap.Error(uerr))
 		} else {
 			c = updated
 		}
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{
-		"id":         c.ID,
-		"first_name": c.FirstName,
-		"last_name":  c.LastName,
-		"phone":      c.Phone,
-		"email":      c.Email,
-	})
+	httpapi.JSON(w, http.StatusOK, identityView(c))
 }
 
 // UpdateInternal handles PUT /api/v1/internal/contacts/{id} — S2S only (requires X-API-Key, no
@@ -570,17 +608,22 @@ func (h *Handler) UpdateInternal(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "missing_tenant", "valid tenant_id is required", nil)
 		return
 	}
+	if badBirthday(w, req.Birthday) {
+		return
+	}
+	bday, clearBday := birthdayUpdate(req.Birthday)
 
 	result, err := h.service.Update(r.Context(), tenantID, contactID, UpdateInput{
 		Email: req.Email, Phone: req.Phone, FirstName: req.FirstName, LastName: req.LastName,
 		ContactType: req.ContactType, Metadata: req.Metadata,
+		Birthday: bday, ClearBirthday: clearBday,
 	})
 	if err != nil {
 		h.logger.Error("internal update contact failed", zap.Error(err))
 		httpapi.Error(w, http.StatusBadRequest, "update_failed", err.Error(), nil)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, result)
+	httpapi.JSON(w, http.StatusOK, contactView(result))
 }
 
 // DeleteInternal handles DELETE /api/v1/internal/contacts/{id}?tenant_id= — S2S only (requires
@@ -618,6 +661,7 @@ func identityView(c *ent.Contact) map[string]any {
 		"last_name":  c.LastName,
 		"email":      c.Email,
 		"phone":      c.Phone,
+		"birthday":   birthdayView(c),
 	}
 }
 
@@ -707,4 +751,3 @@ func (h *Handler) GetByPhone(w http.ResponseWriter, r *http.Request) {
 		"phone":      c.Phone,
 	})
 }
-
