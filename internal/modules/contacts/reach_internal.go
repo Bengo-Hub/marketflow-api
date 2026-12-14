@@ -75,6 +75,18 @@ func reachFilters(tenantID uuid.UUID, q map[string][]string) []predicate.Contact
 	if types := get("contact_types"); len(types) > 0 {
 		f = append(f, contact.ContactTypeIn(types...))
 	}
+	// birth_month and birth_day narrow to contacts born on that day: the daily birthday greeting.
+	// Both must be valid, or the filter is ignored rather than widening to everyone.
+	if len(q["birth_month"]) > 0 || len(q["birth_day"]) > 0 {
+		m, _ := strconv.Atoi(strings.TrimSpace(firstOf(q["birth_month"])))
+		d, _ := strconv.Atoi(strings.TrimSpace(firstOf(q["birth_day"])))
+		if m >= 1 && m <= 12 && d >= 1 && d <= 31 {
+			f = append(f, contact.BirthMonth(m), contact.BirthDay(d))
+		} else {
+			// A malformed birthday filter matches no one.
+			f = append(f, predicate.Contact(func(s *sql.Selector) { s.Where(sql.False()) }))
+		}
+	}
 	if len(q["from_leads"]) > 0 && q["from_leads"][0] == "true" {
 		f = append(f, contact.LeadIDNotNil())
 	}
@@ -117,7 +129,7 @@ func (s *Service) Reach(ctx context.Context, tenantID uuid.UUID, filter []predic
 	return q.Order(ent.Asc(contact.FieldID)).Limit(limit).All(ctx)
 }
 
-// ReachInternal handles GET /api/v1/internal/contacts/reach?tenant_id=&segment_id=&contact_types=&from_leads=&lead_statuses=&after=&limit=
+// ReachInternal handles GET /api/v1/internal/contacts/reach?tenant_id=&segment_id=&contact_types=&from_leads=&lead_statuses=&birth_month=&birth_day=&after=&limit=
 // S2S only (X-API-Key). notifications-api pages through a tenant's customers for a broadcast:
 // names, email, phone and the marketing consent flags it must honour. Keyset paging by id;
 // next is "" on the last page.
@@ -188,7 +200,20 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 	if len(rows) == limit {
 		next = rows[len(rows)-1].ID.String()
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"data": out, "next": next})
+	resp := map[string]any{"data": out, "next": next}
+	if q.Has("birth_month") || q.Has("birth_day") {
+		// notifications-api refuses a birthday audience without this, so a MarketFlow that
+		// ignored the filter can never send a birthday greeting to every contact.
+		resp["birthday_filter"] = true
+	}
+	httpapi.JSON(w, http.StatusOK, resp)
+}
+
+func firstOf(vs []string) string {
+	if len(vs) == 0 {
+		return ""
+	}
+	return vs[0]
 }
 
 func deref(s *string) string {

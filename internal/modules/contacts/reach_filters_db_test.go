@@ -73,6 +73,16 @@ func TestReachFiltersAndLeadFormConsent(t *testing.T) {
 		t.Fatalf("no filter: %v", got)
 	}
 
+	if _, err := client.Contact.UpdateOneID(plain.ID).SetBirthMonth(12).SetBirthDay(14).Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(map[string][]string{"birth_month": {"12"}, "birth_day": {"14"}}); len(got) != 1 || !got[plain.ID] {
+		t.Fatalf("born on 14 December: %v", got)
+	}
+	if got := ids(map[string][]string{"birth_month": {"13"}, "birth_day": {"14"}}); len(got) != 0 {
+		t.Fatalf("a malformed birthday filter must match no one: %v", got)
+	}
+
 	if e, _ := reachConsent(fresh); !e || !consentRecorded(fresh) {
 		t.Fatal("a lead-form contact counts as consenting")
 	}
