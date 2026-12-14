@@ -4,7 +4,31 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
 )
+
+// keepOptOuts drops a service's request to switch a channel on when the person opted out of it:
+// a recorded opt-out for that channel (metadata opted_out, "email" or "phone"; the phone one
+// covers SMS and WhatsApp), or, from before opt-outs were recorded, a consent that was given and
+// later switched off everywhere (the same rule as OptedOut, applied to both channels). An opt-out
+// of one channel leaves the other free. Switching a channel off always passes. A channel already
+// on stays as asked.
+func keepOptOuts(c *ent.Contact, email, sms *bool) (*bool, *bool) {
+	if c == nil {
+		return email, sms
+	}
+	out, _ := c.Metadata[OptedOutKey].(map[string]any)
+	src, _ := c.Metadata["consent_source"].(string)
+	legacy := src != "" && src != "legacy_unverified" && src != "meta_lead_form" && !c.SubscribedEmail && !c.SubscribedSms
+	if email != nil && *email && !c.SubscribedEmail && (out["email"] != nil || legacy) {
+		email = nil
+	}
+	if sms != nil && *sms && !c.SubscribedSms && (out["phone"] != nil || legacy) {
+		sms = nil
+	}
+	return email, sms
+}
 
 // What a calling service may attach to a contact through POST /internal/contacts/upsert: its
 // own ids and labels (Hadia sends source "hadia" and hadia_owner_id), never free-form data.

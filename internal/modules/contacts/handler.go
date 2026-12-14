@@ -485,6 +485,10 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		SubscribedEmail *bool  `json:"subscribed_email"`
 		SubscribedSMS   *bool  `json:"subscribed_sms"`
 		ConsentAt       string `json:"consent_at"` // RFC 3339, when the person agreed; default now
+		// ExplicitOptIn says the person ticked a marketing box just now. Without it a channel the
+		// person opted out of stays off: consent that comes with accepting terms (an order's
+		// "By placing this order you agree...") never re-subscribes them. See keepOptOuts.
+		ExplicitOptIn bool `json:"explicit_opt_in"`
 		// Birthday as on POST /contacts. It fills an existing contact's birthday only when it has
 		// none; it never replaces one.
 		Birthday BirthdayField `json:"birthday"`
@@ -558,6 +562,10 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 	// changed are added (source never replaces an earlier one).
 	merged, changed := mergeUpsertMeta(c.Metadata, patch)
 	up := UpdateInput{}
+	if consenting && !req.ExplicitOptIn {
+		req.SubscribedEmail, req.SubscribedSMS = keepOptOuts(c, req.SubscribedEmail, req.SubscribedSMS)
+		consenting = req.SubscribedEmail != nil || req.SubscribedSMS != nil
+	}
 	if consenting {
 		var consentChanged bool
 		merged, consentChanged = applyServiceConsent(merged, c.SubscribedEmail, c.SubscribedSms, req.SubscribedEmail, req.SubscribedSMS, req.Source, consentAt)
