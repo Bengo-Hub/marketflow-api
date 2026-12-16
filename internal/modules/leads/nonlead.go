@@ -3,6 +3,7 @@ package leads
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -36,6 +37,26 @@ var defaultLeadFilter = LeadFilter{
 	ServiceOffer: []string{"hi agency owner", "we are a web development company", "we’re a web development company",
 		"we're a web development company", "our services include", "white label partner", "seo services", "we offer our services"},
 }
+
+// A phrase list misses the next wording ("apply for my attachments"), so these patterns also read
+// how applicants write. They run on lower-case words with the punctuation removed. A file
+// attachment ("see my attachment", "thanks for the attachment", "email attachments") is not one.
+// codevertex-website's src/config/enquiry-classification.ts holds the same patterns: change both.
+var applicantPatterns = []struct {
+	kind string
+	re   *regexp.Regexp
+}{
+	{NonLeadAttachment, regexp.MustCompile(`\b(apply|applying|applied|application|request|requesting|looking|seeking|searching|interested|opportunity|chance|place|position|placement|slot|space|vacancy|enquire|inquire|enquiring|inquiring)( \w+){0,2} (for|in|about|on)( (a|an|my|our|his|her|industrial|student|school|college|university|\w+ months?|\w+ weeks?|ict|it))* attachments?\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\battachments? (opportunit(y|ies)|places?|placements?|positions?|vacanc(y|ies)|slots?|program(me)?s?|applications?|students?|intake)\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\b(industrial|student|school|college) attachments?\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\b(intern|internships?|attachee)\b`)},
+	{NonLeadJob, regexp.MustCompile(`\b(am|i m|im|to|i) (apply|applying) for (a|an|the|any|your)( \w+){0,3} (jobs?|role|position|vacancy)\b`)},
+}
+
+// applicantTopics are the form topics that say it outright (the website's contact form).
+var applicantTopics = map[string]string{"attachment": NonLeadAttachment, "internship": NonLeadAttachment, "job": NonLeadJob}
+
+var notWord = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 
 // PlatformLeadFilter is the defaults with the MF_LEAD_FILTER_* overrides.
 func PlatformLeadFilter() LeadFilter {
@@ -90,6 +111,11 @@ func (f LeadFilter) WithTenant(meta map[string]any) LeadFilter {
 // NonLeadKind returns why a submission is not a lead, or "" for a real lead. It reads the
 // interest, the form answers and the message, notes and topic in metadata.
 func (f LeadFilter) NonLeadKind(in CreateInput) string {
+	if s, ok := in.Metadata["service"].(string); ok {
+		if kind := applicantTopics[strings.ToLower(strings.TrimSpace(s))]; kind != "" {
+			return kind
+		}
+	}
 	parts := []string{}
 	if in.Interest != nil {
 		parts = append(parts, *in.Interest)
@@ -118,6 +144,12 @@ func (f LeadFilter) NonLeadKind(in CreateInput) string {
 		return NonLeadJob
 	case has(f.ServiceOffer):
 		return NonLeadServiceOffer
+	}
+	words := notWord.ReplaceAllString(text, " ")
+	for _, p := range applicantPatterns {
+		if p.re.MatchString(words) {
+			return p.kind
+		}
 	}
 	return ""
 }

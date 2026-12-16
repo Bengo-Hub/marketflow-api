@@ -265,8 +265,22 @@ func TestNonLeadKind(t *testing.T) {
 		"industrial attachment message":  {CreateInput{Metadata: map[string]any{"message": "inquiring for an opportunity for industrial attachment"}}, NonLeadAttachment},
 		"job seeker":                     {CreateInput{Metadata: map[string]any{"message": "I am interested in joining Codevertex Africa as a Software Engineer"}}, NonLeadJob},
 		"agency pitch":                   {CreateInput{Metadata: map[string]any{"message": "Hi Agency Owner, We’re a web development company from India"}}, NonLeadServiceOffer},
-		"customer":                       {CreateInput{Interest: strp("POS for my mitumba business")}, ""},
-		"customer with an attachment":    {CreateInput{Metadata: map[string]any{"message": "I sent the attachment with our requirements"}}, ""},
+		// A student who picked an unrelated topic on the contact form (15 Dec 2026).
+		"my attachments, wrong topic":   {CreateInput{Interest: strp("Sign in with a Codevertex account (SSO)"), Metadata: map[string]any{"service": "sso_integration", "message": "Want to apply for my attachments as an ICT student in your company"}}, NonLeadAttachment},
+		"attachment slots":              {CreateInput{Metadata: map[string]any{"message": "Do you have attachment slots for January?"}}, NonLeadAttachment},
+		"looking for a place to attach": {CreateInput{Metadata: map[string]any{"message": "I am looking for a three months attachment."}}, NonLeadAttachment},
+		"school attachment":             {CreateInput{Metadata: map[string]any{"message": "Requesting for a school attachment, I study IT"}}, NonLeadAttachment},
+		"intern at the end":             {CreateInput{Metadata: map[string]any{"message": "Can I join you as an intern?"}}, NonLeadAttachment},
+		"applying for a job":            {CreateInput{Metadata: map[string]any{"message": "I would like to apply for the developer job"}}, NonLeadJob},
+		"topic chosen on the form":      {CreateInput{Metadata: map[string]any{"service": "attachment", "message": "Hello, I am Jane"}}, NonLeadAttachment},
+		"job topic chosen on the form":  {CreateInput{Metadata: map[string]any{"service": "job", "message": "Hello, I am Jane"}}, NonLeadJob},
+		"customer, thanks for the file": {CreateInput{Metadata: map[string]any{"message": "Thanks for the attachment, please quote for 3 branches"}}, ""},
+		"customer, see my attachment":   {CreateInput{Metadata: map[string]any{"message": "See my attachments for the stock list. We are a college."}}, ""},
+		"customer, mail attachments":    {CreateInput{Metadata: map[string]any{"message": "Looking for a system that sends email attachments to clients"}}, ""},
+		"customer, job cards":           {CreateInput{Metadata: map[string]any{"message": "We need job cards for our garage"}}, ""},
+		"customer, recruitment system":  {CreateInput{Metadata: map[string]any{"message": "We want an HR system where people apply for jobs"}}, ""},
+		"customer":                      {CreateInput{Interest: strp("POS for my mitumba business")}, ""},
+		"customer with an attachment":   {CreateInput{Metadata: map[string]any{"message": "I sent the attachment with our requirements"}}, ""},
 	}
 	for name, c := range cases {
 		if got := f.NonLeadKind(c.in); got != c.want {
