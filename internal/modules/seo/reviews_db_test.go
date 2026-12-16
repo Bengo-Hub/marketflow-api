@@ -107,6 +107,57 @@ func TestReviewSync(t *testing.T) {
 		t.Fatalf("second run %+v %v", res, err)
 	}
 
+	// Inside the 25 days a review Google did not list is not missing: the daily read is partial.
+	all := f.reviews
+	f.reviews = all[:2]
+	count := func() int {
+		return db.Testimonial.Query().Where(testimonial.TenantID(tid), testimonial.SourceEQ(SourceGoogle)).CountX(ctx)
+	}
+	run := func(at time.Time) SyncResult {
+		t.Helper()
+		svc.Now = func() time.Time { return at }
+		r, err := svc.SyncTenant(ctx, db.ConnectedAccount.GetX(ctx, acc.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := run(now.Add(10 * 24 * time.Hour)); r.Removed != 0 || count() != 3 {
+		t.Fatalf("partial read removed a review: %+v", r)
+	}
+	// A whole read is due: the stored words are read again, an old review never stored stays out,
+	// and the missing one is only marked. The same day removes nothing.
+	due := now.Add(26 * 24 * time.Hour)
+	f.reviews = append([]gbp.Review{{ID: "old-" + sfx, Stars: 1, Text: "Years ago", AuthorName: "Old", UpdateTime: now.AddDate(-2, 0, 0)}}, all[:2]...)
+	if r := run(due); r.Refreshed != 2 || r.New != 0 || r.Removed != 0 || count() != 3 || len(follows) != 1 {
+		t.Fatalf("first whole read %+v", r)
+	}
+	if r := run(due.Add(time.Hour)); r.Removed != 0 || count() != 3 {
+		t.Fatalf("removed too soon %+v", r)
+	}
+	// Google counts more reviews than it returned: nothing is removed on that answer.
+	f.total = 9
+	if r := run(due.Add(24 * time.Hour)); r.Removed != 0 || count() != 3 {
+		t.Fatalf("removed on a short answer %+v", r)
+	}
+	// It came back: the mark goes, and the next read that misses it starts over.
+	f.total, f.reviews = 0, all
+	run(due.Add(25 * time.Hour))
+	if got := db.Testimonial.GetX(ctx, by[4].ID); metaString(got, metaMissingFrom) != "" {
+		t.Fatalf("still marked %+v", got.Metadata)
+	}
+	next := due.Add(27 * 24 * time.Hour)
+	f.reviews = all[:2]
+	if r := run(next); r.Removed != 0 || count() != 3 {
+		t.Fatalf("first miss %+v", r)
+	}
+	if r := run(next.Add(24 * time.Hour)); r.Removed != 1 || count() != 2 {
+		t.Fatalf("second miss %+v", r)
+	}
+	if fullReadDue(db.ConnectedAccount.GetX(ctx, acc.ID), next.Add(48*time.Hour)) {
+		t.Fatal("the whole read is done until the next 25 days")
+	}
+
 	// Google has not granted access: the run stops with ErrWaitingGoogle.
 	f.err = &gbp.Error{HTTPStatus: 503, Code: "gbp_not_approved"}
 	if _, err := svc.SyncTenant(ctx, acc); !errors.Is(err, ErrWaitingGoogle) {

@@ -43,12 +43,13 @@ func TestTotals(t *testing.T) {
 }
 
 type fakeGBP struct {
-	status  gbp.Status
-	err     error
-	calls   atomic.Int32
-	reviews []gbp.Review
-	replied map[string]string
+	status   gbp.Status
+	err      error
+	calls    atomic.Int32
+	reviews  []gbp.Review
+	replied  map[string]string
 	replyErr error
+	total    int
 }
 
 func (f *fakeGBP) Status(ctx context.Context, tenant string) (gbp.Status, error) {
@@ -59,7 +60,7 @@ func (f *fakeGBP) Reviews(ctx context.Context, tenant string, since time.Time, t
 	if f.err != nil {
 		return gbp.ReviewPage{}, f.err
 	}
-	return gbp.ReviewPage{Reviews: f.reviews}, nil
+	return gbp.ReviewPage{Reviews: f.reviews, Total: f.total}, nil
 }
 func (f *fakeGBP) ReplyTo(ctx context.Context, tenant, id, comment string) error {
 	if f.replyErr != nil {

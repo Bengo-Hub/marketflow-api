@@ -94,6 +94,7 @@ func (j *GBPReviewsDaily) tick(ctx context.Context) {
 			continue
 		}
 		j.logger.Info("Business Profile reviews read", zap.String("tenant", a.TenantID.String()),
-			zap.Int("new", res.New), zap.Int("drafted", res.Drafted), zap.Int("auto_sent", res.AutoSent), zap.Int("follow_ups", res.FollowUps))
+			zap.Int("new", res.New), zap.Int("drafted", res.Drafted), zap.Int("auto_sent", res.AutoSent), zap.Int("follow_ups", res.FollowUps),
+			zap.Int("read_again", res.Refreshed), zap.Int("removed", res.Removed))
 	}
 }

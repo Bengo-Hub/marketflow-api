@@ -50,6 +50,8 @@ type Reviews struct {
 // SyncResult counts one tenant's run.
 type SyncResult struct {
 	New, Updated, Drafted, AutoSent, FollowUps int
+	// Refreshed and Removed count the whole read (reviews_reread.go).
+	Refreshed, Removed int
 }
 
 func (s *Reviews) now() time.Time {
@@ -63,7 +65,8 @@ func (s *Reviews) has(ctx context.Context, tid uuid.UUID, code string) bool {
 	return s.HasFeature == nil || s.HasFeature(ctx, tid.String(), code)
 }
 
-// SyncTenant reads the reviews changed since the last run for one linked profile.
+// SyncTenant reads the reviews changed since the last run for one linked profile, and every
+// fullReadEvery the whole list, so nothing older than Google's 30 days is kept (reviews_reread.go).
 func (s *Reviews) SyncTenant(ctx context.Context, acc *ent.ConnectedAccount) (SyncResult, error) {
 	var res SyncResult
 	tid := acc.TenantID
@@ -76,23 +79,47 @@ func (s *Reviews) SyncTenant(ctx context.Context, acc *ent.ConnectedAccount) (Sy
 	}
 	replies := s.has(ctx, tid, FeatureReviewAutoreply)
 	auto := replies && strings.EqualFold(strings.TrimSpace(svcconfig.TenantValue(ctx, s.DB, tid, KeyAutoReply)), "on")
+	full := fullReadDue(acc, started)
+	from, pages := since, reviewPages
+	if full {
+		from, pages = time.Time{}, fullReadPages
+	}
+	seen, total, complete := map[string]bool{}, 0, false
 	token := ""
-	for page := 0; page < reviewPages; page++ {
-		p, err := s.GBP.Reviews(ctx, tid.String(), since, token)
+	for page := 0; page < pages; page++ {
+		p, err := s.GBP.Reviews(ctx, tid.String(), from, token)
 		if gbp.NotApproved(err) {
 			return res, ErrWaitingGoogle
 		}
 		if err != nil {
 			return res, err
 		}
+		total = max(total, p.Total)
 		for _, rv := range p.Reviews {
+			seen[ReviewFingerprint(rv.ID)] = true
+			if rv.UpdateTime.Before(since) {
+				s.refresh(ctx, tid, rv, &res)
+				continue
+			}
 			s.handle(ctx, tid, rv, replies, auto, &res)
 		}
 		if token = p.NextPageToken; token == "" {
+			complete = true
 			break
 		}
 	}
-	_, err := acc.Update().SetMetadata(mergeMeta(acc.Metadata, map[string]any{metaSyncedAt: started.Format(time.RFC3339)})).Save(ctx)
+	done := map[string]any{metaSyncedAt: started.Format(time.RFC3339)}
+	if full && complete {
+		// A read that failed here, or reviews waiting for their second look, keep the whole read due.
+		if waiting, err := s.removeMissing(ctx, tid, seen, total, started, &res); err != nil {
+			s.warn("reviews gone from Google not checked", tid, err)
+		} else if !waiting {
+			done[metaFullReadAt] = started.Format(time.RFC3339)
+		}
+	} else if full {
+		s.warn("the whole review list is longer than one run reads", tid, nil)
+	}
+	_, err := acc.Update().SetMetadata(mergeMeta(acc.Metadata, done)).Save(ctx)
 	return res, err
 }
 
