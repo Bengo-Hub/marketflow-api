@@ -19,8 +19,8 @@ func TestSeededScoringRulesAreValid(t *testing.T) {
 			t.Fatal(err)
 		}
 		rules := leadscoring.Parse(m)
-		if len(rules) != 7 {
-			t.Fatalf("want the 7 default rules, got %d", len(rules))
+		if len(rules) != 10 {
+			t.Fatalf("want the 10 default rules, got %d", len(rules))
 		}
 		if err := leadscoring.Validate(rules); err != nil {
 			t.Fatal(err)
