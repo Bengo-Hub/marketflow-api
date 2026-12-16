@@ -136,10 +136,10 @@ func runProbe(ctx context.Context, ptype, pname string, s map[string]string) (st
 			s["api_key"], firstNonEmpty(s["router_model"], "openai/gpt-oss-20b"))
 	case "openai":
 		return probeOpenAIChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.openai.com/v1"),
-			s["api_key"], firstNonEmpty(s["main_model"], "gpt-4o-mini"))
+			s["api_key"], firstNonEmpty(s["main_model"], "gpt-6-luna"))
 	case "anthropic":
 		return probeAnthropicChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.anthropic.com/v1"),
-			s["api_key"], firstNonEmpty(s["main_model"], "claude-haiku-4-5"))
+			s["api_key"], firstNonEmpty(s["main_model"], "claude-haiku-5-5"))
 	case "ollama":
 		return probeOllama(ctx, c, firstNonEmpty(s["base_url"], "http://ollama.shared-infra.svc.cluster.local:11434"),
 			firstNonEmpty(s["embedding_model"], "nomic-embed-text"))
@@ -212,11 +212,17 @@ func probeOpenAIChat(ctx context.Context, c *http.Client, baseURL, key, model st
 	if key == "" {
 		return "api_key missing", false
 	}
-	body, _ := json.Marshal(map[string]any{
-		"model":      model,
-		"messages":   []map[string]string{{"role": "user", "content": "Reply with only: ok"}},
-		"max_tokens": 3,
-	})
+	payload := map[string]any{
+		"model":    model,
+		"messages": []map[string]string{{"role": "user", "content": "Reply with only: ok"}},
+	}
+	if strings.Contains(baseURL, "api.openai.com") {
+		// OpenAI's reasoning models refuse max_tokens, and their thinking counts in this limit.
+		payload["max_completion_tokens"] = 256
+	} else {
+		payload["max_tokens"] = 3
+	}
+	body, _ := json.Marshal(payload)
 	req, _ := http.NewRequestWithContext(ctx, "POST", strings.TrimSuffix(baseURL, "/")+"/chat/completions", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")

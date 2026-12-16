@@ -292,7 +292,7 @@ type AIConfig struct {
 	OllamaURL      string `env:"OLLAMA_URL" envDefault:"http://ollama.marketflow.svc.cluster.local:11434"`
 	OllamaModel    string `env:"OLLAMA_MODEL" envDefault:"llama3.1:8b"`
 	ClaudeAPIKey   string `env:"CLAUDE_API_KEY"`
-	ClaudeModel    string `env:"CLAUDE_MODEL" envDefault:"claude-haiku-4-5-20251001"`
+	ClaudeModel    string `env:"CLAUDE_MODEL" envDefault:"claude-haiku-5-5"`
 	EmbeddingModel string `env:"EMBEDDING_MODEL" envDefault:"nomic-embed-text"`
 	EmbeddingDim   int    `env:"EMBEDDING_DIM" envDefault:"768"`
 	// ProviderBalancesKey is the Redis key marketflow-ai's balance watcher writes media provider

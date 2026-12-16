@@ -27,6 +27,10 @@ type Service struct {
 	// not configured).
 	Remotes map[string]Remote
 	GBP     Remote
+	// Google is the same Business Profile client for the optimiser, and Offers the brand
+	// context's offers it works from (optimise.go).
+	Google Profiles
+	Offers func(ctx context.Context, tid uuid.UUID) []string
 	// Gate reports a plan feature (adtier.Gate.Has: the platform owner and demo bypass).
 	Gate  func(ctx context.Context, tid uuid.UUID, feature string) bool
 	Sleep sleeper
@@ -109,6 +113,9 @@ type Diff struct {
 	Field  string `json:"field"`
 	Ours   string `json:"ours"`
 	Theirs string `json:"theirs"`
+	// ChangedThere: the platform showed our value before and now shows another, so someone edited
+	// it there (Google also edits Business Profiles itself).
+	ChangedThere bool `json:"changed_there,omitempty"`
 }
 
 // Differences lists the fields where the platform shows something other than the profile. A

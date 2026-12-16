@@ -68,7 +68,8 @@ type Profile struct {
 	Booking    LinkField   `json:"booking"`
 	Bios       Bios        `json:"bios"`
 
-	hours sharedcache.OpeningHours
+	hours   sharedcache.OpeningHours
+	country string
 }
 
 // Build makes the profile from its owners. It reads nothing itself.
@@ -77,7 +78,7 @@ func Build(t *ent.Tenant, id Identity, voice string, c actionlink.Candidates, bi
 	p := Profile{Name: auth(id.Name), Logo: auth(id.LogoURL), Email: auth(id.Email), Phone: auth(id.Phone),
 		WhatsApp: auth(id.WhatsApp), ReviewURL: auth(id.ReviewURL),
 		Voice: Field{Value: strings.TrimSpace(voice), Source: SourceMarketFlow},
-		Hours: Field{Value: HoursText(id.Hours), Source: SourceAuth}, hours: id.Hours,
+		Hours: Field{Value: HoursText(id.Hours), Source: SourceAuth}, hours: id.Hours, country: id.Country,
 		Categories: []string{}, CatSource: SourceAuth, Links: []LinkField{}, Bios: bios}
 	if p.Name.Value == "" && t != nil {
 		p.Name = Field{Value: t.Name, Source: SourceMarketFlow}

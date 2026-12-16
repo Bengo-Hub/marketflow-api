@@ -22,8 +22,9 @@ import (
 // presence.drift.max_calls (default 200); businesses are taken in a random order so a budget that
 // runs out does not always miss the same ones. A business with automatic sync on
 // (presence.autosync=on, its own or the platform's) and the plan feature
-// marketflow_profile_autosync gets every difference pushed and read back; anyone else only sees
-// the differences and pushes them by choice.
+// marketflow_profile_autosync gets every difference pushed and read back, except what was changed
+// on the Business Profile itself (Record.autoFields); anyone else only sees the differences and
+// pushes them by choice. The Business Profile is then scored and optimised (optimise.go).
 
 // Settings.
 const (
@@ -112,9 +113,14 @@ func (j *Job) RunOnce(ctx context.Context) (checked, pushed, calls int) {
 			}
 			checked++
 			// A push costs a read, a write and a read back.
-			if auto && len(rec.Diffs) > 0 && rec.Error == "" && c.n+3 <= budget {
-				if _, err := s.push(ctx, tid, tg.Key, nil, "autosync", c); err == nil {
+			if fields := rec.autoFields(); auto && len(fields) > 0 && rec.Error == "" && c.n+3 <= budget {
+				if _, err := s.push(ctx, tid, tg.Key, fields, "autosync", c); err == nil {
 					pushed++
+				}
+			}
+			if tg.Platform == BusinessProfile && s.Google != nil && rec.Error == "" && c.n+optimiseCalls <= budget {
+				if _, err := s.optimise(ctx, tid, Allowed{Sync: auto, Post: s.weeklyPost(ctx, tid)}, c); err != nil {
+					j.log().Warn("presence: business profile not optimised", zap.String("tenant", tid.String()), zap.Error(err))
 				}
 			}
 		}

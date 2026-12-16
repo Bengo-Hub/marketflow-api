@@ -44,8 +44,9 @@ var DefaultRoles = map[string]map[string]Role{
 		"fallback_model": {Label: "Fallback (cheap)", Families: []string{`gpt-oss-20b`, `llama-[\d.]+-8b`, `\b8b\b`}},
 	},
 	"openai": {
-		"main_model":    {Label: "Standard", Families: []string{`^gpt-\d+(\.\d+)?-mini$`, `^gpt-\d+o-mini$`}},
-		"premium_model": {Label: "Premium", Families: []string{`^gpt-\d+(\.\d+)?$`, `^gpt-\d+o$`}},
+		// From GPT-6 OpenAI names its tiers: Luna replaces mini, Sol the plain number.
+		"main_model":    {Label: "Standard", Families: []string{`^gpt-\d+(\.\d+)?-luna$`, `^gpt-\d+(\.\d+)?-mini$`, `^gpt-\d+o-mini$`}},
+		"premium_model": {Label: "Premium", Families: []string{`^gpt-\d+(\.\d+)?-sol$`, `^gpt-\d+(\.\d+)?$`, `^gpt-\d+o$`}},
 	},
 	"anthropic": {
 		"main_model": {Label: "Standard and premium (Haiku)", Families: []string{`haiku`}},
@@ -78,7 +79,7 @@ var DefaultRoles = map[string]map[string]Role{
 		"image_premium":  {Label: "Poster image (premium)", Families: []string{`nano-banana-pro`, `nano-banana`}, Informational: true},
 		"video_standard": {Label: "Video clip (standard)", Families: []string{`hailuo.*fast`, `hailuo`}, Informational: true},
 		"video_premium":  {Label: "Video clip (premium)", Families: []string{`seedance`, `kling.*pro`}, Informational: true},
-		"presenter":      {Label: "Presenter", Families: []string{`creatify/boreal`, `veed/fabric`}, Informational: true},
+		"presenter":      {Label: "Presenter", Families: []string{`veed/fabric`}, Informational: true},
 	},
 }
 

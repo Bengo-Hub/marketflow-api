@@ -295,6 +295,11 @@ type PresenceHandlers struct {
 	DraftBios   http.HandlerFunc // POST /presence/bios/draft
 	ApproveBio  http.HandlerFunc // PUT /presence/bios/{length}
 	SetAutosync http.HandlerFunc // PUT /presence/autosync
+
+	Google        http.HandlerFunc // GET /presence/google
+	GoogleCheck   http.HandlerFunc // POST /presence/google/check
+	GoogleHoliday http.HandlerFunc // PUT /presence/google/holidays
+	SetWeeklyPost http.HandlerFunc // PUT /presence/google/weekly-post
 }
 
 // ContactHandlers groups contact management HTTP handlers.
@@ -1151,6 +1156,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/bios/draft", deps.Presence.DraftBios)
 					r.Put("/bios/{length}", deps.Presence.ApproveBio)
 					r.Put("/autosync", deps.Presence.SetAutosync)
+					r.Get("/google", deps.Presence.Google)
+					r.Post("/google/check", deps.Presence.GoogleCheck)
+					r.Put("/google/holidays", deps.Presence.GoogleHoliday)
+					r.Put("/google/weekly-post", deps.Presence.SetWeeklyPost)
 				})
 			}
 

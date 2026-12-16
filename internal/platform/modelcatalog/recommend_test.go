@@ -23,6 +23,10 @@ func TestRecommendPicksTheNewestStableModelPerRole(t *testing.T) {
 	if openai["main_model"] != "gpt-5-mini" || openai["premium_model"] != "gpt-5.1" {
 		t.Fatalf("openai = %v", openai)
 	}
+	openai = recs(t, "openai", []string{"gpt-5.4-mini", "gpt-5.5", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra"}, nil)
+	if openai["main_model"] != "gpt-6-luna" || openai["premium_model"] != "gpt-6.2-sol" {
+		t.Fatalf("openai from GPT-6 = %v", openai)
+	}
 
 	claude := recs(t, "anthropic", []string{"claude-3-5-haiku-20241022", "claude-haiku-4-5-20251001", "claude-haiku-5-5",
 		"claude-sonnet-4-5-20250929", "claude-sonnet-5-5", "claude-opus-4-1-20250805"}, nil)

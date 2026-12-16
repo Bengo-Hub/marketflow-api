@@ -41,21 +41,72 @@ type Location struct {
 		PrimaryPhone     string   `json:"primaryPhone"`
 		AdditionalPhones []string `json:"additionalPhones"`
 	} `json:"phoneNumbers"`
-	WebsiteURI string `json:"websiteUri"`
-	Metadata   struct {
-		PlaceID      string `json:"placeId"`
-		MapsURI      string `json:"mapsUri"`
-		NewReviewURI string `json:"newReviewUri"`
+	WebsiteURI   string `json:"websiteUri"`
+	SpecialHours struct {
+		Periods []SpecialPeriod `json:"specialHourPeriods"`
+	} `json:"specialHours"`
+	Categories struct {
+		Primary struct {
+			DisplayName string `json:"displayName"`
+		} `json:"primaryCategory"`
+	} `json:"categories"`
+	ServiceItems []ServiceItem `json:"serviceItems"`
+	Metadata     struct {
+		PlaceID              string `json:"placeId"`
+		MapsURI              string `json:"mapsUri"`
+		NewReviewURI         string `json:"newReviewUri"`
+		HasGoogleUpdated     bool   `json:"hasGoogleUpdated"`     // Google changed something itself
+		HasPendingEdits      bool   `json:"hasPendingEdits"`      // an edit is still under review
+		CanModifyServiceList bool   `json:"canModifyServiceList"` // services may be set
+		HasVoiceOfMerchant   bool   `json:"hasVoiceOfMerchant"`   // verified and in good standing
 	} `json:"metadata"`
 }
 
+// SpecialPeriod is a date whose hours differ from the week's; only its date is read here.
+type SpecialPeriod struct {
+	StartDate struct {
+		Year  int `json:"year"`
+		Month int `json:"month"`
+		Day   int `json:"day"`
+	} `json:"startDate"`
+	Closed bool `json:"closed"`
+}
+
+// ServiceItem is a service on the profile: one of Google's types or the business's own words.
+type ServiceItem struct {
+	Structured *struct {
+		ServiceTypeID string `json:"serviceTypeId"`
+	} `json:"structuredServiceItem"`
+	FreeForm *struct {
+		Label struct {
+			DisplayName string `json:"displayName"`
+		} `json:"label"`
+	} `json:"freeFormServiceItem"`
+}
+
+// SpecialDay sets one date's hours: closed, or open from Open to Close ("HH:MM").
+type SpecialDay struct {
+	Date   string `json:"date"` // YYYY-MM-DD
+	Closed bool   `json:"closed"`
+	Open   string `json:"open,omitempty"`
+	Close  string `json:"close,omitempty"`
+}
+
+// ServiceInput is a service to add.
+type ServiceInput struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
 // LocationUpdate changes only the fields that are set. Description is at most 750 characters
-// and the website must be https.
+// and the website must be https. Special hours and services are added to what the profile has.
 type LocationUpdate struct {
-	Description  *string      `json:"description,omitempty"`
-	RegularHours []TimePeriod `json:"regular_hours,omitempty"`
-	PrimaryPhone *string      `json:"primary_phone,omitempty"`
-	WebsiteURI   *string      `json:"website_uri,omitempty"`
+	Description  *string        `json:"description,omitempty"`
+	RegularHours []TimePeriod   `json:"regular_hours,omitempty"`
+	PrimaryPhone *string        `json:"primary_phone,omitempty"`
+	WebsiteURI   *string        `json:"website_uri,omitempty"`
+	SpecialHours []SpecialDay   `json:"special_hours,omitempty"`
+	Services     []ServiceInput `json:"services,omitempty"`
 }
 
 // PostCTA is a post's button.
@@ -196,6 +247,16 @@ func (c Client) AddPhoto(ctx context.Context, tenant, sourceURL, category, descr
 	err := c.do(ctx, http.MethodPost, c.path(tenant, "/photos"),
 		map[string]string{"source_url": sourceURL, "category": category, "description": description}, &out)
 	return out, err
+}
+
+// PhotoCount is how many photos and videos the profile has.
+func (c Client) PhotoCount(ctx context.Context, tenant string) (int, error) {
+	var out struct {
+		Items []Photo `json:"mediaItems"`
+		Total int     `json:"totalMediaItemCount"`
+	}
+	err := c.do(ctx, http.MethodGet, c.path(tenant, "/photos"), nil, &out)
+	return max(out.Total, len(out.Items)), err
 }
 
 // Performance reads daily counts for from..to (at most 180 days; zero dates are ordering's

@@ -8,6 +8,12 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
+// bioForm is the facts the writer reads for a bio.
+func bioForm(p Profile) map[string]string {
+	return map[string]string{"business_name": p.Name.Value, "categories": strings.Join(p.Categories, ", "),
+		"town": p.Address.Value, "voice": p.Voice.Value, "current_long_bio": p.Bios.Text(Long)}
+}
+
 // DraftBios handles POST /api/v1/presence/bios/draft {lengths}: marketflow-ai's writer drafts the
 // bios under the marketing laws from the profile's facts. Nothing is used until it is approved.
 // @Summary Draft the bios with the writer
@@ -32,9 +38,7 @@ func (h *Handler) DraftBios(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	form := map[string]string{"business_name": p.Name.Value, "categories": strings.Join(p.Categories, ", "),
-		"town": p.Address.Value, "voice": p.Voice.Value, "current_long_bio": p.Bios.Text(Long)}
-	derr := Draft(ctx, h.Svc.Writer, tid, p.Bios, in.Lengths, form)
+	derr := Draft(ctx, h.Svc.Writer, tid, p.Bios, in.Lengths, bioForm(p))
 	if err := saveBios(ctx, h.Svc.DB, tid, p.Bios); err != nil {
 		h.fail(w, err)
 		return

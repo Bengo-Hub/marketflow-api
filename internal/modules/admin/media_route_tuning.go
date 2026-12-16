@@ -45,8 +45,9 @@ var TunableRoutes = []TunableRoute{
 	{Route: "higgsfield/recraft-v4.1", Label: "Poster image (text only fallback)", DefaultTimeoutS: 90, DefaultFallback: true},
 	{Route: "fal/hailuo-2.3-fast", Label: "Video clip (standard)", Slot: "media.route.video_standard", DefaultTimeoutS: 360},
 	{Route: "fal/kling-v3-pro", Label: "Video clip (premium)", Slot: "media.route.video_premium", DefaultTimeoutS: 360, DefaultFallback: true},
-	{Route: "fal/creatify-boreal", Label: "Presenter (standard)", Slot: "media.route.presenter", DefaultTimeoutS: 600},
-	{Route: "fal/veed-fabric", Label: "Presenter (alternative)", Slot: "media.route.presenter_fabric", DefaultTimeoutS: 600},
+	{Route: "fal/minimax-h3-max-turbo", Label: "Video clip (standard fallback, H3 Max Turbo)", DefaultTimeoutS: 360, DefaultFallback: true},
+	{Route: "fal/minimax-h3", Label: "Video clip (premium fallback, H3)", DefaultTimeoutS: 480, DefaultFallback: true},
+	{Route: "fal/veed-fabric", Label: "Presenter (standard)", Slot: "media.route.presenter_fabric", DefaultTimeoutS: 600},
 }
 
 func tunableRoute(route string) (TunableRoute, bool) {

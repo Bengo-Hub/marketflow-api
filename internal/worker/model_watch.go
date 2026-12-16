@@ -68,7 +68,7 @@ var defaultModelFamilies = map[string][]string{
 	"openai":     {"gpt-"},
 	"anthropic":  {"claude-haiku", "claude-sonnet"},
 	"elevenlabs": {"eleven_"},
-	"fal":        {"seedance", "hailuo", "kling", "fabric", "boreal", "aurora", "seedream", "nano-banana", "elevenlabs", "pixverse", "minimax", "omnihuman", "ideogram"},
+	"fal":        {"seedance", "hailuo", "kling", "fabric", "boreal", "aurora", "seedream", "nano-banana", "elevenlabs", "pixverse", "minimax", "h3", "omnihuman", "ideogram"},
 }
 
 // The list parsers live in modelcatalog, shared with the admin Sync models action.

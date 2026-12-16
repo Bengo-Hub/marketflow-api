@@ -41,6 +41,41 @@ type Record struct {
 	Error     string      `json:"error,omitempty"`
 	Waiting   bool        `json:"waiting,omitempty"` // Google has not approved Business Profile access yet
 	Push      *PushRecord `json:"push,omitempty"`
+	// Landed is, by field, our value the platform was last seen showing.
+	Landed map[string]string `json:"landed,omitempty"`
+}
+
+// compare fills the record's differences from what the platform shows and remembers the values
+// that landed.
+func (rec *Record) compare(want Desired, have map[string]string) {
+	rec.Diffs = Differences(want, have)
+	differs := map[string]bool{}
+	for i, d := range rec.Diffs {
+		differs[d.Field] = true
+		rec.Diffs[i].ChangedThere = rec.Landed[d.Field] != "" && rec.Landed[d.Field] == want.Values[d.Field]
+	}
+	for k, v := range want.Values {
+		if v == "" || differs[k] {
+			continue
+		}
+		if rec.Landed == nil {
+			rec.Landed = map[string]string{}
+		}
+		rec.Landed[k] = v
+	}
+}
+
+// autoFields are the differences automatic sync may push. Google's API policy forbids undoing its
+// edits automatically, so on a Business Profile a field changed there waits for a person.
+func (rec Record) autoFields() []string {
+	out := []string{}
+	for _, d := range rec.Diffs {
+		if rec.Platform == BusinessProfile && d.ChangedThere {
+			continue
+		}
+		out = append(out, d.Field)
+	}
+	return out
 }
 
 // Errors.
@@ -107,7 +142,7 @@ func (s *Service) check(ctx context.Context, tid uuid.UUID, key string, c *count
 	if err != nil {
 		rec.Diffs, rec.Error, rec.Waiting = []Diff{}, plainError(err), notApproved(err)
 	} else {
-		rec.Diffs = Differences(Want(tg.Platform, p), have)
+		rec.compare(Want(tg.Platform, p), have)
 	}
 	return rec, s.save(ctx, tid, key, rec)
 }
@@ -147,7 +182,7 @@ func (s *Service) push(ctx context.Context, tid uuid.UUID, key string, fields []
 	}
 	rec.CheckedAt, rec.Error, rec.Waiting = s.now().UTC(), "", false
 	if len(pick) == 0 {
-		rec.Diffs = Differences(want, have)
+		rec.compare(want, have)
 		return rec, s.save(ctx, tid, key, rec)
 	}
 	pr := &PushRecord{At: s.now().UTC(), By: by, Fields: pick}
@@ -155,7 +190,7 @@ func (s *Service) push(ctx context.Context, tid uuid.UUID, key string, fields []
 	werr := withRetry(ctx, s.Sleep, func() error { c.add(); return r.Write(ctx, tid, tg, want, pick) })
 	if werr != nil {
 		pr.Error = plainError(werr)
-		rec.Diffs = Differences(want, have)
+		rec.compare(want, have)
 		return rec, errors.Join(s.save(ctx, tid, key, rec), werr)
 	}
 	// Read back: a field still different did not land (the platform may refuse it quietly).
@@ -163,7 +198,7 @@ func (s *Service) push(ctx context.Context, tid uuid.UUID, key string, fields []
 		pr.Error = "pushed, but the read back failed: " + plainError(err)
 		pr.Unconfirmed = pick
 	} else {
-		rec.Diffs = Differences(want, after)
+		rec.compare(want, after)
 		for _, d := range rec.Diffs {
 			if slices.Contains(pick, d.Field) {
 				pr.Unconfirmed = append(pr.Unconfirmed, d.Field)

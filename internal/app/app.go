@@ -1196,7 +1196,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			DeletePermanent: leadHandler.DeletePermanent,
 		},
 		Presence: httpapi.PresenceHandlers{Get: presenceHandler.Get, Check: presenceHandler.Check, Push: presenceHandler.Push,
-			DraftBios: presenceHandler.DraftBios, ApproveBio: presenceHandler.ApproveBio, SetAutosync: presenceHandler.SetAutosync},
+			DraftBios: presenceHandler.DraftBios, ApproveBio: presenceHandler.ApproveBio, SetAutosync: presenceHandler.SetAutosync,
+			Google: presenceHandler.Google, GoogleCheck: presenceHandler.GoogleCheck, GoogleHoliday: presenceHandler.GoogleHoliday,
+			SetWeeklyPost: presenceHandler.SetWeeklyPost},
 		ConsentReconfirm: httpapi.ConsentReconfirmHandlers{Preview: consentHandler.Preview, Start: consentHandler.Start,
 			PublicView: consentHandler.PublicView, PublicAnswer: consentHandler.PublicAnswer},
 		ContactHandlers: httpapi.ContactHandlers{

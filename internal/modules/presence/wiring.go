@@ -63,6 +63,13 @@ func Wire(w Wiring) *Service {
 			}
 			return bc.Voice
 		}
+		d.Offers = func(ctx context.Context, tid uuid.UUID) []string {
+			bc, err := w.Brand.GetBrandContext(ctx, tid)
+			if err != nil {
+				return nil
+			}
+			return bc.Offers
+		}
 	}
 	if w.Gate != nil {
 		d.Gate = w.Gate.Has

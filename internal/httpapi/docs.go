@@ -13301,6 +13301,83 @@ const docTemplate = `{
                 }
             }
         },
+        "/presence/google": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "The Business Profile's health and automatic work",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.OptimiseView"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/google/check": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Check the Business Profile now",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Optimisation"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/google/holidays": {
+            "put": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Say whether the business opens on a holiday",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/presence.Optimisation"
+                        }
+                    }
+                }
+            }
+        },
+        "/presence/google/weekly-post": {
+            "put": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Presence"
+                ],
+                "summary": "Switch the weekly Business Profile update",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/presence/push": {
             "post": {
                 "produces": [
@@ -20873,6 +20950,9 @@ const docTemplate = `{
                 "skipped": {
                     "description": "Skipped rows were new people past the plan's max_contacts in the user's own import; Limit\nand Message then say so (Message is empty when nothing was skipped).",
                     "type": "integer"
+                },
+                "updated": {
+                    "type": "integer"
                 }
             }
         },
@@ -20889,7 +20969,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "status": {
-                    "description": "created | existing | failed",
+                    "description": "created | existing | updated | failed | skipped_limit",
                     "type": "string"
                 }
             }
@@ -20922,12 +21002,24 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/contacts.bulkImportRowRequest"
                     }
+                },
+                "update_existing": {
+                    "description": "UpdateExisting fills the empty fields (birthday, first and last name, email, alt phone) of\ncontacts a row matches by phone or email, never replacing a value; those rows report\n\"updated\".",
+                    "type": "boolean"
                 }
             }
         },
         "contacts.bulkImportRowRequest": {
             "type": "object",
             "properties": {
+                "alt_phone": {
+                    "description": "AltPhone is a second phone number, kept in metadata.alt_phone.",
+                    "type": "string"
+                },
+                "birthday": {
+                    "description": "Birthday is {\"month\",\"day\",\"year\"?} or a \"DD/MM\", \"DD/MM/YYYY\", \"YYYY-MM-DD\" or \"MM-DD\"\nstring. An invalid one fails only its row.",
+                    "type": "object"
+                },
                 "contact_type": {
                     "type": "string"
                 },
@@ -20965,6 +21057,10 @@ const docTemplate = `{
         "contacts.createContactRequest": {
             "type": "object",
             "properties": {
+                "birthday": {
+                    "description": "Birthday is {\"month\",\"day\",\"year\"?} or a \"DD/MM\", \"DD/MM/YYYY\", \"YYYY-MM-DD\" or \"MM-DD\" string.",
+                    "type": "object"
+                },
                 "contact_type": {
                     "type": "string"
                 },
@@ -21015,6 +21111,10 @@ const docTemplate = `{
         "contacts.updateContactRequest": {
             "type": "object",
             "properties": {
+                "birthday": {
+                    "description": "Birthday as on create; null or \"\" removes it, leaving the key out keeps it.",
+                    "type": "object"
+                },
                 "contact_type": {
                     "type": "string"
                 },
@@ -23750,6 +23850,18 @@ const docTemplate = `{
                 "account_id": {
                     "description": "Linked company/account",
                     "type": "string"
+                },
+                "birth_day": {
+                    "description": "Birthday day of month, 1 to 31 (29 February allowed)",
+                    "type": "integer"
+                },
+                "birth_month": {
+                    "description": "Birthday month, 1 to 12",
+                    "type": "integer"
+                },
+                "birth_year": {
+                    "description": "Birth year when the customer gave it, 1900 to the current year",
+                    "type": "integer"
                 },
                 "contact_type": {
                     "description": "customer | prospect | recruit | downline",
@@ -27473,6 +27585,10 @@ const docTemplate = `{
         "presence.Diff": {
             "type": "object",
             "properties": {
+                "changed_there": {
+                    "description": "ChangedThere: the platform showed our value before and now shows another, so someone edited\nit there (Google also edits Business Profiles itself).",
+                    "type": "boolean"
+                },
                 "field": {
                     "type": "string"
                 },
@@ -27536,6 +27652,42 @@ const docTemplate = `{
                 }
             }
         },
+        "presence.HealthItem": {
+            "type": "object",
+            "properties": {
+                "advice": {
+                    "type": "string"
+                },
+                "done": {
+                    "type": "boolean"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "integer"
+                }
+            }
+        },
+        "presence.HolidayView": {
+            "type": "object",
+            "properties": {
+                "choice": {
+                    "description": "closed, usual, hours; \"\" waits for a person",
+                    "type": "string"
+                },
+                "date": {
+                    "description": "YYYY-MM-DD",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "presence.LinkField": {
             "type": "object",
             "properties": {
@@ -27547,6 +27699,91 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "presence.Optimisation": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "choices": {
+                    "description": "Choices are the decisions on holidays, by date.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "error": {
+                    "type": "string"
+                },
+                "google_changed": {
+                    "description": "GoogleChanged and Pending are Google's own notices about the profile.",
+                    "type": "boolean"
+                },
+                "holidays": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.HolidayView"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/presence.HealthItem"
+                    }
+                },
+                "last_post_at": {
+                    "type": "string"
+                },
+                "last_post_error": {
+                    "type": "string"
+                },
+                "maps_url": {
+                    "type": "string"
+                },
+                "new_services": {
+                    "description": "NewServices are offers the profile does not show yet.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "offered": {
+                    "description": "Offered are the services sent to Google before, by lower-case name.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "pending": {
+                    "type": "boolean"
+                },
+                "score": {
+                    "description": "0 to 100",
+                    "type": "integer"
+                }
+            }
+        },
+        "presence.OptimiseView": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "ordering's Business Profile routes are configured",
+                    "type": "boolean"
+                },
+                "can_manage": {
+                    "type": "boolean"
+                },
+                "result": {
+                    "$ref": "#/definitions/presence.Optimisation"
+                },
+                "weekly_post": {
+                    "type": "boolean"
+                },
+                "weekly_post_plan": {
+                    "type": "boolean"
                 }
             }
         },
@@ -27692,6 +27929,13 @@ const docTemplate = `{
                 },
                 "error": {
                     "type": "string"
+                },
+                "landed": {
+                    "description": "Landed is, by field, our value the platform was last seen showing.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "name": {
                     "type": "string"
