@@ -659,6 +659,79 @@
                 }
             }
         },
+        "/admin/providers/clip-trials": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "The clip models a comparison can run with their cost, the cost limit of one comparison and the last comparisons, newest first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin - Providers"
+                ],
+                "summary": "Clip model comparisons",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Makes one 5 second clip of the same picture on each chosen model. The clips are paid at fal.ai, within the limit of one comparison.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin - Providers"
+                ],
+                "summary": "Compare clip models",
+                "parameters": [
+                    {
+                        "description": "Picture, motion and two to four models",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/admin.clipTrialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/admin/providers/configure": {
             "post": {
                 "security": [
@@ -900,6 +973,57 @@
                         "schema": {
                             "$ref": "#/definitions/admin.patchMediaRoutesRequest"
                         }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/providers/model-prices": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "List price in USD per million tokens of each text model, as marketflow-ai costs it. A model with no known price is left out.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin - Providers"
+                ],
+                "summary": "Text model prices",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "openai, anthropic or groq",
+                        "name": "provider",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated model ids (up to 20)",
+                        "name": "models",
+                        "in": "query",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -18999,6 +19123,23 @@
                 },
                 "ok": {
                     "type": "boolean"
+                }
+            }
+        },
+        "admin.clipTrialRequest": {
+            "type": "object",
+            "properties": {
+                "endpoints": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "scene_url": {
+                    "type": "string"
                 }
             }
         },

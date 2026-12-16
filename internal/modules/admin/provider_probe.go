@@ -125,6 +125,20 @@ const (
 	probeSlowTimeout = 45 * time.Second
 )
 
+// probeModels asks the main model and, when another one is saved for premium work, that one too, so
+// a wrong premium id shows here and not on the first paid job.
+func probeModels(probe func(model string) (string, bool), main, premium string) (string, bool) {
+	msg, ok := probe(main)
+	if premium = strings.TrimSpace(premium); !ok || premium == "" || premium == main {
+		return main + ": " + msg, ok
+	}
+	second, ok := probe(premium)
+	if !ok {
+		return premium + " (premium): " + second, false
+	}
+	return main + " and " + premium + " both answered", true
+}
+
 func runProbe(ctx context.Context, ptype, pname string, s map[string]string) (string, bool) {
 	c := &http.Client{Timeout: probeTimeout}
 	if pname == "ollama" {
@@ -135,11 +149,13 @@ func runProbe(ctx context.Context, ptype, pname string, s map[string]string) (st
 		return probeOpenAIChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.groq.com/openai/v1"),
 			s["api_key"], firstNonEmpty(s["router_model"], "openai/gpt-oss-20b"))
 	case "openai":
-		return probeOpenAIChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.openai.com/v1"),
-			s["api_key"], firstNonEmpty(s["main_model"], "gpt-6-luna"))
+		return probeModels(func(model string) (string, bool) {
+			return probeOpenAIChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.openai.com/v1"), s["api_key"], model)
+		}, firstNonEmpty(s["main_model"], "gpt-6-luna"), s["premium_model"])
 	case "anthropic":
-		return probeAnthropicChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.anthropic.com/v1"),
-			s["api_key"], firstNonEmpty(s["main_model"], "claude-haiku-5-5"))
+		return probeModels(func(model string) (string, bool) {
+			return probeAnthropicChat(ctx, c, firstNonEmpty(s["base_url"], "https://api.anthropic.com/v1"), s["api_key"], model)
+		}, firstNonEmpty(s["main_model"], "claude-haiku-5-5"), s["plus_model"])
 	case "ollama":
 		return probeOllama(ctx, c, firstNonEmpty(s["base_url"], "http://ollama.shared-infra.svc.cluster.local:11434"),
 			firstNonEmpty(s["embedding_model"], "nomic-embed-text"))

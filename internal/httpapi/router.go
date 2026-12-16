@@ -229,6 +229,10 @@ type AdminProviderHandlers struct {
 	MediaRoutes      http.HandlerFunc
 	PatchMediaRoutes http.HandlerFunc
 	FalPricing       http.HandlerFunc
+	// ModelPrices, ClipTrials and StartClipTrial compare a model before a switch (model_compare.go).
+	ModelPrices    http.HandlerFunc
+	ClipTrials     http.HandlerFunc
+	StartClipTrial http.HandlerFunc
 }
 
 // AdminTenantsHandlers groups platform tenant-directory HTTP handlers.
@@ -1916,6 +1920,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/media-routes", deps.AdminProviderHandlers.MediaRoutes)
 						r.Patch("/media-routes", deps.AdminProviderHandlers.PatchMediaRoutes)
 						r.Get("/fal-pricing", deps.AdminProviderHandlers.FalPricing)
+					}
+					if deps.AdminProviderHandlers.ClipTrials != nil {
+						r.Get("/model-prices", deps.AdminProviderHandlers.ModelPrices)
+						r.Get("/clip-trials", deps.AdminProviderHandlers.ClipTrials)
+						r.Post("/clip-trials", deps.AdminProviderHandlers.StartClipTrial)
 					}
 					r.Delete("/{id}", deps.AdminProviderHandlers.Deactivate)
 				})

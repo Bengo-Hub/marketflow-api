@@ -626,7 +626,7 @@ func (h *PlatformProviderHandler) FalPricing(w http.ResponseWriter, r *http.Requ
 			httpapi.Error(w, http.StatusBadRequest, "not_configured", "fal.ai has no api_key saved", nil)
 			return
 		}
-		got, err := fetchFalPrices(r.Context(), key, missing)
+		got, err := falPricesEach(r.Context(), key, missing)
 		if err != nil {
 			h.logger.Warn("fal pricing not read", zap.Error(err))
 			httpapi.JSON(w, http.StatusOK, map[string]any{"prices": out, "error": "fal pricing could not be read"})
@@ -643,6 +643,42 @@ func (h *PlatformProviderHandler) FalPricing(w http.ResponseWriter, r *http.Requ
 		h.falPrices.mu.Unlock()
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]any{"prices": out})
+}
+
+// falPricesEach reads the prices in one call and, when fal refuses it, one id at a time: fal answers
+// an error for the whole list when a single model is gone (creatify/boreal, 2026-12-16), which hid
+// every price. It fails only when no id has a price.
+func falPricesEach(ctx context.Context, key string, ids []string) (map[string]FalPrice, error) {
+	got, err := fetchFalPrices(ctx, key, ids)
+	if err == nil || len(ids) == 1 {
+		return got, err
+	}
+	out := map[string]FalPrice{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 5)
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			one, oneErr := fetchFalPrices(ctx, key, []string{id})
+			if oneErr != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for k, p := range one {
+				out[k] = p
+			}
+		}()
+	}
+	wg.Wait()
+	if len(out) == 0 {
+		return nil, err
+	}
+	return out, nil
 }
 
 // fetchFalPrices reads fal's pricing API ({prices: [{endpoint_id, unit_price, unit, currency}]},

@@ -357,6 +357,17 @@ definitions:
       ok:
         type: boolean
     type: object
+  admin.clipTrialRequest:
+    properties:
+      endpoints:
+        items:
+          type: string
+        type: array
+      prompt:
+        type: string
+      scene_url:
+        type: string
+    type: object
   admin.configureProviderRequest:
     properties:
       environment:
@@ -8138,6 +8149,54 @@ paths:
       summary: Media provider balances
       tags:
       - Admin - Providers
+  /admin/providers/clip-trials:
+    get:
+      description: The clip models a comparison can run with their cost, the cost
+        limit of one comparison and the last comparisons, newest first.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Clip model comparisons
+      tags:
+      - Admin - Providers
+    post:
+      consumes:
+      - application/json
+      description: Makes one 5 second clip of the same picture on each chosen model.
+        The clips are paid at fal.ai, within the limit of one comparison.
+      parameters:
+      - description: Picture, motion and two to four models
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/admin.clipTrialRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Compare clip models
+      tags:
+      - Admin - Providers
   /admin/providers/configure:
     post:
       consumes:
@@ -8306,6 +8365,40 @@ paths:
       security:
       - bearerAuth: []
       summary: Change media route models
+      tags:
+      - Admin - Providers
+  /admin/providers/model-prices:
+    get:
+      description: List price in USD per million tokens of each text model, as marketflow-ai
+        costs it. A model with no known price is left out.
+      parameters:
+      - description: openai, anthropic or groq
+        in: query
+        name: provider
+        required: true
+        type: string
+      - description: Comma-separated model ids (up to 20)
+        in: query
+        name: models
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - bearerAuth: []
+      summary: Text model prices
       tags:
       - Admin - Providers
   /admin/providers/resolve:

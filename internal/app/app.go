@@ -284,6 +284,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// ── Platform Provider Admin Handler ────────────────────────────────────
 	platformProviderHandler := admin.NewPlatformProviderHandler(entClient, keyProvider, logger).
 		WithBalances(redisClient, cfg.AI.ProviderBalancesKey).
+		WithAI(cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey).
 		// Automatic media route upgrades on Sync models go through the model watch's alert path
 		// (auth-api's Slack channel and email to the platform admins).
 		WithAlerts(worker.NewPlatformAlert(entClient,
@@ -1411,6 +1412,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			MediaRoutes:      platformProviderHandler.GetMediaRoutes,
 			PatchMediaRoutes: platformProviderHandler.PatchMediaRoutes,
 			FalPricing:       platformProviderHandler.FalPricing,
+			ModelPrices:      platformProviderHandler.ModelPrices,
+			ClipTrials:       platformProviderHandler.ClipTrials,
+			StartClipTrial:   platformProviderHandler.StartClipTrial,
 		},
 		AdminServiceConfigHandlers: httpapi.AdminServiceConfigHandlers{
 			ListPlatform:   serviceConfigHandler.ListPlatformSettings,

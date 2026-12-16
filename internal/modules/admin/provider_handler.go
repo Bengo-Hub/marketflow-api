@@ -30,6 +30,9 @@ type PlatformProviderHandler struct {
 	falCache  falModelCache
 	falPrices falPriceCache
 	alerts    Alerter
+	// aiBaseURL and aiServiceKey reach marketflow-ai for the model comparisons (WithAI).
+	aiBaseURL    string
+	aiServiceKey string
 }
 
 // NewPlatformProviderHandler creates a new handler.
