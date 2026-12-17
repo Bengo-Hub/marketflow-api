@@ -32,6 +32,21 @@ func TestCoversHost(t *testing.T) {
 	}
 }
 
+// The platform's domain also holds its owner's website: those pages are kept for the owner, the
+// portal and the other apps are not.
+func TestOwnSiteRows(t *testing.T) {
+	row := func(page string) google.SCRow { return google.SCRow{Keys: []string{"q", page}} }
+	rows := []google.SCRow{row("https://codevertexafrica.com/pos"), row("https://www.codevertexafrica.com/"),
+		row("https://marketflow.codevertexafrica.com/p/shop"), row("https://shop.codevertexafrica.com/x"), {Keys: []string{"q"}}}
+	got := ownSiteRows("sc-domain:codevertexafrica.com", "marketflow.codevertexafrica.com", rows)
+	if len(got) != 2 || got[0].Keys[1] != "https://codevertexafrica.com/pos" || got[1].Keys[1] != "https://www.codevertexafrica.com/" {
+		t.Fatalf("%+v", got)
+	}
+	if got := ownSiteRows("https://marketflow.codevertexafrica.com/", "marketflow.codevertexafrica.com", rows); got != nil {
+		t.Fatalf("portal property: %+v", got)
+	}
+}
+
 // A query reaching two pages is summed once, keeps its busiest page and a weighted position; the
 // list is ordered by impressions and cut at n.
 func TestTopSearchTerms(t *testing.T) {

@@ -29,11 +29,11 @@ const AccountSearchConsoleSite = "search_console_site"
 const maxSearchConsoleSites = 20
 
 // searchConsoleAccounts keeps the properties the identity may use: an unverified user can neither
-// submit a sitemap nor read results.
+// submit a sitemap nor read results. Creator profiles (YouTube, X) are not websites and are left out.
 func searchConsoleAccounts(sites []google.SCSite, tok google.Token, now time.Time) []account {
 	out := make([]account, 0, len(sites))
 	for _, s := range sites {
-		if !s.Verified() || strings.TrimSpace(s.URL) == "" {
+		if !s.Verified() || !google.IsWebsite(s.URL) {
 			continue
 		}
 		if len(out) == maxSearchConsoleSites {

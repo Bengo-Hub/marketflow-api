@@ -27,7 +27,8 @@ import (
 // MarketFlow's own host) and reads the last 28 days of search terms (data lags about 3 days).
 // Results on the platform's property are split by page: /p/{slug} belongs to that tenant and
 // /f/{slug} to the funnel's tenant, so every tenant without a website gets its own search terms.
-// A tenant's own property gives that tenant all its rows. The top terms land in tenant metadata
+// A tenant's own property gives that tenant all its rows; on the platform's property the pages of
+// the domain's own website (the domain itself and www) go to the tenant that connected it. The top terms land in tenant metadata
 // "search_console" (one jsonb_set, so a profile save at the same moment keeps its own keys).
 // One pod runs it a day (claim); a failing property is logged and the others go on.
 type SearchConsoleDaily struct {
@@ -89,6 +90,13 @@ func (j *SearchConsoleDaily) tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if !google.IsWebsite(a.ExternalID) {
+			// A creator profile stored before connects left them out: retire the row.
+			if err := j.db.ConnectedAccount.UpdateOneID(a.ID).SetStatus("revoked").Exec(ctx); err != nil {
+				j.logger.Warn("creator profile row not retired", zap.String("site", a.ExternalID), zap.Error(err))
+			}
+			continue
+		}
 		if err := j.property(ctx, tokens, a); err != nil {
 			j.logger.Warn("search console property skipped", zap.String("tenant", a.TenantID.String()),
 				zap.String("site", a.ExternalID), zap.Error(err))
@@ -121,6 +129,9 @@ func (j *SearchConsoleDaily) property(ctx context.Context, tokens *google.Tokens
 		if err != nil {
 			return err
 		}
+		if own := ownSiteRows(a.ExternalID, hostOf(j.portalURL), rows); len(own) > 0 {
+			byTenant[a.TenantID] = append(byTenant[a.TenantID], own...)
+		}
 	} else {
 		byTenant[a.TenantID] = rows
 	}
@@ -134,11 +145,33 @@ func (j *SearchConsoleDaily) property(ctx context.Context, tokens *google.Tokens
 	return nil
 }
 
+// ownSiteRows keeps the rows of the property's own website: the domain itself and its www host,
+// never the portal. Other subdomains are apps that serve many tenants, so they are nobody's.
+func ownSiteRows(property, portalHost string, rows []google.SCRow) []google.SCRow {
+	domain, ok := strings.CutPrefix(property, "sc-domain:")
+	if !ok {
+		return nil // a URL prefix property that covers the portal is the portal
+	}
+	var out []google.SCRow
+	for _, r := range rows {
+		if len(r.Keys) < 2 {
+			continue
+		}
+		if h := hostOf(r.Keys[1]); h != portalHost && (h == domain || h == "www."+domain) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // splitPlatformRows gives each /p/{slug} row to that tenant and each /f/{slug} row to the funnel's.
 func (j *SearchConsoleDaily) splitPlatformRows(ctx context.Context, rows []google.SCRow) (map[uuid.UUID][]google.SCRow, error) {
 	profiles, funnels := map[string][]google.SCRow{}, map[string][]google.SCRow{}
 	for _, r := range rows {
 		if len(r.Keys) < 2 {
+			continue
+		}
+		if hostOf(r.Keys[1]) != hostOf(j.portalURL) {
 			continue
 		}
 		kind, slug := PublicPageOf(r.Keys[1])

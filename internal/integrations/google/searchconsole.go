@@ -28,6 +28,12 @@ const SearchConsoleBase = "https://searchconsole.googleapis.com"
 // scAttempts bounds the tries for a busy or failing server (1, 2, 4 s waits with jitter between).
 const scAttempts = 3
 
+// IsWebsite says the property is a website: a domain or a URL prefix. Google also lists creator
+// profiles ("sc-creator-profile:youtube.com/...") beside them.
+func IsWebsite(property string) bool {
+	return strings.HasPrefix(property, "sc-domain:") || strings.HasPrefix(property, "https://") || strings.HasPrefix(property, "http://")
+}
+
 // SearchConsole calls the API with one access token.
 type SearchConsole struct {
 	Base        string

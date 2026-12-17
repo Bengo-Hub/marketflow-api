@@ -15,6 +15,7 @@ func TestSearchConsoleAccountsKeepsVerifiedOnly(t *testing.T) {
 		{URL: "https://shop.example.com/", Permission: "siteFullUser"},
 		{URL: "https://other.com/", Permission: "siteUnverifiedUser"},
 		{URL: " ", Permission: "siteOwner"},
+		{URL: "sc-creator-profile:youtube.com/channel/abc", Permission: "siteOwner"},
 	}
 	tok := google.Token{Access: "a", Refresh: "r", ExpiresIn: time.Hour, Scopes: []string{google.ScopeSearchConsole}}
 	got := searchConsoleAccounts(sites, tok, time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC))
