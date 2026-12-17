@@ -124,18 +124,18 @@ func (h *Handler) YouTubeCallback(w http.ResponseWriter, r *http.Request) {
 	// posted, and without force-ssl the channel cannot be read or a post deleted, so the grant
 	// is handed back rather than stored half working.
 	if !google.HasScopes(tok.Scopes, publishing.YouTubeConnectScopes) {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "youtube", tenantID, "missing_scope", "granted: "+strings.Join(tok.Scopes, " "))
 		return
 	}
 	chans, err := google.MyChannels(ctx, h.httpClient(), h.youtubeAPIBase, tok.Access)
 	if err != nil {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "youtube", tenantID, "channel_read_failed", err.Error())
 		return
 	}
 	if len(chans) == 0 {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "youtube", tenantID, "no_channel", "the Google account has no YouTube channel")
 		return
 	}
@@ -158,6 +158,17 @@ func (h *Handler) revokeGrant(ctx context.Context, tenantID, token string) {
 	if err := h.googleOAuth.Revoke(ctx, token); err != nil {
 		h.logger.Info("youtube grant not revoked", zap.String("tenant", tenantID), zap.Error(err))
 	}
+}
+
+// dropFailedGrant hands back the grant of a connect that failed, unless the tenant has another
+// Google integration: Google's revoke removes the client's whole grant for that Google account,
+// so it would silently cut off the Calendar, YouTube or Google Ads that already works.
+func (h *Handler) dropFailedGrant(ctx context.Context, tenantID, token string) {
+	if h.googleStillConnected(ctx, tenantID, "") {
+		h.logger.Info("google grant kept after a failed connect: another Google integration uses it", zap.String("tenant", tenantID))
+		return
+	}
+	h.revokeGrant(ctx, tenantID, token)
 }
 
 // revokeGoogleGrants revokes each connected Google account's grant (YouTube channels, Google Ads

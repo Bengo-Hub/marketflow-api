@@ -95,6 +95,10 @@ func (h *Handler) GoogleAdsAuthorize(w http.ResponseWriter, r *http.Request) {
 // @Param state query string true "Signed state"
 // @Router /integrations/google-ads/callback [get]
 func (h *Handler) GoogleAdsCallback(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Query().Get("state"), searchConsoleState) {
+		h.SearchConsoleCallback(w, r) // the shared client's one redirect also serves Search Console
+		return
+	}
 	ctx := r.Context()
 	tenantID, userID, stErr := h.redeemState(w, r, r.URL.Query().Get("state"))
 	if stErr != nil {
@@ -125,25 +129,25 @@ func (h *Handler) GoogleAdsCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !google.HasScopes(tok.Scopes, []string{google.ScopeAdWords}) {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "google_ads", tenantID, "missing_scope", "granted: "+strings.Join(tok.Scopes, " "))
 		return
 	}
 	custs, notEnabled, err := h.googleAdsCustomers(ctx, extra, tok.Access)
 	if err != nil {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "google_ads", tenantID, "account_read_failed", err.Error())
 		return
 	}
 	accs := googleAdsAccounts(custs, tok, time.Now())
 	if len(accs) == 0 && notEnabled {
 		// A new account whose billing or first campaign is unfinished: Google refuses it until then.
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "google_ads", tenantID, "account_not_enabled", "the Google Ads account is not set up yet (finish billing and the first campaign), or it was cancelled")
 		return
 	}
 	if len(accs) == 0 {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, "google_ads", tenantID, "no_account", "this Google identity reaches no Google Ads account that runs ads")
 		return
 	}

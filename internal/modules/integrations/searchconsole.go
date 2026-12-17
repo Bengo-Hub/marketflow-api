@@ -51,6 +51,11 @@ func searchConsoleAccounts(sites []google.SCSite, tok google.Token, now time.Tim
 	return out
 }
 
+// searchConsoleState marks a connect state as Search Console's. The shared Google client has one
+// registered redirect, the Google Ads callback, which hands a marked state to
+// SearchConsoleCallback. The mark needs no signature: each callback checks the scopes it was granted.
+const searchConsoleState = "gsc."
+
 // siteLabel is the property as a person reads it: "sc-domain:example.com" is example.com and a
 // URL prefix property loses its scheme and last slash.
 func siteLabel(site string) string {
@@ -83,10 +88,11 @@ func (h *Handler) SearchConsoleAuthorize(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]string{"url": google.AuthCodeURL(c, []string{google.ScopeSearchConsole}, state)})
+	httpapi.JSON(w, http.StatusOK, map[string]string{"url": google.AuthCodeURL(c, []string{google.ScopeSearchConsole}, searchConsoleState+state)})
 }
 
-// SearchConsoleCallback exchanges the code, lists the verified properties and stores them.
+// SearchConsoleCallback exchanges the code, lists the verified properties and stores them. Google
+// reaches it through GoogleAdsCallback (see searchConsoleState).
 // @Summary Search Console OAuth callback
 // @Tags Integrations
 // @Produce html
@@ -96,7 +102,7 @@ func (h *Handler) SearchConsoleAuthorize(w http.ResponseWriter, r *http.Request)
 func (h *Handler) SearchConsoleCallback(w http.ResponseWriter, r *http.Request) {
 	const what = "search_console"
 	ctx := r.Context()
-	tenantID, userID, stErr := h.redeemState(w, r, r.URL.Query().Get("state"))
+	tenantID, userID, stErr := h.redeemState(w, r, strings.TrimPrefix(r.URL.Query().Get("state"), searchConsoleState))
 	if stErr != nil {
 		h.failConnect(w, r, what, tenantID, stateReason(stErr), stErr.Error())
 		return
@@ -125,20 +131,20 @@ func (h *Handler) SearchConsoleCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !google.HasScopes(tok.Scopes, []string{google.ScopeSearchConsole}) {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, what, tenantID, "missing_scope", "granted: "+strings.Join(tok.Scopes, " "))
 		return
 	}
 	sc := google.SearchConsole{Base: h.searchConsoleBase, HTTP: h.httpClient(), AccessToken: tok.Access}
 	sites, err := sc.Sites(ctx)
 	if err != nil {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, what, tenantID, "account_read_failed", err.Error())
 		return
 	}
 	accs := searchConsoleAccounts(sites, tok, time.Now())
 	if len(accs) == 0 {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, what, tenantID, "no_account", "this Google identity owns no verified Search Console property")
 		return
 	}
