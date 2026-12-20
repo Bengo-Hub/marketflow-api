@@ -1,0 +1,567 @@
+package adsetup
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
+)
+
+// Lead-ready Google campaigns (owner, 2026-11-30, from "Codevertex Software Campaign": 122 clicks,
+// no lead, tracking set up correctly). Four free changes, each logged with Undo, for every tenant:
+//  1. the asset groups' final URL moves from the website's home page to a MarketFlow lead page (the
+//     tenant's ads.lead_page_url, else its newest published lead page), and Google's final URL
+//     expansion is turned off so clicks reach that page. Applied on its own once a campaign has had
+//     ads.auto_optimise.lead_page_min_clicks clicks (default 100) in 30 days with no conversion;
+//     before that it waits for the owner's approval;
+//  2. new leads and booked meetings are reported to Google as their own conversions next to the
+//     qualified lead (MarketFlow's "Send leads back" mapping; the conversion actions are made when
+//     missing);
+//  3. a Google lead form asset (name, email, phone) joins each campaign that has none, when the
+//     business has its own privacy policy link; its leads come to MarketFlow by webhook;
+//  4. low-quality placements are excluded for the whole account (ads.auto_optimise.google_exclusions,
+//     default every mobile app, category 69500).
+
+// Change kinds of the lead-ready fixes.
+const (
+	KindLeadPage    = "google_lead_page"
+	KindLeadForm    = "google_lead_form"
+	KindExclusions  = "google_exclusions"
+	KindConversions = "google_conversions"
+)
+
+// Config keys of the lead-ready fixes.
+const (
+	KeyAutoLeadReady  = "ads.auto_optimise.google_lead_ready"    // on (default) or off
+	KeyLeadPageURL    = "ads.lead_page_url"                      // tenant: where ad clicks go
+	KeyLeadPageClicks = "ads.auto_optimise.lead_page_min_clicks" // default 100
+	KeyExclusions     = "ads.auto_optimise.google_exclusions"    // "app:69500,placement:example.com"
+	metaLeadFormKey   = "lead_form_secret"                       // connected account metadata
+	urlExpansionType  = "FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION"
+)
+
+// Conversion action names the optimiser makes when a tenant has none for the event.
+var conversionNames = map[string][2]string{
+	"NewLead": {"MarketFlow new lead", "SUBMIT_LEAD_FORM"},
+	"Booking": {"MarketFlow booked meeting", "BOOK_APPOINTMENT"},
+}
+
+// LeadReadyOptions are the owner's choices for one run (the internal route); zero runs the rules.
+type LeadReadyOptions struct {
+	CampaignID string
+	// Approved applies the lead page now, without waiting for the clicks threshold.
+	Approved bool
+	// LeadPageURL overrides the tenant's lead page for this run.
+	LeadPageURL string
+	// PrivacyURL is the business's privacy policy for the lead form when its profile has none.
+	PrivacyURL string
+}
+
+// leadReady runs the four fixes on one account.
+func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, opt LeadReadyOptions) error {
+	var errs []string
+	note := func(err error) {
+		if err != nil {
+			errs = append(errs, safeErr(err))
+		}
+	}
+	note(o.conversions(ctx, ads, a))
+	note(o.exclusions(ctx, ads, a, opt.Approved))
+	results, err := ads.CampaignResults(ctx, a.ExternalID, "LAST_30_DAYS")
+	note(err)
+	groups, err := ads.AssetGroups(ctx, a.ExternalID)
+	note(err)
+	urls, err := ads.GroupFinalURLs(ctx, a.ExternalID)
+	note(err)
+	if opt.CampaignID != "" && opt.Approved {
+		// An approved run on one campaign takes its asset groups whatever their serving state (a
+		// campaign that is not serving is the one that needs the fix).
+		if list, err := ads.CampaignGroups(ctx, a.ExternalID, opt.CampaignID); err == nil {
+			known := map[string]bool{}
+			for _, g := range groups {
+				known[g.ID] = true
+			}
+			if urls == nil {
+				urls = map[string][]string{}
+			}
+			for _, s := range list {
+				if !known[s.ID] {
+					groups = append(groups, google.AssetGroup{ID: s.ID, Name: s.Name, CampaignID: opt.CampaignID,
+						Count: map[string]int{}, Texts: map[string]bool{}, Videos: map[string]bool{}, Names: map[string]bool{}})
+				}
+				urls[s.ID] = s.FinalURLs
+			}
+		} else {
+			note(err)
+		}
+	}
+	page := strings.TrimSpace(opt.LeadPageURL)
+	if page == "" {
+		page = o.leadPage(ctx, t)
+	}
+	minClicks := int64(100)
+	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyLeadPageClicks))); err == nil && n >= 0 {
+		minClicks = int64(n)
+	}
+	stats := map[string]google.CampaignResult{}
+	for _, r := range results {
+		stats[r.ID] = r
+	}
+	formDone := map[string]bool{}
+	for _, g := range groups {
+		if opt.CampaignID != "" && g.CampaignID != opt.CampaignID {
+			continue
+		}
+		res := stats[g.CampaignID]
+		if g.CampaignName == "" {
+			g.CampaignName = res.Name
+		}
+		ready := opt.Approved || (res.Clicks >= minClicks && res.Conversions == 0)
+		if page != "" {
+			note(o.leadPageFor(ctx, ads, a, g, urls[g.ID], page, ready, opt.Approved && opt.LeadPageURL != ""))
+		}
+		if !formDone[g.CampaignID] {
+			formDone[g.CampaignID] = true
+			note(o.leadForm(ctx, ads, a, t, g, opt.PrivacyURL))
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// leadPage is where a tenant's ad clicks go: its own setting, else the newest published lead page.
+func (o *AutoOptimiser) leadPage(ctx context.Context, t *ent.Tenant) string {
+	if u := strings.TrimSpace(svcconfig.Value(ctx, o.H.DB, t.ID, KeyLeadPageURL)); httpsURL(u) {
+		return u
+	}
+	if o.LeadPage != nil {
+		return o.LeadPage(ctx, t)
+	}
+	return ""
+}
+
+// homePage reports a URL that is a site's home page (no path beyond "/").
+func homePage(u string) bool {
+	p, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || p.Host == "" {
+		return false
+	}
+	return strings.Trim(p.Path, "/") == "" && p.RawQuery == ""
+}
+
+// leadPageFor moves one asset group from the home page to the lead page and turns off final URL
+// expansion on its campaign. A campaign not ready yet gets an approval item instead.
+// explicit is an owner-approved run naming the page: it replaces any final URL, once per page.
+func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, have []string, page string, ready, explicit bool) error {
+	if len(have) > 0 && strings.EqualFold(have[0], page) {
+		return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName) // approved earlier: finish the change
+	}
+	if !explicit && (len(have) == 0 || !homePage(have[0])) {
+		return nil
+	}
+	key := KindLeadPage + ":" + g.ID
+	if explicit {
+		key += ":" + page
+	}
+	if o.settledExcept(ctx, a, key, explicit) {
+		return nil
+	}
+	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadPage, Key: key,
+		Title:  "Ads in \"" + g.Name + "\" now open your lead page",
+		Points: []string{"Was: " + firstNonEmptyS(strings.Join(have, ", "), "no final URL on the asset group"), "Now: " + page}}
+	if !ready {
+		if o.pending(ctx, a, key) {
+			return nil
+		}
+		c.Status, c.Title = ChangePending, "Send the clicks of \""+g.Name+"\" to your lead page"
+		c.Undo = map[string]any{"group_id": g.ID, "urls": have, "urls_new": []string{page}}
+		o.log(ctx, a, c)
+		return nil
+	}
+	if err := ads.SetGroupFinalURLs(ctx, a.ExternalID, g.ID, []string{page}); err != nil {
+		c.Status, c.Error = ChangeFailed, safeErr(err)
+		o.log(ctx, a, c)
+		return err
+	}
+	c.Status = ChangeApplied
+	if len(have) > 0 { // Undo needs the URL it puts back; a group that had none cannot go back to none
+		c.Undo = map[string]any{"group_id": g.ID, "urls": have, "urls_new": []string{page}}
+	}
+	o.log(ctx, a, c)
+	return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName)
+}
+
+// expansionOff turns off final URL expansion, so Google sends clicks to the lead page only.
+func (o *AutoOptimiser) expansionOff(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, campaignID, name string) error {
+	key := KindAutomation + ":url_expansion:" + campaignID
+	if o.settled(ctx, a, key) {
+		return nil
+	}
+	camps, err := ads.AutomationSettings(ctx, a.ExternalID)
+	if err != nil {
+		return err
+	}
+	for _, c := range camps {
+		if c.ID != campaignID {
+			continue
+		}
+		next, found := make([]google.AutomationSetting, 0, len(c.Settings)+1), false
+		for _, s := range c.Settings {
+			if s.Type == urlExpansionType {
+				found = true
+				if s.Status == "OPTED_OUT" {
+					return nil
+				}
+				s.Status = "OPTED_OUT"
+			}
+			next = append(next, s)
+		}
+		if !found {
+			next = append(next, google.AutomationSetting{Type: urlExpansionType, Status: "OPTED_OUT"})
+		}
+		ch := Change{CampaignID: c.ID, CampaignName: firstNonEmptyS(c.Name, name), Kind: KindAutomation, Key: key,
+			Title: "Turned off final URL expansion in \"" + firstNonEmptyS(c.Name, name) + "\"", Points: []string{"Clicks go to the page you chose, not other pages of your site"}}
+		prev := c.Settings
+		if !found {
+			prev = append(append([]google.AutomationSetting{}, c.Settings...), google.AutomationSetting{Type: urlExpansionType, Status: "OPTED_IN"})
+		}
+		if err := ads.SetAutomation(ctx, a.ExternalID, c.ID, next); err != nil {
+			ch.Status, ch.Error = ChangeFailed, safeErr(err)
+			o.log(ctx, a, ch)
+			return err
+		}
+		ch.Status, ch.Undo = ChangeApplied, map[string]any{"settings": prev}
+		o.log(ctx, a, ch)
+	}
+	return nil
+}
+
+func firstNonEmptyS(xs ...string) string {
+	for _, x := range xs {
+		if strings.TrimSpace(x) != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// leadForm adds a lead form asset to a campaign that has none.
+func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, g google.AssetGroup, fallback string) error {
+	privacy, _ := t.Metadata["privacy_url"].(string)
+	if privacy = strings.TrimSpace(privacy); !httpsURL(privacy) {
+		privacy = strings.TrimSpace(fallback)
+	}
+	if !httpsURL(privacy) || g.CampaignID == "" {
+		if g.CampaignID != "" && !o.settled(ctx, a, KindLeadForm+":"+g.CampaignID) && !o.pending(ctx, a, KindLeadForm+":"+g.CampaignID) {
+			// Google needs the business's own privacy policy: say so once, on the campaign page.
+			o.log(ctx, a, Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: KindLeadForm + ":" + g.CampaignID,
+				Status: ChangePending, Title: "Add your privacy policy link to get a Google lead form",
+				Points: []string{"Settings, Public profile, Privacy policy link. MarketFlow then adds the form."}})
+		}
+		return nil
+	}
+	key := KindLeadForm + ":" + g.CampaignID
+	if o.settled(ctx, a, key) {
+		return nil
+	}
+	has, err := ads.HasCampaignLeadForm(ctx, a.ExternalID, g.CampaignID)
+	if err != nil || has {
+		return err
+	}
+	o.closePending(ctx, a, key) // the "add your privacy policy" note is done with
+	secret, err := o.leadFormSecret(ctx, a)
+	if err != nil {
+		return err
+	}
+	f := google.LeadForm{BusinessName: clip(t.Name, 25), Headline: clip("Talk to "+t.Name, 30),
+		Description: clip("Leave your name and number and "+t.Name+" will call you back.", 200), PrivacyURL: privacy,
+		CTA: "LEARN_MORE", CTADescription: clip("Get a call back", 30), Secret: secret}
+	if o.WebhookBase != "" {
+		f.WebhookURL = strings.TrimRight(o.WebhookBase, "/") + "/api/v1/public/google-lead-form/" + a.ID.String()
+	}
+	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: key,
+		Title: "Added a Google lead form to \"" + g.CampaignName + "\"", Points: []string{"Asks for name, email and phone", "Leads arrive in MarketFlow"}}
+	link, err := ads.AddLeadForm(ctx, a.ExternalID, g.CampaignID, f)
+	if err != nil {
+		c.Status, c.Error = ChangeFailed, safeErr(err)
+		o.log(ctx, a, c)
+		return err
+	}
+	c.Status, c.Undo = ChangeApplied, map[string]any{"campaign_assets": []string{link}}
+	o.log(ctx, a, c)
+	return nil
+}
+
+// leadFormSecret is the account's lead form webhook secret (google_key), made once.
+func (o *AutoOptimiser) leadFormSecret(ctx context.Context, a *ent.ConnectedAccount) (string, error) {
+	if s, _ := a.Metadata[metaLeadFormKey].(string); len(s) >= 32 {
+		return s, nil
+	}
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	s := hex.EncodeToString(b)
+	if err := googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{metaLeadFormKey: s}); err != nil {
+		return "", err
+	}
+	if a.Metadata == nil {
+		a.Metadata = map[string]any{}
+	}
+	a.Metadata[metaLeadFormKey] = s
+	return s, nil
+}
+
+// exclusions excludes the configured app categories and placements for the whole account.
+// retry (an owner-approved run) tries again a change Google refused before.
+func (o *AutoOptimiser) exclusions(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, retry bool) error {
+	tokens := parseExclusions(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyExclusions))
+	if len(tokens) == 0 {
+		return nil
+	}
+	var have []google.Negative
+	loaded := false
+	for _, tok := range tokens {
+		key := KindExclusions + ":" + tok.Spec
+		if o.settledExcept(ctx, a, key, retry) {
+			continue
+		}
+		if !loaded {
+			var err error
+			if have, err = ads.AccountNegatives(ctx, a.ExternalID); err != nil {
+				return err
+			}
+			loaded = true
+		}
+		seen := map[google.Negative]bool{}
+		for _, n := range have {
+			seen[n] = true
+		}
+		list := tok.List
+		if tok.AllApps {
+			ids, err := ads.AppCategoryIDs(ctx, a.ExternalID)
+			if err != nil {
+				return err
+			}
+			for _, id := range ids {
+				list = append(list, google.Negative{AppCategory: id})
+			}
+		}
+		var add []google.Negative
+		for _, n := range list {
+			if !seen[n] {
+				add = append(add, n)
+			}
+		}
+		if len(add) == 0 {
+			continue
+		}
+		c := Change{Kind: KindExclusions, Key: key, Title: "Your ads no longer show in low-quality places", Points: []string{tok.Label}}
+		criteria, err := ads.AddAccountNegatives(ctx, a.ExternalID, add)
+		if err != nil {
+			c.Status, c.Error = ChangeFailed, safeErr(err)
+			o.log(ctx, a, c)
+			return err
+		}
+		c.Status, c.Undo = ChangeApplied, map[string]any{"criteria": criteria}
+		o.log(ctx, a, c)
+	}
+	return nil
+}
+
+// exclusionToken is one configured exclusion: every app (each mobile app category Google lists),
+// one app category or one placement.
+type exclusionToken struct {
+	Spec, Label string
+	AllApps     bool
+	List        []google.Negative
+}
+
+// parseExclusions reads "app:all,app:60008,placement:example.com"; "" is the default (every app,
+// owner 2026-11-30), "off" none.
+func parseExclusions(v string) []exclusionToken {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		v = "app:all"
+	}
+	if strings.EqualFold(v, "off") {
+		return nil
+	}
+	var out []exclusionToken
+	for _, part := range strings.Split(v, ",") {
+		kind, val, ok := strings.Cut(strings.TrimSpace(part), ":")
+		val = strings.TrimSpace(val)
+		spec := kind + ":" + val
+		switch {
+		case !ok || val == "":
+		case kind == "app" && val == "all":
+			out = append(out, exclusionToken{Spec: spec, Label: "Every mobile app (all app categories)", AllApps: true})
+		case kind == "app":
+			out = append(out, exclusionToken{Spec: spec, Label: "Mobile app category " + val, List: []google.Negative{{AppCategory: val}}})
+		case kind == "placement":
+			out = append(out, exclusionToken{Spec: spec, Label: val, List: []google.Negative{{Placement: val}}})
+		}
+	}
+	return out
+}
+
+// conversions makes sure new leads and booked meetings have their own conversion actions and are
+// mapped, once the qualified lead is (the setup assistant does that one).
+func (o *AutoOptimiser) conversions(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount) error {
+	mapping := googleads.MappingOf(a)
+	if mapping["Lead"] == "" {
+		return nil // tracking is not set up yet: the setup assistant's checklist leads the way
+	}
+	key := KindConversions + ":NewLead+Booking"
+	if o.settled(ctx, a, key) {
+		return nil
+	}
+	need := map[string]bool{"NewLead": mapping["NewLead"] == "", "Booking": mapping["Booking"] == "" || mapping["Booking"] == mapping["Lead"]}
+	if !need["NewLead"] && !need["Booking"] {
+		return nil
+	}
+	actions, err := ads.SetupActions(ctx, a.ExternalID)
+	if err != nil {
+		return err
+	}
+	cust, err := ads.CustomerInfo(ctx, a.ExternalID)
+	if err != nil {
+		return err
+	}
+	cfg := LoadConfig(ctx, o.H.DB, a.TenantID)
+	next := map[string]string{}
+	for k, v := range mapping {
+		next[k] = v
+	}
+	var points []string
+	for _, ev := range []string{"NewLead", "Booking"} {
+		if !need[ev] {
+			continue
+		}
+		name, category := conversionNames[ev][0], conversionNames[ev][1]
+		rn := ""
+		for _, x := range actions {
+			if strings.EqualFold(x.Name, name) {
+				rn = x.ResourceName
+			}
+		}
+		if rn == "" {
+			if rn, err = ads.CreateOfflineAction(ctx, a.ExternalID, google.NewAction{Name: name, Category: category,
+				Currency: firstNonEmptyS(cust.Currency, "KES"), Value: cfg.ActionValue, WindowDays: cfg.WindowDays}); err != nil {
+				o.log(ctx, a, Change{Kind: KindConversions, Key: key, Status: ChangeFailed, Error: safeErr(err), Title: "Could not create \"" + name + "\""})
+				return err
+			}
+			points = append(points, "Created the conversion \""+name+"\"")
+		}
+		next[ev] = rn
+		points = append(points, map[string]string{"NewLead": "New leads from a Google ad are sent to \"" + name + "\"",
+			"Booking": "Booked meetings are sent to \"" + name + "\""}[ev])
+	}
+	clean, bad := googleads.CleanMapping(a.ExternalID, next)
+	if bad != "" {
+		return fmt.Errorf("%s", bad)
+	}
+	prev := map[string]any{}
+	for k, v := range mapping {
+		prev[k] = v
+	}
+	if err := googleads.PatchMetadata(ctx, o.H.DB, a.ID, map[string]any{googleads.MetaConversionActions: clean}); err != nil {
+		return err
+	}
+	o.log(ctx, a, Change{Kind: KindConversions, Key: key, Status: ChangeApplied, Title: "Google now hears about new leads and booked meetings",
+		Points: points, Undo: map[string]any{"mapping": prev}})
+	return nil
+}
+
+// RunLeadReady runs the lead-ready fixes on one account now (the internal route, for a change the
+// owner approved), and returns the changes it logged.
+func (o *AutoOptimiser) RunLeadReady(ctx context.Context, a *ent.ConnectedAccount, opt LeadReadyOptions) ([]Change, error) {
+	ads, err := o.H.googleAds(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	t, err := o.H.DB.Tenant.Get(ctx, a.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	runErr := o.leadReady(ctx, ads, a, t, opt)
+	return o.recent(ctx, a, 20), runErr
+}
+
+// ReadBack is what Google holds for one campaign after a run: its asset groups with their final
+// URLs, its asset automation settings, whether it has a lead form, and the account's exclusions.
+func (o *AutoOptimiser) ReadBack(ctx context.Context, a *ent.ConnectedAccount, campaignID string) map[string]any {
+	out := map[string]any{}
+	ads, err := o.H.googleAds(ctx, a)
+	if err != nil {
+		out["error"] = safeErr(err)
+		return out
+	}
+	if campaignID != "" {
+		if g, err := ads.CampaignGroups(ctx, a.ExternalID, campaignID); err == nil {
+			out["asset_groups"] = g
+		} else {
+			out["asset_groups_error"] = safeErr(err)
+		}
+		if has, err := ads.HasCampaignLeadForm(ctx, a.ExternalID, campaignID); err == nil {
+			out["lead_form"] = has
+		}
+		if camps, err := ads.AutomationSettings(ctx, a.ExternalID); err == nil {
+			for _, c := range camps {
+				if c.ID == campaignID {
+					out["automation"] = c.Settings
+				}
+			}
+		}
+	}
+	if n, err := ads.AccountNegatives(ctx, a.ExternalID); err == nil {
+		out["account_exclusions"] = len(n)
+	}
+	if fresh, err := o.H.DB.ConnectedAccount.Get(ctx, a.ID); err == nil {
+		out["conversion_mapping"] = fresh.Metadata["conversion_actions"]
+	}
+	return out
+}
+
+// recent is the account's newest logged changes.
+func (o *AutoOptimiser) recent(ctx context.Context, a *ent.ConnectedAccount, n int) []Change {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID)).
+		Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(n).All(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make([]Change, 0, len(rows))
+	for _, r := range rows {
+		c := changeOf(r)
+		c.Undo = nil
+		out = append(out, c)
+	}
+	return out
+}
+
+// closePending marks the account's pending notes of a key as no longer needed.
+func (o *AutoOptimiser) closePending(ctx context.Context, a *ent.ConnectedAccount, key string) {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
+			payloadIs("key", key), payloadIs("status", ChangePending)).Limit(10).All(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		c := changeOf(r)
+		c.Status = ChangeExpired
+		_, _ = r.Update().SetPayload(c.payload()).Save(ctx)
+	}
+}

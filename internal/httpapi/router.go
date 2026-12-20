@@ -365,6 +365,8 @@ type AnalyticsHandlers struct {
 // IntegrationsHandlers groups OAuth authorize + callback endpoints
 // (Google Calendar, Meta) and any related per-tenant integration management.
 type IntegrationsHandlers struct {
+	// SetPageWebsite is POST /integrations/facebook-pages/{id}/website (owner, 2026-11-30).
+	SetPageWebsite                    http.HandlerFunc
 	AvailableIntegrations             http.HandlerFunc
 	GoogleAuthorize                   http.HandlerFunc
 	GoogleCallback                    http.HandlerFunc
@@ -645,6 +647,11 @@ type AdsSetupHandlers struct {
 	List http.HandlerFunc
 	Get  http.HandlerFunc
 	Fix  http.HandlerFunc
+	// The auto-optimiser (owner, 2026-11-30): its log, Undo, Approve, Dismiss and "check now";
+	// InternalLeadReady is the service-key run of an approved change; GoogleLeadForm is Google's
+	// lead form webhook (public, its own key).
+	OptimiseLog, OptimiseUndo, OptimiseApprove, OptimiseDismiss, OptimiseNow http.HandlerFunc
+	InternalLeadReady, GoogleLeadForm                                       http.HandlerFunc
 }
 
 // AdsHandlers groups the paid ads routes (Sprint 18).
@@ -1136,6 +1143,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Get("/google-ads/authorize", deps.IntegrationsHandlers.GoogleAdsAuthorize)
 				}
 				r.Get("/", deps.IntegrationsHandlers.ListTenant)
+				if deps.IntegrationsHandlers.SetPageWebsite != nil {
+					r.Post("/facebook-pages/{id}/website", deps.IntegrationsHandlers.SetPageWebsite)
+				}
 				r.Delete("/{provider}", deps.IntegrationsHandlers.DisconnectTenant)
 			})
 
@@ -1448,6 +1458,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Get("/", deps.AdsSetupHandlers.List)
 					r.Get("/{id}", deps.AdsSetupHandlers.Get)
 					r.Post("/{id}/fix", deps.AdsSetupHandlers.Fix)
+					// The auto-optimiser's log with Undo, and the approvals it waits for.
+					if s := deps.AdsSetupHandlers; s.OptimiseLog != nil {
+						r.Get("/optimise", s.OptimiseLog)
+						r.Post("/optimise/{id}/undo", s.OptimiseUndo)
+						r.Post("/optimise/{id}/approve", s.OptimiseApprove)
+						r.Post("/optimise/{id}/dismiss", s.OptimiseDismiss)
+						r.Post("/{id}/optimise-now", s.OptimiseNow)
+					}
 				})
 			}
 
@@ -1612,6 +1630,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				})
 				r.Route("/internal", func(r chi.Router) {
 					r.Post("/leads", deps.InternalLeadHandlers.IngestFromService)
+					if deps.AdsSetupHandlers.InternalLeadReady != nil {
+						r.Post("/ads/lead-ready", deps.AdsSetupHandlers.InternalLeadReady)
+					}
 					if il := deps.InternalLeadHandlers; il.List != nil {
 						r.Get("/leads", il.List)
 						r.Get("/leads/stats", il.Stats)
@@ -1756,6 +1777,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 			}
 			r.With(eventLimit).Post("/profile-events", deps.PublicHandlers.RecordProfileEvent)
 			r.With(eventLimit).Post("/funnels/{slug}/step-view", deps.PublicHandlers.FunnelStepView)
+			if deps.AdsSetupHandlers.GoogleLeadForm != nil {
+				r.With(leadLimit).Post("/google-lead-form/{account_id}", deps.AdsSetupHandlers.GoogleLeadForm)
+			}
 			r.With(readLimit).Get("/availability/{slug}", deps.PublicHandlers.GetAvailability)
 			r.With(bookLimit, deps.TrackMeetingBooked).Post("/book/{slug}", deps.PublicHandlers.CreateBooking)
 			if deps.PublicHandlers.BookingOptions != nil {

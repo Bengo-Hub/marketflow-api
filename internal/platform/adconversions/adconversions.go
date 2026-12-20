@@ -19,6 +19,7 @@ import (
 // Event names, the ones a tenant maps to conversion actions (googleads.Events).
 const (
 	Lead     = "Lead"     // marked qualified or converted
+	NewLead  = "NewLead"  // a new person left their details (owner, 2026-11-30)
 	Booking  = "Booking"  // a meeting was booked
 	Purchase = "Purchase" // a sale
 )
@@ -140,6 +141,15 @@ func QualifiedLead(ctx context.Context, db *ent.Client, l *ent.Lead) (bool, erro
 		return false, nil
 	}
 	return Enqueue(ctx, db, l, Conversion{Name: Lead, Ref: "lead:" + l.ID.String(), Source: "lead"})
+}
+
+// ReportNewLead reports a new lead from an ad, once in its life. Only a tenant that mapped NewLead to a
+// conversion action sends it to Google; Meta gets it as its own event name.
+func ReportNewLead(ctx context.Context, db *ent.Client, l *ent.Lead) (bool, error) {
+	if l == nil {
+		return false, nil
+	}
+	return Enqueue(ctx, db, l, Conversion{Name: NewLead, Ref: "new-lead:" + l.ID.String(), Source: "lead"})
 }
 
 // BookedMeeting reports a lead's booked meeting, once per lead.

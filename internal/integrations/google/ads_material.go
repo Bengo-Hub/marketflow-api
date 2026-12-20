@@ -13,6 +13,8 @@ import (
 // AssetGroup is an enabled asset group of an enabled campaign with what it holds.
 type AssetGroup struct {
 	ID, Name, Strength string
+	// CampaignID and CampaignName are the Performance Max campaign the group belongs to.
+	CampaignID, CampaignName string
 	Count              map[string]int  // by field type
 	Texts              map[string]bool // lower case
 	Videos             map[string]bool // YouTube ids
@@ -21,8 +23,8 @@ type AssetGroup struct {
 
 // AssetGroups lists the asset groups of running Performance Max campaigns.
 func (a Ads) AssetGroups(ctx context.Context, customerID string) ([]AssetGroup, error) {
-	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status, campaign.status "+
-		"FROM asset_group WHERE asset_group.status = 'ENABLED' AND campaign.status = 'ENABLED' LIMIT 20")
+	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status, campaign.status, "+
+		"campaign.id, campaign.name FROM asset_group WHERE asset_group.status = 'ENABLED' AND campaign.status = 'ENABLED' LIMIT 20")
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -32,7 +34,9 @@ func (a Ads) AssetGroups(ctx context.Context, customerID string) ([]AssetGroup, 
 		g := obj(r, "assetGroup")
 		id := idText(g["id"])
 		at[id] = len(out)
+		c := obj(r, "campaign")
 		out = append(out, AssetGroup{ID: id, Name: text(g, "name"), Strength: text(g, "adStrength"),
+			CampaignID: idText(c["id"]), CampaignName: text(c, "name"),
 			Count: map[string]int{}, Texts: map[string]bool{}, Videos: map[string]bool{}, Names: map[string]bool{}})
 	}
 	rows, err = a.search(ctx, customerID, "SELECT asset_group.id, asset_group.status, campaign.status, asset_group_asset.field_type, asset_group_asset.status, "+

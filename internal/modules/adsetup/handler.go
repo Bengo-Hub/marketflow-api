@@ -67,6 +67,10 @@ type Handler struct {
 	Logger *zap.Logger
 	// CanManage gates the fixes (the approving roles); nil allows nobody.
 	CanManage func(ctx context.Context, tenantID uuid.UUID) bool
+	// Auto runs the free fixes of one account on request (auto.go); nil offers no "check now".
+	Auto *AutoOptimiser
+	// CreateLead saves a Google lead form lead (auto_routes.go); nil drops them.
+	CreateLead func(ctx context.Context, l GoogleLead) error
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]cached

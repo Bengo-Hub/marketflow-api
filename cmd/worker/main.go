@@ -24,6 +24,7 @@ import (
 	ratelimit "github.com/Bengo-Hub/shared-ratelimit"
 	"log"
 	"net/http"
+	"strings"
 	"os"
 	"os/signal"
 	"syscall"
@@ -37,7 +38,10 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/Bengo-Hub/httpware/objectstore"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
+	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/modules/autopublish"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
@@ -455,6 +459,14 @@ func main() {
 			pubRunner.WithReframer(&publishing.EntReframer{DB: entClient, AIURL: cfg.API.MarketFlowAIURL, ServiceKey: cfg.API.InternalServiceKey})
 		}
 		// Paid ads (Sprint 18): moves confirmed boosts through PAUSED creation, review and funding.
+		// Advantage+ creative features on new Meta ads: the platform row ads.meta.creative_features
+		// ("video_auto_crop,inline_comment" by default, "off" for none), read at start.
+		if v := strings.TrimSpace(svcconfig.Value(ctx, entClient, uuid.Nil, "ads.meta.creative_features")); v != "" {
+			meta.CreativeFeatures = []string{}
+			if !strings.EqualFold(v, "off") {
+				meta.CreativeFeatures = strings.Split(v, ",")
+			}
+		}
 		go adsmanager.NewWorker(entClient, keys, meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET"))), logger).Run(ctx)
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
@@ -469,6 +481,12 @@ func main() {
 
 		// Competitor ad intel (Sprint 24): each tenant's competitors scanned once a week.
 		go worker.NewCompetitorScan(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).Run(ctx)
+		// The auto-optimiser (owner, 2026-11-30): each Google Ads account's free fixes once per
+		// ads.auto_optimise.interval (cross-replica claim, backoff, logged with Undo).
+		autoSetup := &adsetup.Handler{DB: entClient, Keys: keys,
+			Tokens: google.NewTokensFor(entClient, keys, google.ProviderGoogleAds, google.ProviderGoogleAdsName),
+			HTTP:   &http.Client{Timeout: 30 * time.Second}, Web: publicweb.Client(8*time.Second, 3), Logger: logger.Named("ads-setup")}
+		go adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL).Run(ctx)
 
 		// Meta Graph API: a weekly check that emails the platform owner when a newer version than
 		// meta.GraphVersion is released (owner, 2026-11-10; the upgrade itself stays a reviewed change).

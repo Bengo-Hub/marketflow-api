@@ -76,6 +76,14 @@ func TestAdsLaunchShapes(t *testing.T) {
 	if spec := forms["/v27.0/act_77/adcreatives"].Get("object_story_spec"); !strings.Contains(spec, `"app_destination":"WHATSAPP"`) {
 		t.Fatalf("creative spec: %s", spec)
 	}
+	// Advantage+ creative: each free feature opted in on its own (v22 and later).
+	if dof := forms["/v27.0/act_77/adcreatives"].Get("degrees_of_freedom_spec"); dof !=
+		`{"creative_features_spec":{"inline_comment":{"enroll_status":"OPT_IN"},"video_auto_crop":{"enroll_status":"OPT_IN"}}}` {
+		t.Fatalf("degrees of freedom: %s", dof)
+	}
+	if featureSpec([]string{}) != "" {
+		t.Fatal("an empty feature list opts in nothing")
+	}
 	if _, err := c.CreateAd(ctx, "t", "77", "Holiday", "as1", "cr1"); err != nil || forms["/v27.0/act_77/ads"].Get("status") != "PAUSED" {
 		t.Fatalf("ad: %v %v", err, forms["/v27.0/act_77/ads"])
 	}

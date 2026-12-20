@@ -1,7 +1,8 @@
 // Package adsetup is the ads account setup assistant (plan item 65, owner 2026-11-24): a plain
 // language checklist for each connected Google Ads, Meta and TikTok ad account. It reads the
 // account and, where the provider's API allows it, offers a fix. A fix is always shown first and
-// runs only after the owner taps Fix; nothing here writes on its own.
+// runs only after the owner taps Fix. The one exception is the auto-optimiser (auto.go): free fixes
+// with Undo on a schedule, the owner's rule of 2026-11-30.
 package adsetup
 
 import (

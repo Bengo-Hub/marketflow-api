@@ -1,0 +1,72 @@
+package adsetup
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	sharedcache "github.com/Bengo-Hub/cache"
+	"github.com/google/uuid"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/funnel"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
+)
+
+// DefaultWebhookBase is MarketFlow's public API, where Google posts lead form leads; the platform
+// service_config ads.webhook_base overrides it.
+const DefaultWebhookBase = "https://marketflowapi.codevertexafrica.com"
+
+// NewAutoOptimiser builds the optimiser the API (Undo, "check now", the internal route) and the
+// worker (the schedule) share. portal is where lead pages are served (/f/{slug}).
+func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
+	portal = strings.TrimRight(strings.TrimSpace(portal), "/")
+	return &AutoOptimiser{H: h, AIURL: aiURL, AIKey: aiKey, HTTP: &http.Client{Timeout: 40 * time.Second},
+		Claim: sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase,
+		LeadPage: func(ctx context.Context, t *ent.Tenant) string {
+			if portal == "" {
+				return ""
+			}
+			f, err := h.DB.Funnel.Query().Where(funnel.TenantID(t.ID), funnel.StatusEQ("published")).
+				Order(ent.Desc(funnel.FieldUpdatedAt)).First(ctx)
+			if err != nil || f.Slug == "" {
+				return ""
+			}
+			return portal + "/f/" + f.Slug
+		}}
+}
+
+// LeadCreator saves Google lead form leads through the leads service (one lead per Google lead).
+func LeadCreator(svc *leads.Service) func(ctx context.Context, l GoogleLead) error {
+	return func(ctx context.Context, l GoogleLead) error {
+		meta := map[string]any{"google_lead_id": l.GoogleLeadID, "lead_form": "google"}
+		if l.Gclid != "" {
+			meta["gclid"] = l.Gclid
+		}
+		in := leads.CreateInput{TenantID: l.TenantID, Source: "google_ad", Metadata: meta}
+		if l.GoogleLeadID != "" {
+			id := uuid.NewSHA1(uuid.NameSpaceOID, []byte("marketflow:google-lead:"+l.TenantID.String()+":"+l.GoogleLeadID))
+			in.ID = &id
+		}
+		if l.Email != "" {
+			in.Email = &l.Email
+		}
+		if l.Phone != "" {
+			in.Phone = &l.Phone
+		}
+		if l.Name != "" {
+			first, last, _ := strings.Cut(l.Name, " ")
+			in.FirstName = &first
+			if last != "" {
+				in.LastName = &last
+			}
+		}
+		_, err := svc.Create(ctx, in)
+		if errors.Is(err, leads.ErrDuplicateLead) {
+			return nil // Google sent it again
+		}
+		return err
+	}
+}

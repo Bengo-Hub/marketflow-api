@@ -184,6 +184,35 @@ type CreativeInput struct {
 	// LeadFormID turns the CTA into an instant form (lead ads); Meta's documented link for it
 	// is http://fb.me/.
 	LeadFormID string
+	// Features are the Advantage+ creative features opted in on this creative; nil uses
+	// CreativeFeatures, an empty list none.
+	Features []string
+}
+
+// CreativeFeatures are the Advantage+ creative features MarketFlow opts its new video ads in to
+// (owner, 2026-11-30: free improvements on by default). Since Marketing API v22 each feature is
+// opted in on its own under degrees_of_freedom_spec.creative_features_spec; Meta drops one the ad
+// is not eligible for. video_auto_crop fits the video to more placements and inline_comment
+// shows a relevant comment under the ad; text_optimizations is left out because it may rewrite
+// the owner's reviewed words. The worker sets it from service_config ads.meta.creative_features.
+var CreativeFeatures = []string{"video_auto_crop", "inline_comment"}
+
+// featureSpec is the degrees_of_freedom_spec for features, "" for none.
+func featureSpec(features []string) string {
+	if features == nil {
+		features = CreativeFeatures
+	}
+	spec := map[string]any{}
+	for _, f := range features {
+		if f = strings.TrimSpace(f); f != "" {
+			spec[f] = map[string]any{"enroll_status": "OPT_IN"}
+		}
+	}
+	if len(spec) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(map[string]any{"creative_features_spec": spec})
+	return string(b)
 }
 
 // LeadFormInput is a Meta instant form (POST /{page_id}/leadgen_forms with a Page token).
@@ -249,6 +278,9 @@ func (c *Client) CreateAdCreative(ctx context.Context, token, actID string, in C
 	}
 	sj, _ := json.Marshal(spec)
 	form := url.Values{"name": {in.Name}, "object_story_spec": {string(sj)}, "access_token": {token}}
+	if dof := featureSpec(in.Features); dof != "" {
+		form.Set("degrees_of_freedom_spec", dof)
+	}
 	var out struct {
 		ID string `json:"id"`
 	}
@@ -383,4 +415,22 @@ func firstOr(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// SetPageWebsite sets a Facebook Page's website (POST /{page-id} website=..., a Page token with
+// pages_manage_metadata), so "Link on our Page" leads somewhere (owner, 2026-11-30).
+func (c *Client) SetPageWebsite(ctx context.Context, pageToken, pageID, website string) error {
+	if pageToken == "" || pageID == "" || !strings.HasPrefix(website, "https://") {
+		return fmt.Errorf("meta page website: a Page token, the Page and an https link are required")
+	}
+	var out struct {
+		Success bool `json:"success"`
+	}
+	if err := c.postJSON(ctx, "/"+url.PathEscape(pageID), url.Values{"website": {website}, "access_token": {pageToken}}, &out); err != nil {
+		return fmt.Errorf("meta page website: %w", err)
+	}
+	if !out.Success {
+		return fmt.Errorf("meta page website: Meta did not confirm the change")
+	}
+	return nil
 }

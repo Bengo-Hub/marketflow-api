@@ -86,6 +86,11 @@ func (h *ConversionsHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 // Requires per-tenant `access_token` + `pixel_id` stored on ProviderSetting
 // rows with provider_type=meta_ads, provider_name=capi.
 func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *ConversionEvent) error {
+	if ev.EventName == adconversions.NewLead {
+		// Meta's Lead event is the qualified lead (owner, 2026-11-25); the new lead goes to Google
+		// only, so Meta's optimisation keeps its meaning.
+		return nil
+	}
 	settings, err := h.loadTenantProvider(ctx, ev.TenantID, "meta_ads", "capi")
 	if err != nil {
 		return nil // tenant hasn't enabled Meta CAPI — not an error
