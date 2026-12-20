@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
@@ -161,6 +162,7 @@ func (s *Service) relinkEntry(ctx context.Context, tenantID uuid.UUID, img Image
 // @Security bearerAuth
 // @Router /admin/brand-images/link-shared [post]
 func (s *Service) LinkSharedHandler(w http.ResponseWriter, r *http.Request) {
+	httpapi.AllowLongWork(w, 10*time.Minute)
 	apply := r.URL.Query().Get("dry_run") == "false"
 	rep, err := s.LinkSharedCopies(r.Context(), apply)
 	if err != nil {

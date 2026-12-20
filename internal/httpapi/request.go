@@ -80,3 +80,10 @@ func AllowSlowUpload(w http.ResponseWriter, d time.Duration) {
 	_ = rc.SetReadDeadline(time.Now().Add(d))
 	_ = rc.SetWriteDeadline(time.Now().Add(d + time.Minute))
 }
+
+// AllowLongWork extends this request's write deadline to d from now, for an admin or platform
+// route that does more work than the server's WRITE_TIMEOUT (10 s by default) allows before it
+// answers (2026-12-04: the shared brand images fixup took 13 s and its answer was cut off).
+func AllowLongWork(w http.ResponseWriter, d time.Duration) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d))
+}

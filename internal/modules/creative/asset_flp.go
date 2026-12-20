@@ -279,6 +279,7 @@ func (r *OfficialPhotoRefresher) Refresh(ctx context.Context) (OfficialPhotoResu
 // @Security bearerAuth
 // @Router /admin/flp/official-photos/refresh [post]
 func (r *OfficialPhotoRefresher) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	httpapi.AllowLongWork(w, 10*time.Minute) // reads several Forever pages, longer than WRITE_TIMEOUT
 	res, err := r.Refresh(req.Context())
 	if err != nil {
 		if r.Logger != nil {
