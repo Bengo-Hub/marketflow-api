@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 )
 
 // accountSummary is one connected account as the integrations page shows it.
@@ -31,7 +32,8 @@ var platformProvider = map[string]string{PlatformMeta: "meta_ads", PlatformTikTo
 // accountTypeProvider wins over platformProvider for an account type that is its own connection
 // on a platform with several (a YouTube channel on Google).
 var accountTypeProvider = map[string]string{AccountYouTubeChannel: providerYouTube, AccountGoogleAdsCustomer: providerGoogleAds,
-	AccountTikTokCreator: providerTikTok, AccountSearchConsoleSite: providerSearchConsole, AccountTikTokBusiness: providerTikTokBusiness}
+	AccountTikTokCreator: providerTikTok, AccountSearchConsoleSite: providerSearchConsole, AccountTikTokBusiness: providerTikTokBusiness,
+	gbp.AccountType: providerGoogleBusiness}
 
 // providerOf is the provider type a connected account shows under ("" for none).
 func providerOf(a *ent.ConnectedAccount) string {
@@ -57,6 +59,10 @@ func accountSummaries(rows []*ent.ConnectedAccount, defaultPageID string, authFa
 	for _, a := range rows {
 		prov := providerOf(a)
 		if prov == "" || a.Status == "revoked" {
+			continue
+		}
+		// A Business Profile row without a token is a reference left from the ordering days.
+		if a.AccountType == gbp.AccountType && a.RefreshCiphertext == "" {
 			continue
 		}
 		s := accountSummary{Type: a.AccountType, ExternalID: a.ExternalID, Name: a.DisplayName}

@@ -10667,6 +10667,195 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/integrations/google-business/authorize": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Start the Google Business Profile connection for a tenant",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/google-business/callback": {
+            "get": {
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Google Business Profile OAuth callback",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Authorization code",
+                        "name": "code",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Signed state",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/integrations/google-business/location": {
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Pick the Business Profile location MarketFlow works on",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gbp.Status"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/google-business/locations": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "List the Business Profile locations the business may pick",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/integrations/google-business/pubsub": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Google Business Profile review push (Pub/Sub)",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/integrations/google/authorize": {
             "get": {
                 "security": [
@@ -15323,14 +15512,14 @@ const docTemplate = `{
                         "bearerAuth": []
                     }
                 ],
-                "description": "Keeps a reference to ordering's location (no token) so reviews, posts and the\nprofile's numbers can be read. Refused while Google access or the connection is missing.",
+                "description": "Connecting the Business Profile in MarketFlow is the consent, so there is nothing\nleft to link: a connected location answers its status, anything else 409 with\nwhat to do (connect_path starts the Google consent).",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "SEO"
                 ],
-                "summary": "Let MarketFlow use the Business Profile ordering is connected to",
+                "summary": "The Business Profile connection, for pages that still ask to link it",
                 "parameters": [
                     {
                         "type": "string",
@@ -15361,7 +15550,7 @@ const docTemplate = `{
                         "bearerAuth": []
                     }
                 ],
-                "description": "Ordering's connection stays as it is; only MarketFlow's reference is turned off.",
+                "description": "Drops the connection's tokens. DELETE /integrations/google_business does the same\nand also hands the Google grant back. The review link stays.",
                 "tags": [
                     "SEO"
                 ],
@@ -15389,7 +15578,7 @@ const docTemplate = `{
                         "bearerAuth": []
                     }
                 ],
-                "description": "Read through ordering. state is connected, not_connected, waiting_google\n(Google has not granted API access; not retried) or unavailable.",
+                "description": "Read from Google through the connection. state is connected, not_connected, waiting_google\n(Google has not granted API access; not retried) or unavailable.",
                 "produces": [
                     "application/json"
                 ],
@@ -15423,7 +15612,7 @@ const docTemplate = `{
                         "bearerAuth": []
                     }
                 ],
-                "description": "The last daily Search Console read (top terms with clicks, impressions, CTR,\nposition and page), the connected properties and the Business Profile status read\nfrom ordering. waiting_google means Google has not granted API access yet.",
+                "description": "The last daily Search Console read (top terms with clicks, impressions, CTR,\nposition and page), the connected properties and the Business Profile status read\nfrom the tenant's connection. waiting_google means Google has not granted API access yet.",
                 "produces": [
                     "application/json"
                 ],
@@ -26593,6 +26782,33 @@ const docTemplate = `{
                 }
             }
         },
+        "gbp.Status": {
+            "type": "object",
+            "properties": {
+                "configured": {
+                    "type": "boolean"
+                },
+                "connected": {
+                    "type": "boolean"
+                },
+                "location_id": {
+                    "type": "string"
+                },
+                "location_name": {
+                    "type": "string"
+                },
+                "place_id": {
+                    "type": "string"
+                },
+                "review_url": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "disconnected, needs_location, connected, reconnect",
+                    "type": "string"
+                }
+            }
+        },
         "google.RecMetrics": {
             "type": "object",
             "properties": {
@@ -27911,7 +28127,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "available": {
-                    "description": "ordering's Business Profile routes are configured",
+                    "description": "the Business Profile connection is wired",
                     "type": "boolean"
                 },
                 "can_manage": {
@@ -28602,8 +28818,15 @@ const docTemplate = `{
                 "account_id": {
                     "type": "string"
                 },
+                "connect_path": {
+                    "type": "string"
+                },
+                "connection": {
+                    "description": "Connection is disconnected, needs_location, connected or reconnect.",
+                    "type": "string"
+                },
                 "linked": {
-                    "description": "Linked: the tenant has said MarketFlow may use the profile (AccountBusinessProfile row).",
+                    "description": "Linked: a location is connected (kept for the pages that read it).",
                     "type": "boolean"
                 },
                 "location_name": {

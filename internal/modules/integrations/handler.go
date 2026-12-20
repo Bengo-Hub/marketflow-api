@@ -73,6 +73,8 @@ type Handler struct {
 	bindBrowser bool
 	// pageWebsite is "Set my Page website" (page_website.go).
 	pageWebsite PageWebsiteDeps
+	// gbp is the Google Business Profile connect (google_business.go).
+	gbp GoogleBusinessDeps
 }
 
 // NewHandler constructs a Handler.
@@ -249,7 +251,7 @@ const (
 	metaAuthURL  = meta.DialogURL
 	metaTokenURL = meta.GraphURL + "/oauth/access_token"
 	// pages_manage_ads creates the instant forms of leads boosts (owner, 2026-11-10).
-	metaScope    = "pages_show_list,pages_read_engagement,leads_retrieval,pages_manage_metadata,pages_manage_ads"
+	metaScope = "pages_show_list,pages_read_engagement,leads_retrieval,pages_manage_metadata,pages_manage_ads"
 )
 
 // metaLoginParams sets what the consent dialog asks for, from the platform Meta app settings.
@@ -766,6 +768,8 @@ func (h *Handler) DisconnectTenant(w http.ResponseWriter, r *http.Request) {
 		googleRemoved = h.revokeGoogleOnDisconnect(r.Context(), tenantID, provider)
 	case providerTikTok:
 		h.revokeTikTokGrants(r.Context(), tenantID)
+	case providerGoogleBusiness:
+		h.revokeGoogleBusiness(r.Context(), tenantID)
 	}
 	revoked, err := h.revokeAccounts(r.Context(), tenantID, provider)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
@@ -16,8 +17,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
 )
 
-// GBPReviewsDaily is growth plan Phase 6's daily review read (the fallback until ordering forwards
-// Google's new-review events): for every tenant that linked its Business Profile, new and changed
+// GBPReviewsDaily is growth plan Phase 6's daily review read (the fallback behind Google's
+// new-review pushes, see GBPReviewReceivedHandler): for every tenant that linked its Business Profile, new and changed
 // reviews are stored, Vera drafts a reply in the review's language, 4 and 5 stars go out by
 // themselves when the plan and the tenant allow it, and 1 to 3 stars open a follow-up for a person.
 // One pod runs it a day. When Google has not granted the platform API access, the run stops at the
@@ -31,9 +32,9 @@ type GBPReviewsDaily struct {
 	every  time.Duration
 }
 
-// NewGBPReviewsDaily wires the job: ordering for the reviews, marketflow-ai for the drafts, the
-// task service for follow-ups and subscriptions for the plan.
-func NewGBPReviewsDaily(db *ent.Client, cfg *Config, hasFeature func(ctx context.Context, tenantID, feature string) bool,
+// NewGBPReviewsDaily wires the job: the tenant's Business Profile connection for the reviews,
+// marketflow-ai for the drafts, the task service for follow-ups and subscriptions for the plan.
+func NewGBPReviewsDaily(db *ent.Client, keys *encryption.KeyProvider, cfg *Config, hasFeature func(ctx context.Context, tenantID, feature string) bool,
 	claim func(ctx context.Context, key string, ttl time.Duration) bool, logger *zap.Logger) *GBPReviewsDaily {
 	lg := logger.Named("gbp-reviews")
 	taskSvc := tasks.NewService(db, lg)
@@ -47,7 +48,7 @@ func NewGBPReviewsDaily(db *ent.Client, cfg *Config, hasFeature func(ctx context
 		return t.ID, nil
 	}
 	svc := &seo.Reviews{DB: db,
-		GBP:        gbp.Client{Base: cfg.API.OrderingURL, Key: cfg.API.InternalServiceKey},
+		GBP:        gbp.New(db, keys),
 		Drafter:    seo.AIDrafter{URL: cfg.API.MarketFlowAIURL, Key: cfg.API.InternalServiceKey, HTTP: &http.Client{Timeout: 40 * time.Second}},
 		FollowUp:   follow,
 		HasFeature: hasFeature,
@@ -75,7 +76,7 @@ func (j *GBPReviewsDaily) tick(ctx context.Context) {
 		return
 	}
 	accs, err := j.db.ConnectedAccount.Query().Where(connectedaccount.AccountTypeEQ(seo.AccountBusinessProfile),
-		connectedaccount.StatusEQ("active")).All(ctx)
+		connectedaccount.StatusEQ("active"), connectedaccount.RefreshCiphertextNEQ("")).All(ctx)
 	if err != nil {
 		j.logger.Error("linked Business Profiles not read", zap.Error(err))
 		return

@@ -29,9 +29,7 @@ type Wiring struct {
 	Gate       *adtier.Gate
 	Portal     string
 	AIURL      string
-	Key        string // the internal service key (marketflow-ai and ordering)
-	// OrderingURL reaches ordering's Business Profile routes; empty leaves the Business Profile out.
-	OrderingURL string
+	Key        string // the internal service key (marketflow-ai)
 }
 
 // tenantCacheTTL is how long the tenant cache keeps auth-api's record for this work.
@@ -39,8 +37,7 @@ const tenantCacheTTL = 10 * time.Minute
 
 // Wire builds the service.
 func Wire(w Wiring) *Service {
-	d := Deps{DB: w.DB, Keys: w.Keys, MetaSecret: w.MetaSecret, Portal: w.Portal, AIURL: w.AIURL, AIKey: w.Key,
-		OrderingURL: w.OrderingURL, OrderingKey: w.Key}
+	d := Deps{DB: w.DB, Keys: w.Keys, MetaSecret: w.MetaSecret, Portal: w.Portal, AIURL: w.AIURL, AIKey: w.Key}
 	if w.Cache != nil && w.AuthURL != "" {
 		d.Details = func(ctx context.Context, slug string) (sharedcache.TenantDetails, error) {
 			return sharedcache.GetTenantDetails(ctx, w.Cache, w.AuthURL, slug, tenantCacheTTL)

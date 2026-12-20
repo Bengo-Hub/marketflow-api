@@ -1,7 +1,7 @@
 // Package seo is growth plan Phase 6 (owner, 2026-12-07): what search engines and Google's
 // Business Profile say about a tenant, read in MarketFlow. Search Console results are read by the
-// daily worker into tenant metadata; the Business Profile is read through ordering-backend, which
-// keeps the Google token (integrations/gbp). Plan data is subscriptions-api's: every route here
+// daily worker into tenant metadata; the Business Profile is read through the tenant's own
+// connection (integrations/gbp). Plan data is subscriptions-api's: every route here
 // is gated by the plan feature decision 272 names.
 package seo
 

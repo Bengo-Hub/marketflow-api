@@ -9,32 +9,30 @@ import (
 	"time"
 )
 
-// Attempts bounds the tries of one call. Ordering already retries Google three times, so
-// MarketFlow only retries ordering itself: a network error, a 429, or a 502 to 504 that carries no
-// ordering code (an ingress or a restarting pod). A coded answer (gbp_not_approved, not_connected,
-// google_error after ordering's own tries) is final.
+// Attempts bounds the tries of one Google call. A busy answer (429 that is not the approval case),
+// a 5xx or no answer at all is tried again; anything else is final.
 const Attempts = 3
 
-// retryBase is the first wait; each later wait doubles, plus up to a quarter of jitter.
-var retryBase = 500 * time.Millisecond
+// retryBase is the first wait; each later wait doubles, plus up to a quarter of jitter, capped.
+var (
+	retryBase = 400 * time.Millisecond
+	retryCap  = 4 * time.Second
+)
 
 // retryable says whether another try may help.
 func retryable(err error) bool {
-	var e *Error
-	if !errors.As(err, &e) {
-		return true // ordering not reached
+	var ae *APIError
+	if errors.As(err, &ae) {
+		return !isNotApproved(err) && (ae.StatusCode == http.StatusTooManyRequests || ae.StatusCode >= 500)
 	}
-	if e.Code != "http_error" {
-		return false
-	}
-	return e.HTTPStatus == http.StatusTooManyRequests || (e.HTTPStatus >= 502 && e.HTTPStatus <= 504)
+	return err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // idempotent methods may be sent again. A POST (a new post, a photo) is sent once: a lost answer
 // could otherwise publish twice, and the publishing runner has its own backoff for it.
 func idempotent(method string) bool { return method != http.MethodPost }
 
-func (c Client) do(ctx context.Context, method, path string, body, out any) error {
+func (a API) do(ctx context.Context, token, method, u string, body, out any) error {
 	var raw []byte
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -50,7 +48,7 @@ func (c Client) do(ctx context.Context, method, path string, body, out any) erro
 	wait := retryBase
 	var err error
 	for i := 1; ; i++ {
-		err = c.once(ctx, method, path, raw, out)
+		err = a.once(ctx, token, method, u, raw, out)
 		if err == nil || i >= tries || !retryable(err) || ctx.Err() != nil {
 			return err
 		}
@@ -60,6 +58,6 @@ func (c Client) do(ctx context.Context, method, path string, body, out any) erro
 			return err
 		case <-time.After(d):
 		}
-		wait *= 2
+		wait = min(wait*2, retryCap)
 	}
 }

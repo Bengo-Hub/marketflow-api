@@ -10,9 +10,9 @@ import (
 )
 
 // GoogleBusiness posts an approved poster to the tenant's Google Business Profile as an update
-// (growth plan Phase 6). Ordering keeps the Business Profile token, so the post goes through its
-// service-key route (gbp.CreatePost); the job's account is MarketFlow's reference row
-// (seo.AccountBusinessProfile), which holds no token. The caption's link becomes the post's
+// (growth plan Phase 6) through the shared gbp client, which reads the tenant's
+// google_business_location connection (gbp.CreatePost); the job's account is that row
+// (seo.AccountBusinessProfile). The caption's link becomes the post's
 // button, since Google shows a button and not a link in the words. Google takes pictures here
 // (the API makes no video posts), and its switch is publishing/google_business_enabled, on once
 // Google grants the Business Profile API.
@@ -32,7 +32,7 @@ type GBPPoster interface {
 // GoogleBusinessPosts is the adapter.
 type GoogleBusinessPosts struct{ Client GBPPoster }
 
-// NewGoogleBusiness is the adapter over ordering's routes.
+// NewGoogleBusiness is the adapter over the gbp client.
 func NewGoogleBusiness(c GBPPoster) *GoogleBusinessPosts { return &GoogleBusinessPosts{Client: c} }
 
 func (g *GoogleBusinessPosts) Platform() string { return GoogleBusiness }
@@ -66,7 +66,7 @@ func (g *GoogleBusinessPosts) PostPhoto(ctx context.Context, acct Account, v Vid
 	case gbp.NotApproved(err):
 		return Result{Done: true, Error: "waiting for Google to grant Business Profile access; post again once it is approved"}, nil
 	case gbp.NotConnected(err):
-		return Result{Done: true, Error: "the Business Profile connection in ordering needs attention; reconnect it there"}, nil
+		return Result{Done: true, Error: "the Business Profile connection needs attention; reconnect it in MarketFlow Settings > Integrations"}, nil
 	case err != nil:
 		return Result{}, err
 	}

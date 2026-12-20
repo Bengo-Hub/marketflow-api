@@ -30,7 +30,7 @@ const (
 
 // GetProfilePerformance godoc
 // @Summary The Business Profile's last 28 days and last month's search keywords
-// @Description Read through ordering. state is connected, not_connected, waiting_google
+// @Description Read from Google through the connection. state is connected, not_connected, waiting_google
 // @Description (Google has not granted API access; not retried) or unavailable.
 // @Tags SEO
 // @Produce json
@@ -47,7 +47,7 @@ func (h *Handler) GetProfilePerformance(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	out := ProfilePerformance{Totals: map[string]int64{}, Keywords: []gbp.Keyword{}, State: ProfileConnected}
 	if a, err := linkedProfile(ctx, h.DB, tid); err != nil || a == nil || h.GBP == nil {
-		out.State, out.Message = ProfileNotConnected, "Link your Business Profile on this page to see its numbers."
+		out.State, out.Message = ProfileNotConnected, "Connect your Business Profile and pick your location to see its numbers."
 		httpapi.JSON(w, http.StatusOK, out)
 		return
 	}
@@ -92,13 +92,13 @@ func Totals(p gbp.Performance) map[string]int64 {
 	return out
 }
 
-// profileErrState is the page's state for an ordering error.
+// profileErrState is the page's state for a Business Profile error.
 func profileErrState(err error) (string, string) {
 	switch {
 	case gbp.NotApproved(err):
 		return ProfileWaitingGoogle, "Waiting for Google access."
 	case gbp.NotConnected(err):
-		return ProfileNotConnected, "The Business Profile connection in ordering needs attention."
+		return ProfileNotConnected, "Your Business Profile connection needs attention: connect it again or pick your location."
 	}
 	return ProfileUnavailable, "The Business Profile could not be read just now."
 }

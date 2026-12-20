@@ -133,12 +133,12 @@ func TestRetryGivesUp(t *testing.T) {
 	var waits []time.Duration
 	sleep := func(_ context.Context, d time.Duration) { waits = append(waits, d) }
 	calls := 0
-	err := withRetry(context.Background(), sleep, func() error { calls++; return &OrderingError{Msg: "connection refused"} })
+	err := withRetry(context.Background(), sleep, func() error { calls++; return &ProfileError{Msg: "connection refused"} })
 	if err == nil || calls != retryAttempts || len(waits) != retryAttempts-1 {
 		t.Fatalf("network failure: calls %d waits %v err %v", calls, waits, err)
 	}
-	for _, final := range []error{&OrderingError{Status: 503, Code: CodeNotApproved}, &OrderingError{Status: 502, Code: "google_error"},
-		&OrderingError{Status: 409, Code: "not_connected"}, errors.New("bad value")} {
+	for _, final := range []error{&ProfileError{Status: 503, Code: CodeNotApproved}, &ProfileError{Status: 502, Code: "google_error"},
+		&ProfileError{Status: 409, Code: "not_connected"}, errors.New("bad value")} {
 		calls = 0
 		if err := withRetry(context.Background(), sleep, func() error { calls++; return final }); err == nil || calls != 1 {
 			t.Fatalf("%v was tried %d times", final, calls)
@@ -148,7 +148,7 @@ func TestRetryGivesUp(t *testing.T) {
 	if err := withRetry(context.Background(), sleep, func() error {
 		calls++
 		if calls < 2 {
-			return &OrderingError{Status: 504} // a proxy timeout
+			return &ProfileError{Status: 504} // a proxy timeout
 		}
 		return nil
 	}); err != nil || calls != 2 {
@@ -156,19 +156,28 @@ func TestRetryGivesUp(t *testing.T) {
 	}
 }
 
+// gbpConns is a connected tenant for the shared client.
+type gbpConns struct{ conn *gbp.Connection }
+
+func (gbpConns) Configured(context.Context) bool { return true }
+func (f gbpConns) Find(context.Context, uuid.UUID) (*gbp.Connection, error) {
+	return f.conn, nil
+}
+func (gbpConns) AccessToken(context.Context, *gbp.Connection) (string, error) { return "tok", nil }
+
 func TestSharedGBP(t *testing.T) {
 	tid := uuid.New()
 	var body map[string]any
 	approved := true
 	var refused atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/s2s/"+tid.String()+"/google/location" || r.Header.Get("X-API-Key") != "k" {
-			t.Errorf("%s key %q", r.URL.Path, r.Header.Get("X-API-Key"))
+		if r.URL.Path != "/locations/9" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("%s auth %q", r.URL.Path, r.Header.Get("Authorization"))
 		}
 		if !approved {
 			refused.Add(1)
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"code":"gbp_not_approved","error":"waiting"}`))
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"message":"My Business API has not been used in project 1","status":"PERMISSION_DENIED"}}`))
 			return
 		}
 		if r.Method == http.MethodPatch {
@@ -178,7 +187,8 @@ func TestSharedGBP(t *testing.T) {
 			`"websiteUri":"https://loaf.example.com/","regularHours":{"periods":[{"openDay":"MONDAY","openTime":{"hours":8},"closeDay":"MONDAY","closeTime":{"hours":17}}]}}`))
 	}))
 	defer srv.Close()
-	g := &GBPRemote{Client: SharedGBP{C: gbp.Client{Base: srv.URL, Key: "k"}}}
+	conns := gbpConns{conn: &gbp.Connection{TenantID: tid, Account: "accounts/1", Location: "accounts/1/locations/9"}}
+	g := &GBPRemote{Client: SharedGBP{C: gbp.Client{API: gbp.API{Hosts: gbp.Hosts{BusinessInfo: srv.URL}}, Conns: conns}}}
 	have, err := g.Read(context.Background(), tid, Target{})
 	if err != nil || have["website"] != "https://loaf.example.com" || have["phone"] != "254712345678" || !strings.HasPrefix(have["hours"], "mon 08:00-17:00") {
 		t.Fatalf("%v %v", have, err)
@@ -187,7 +197,9 @@ func TestSharedGBP(t *testing.T) {
 	if err := g.Write(context.Background(), tid, Target{}, want, []string{"description", "hours"}); err != nil {
 		t.Fatal(err)
 	}
-	if body["description"] != "Fresh bread" || body["primary_phone"] != nil || len(body["regular_hours"].([]any)) != 4 {
+	profile, _ := body["profile"].(map[string]any)
+	hours, _ := body["regularHours"].(map[string]any)
+	if profile["description"] != "Fresh bread" || body["phoneNumbers"] != nil || hours == nil || len(hours["periods"].([]any)) != 4 {
 		t.Fatalf("patch body %v", body)
 	}
 	approved = false

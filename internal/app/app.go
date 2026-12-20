@@ -1059,6 +1059,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	integrationsHandler := integrations.NewHandler(entClient, encryption.KeyFromEnv(cfg.Security.EncryptionKey), keyProvider, logger).
 		WithPortal(cfg.CrossService.PortalURL).
 		WithMeta(cfg.Meta.AppSecret, cfg.Meta.DeletionStatusURL).
+		// Google Business Profile (owner 2026-12-20): MarketFlow owns the connection. The review
+		// link goes to auth-api's tenant record, where ordering and notifications read it.
+		WithGoogleBusiness(integrations.GoogleBusinessDeps{
+			ReviewLink: gbp.SSOLink{AuthURL: cfg.Security.AuthServiceURL, Key: cfg.CrossService.InternalServiceKey},
+			Push:       &gbp.PushVerifier{}}).
 		// OWASP M1: connect states are single use and bound to the starting browser.
 		WithStateStore(redisClient, cfg.Redis.Namespace, cfg.Security.OAuthBrowserBinding).
 		// "Set my Page website" (owner, 2026-11-30): the approving roles only.
@@ -1095,10 +1100,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithGuard(testimonials.NewSubmitGuard(ratelimit.NewQuota(redisClient), testimonials.DefaultSubmitCaps)).
 		// An uploaded (compressed) video can be a testimonial's video (owner 2026-12-01).
 		WithUploads(mediaStore, creative.NewService(entClient, logger).UploadedVideoFile)
-	// Search terms, the Business Profile through ordering (which keeps the token) and Google
+	// Search terms, the Business Profile through the tenant's connection in MarketFlow and Google
 	// reviews (growth plan Phase 6). Changes need the owner or an admin.
 	seoHandler := &seo.Handler{DB: entClient, Logger: logger.Named("seo"), HasFeature: consumerFeatureGate,
-		GBP:     gbp.Client{Base: cfg.CrossService.OrderingURL, Key: cfg.CrossService.InternalServiceKey},
+		GBP:     gbp.New(entClient, keyProvider),
 		Drafter: seo.AIDrafter{URL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey},
 		CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
 			return rbacService.CallerHasAnyRole(ctx, tenantID, rbac.RoleTenantAdmin)
@@ -1131,8 +1136,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	presenceHandler := &presence.Handler{Svc: presence.Wire(presence.Wiring{
 		DB: entClient, Keys: keyProvider, MetaSecret: meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret),
 		Cache: publicProfileCache, AuthURL: cfg.Security.AuthServiceURL, Syncer: tenantSyncer, Brand: marketingOSService,
-		Gate: adsGate, Portal: cfg.CrossService.PortalURL, AIURL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey,
-		OrderingURL: cfg.CrossService.OrderingURL}),
+		Gate: adsGate, Portal: cfg.CrossService.PortalURL, AIURL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey}),
 		CanManage: func(r *http.Request, tid uuid.UUID) bool {
 			return rbacService.CallerHasAnyRole(r.Context(), tid, creative.ApprovalRoles...)
 		}, Logger: logger.Named("presence")}
@@ -1217,14 +1221,14 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 
 			BirthdaysInternal: contactHandler.BirthdaysInternal,
 
-			BulkImport:     contactHandler.BulkImport,
-			Merge:          contactHandler.Merge,
-			UpdateInternal: contactHandler.UpdateInternal,
-			DeleteInternal: contactHandler.DeleteInternal,
-			GetInternal:    contactHandler.InternalGet,
-			BatchInternal:  contactHandler.InternalBatch,
-			PersonsReport:  contactHandler.PersonsReport,
-			PersonsLink:    contactHandler.PersonsLink,
+			BulkImport:        contactHandler.BulkImport,
+			Merge:             contactHandler.Merge,
+			UpdateInternal:    contactHandler.UpdateInternal,
+			DeleteInternal:    contactHandler.DeleteInternal,
+			GetInternal:       contactHandler.InternalGet,
+			BatchInternal:     contactHandler.InternalBatch,
+			PersonsReport:     contactHandler.PersonsReport,
+			PersonsLink:       contactHandler.PersonsLink,
 			IdentityStart:     contactHandler.StartIdentityChange,
 			IdentityConfirm:   contactHandler.ConfirmIdentityChange,
 			IdentityConflicts: contactHandler.IdentityConflicts,
@@ -1382,6 +1386,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			GoogleAdsCallback:                 integrationsHandler.GoogleAdsCallback,
 			SearchConsoleAuthorize:            integrationsHandler.SearchConsoleAuthorize,
 			SearchConsoleCallback:             integrationsHandler.SearchConsoleCallback,
+			GoogleBusinessAuthorize:           integrationsHandler.GoogleBusinessAuthorize,
+			GoogleBusinessCallback:            integrationsHandler.GoogleBusinessCallback,
+			GoogleBusinessLocations:           integrationsHandler.GoogleBusinessLocations,
+			GoogleBusinessChooseLocation:      integrationsHandler.GoogleBusinessChooseLocation,
+			GoogleBusinessPush:                integrationsHandler.GoogleBusinessPush,
 			ListTenant:                        integrationsHandler.ListTenant,
 			SetPageWebsite:                    integrationsHandler.SetPageWebsite,
 			DisconnectTenant:                  integrationsHandler.DisconnectTenant,
@@ -1714,11 +1723,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			UploadQuote:        publishingHandler.UploadQuote,
 		},
 		SegmentHandlers: httpapi.SegmentHandlers{
-			Create:   segmentHandler.Create,
-			List:     segmentHandler.List,
-			Get:      segmentHandler.Get,
-			Update:   segmentHandler.Update,
-			Delete:   segmentHandler.Delete,
+			Create:       segmentHandler.Create,
+			List:         segmentHandler.List,
+			Get:          segmentHandler.Get,
+			Update:       segmentHandler.Update,
+			Delete:       segmentHandler.Delete,
 			Evaluate:     segmentHandler.Evaluate,
 			ListInternal: segmentHandler.ListInternal,
 		},

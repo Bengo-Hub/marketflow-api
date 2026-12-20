@@ -248,19 +248,19 @@ func (s *Service) save(ctx context.Context, tid uuid.UUID, key string, rec Recor
 }
 
 func notApproved(err error) bool {
-	var oe *OrderingError
+	var oe *ProfileError
 	return errors.As(err, &oe) && oe.Code == CodeNotApproved
 }
 
 // plainError is the reason a person reads.
 func plainError(err error) string {
-	var oe *OrderingError
+	var oe *ProfileError
 	if errors.As(err, &oe) {
 		switch oe.Code {
 		case CodeNotApproved:
 			return "waiting for Google to approve Business Profile access"
 		case "not_connected", "no_location", "reconnect":
-			return "connect the Business Profile in ordering and pick the location"
+			return "connect the Business Profile in MarketFlow and pick the location"
 		}
 	}
 	msg := err.Error()

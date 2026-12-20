@@ -31,9 +31,6 @@ type Config struct {
 	AuthServiceURL string `env:"MF_SECURITY_AUTH_SERVICE_URL" envDefault:"https://sso.codevertexafrica.com"`
 	// CrossServiceKey is the S2S key the API pods use for auth-api and the other services.
 	CrossServiceKey string `env:"MF_CROSS_INTERNAL_SERVICE_KEY"`
-	// OrderingURL is ordering-backend, for the Business Profile routes ordering serves under the
-	// service key (the API's own MF_CROSS_ORDERING_URL).
-	OrderingURL string `env:"MF_CROSS_ORDERING_URL" envDefault:"http://ordering-backend.ordering.svc.cluster.local:4000"`
 	// TreasuryURL is treasury-api, for the platform's exchange rates (the API's own setting).
 	TreasuryURL string `env:"MF_CROSS_TREASURY_URL" envDefault:"http://treasury-api.treasury.svc.cluster.local:4000"`
 	// PlatformTenant is the platform owner's tenant slug (it sends platform-number replies).
@@ -115,9 +112,6 @@ type APIConfig struct {
 	WebsitePublicURL   string `env:"CODEVERTEX_WEBSITE_PUBLIC_URL" envDefault:"https://codevertexafrica.com"`
 	POSURL             string `env:"POS_URL" envDefault:"http://pos-api.pos.svc.cluster.local:4000"`
 	InternalServiceKey string `env:"INTERNAL_SERVICE_KEY"`
-	// OrderingURL is ordering-backend, which keeps the Google Business Profile token (growth plan
-	// Phase 6): reviews, replies and posts go through its service-key routes.
-	OrderingURL string `env:"ORDERING_URL" envDefault:"http://ordering-backend.ordering.svc.cluster.local:4000"`
 	// CrawlerURL is marketflow-crawler, which reads a business's website pages for the ads' setting brief.
 	CrawlerURL string `env:"CRAWLER_URL" envDefault:"http://marketflow-crawler.marketflow.svc.cluster.local:4010"`
 	// PortalURL is the tenant portal, for links in notices (reconnect an integration).

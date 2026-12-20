@@ -248,7 +248,7 @@ func main() {
 			MetaSecret: meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET")),
 			Cache:      sharedcache.New(rdb, logger), AuthURL: cfg.AuthServiceURL, Syncer: tenant.NewSyncer(entClient, logger),
 			Brand: marketingos.NewService(entClient, nil, logger), Gate: budgetGate, Portal: cfg.API.PortalURL,
-			AIURL: cfg.API.MarketFlowAIURL, Key: cfg.CrossServiceKey, OrderingURL: cfg.OrderingURL}),
+			AIURL: cfg.API.MarketFlowAIURL, Key: cfg.CrossServiceKey}),
 			Claim: sharedcache.ClaimOnce, Logger: logger.Named("presence-drift")}).Run(ctx)
 		// Consent check (owner 2026-12-01): sends the requests an admin started, in batches under
 		// the daily cap (service config contacts.consent_reconfirm), one replica per turn.
@@ -302,6 +302,11 @@ func main() {
 		todayChanged := func(ctx context.Context, tenantID uuid.UUID) { todayprompts.Invalidate(ctx, rdb, tenantID) }
 		reg.Add(worker.NewNewItemAdsHandler(entClient, ruleRunner, logger).WithChangeHook(todayChanged))
 		reg.Add(worker.NewTestimonialAdsHandler(entClient, ruleRunner, logger))
+		// Google's new-review push (marketflow.gbp_review.received): the tenant's reviews are read
+		// at once, the same sync as the daily job below.
+		reg.Add(worker.NewGBPReviewsDaily(entClient, keys, cfg,
+			subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}).ConsumerHasFeature,
+			sharedcache.ClaimOnce, logger).Handler())
 		// A customer's testimonial waits for review: email the admins, WhatsApp the business.
 		reg.Add(worker.NewTestimonialReceivedHandler(entClient,
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
@@ -612,8 +617,8 @@ func main() {
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
 				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient),
-			// Business Profile updates go through ordering, which keeps the token (Phase 6).
-			publishing.NewGoogleBusiness(gbp.Client{Base: cfg.API.OrderingURL, Key: cfg.API.InternalServiceKey}))
+			// Business Profile updates use the tenant's connection in MarketFlow (Phase 6).
+			publishing.NewGoogleBusiness(gbp.New(entClient, keys)))
 		if pubStore.CanReframe {
 			// A landscape or square ad goes to Shorts, Reels and TikTok as its 9:16 copy, made once.
 			pubRunner.WithReframer(&publishing.EntReframer{DB: entClient, AIURL: cfg.API.MarketFlowAIURL, ServiceKey: cfg.API.InternalServiceKey})
@@ -726,10 +731,11 @@ func main() {
 		// Search Console (growth plan Phase 6): once a day, the platform sitemap is submitted and
 		// every connected property's search terms land on their tenants.
 		go worker.NewSearchConsoleDaily(entClient, keys, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
-		// Google reviews (Phase 6): read daily through ordering, drafted by Vera, 4 and 5 stars
-		// sent when the plan and the tenant allow, 1 to 3 stars a follow-up for a person.
+		// Google reviews (Phase 6): read daily through the tenant's Business Profile connection (the
+		// fallback behind the push), drafted by Vera, 4 and 5 stars sent when the plan and the
+		// tenant allow, 1 to 3 stars a follow-up for a person.
 		seoSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
-		go worker.NewGBPReviewsDaily(entClient, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run(ctx)
+		go worker.NewGBPReviewsDaily(entClient, keys, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run(ctx)
 		// IndexNow: new or changed /p/ and /f/ pages, once a day per URL (key: seo.indexnow_key).
 		go worker.NewIndexNowDaily(entClient, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
 

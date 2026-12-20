@@ -13,8 +13,9 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
-	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/ent/marketflowuser"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -37,7 +38,7 @@ const (
 // connects, so a disconnect revokes both.
 var providerPlatforms = map[string]string{"meta_ads": PlatformMeta, "tiktok_ads": PlatformTikTok,
 	providerYouTube: PlatformGoogle, providerGoogleAds: PlatformGoogle, providerTikTok: PlatformTikTok,
-	providerSearchConsole: PlatformGoogle, providerTikTokBusiness: PlatformTikTok}
+	providerSearchConsole: PlatformGoogle, providerTikTokBusiness: PlatformTikTok, providerGoogleBusiness: PlatformGoogle}
 
 // providerAccountTypes narrows a disconnect to the provider's own account types where one
 // platform has several connections: disconnecting YouTube must not touch a Google Ads customer,
@@ -45,13 +46,13 @@ var providerPlatforms = map[string]string{"meta_ads": PlatformMeta, "tiktok_ads"
 var providerAccountTypes = map[string][]string{providerYouTube: {AccountYouTubeChannel},
 	providerGoogleAds: {AccountGoogleAdsCustomer}, "tiktok_ads": {AccountTikTokAdvertiser},
 	providerTikTok: {AccountTikTokCreator}, providerSearchConsole: {AccountSearchConsoleSite},
-	providerTikTokBusiness: {AccountTikTokBusiness}}
+	providerTikTokBusiness: {AccountTikTokBusiness}, providerGoogleBusiness: {gbp.AccountType}}
 
 // accountOnlyProviders keep no tenant ProviderSetting rows: their ConnectedAccount rows are the
 // whole connection.
 // Google Ads is one too: its customers are ConnectedAccounts with no tenant ProviderSetting row,
 // so without it the card read "Not connected" after a successful connect (2026-11-24).
-var accountOnlyProviders = []string{providerYouTube, providerTikTok, providerGoogleAds, providerSearchConsole, providerTikTokBusiness}
+var accountOnlyProviders = []string{providerYouTube, providerTikTok, providerGoogleAds, providerSearchConsole, providerTikTokBusiness, providerGoogleBusiness}
 
 // account is one external asset found at connect time.
 type account struct {
@@ -248,9 +249,9 @@ const metaGraphURL = meta.GraphURL
 var graphClient = &http.Client{Timeout: 20 * time.Second}
 
 type metaPage struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	AccessToken string `json:"access_token"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	AccessToken string         `json:"access_token"`
 	Instagram   *metaIGAccount `json:"instagram_business_account"`
 }
 

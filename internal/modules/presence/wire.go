@@ -28,13 +28,13 @@ type Deps struct {
 	Account func(ctx context.Context, slug string) (storefront, address, city string, err error)
 	Voice   func(ctx context.Context, tid uuid.UUID) string
 	Offers  func(ctx context.Context, tid uuid.UUID) []string
-	Gate   func(ctx context.Context, tid uuid.UUID, feature string) bool
+	Gate    func(ctx context.Context, tid uuid.UUID, feature string) bool
 
-	Portal, AIURL, AIKey, OrderingURL, OrderingKey string
+	Portal, AIURL, AIKey string
 }
 
 // New builds the service on the existing clients: the Meta client, the YouTube channel calls with
-// the YouTube connection's tokens, and ordering's Business Profile routes.
+// the YouTube connection's tokens, and the tenant's Business Profile connection.
 func New(d Deps) *Service {
 	s := &Service{DB: d.DB, Voice: d.Voice, Offers: d.Offers, Portal: d.Portal, Gate: d.Gate,
 		Writer:  &fieldsuggest.Client{URL: d.AIURL, Key: d.AIKey},
@@ -65,8 +65,8 @@ func New(d Deps) *Service {
 		tokens := google.NewTokens(d.DB, d.Keys)
 		s.Remotes[YouTube] = &YouTubeRemote{HTTP: &http.Client{Timeout: 20 * time.Second}, Token: tokens.AccessToken}
 	}
-	if strings.TrimSpace(d.OrderingURL) != "" && d.OrderingKey != "" {
-		c := gbp.Client{Base: d.OrderingURL, Key: d.OrderingKey}
+	if d.DB != nil && d.Keys != nil {
+		c := gbp.New(d.DB, d.Keys)
 		s.GBP, s.Google = &GBPRemote{Client: SharedGBP{C: c}}, c
 	}
 	return s

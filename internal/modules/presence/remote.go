@@ -23,7 +23,7 @@ type Target struct {
 	ExternalID string `json:"external_id,omitempty"`
 	CheckURL   string `json:"check_url,omitempty"`
 	EditURL    string `json:"edit_url,omitempty"`
-	// Account is the connected account; nil for the Business Profile (ordering keeps its token).
+	// Account is the connected account; nil for the Business Profile (the gbp client reads its own row).
 	Account *ent.ConnectedAccount `json:"-"`
 }
 

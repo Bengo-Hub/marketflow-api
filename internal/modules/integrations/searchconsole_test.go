@@ -41,12 +41,12 @@ func TestSearchConsoleDisconnectScope(t *testing.T) {
 	}
 }
 
-// A connected property shows on the Search Console card; MarketFlow's Business Profile reference
-// row (no token, ordering keeps it) shows on no card.
+// A connected property shows on the Search Console card, and the Business Profile row on the
+// Business Profile card (MarketFlow holds that connection since 2026-12-20).
 func TestSearchConsoleAccountsShowOnTheirCard(t *testing.T) {
 	sc := &ent.ConnectedAccount{Platform: PlatformGoogle, AccountType: AccountSearchConsoleSite}
 	bp := &ent.ConnectedAccount{Platform: PlatformGoogle, AccountType: "google_business_location"}
-	if providerOf(sc) != providerSearchConsole || providerOf(bp) != "" {
+	if providerOf(sc) != providerSearchConsole || providerOf(bp) != providerGoogleBusiness {
 		t.Fatalf("%q %q", providerOf(sc), providerOf(bp))
 	}
 }

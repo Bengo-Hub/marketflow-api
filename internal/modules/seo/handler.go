@@ -55,7 +55,7 @@ type Insights struct {
 // @Summary Search terms and the Business Profile status for the tenant
 // @Description The last daily Search Console read (top terms with clicks, impressions, CTR,
 // @Description position and page), the connected properties and the Business Profile status read
-// @Description from ordering. waiting_google means Google has not granted API access yet.
+// @Description from the tenant's connection. waiting_google means Google has not granted API access yet.
 // @Tags SEO
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
@@ -103,9 +103,10 @@ func (h *Handler) GetInsights(w http.ResponseWriter, r *http.Request) {
 }
 
 // LinkProfile godoc
-// @Summary Let MarketFlow use the Business Profile ordering is connected to
-// @Description Keeps a reference to ordering's location (no token) so reviews, posts and the
-// @Description profile's numbers can be read. Refused while Google access or the connection is missing.
+// @Summary The Business Profile connection, for pages that still ask to link it
+// @Description Connecting the Business Profile in MarketFlow is the consent, so there is nothing
+// @Description left to link: a connected location answers its status, anything else 409 with
+// @Description what to do (connect_path starts the Google consent).
 // @Tags SEO
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
@@ -120,23 +121,21 @@ func (h *Handler) LinkProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	ps, st := readProfile(ctx, h.GBP, tid)
-	if ps.State != ProfileConnected || st.LocationID == "" {
+	ps, _ := readProfile(ctx, h.GBP, tid)
+	if ps.State != ProfileConnected {
 		httpapi.Error(w, http.StatusConflict, ps.State, ps.Message, nil)
 		return
 	}
-	a, err := linkProfile(r.Context(), h.DB, tid, st, userOf(r))
-	if err != nil {
-		h.fail(w, err)
-		return
+	if a, err := linkedProfile(r.Context(), h.DB, tid); err == nil && a != nil {
+		ps.AccountID = a.ID.String()
 	}
-	ps.Linked, ps.AccountID = true, a.ID.String()
 	httpapi.JSON(w, http.StatusOK, ps)
 }
 
 // UnlinkProfile godoc
 // @Summary Stop MarketFlow using the Business Profile
-// @Description Ordering's connection stays as it is; only MarketFlow's reference is turned off.
+// @Description Drops the connection's tokens. DELETE /integrations/google_business does the same
+// @Description and also hands the Google grant back. The review link stays.
 // @Tags SEO
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Success 204
@@ -148,7 +147,8 @@ func (h *Handler) UnlinkProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.DB.ConnectedAccount.Update().Where(connectedaccount.TenantIDEQ(tid),
-		connectedaccount.AccountTypeEQ(AccountBusinessProfile)).SetStatus("revoked").Save(r.Context()); err != nil {
+		connectedaccount.AccountTypeEQ(AccountBusinessProfile)).SetStatus("revoked").
+		ClearTokenCiphertext().ClearRefreshCiphertext().Save(r.Context()); err != nil {
 		h.fail(w, err)
 		return
 	}

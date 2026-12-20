@@ -11,7 +11,7 @@ import (
 
 // OptimiseView is the Business Profile card: the last result and what runs by itself.
 type OptimiseView struct {
-	Available      bool          `json:"available"` // ordering's Business Profile routes are configured
+	Available      bool          `json:"available"` // the Business Profile connection is wired
 	Result         *Optimisation `json:"result,omitempty"`
 	WeeklyPost     bool          `json:"weekly_post"`
 	WeeklyPostPlan bool          `json:"weekly_post_plan"`
@@ -121,7 +121,7 @@ func (h *Handler) SetWeeklyPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) failGoogle(w http.ResponseWriter, err error) {
-	var oe *OrderingError
+	var oe *ProfileError
 	switch {
 	case errors.Is(err, ErrNoProfile):
 		httpapi.Error(w, http.StatusServiceUnavailable, "not_configured", err.Error(), nil)

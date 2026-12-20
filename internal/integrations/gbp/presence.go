@@ -1,17 +1,10 @@
 package gbp
 
-import (
-	"context"
-	"net/http"
-	"net/url"
-	"strings"
-	"time"
-)
+import "strings"
 
-// Presence routes (growth plan Phase 7, ordering e1edba1): the location's public details, posts,
-// photos, performance and monthly search terms. Ordering owns the token and builds Google's
-// update masks; MarketFlow sends only what it wants changed. Shapes follow ordering's structs
-// (internal/modules/googlebusiness client_presence.go and service_presence.go).
+// Presence types (growth plan Phase 7): the location's public details, posts, photos,
+// performance and monthly search terms. The calls are in presence_calls.go; Location, Post,
+// PostPage and Photo decode Google's own JSON.
 
 // TimeOfDay is Google's time of day.
 type TimeOfDay struct {
@@ -197,107 +190,4 @@ type Keyword struct {
 type KeywordPage struct {
 	Keywords      []Keyword `json:"keywords"`
 	NextPageToken string    `json:"next_page_token"`
-}
-
-func (c Client) path(tenant, rest string) string {
-	return "/api/v1/s2s/" + url.PathEscape(tenant) + "/google" + rest
-}
-
-// Location reads the profile's public details.
-func (c Client) Location(ctx context.Context, tenant string) (Location, error) {
-	var out Location
-	err := c.do(ctx, http.MethodGet, c.path(tenant, "/location"), nil, &out)
-	return out, err
-}
-
-// UpdateLocation changes the set fields and returns the profile as Google now holds it.
-func (c Client) UpdateLocation(ctx context.Context, tenant string, in LocationUpdate) (Location, error) {
-	var out Location
-	err := c.do(ctx, http.MethodPatch, c.path(tenant, "/location"), in, &out)
-	return out, err
-}
-
-// CreatePost publishes a post.
-func (c Client) CreatePost(ctx context.Context, tenant string, in PostInput) (Post, error) {
-	var out Post
-	err := c.do(ctx, http.MethodPost, c.path(tenant, "/posts"), in, &out)
-	return out, err
-}
-
-// Posts reads one page of posts.
-func (c Client) Posts(ctx context.Context, tenant, pageToken string) (PostPage, error) {
-	p := c.path(tenant, "/posts")
-	if pageToken != "" {
-		p += "?" + url.Values{"page_token": {pageToken}}.Encode()
-	}
-	var out PostPage
-	err := c.do(ctx, http.MethodGet, p, nil, &out)
-	return out, err
-}
-
-// DeletePost removes a post by its id (Post.ID).
-func (c Client) DeletePost(ctx context.Context, tenant, postID string) error {
-	return c.do(ctx, http.MethodDelete, c.path(tenant, "/posts/"+url.PathEscape(postID)), nil, nil)
-}
-
-// AddPhoto adds a photo from a public https link. Category defaults to ADDITIONAL; Google needs
-// at least 250 px on the short side and 10 KB, except for PROFILE and COVER.
-func (c Client) AddPhoto(ctx context.Context, tenant, sourceURL, category, description string) (Photo, error) {
-	var out Photo
-	err := c.do(ctx, http.MethodPost, c.path(tenant, "/photos"),
-		map[string]string{"source_url": sourceURL, "category": category, "description": description}, &out)
-	return out, err
-}
-
-// PhotoCount is how many photos and videos the profile has.
-func (c Client) PhotoCount(ctx context.Context, tenant string) (int, error) {
-	var out struct {
-		Items []Photo `json:"mediaItems"`
-		Total int     `json:"totalMediaItemCount"`
-	}
-	err := c.do(ctx, http.MethodGet, c.path(tenant, "/photos"), nil, &out)
-	return max(out.Total, len(out.Items)), err
-}
-
-// Performance reads daily counts for from..to (at most 180 days; zero dates are ordering's
-// default of the last 28) and the given metrics (none: ordering's default set).
-func (c Client) Performance(ctx context.Context, tenant string, from, to time.Time, metrics ...string) (Performance, error) {
-	q := url.Values{}
-	if !from.IsZero() {
-		q.Set("from", from.Format(time.DateOnly))
-	}
-	if !to.IsZero() {
-		q.Set("to", to.Format(time.DateOnly))
-	}
-	if len(metrics) > 0 {
-		q.Set("metrics", strings.Join(metrics, ","))
-	}
-	p := c.path(tenant, "/performance")
-	if len(q) > 0 {
-		p += "?" + q.Encode()
-	}
-	var out Performance
-	err := c.do(ctx, http.MethodGet, p, nil, &out)
-	return out, err
-}
-
-// Keywords reads one page of the monthly search terms for the months of from..to.
-func (c Client) Keywords(ctx context.Context, tenant string, from, to time.Time, pageToken string) (KeywordPage, error) {
-	q := url.Values{}
-	if !from.IsZero() {
-		q.Set("from", from.Format(time.DateOnly))
-	}
-	if !to.IsZero() {
-		q.Set("to", to.Format(time.DateOnly))
-	}
-	if pageToken != "" {
-		q.Set("page_token", pageToken)
-	}
-	p := c.path(tenant, "/keywords")
-	if len(q) > 0 {
-		p += "?" + q.Encode()
-	}
-	var out KeywordPage
-	err := c.do(ctx, http.MethodGet, p, nil, &out)
-	return out, err
 }

@@ -11,28 +11,27 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 )
 
-// The Business Profile is reached through ordering, which keeps the token (Phase 6, ordering
-// e1edba1): GET and PATCH /api/v1/s2s/{tenant}/google/location under the service key. ordering
-// builds Google's updateMask for description, regular_hours, primary_phone and website_uri only,
-// and keeps the profile's other phone numbers. Errors are {code, error}; 503 gbp_not_approved
-// means the Cloud project has no API access yet and must not be retried. I call these routes
-// through the shared client (internal/integrations/gbp) via SharedGBP below, so there is one client.
+// The Business Profile is reached through the shared gbp client (internal/integrations/gbp), which
+// reads the tenant's google_business_location connection in MarketFlow and calls Google with it.
+// UpdateLocation builds Google's updateMask for description, regular_hours, primary_phone and
+// website_uri only, and keeps the profile's other phone numbers. 503 gbp_not_approved means the
+// Cloud project has no API access yet and must not be retried.
 
-// CodeNotApproved is ordering's answer while Google has not approved Business Profile access.
+// CodeNotApproved is the answer while Google has not approved Business Profile access.
 const CodeNotApproved = "gbp_not_approved"
 
-// OrderingError is an answer ordering refused or failed. Status 0 is a network failure.
-type OrderingError struct {
+// ProfileError is a Business Profile answer that was refused or failed. Status 0 is a network failure.
+type ProfileError struct {
 	Status int
 	Code   string
 	Msg    string
 }
 
-func (e *OrderingError) Error() string {
+func (e *ProfileError) Error() string {
 	return fmt.Sprintf("business profile %d %s: %s", e.Status, e.Code, e.Msg)
 }
 
-// GBPLocation is the part of ordering's Location answer MarketFlow compares.
+// GBPLocation is the part of the Location answer MarketFlow compares.
 type GBPLocation struct {
 	Title   string `json:"title"`
 	Profile *struct {
@@ -50,7 +49,7 @@ type GBPLocation struct {
 	} `json:"metadata"`
 }
 
-// GBPUpdate is ordering's whitelisted PATCH body; nil leaves a field as it is.
+// GBPUpdate is the whitelisted update; nil leaves a field as it is.
 type GBPUpdate struct {
 	Description  *string        `json:"description,omitempty"`
 	RegularHours []GooglePeriod `json:"regular_hours,omitempty"`
@@ -67,13 +66,13 @@ type GBPClient interface {
 // SharedGBP is the GBPClient over the shared Business Profile client (internal/integrations/gbp),
 // the one the Search page, the review sync and Business Profile posts use, so there is one client
 // with one retry rule. Its answers are read into the presence types and its errors into
-// OrderingError, which the drift check and the retry rule read.
+// ProfileError, which the drift check and the retry rule read.
 type SharedGBP struct{ C gbp.Client }
 
 func (s SharedGBP) Location(ctx context.Context, tid uuid.UUID) (GBPLocation, error) {
 	l, err := s.C.Location(ctx, tid.String())
 	if err != nil {
-		return GBPLocation{}, orderingErr(err)
+		return GBPLocation{}, profileErr(err)
 	}
 	return asGBPLocation(l)
 }
@@ -88,12 +87,12 @@ func (s SharedGBP) UpdateLocation(ctx context.Context, tid uuid.UUID, u GBPUpdat
 	}
 	l, err := s.C.UpdateLocation(ctx, tid.String(), in)
 	if err != nil {
-		return GBPLocation{}, orderingErr(err)
+		return GBPLocation{}, profileErr(err)
 	}
 	return asGBPLocation(l)
 }
 
-// asGBPLocation reads the shared client's location into the presence type: both mirror ordering's
+// asGBPLocation reads the shared client's location into the presence type: both mirror Google's
 // JSON, so the fields carry over by name.
 func asGBPLocation(l gbp.Location) (GBPLocation, error) {
 	var out GBPLocation
@@ -104,14 +103,14 @@ func asGBPLocation(l gbp.Location) (GBPLocation, error) {
 	return out, json.Unmarshal(b, &out)
 }
 
-// orderingErr maps the shared client's error to OrderingError; anything else is a failure to reach
-// ordering (status 0).
-func orderingErr(err error) error {
+// profileErr maps the shared client's error to ProfileError; anything else is a failure to reach
+// Google (status 0).
+func profileErr(err error) error {
 	var e *gbp.Error
 	if errors.As(err, &e) {
-		return &OrderingError{Status: e.HTTPStatus, Code: e.Code, Msg: e.Message}
+		return &ProfileError{Status: e.HTTPStatus, Code: e.Code, Msg: e.Message}
 	}
-	return &OrderingError{Msg: err.Error()}
+	return &ProfileError{Msg: err.Error()}
 }
 
 // GBPRemote is the Business Profile as a Remote.
@@ -131,7 +130,7 @@ func gbpValues(l GBPLocation) map[string]string {
 	return out
 }
 
-// Read reads the location through ordering.
+// Read reads the location from Google.
 func (g *GBPRemote) Read(ctx context.Context, tid uuid.UUID, _ Target) (map[string]string, error) {
 	l, err := g.Client.Location(ctx, tid)
 	if err != nil {
@@ -140,7 +139,7 @@ func (g *GBPRemote) Read(ctx context.Context, tid uuid.UUID, _ Target) (map[stri
 	return gbpValues(l), nil
 }
 
-// Write patches the chosen fields through ordering.
+// Write patches the chosen fields on Google.
 func (g *GBPRemote) Write(ctx context.Context, tid uuid.UUID, _ Target, want Desired, fields []string) error {
 	var u GBPUpdate
 	for _, k := range fields {

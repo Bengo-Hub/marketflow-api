@@ -163,7 +163,7 @@ func TestJobBudgetAndAutosync(t *testing.T) {
 		t.Fatalf("autosync pushed %d (writes %d), want one business", pushed, page.writes)
 	}
 	// A failing platform is tried three times, then given up and recorded.
-	page.failAll = &OrderingError{Msg: "network"}
+	page.failAll = &ProfileError{Msg: "network"}
 	if rec, err := s.Check(ctx, tid, "facebook_page:9"); err != nil || rec.Error == "" {
 		t.Fatalf("give up: %+v %v", rec, err)
 	}

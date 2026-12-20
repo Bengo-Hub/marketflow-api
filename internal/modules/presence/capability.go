@@ -12,7 +12,7 @@ import (
 //     hours with a Page token. Push.
 //   - YouTube channel (channels.update): brandingSettings.channel description and keywords; the
 //     whole part is overwritten, so it is read first and sent back whole; no links field. Push.
-//   - Business Profile (Business Information locations.patch, through ordering's whitelisted
+//   - Business Profile (Business Information locations.patch, through the gbp client's whitelisted
 //     PATCH): description (750), hours, primary phone, website. Push.
 //   - Instagram (IG User reference): biography and website are read only ("This operation is not
 //     supported"). Guide.
@@ -68,7 +68,7 @@ var Capabilities = []Capability{
 		Fields: []FieldCap{{"description", "Description", "bio_long", 1000}, {"keywords", "Keywords", "keywords", 500}}},
 	{Platform: BusinessProfile, Label: "Google Business Profile", Mode: ModePush, Checked: checked,
 		DocURL: "https://developers.google.com/my-business/reference/businessinformation/rest/v1/accounts.locations",
-		Note:   "Through the Business Profile connection in ordering, which keeps the token.",
+		Note:   "Through the tenant's Business Profile connection in MarketFlow.",
 		Fields: []FieldCap{{"description", "Description", "bio_long", 750}, {"phone", "Phone", "phone", 0},
 			{"website", "Website", "link", 0}, {"hours", "Hours", "hours", 0}}},
 	{Platform: Instagram, Label: "Instagram", Mode: ModeGuide, Checked: checked,

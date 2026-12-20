@@ -28,7 +28,7 @@ const (
 	ReplyDraft    = "draft"     // waits for a person
 	ReplySent     = "sent"      // sent from MarketFlow
 	ReplyOnGoogle = "on_google" // Google already shows a reply written elsewhere
-	ReplyFailed   = "failed"    // Google or ordering refused; the person may send again
+	ReplyFailed   = "failed"    // Google refused; the person may send again
 )
 
 // Metadata keys of a Google review row.

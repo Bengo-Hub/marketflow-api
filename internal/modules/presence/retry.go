@@ -12,10 +12,10 @@ import (
 )
 
 // Every call to a platform is bounded: each client has its own timeout (Meta 20 s, the YouTube and
-// ordering clients below), and a busy or failing platform is tried retryAttempts times with 1 s and
-// 2 s waits plus up to a quarter of jitter. A refusal (permission, quota, bad value) is final, and
-// so is every coded answer from ordering, its 502 google_error included (ordering already tried
-// three times).
+// Business Profile clients below), and a busy or failing platform is tried retryAttempts times with
+// 1 s and 2 s waits plus up to a quarter of jitter. A refusal (permission, quota, bad value) is
+// final, and so is every coded Business Profile answer, its 502 google_error included (the gbp
+// client already tried Google three times).
 const retryAttempts = 3
 
 // sleeper waits between tries; tests replace it.
@@ -40,9 +40,9 @@ func retryable(err error) bool {
 	if errors.As(err, &ye) {
 		return ye.Retryable()
 	}
-	var oe *OrderingError
+	var oe *ProfileError
 	if errors.As(err, &oe) {
-		// A network failure or a bare 5xx from a proxy; ordering's own coded answers are final.
+		// A network failure or a bare 5xx; the gbp client's coded answers are final.
 		return oe.Status == 0 || (oe.Status >= 500 && oe.Code == "")
 	}
 	var ne net.Error

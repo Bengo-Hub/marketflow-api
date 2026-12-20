@@ -342,9 +342,9 @@ type ContactHandlers struct {
 	IdentityConfirm   http.HandlerFunc // POST /contacts/{id}/identity/confirm
 	IdentityConflicts http.HandlerFunc // GET /admin/persons/conflicts
 	IdentityResolve   http.HandlerFunc // POST /admin/persons/conflicts/{contactID}/resolve
-	DeleteInternal http.HandlerFunc // DELETE /internal/contacts/{id} — S2S delete (treasury "delete customer")
-	GetInternal    http.HandlerFunc // GET /internal/contacts/{id}?tenant_id= — S2S read by id
-	BatchInternal  http.HandlerFunc // POST /internal/contacts/batch — S2S read of up to 200 ids
+	DeleteInternal    http.HandlerFunc // DELETE /internal/contacts/{id} — S2S delete (treasury "delete customer")
+	GetInternal       http.HandlerFunc // GET /internal/contacts/{id}?tenant_id= — S2S read by id
+	BatchInternal     http.HandlerFunc // POST /internal/contacts/batch — S2S read of up to 200 ids
 }
 
 // KnowledgeHandlers groups knowledge base HTTP handlers.
@@ -457,8 +457,14 @@ type IntegrationsHandlers struct {
 	GoogleAdsCallback                 http.HandlerFunc
 	SearchConsoleAuthorize            http.HandlerFunc
 	SearchConsoleCallback             http.HandlerFunc
-	ListTenant                        http.HandlerFunc
-	DisconnectTenant                  http.HandlerFunc
+	// Google Business Profile (owner 2026-12-20: MarketFlow owns the connection, not ordering).
+	GoogleBusinessAuthorize      http.HandlerFunc
+	GoogleBusinessCallback       http.HandlerFunc // Public, signed state
+	GoogleBusinessLocations      http.HandlerFunc
+	GoogleBusinessChooseLocation http.HandlerFunc
+	GoogleBusinessPush           http.HandlerFunc // Public, Google OIDC (Pub/Sub push)
+	ListTenant                   http.HandlerFunc
+	DisconnectTenant             http.HandlerFunc
 }
 
 // WebhookHandlers groups webhook HTTP handlers (public, no auth).
@@ -1376,6 +1382,12 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.IntegrationsHandlers.SearchConsoleAuthorize != nil {
 					r.Get("/search-console/authorize", deps.IntegrationsHandlers.SearchConsoleAuthorize)
 				}
+				// Google Business Profile: every plan, like Search Console (owner 2026-12-20).
+				if deps.IntegrationsHandlers.GoogleBusinessAuthorize != nil {
+					r.Get("/google-business/authorize", deps.IntegrationsHandlers.GoogleBusinessAuthorize)
+					r.Get("/google-business/locations", deps.IntegrationsHandlers.GoogleBusinessLocations)
+					r.Put("/google-business/location", deps.IntegrationsHandlers.GoogleBusinessChooseLocation)
+				}
 				r.Get("/", deps.IntegrationsHandlers.ListTenant)
 				if deps.IntegrationsHandlers.SetPageWebsite != nil {
 					r.Post("/facebook-pages/{id}/website", deps.IntegrationsHandlers.SetPageWebsite)
@@ -2152,6 +2164,13 @@ func NewRouter(deps RouterDeps) http.Handler {
 		}
 		if deps.IntegrationsHandlers.SearchConsoleCallback != nil {
 			r.With(readLimit).Get("/integrations/search-console/callback", deps.IntegrationsHandlers.SearchConsoleCallback)
+		}
+		if deps.IntegrationsHandlers.GoogleBusinessCallback != nil {
+			r.With(readLimit).Get("/integrations/google-business/callback", deps.IntegrationsHandlers.GoogleBusinessCallback)
+		}
+		// Google's new-review notifications through the Pub/Sub push subscription (OIDC checked).
+		if deps.IntegrationsHandlers.GoogleBusinessPush != nil {
+			r.With(hookLimit).Post("/integrations/google-business/pubsub", deps.IntegrationsHandlers.GoogleBusinessPush)
 		}
 
 		// Webhook routes (public, no auth — signature-verified by each handler)

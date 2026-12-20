@@ -5748,6 +5748,24 @@ definitions:
       value:
         type: integer
     type: object
+  gbp.Status:
+    properties:
+      configured:
+        type: boolean
+      connected:
+        type: boolean
+      location_id:
+        type: string
+      location_name:
+        type: string
+      place_id:
+        type: string
+      review_url:
+        type: string
+      status:
+        description: disconnected, needs_location, connected, reconnect
+        type: string
+    type: object
   google.RecMetrics:
     properties:
       all_conversions:
@@ -6679,7 +6697,7 @@ definitions:
   presence.OptimiseView:
     properties:
       available:
-        description: ordering's Business Profile routes are configured
+        description: the Business Profile connection is wired
         type: boolean
       can_manage:
         type: boolean
@@ -7166,9 +7184,14 @@ definitions:
     properties:
       account_id:
         type: string
+      connect_path:
+        type: string
+      connection:
+        description: Connection is disconnected, needs_location, connected or reconnect.
+        type: string
       linked:
-        description: 'Linked: the tenant has said MarketFlow may use the profile (AccountBusinessProfile
-          row).'
+        description: 'Linked: a location is connected (kept for the pages that read
+          it).'
         type: boolean
       location_name:
         type: string
@@ -14576,6 +14599,126 @@ paths:
       summary: Google Ads OAuth callback
       tags:
       - Integrations
+  /integrations/google-business/authorize:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Start the Google Business Profile connection for a tenant
+      tags:
+      - Integrations
+  /integrations/google-business/callback:
+    get:
+      parameters:
+      - description: Authorization code
+        in: query
+        name: code
+        required: true
+        type: string
+      - description: Signed state
+        in: query
+        name: state
+        required: true
+        type: string
+      produces:
+      - text/html
+      responses: {}
+      summary: Google Business Profile OAuth callback
+      tags:
+      - Integrations
+  /integrations/google-business/location:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: '{\'
+        in: body
+        name: request
+        required: true
+        schema:
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/gbp.Status'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Pick the Business Profile location MarketFlow works on
+      tags:
+      - Integrations
+  /integrations/google-business/locations:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: List the Business Profile locations the business may pick
+      tags:
+      - Integrations
+  /integrations/google-business/pubsub:
+    post:
+      consumes:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Google Business Profile review push (Pub/Sub)
+      tags:
+      - Integrations
   /integrations/google/authorize:
     get:
       parameters:
@@ -17565,8 +17708,9 @@ paths:
       - CRM - Segments
   /seo/business-profile/link:
     delete:
-      description: Ordering's connection stays as it is; only MarketFlow's reference
-        is turned off.
+      description: |-
+        Drops the connection's tokens. DELETE /integrations/google_business does the same
+        and also hands the Google grant back. The review link stays.
       parameters:
       - description: Tenant UUID
         in: header
@@ -17583,8 +17727,9 @@ paths:
       - SEO
     post:
       description: |-
-        Keeps a reference to ordering's location (no token) so reviews, posts and the
-        profile's numbers can be read. Refused while Google access or the connection is missing.
+        Connecting the Business Profile in MarketFlow is the consent, so there is nothing
+        left to link: a connected location answers its status, anything else 409 with
+        what to do (connect_path starts the Google consent).
       parameters:
       - description: Tenant UUID
         in: header
@@ -17604,13 +17749,13 @@ paths:
             $ref: '#/definitions/httpapi.ErrorResponse'
       security:
       - bearerAuth: []
-      summary: Let MarketFlow use the Business Profile ordering is connected to
+      summary: The Business Profile connection, for pages that still ask to link it
       tags:
       - SEO
   /seo/business-profile/performance:
     get:
       description: |-
-        Read through ordering. state is connected, not_connected, waiting_google
+        Read from Google through the connection. state is connected, not_connected, waiting_google
         (Google has not granted API access; not retried) or unavailable.
       parameters:
       - description: Tenant UUID
@@ -17635,7 +17780,7 @@ paths:
       description: |-
         The last daily Search Console read (top terms with clicks, impressions, CTR,
         position and page), the connected properties and the Business Profile status read
-        from ordering. waiting_google means Google has not granted API access yet.
+        from the tenant's connection. waiting_google means Google has not granted API access yet.
       parameters:
       - description: Tenant UUID
         in: header

@@ -164,7 +164,7 @@ func (s *Reviews) handle(ctx context.Context, tid uuid.UUID, rv gbp.Review, repl
 	}
 }
 
-// Send posts the reply through ordering and records the outcome. A refusal is kept on the row
+// Send posts the reply to Google and records the outcome. A refusal is kept on the row
 // with its reason so a person can send again; gbp_not_approved is returned as ErrWaitingGoogle.
 func (s *Reviews) Send(ctx context.Context, row *ent.Testimonial, text, by string) (*ent.Testimonial, error) {
 	text = strings.TrimSpace(text)
@@ -193,7 +193,7 @@ func sendError(err error) string {
 	case gbp.NotApproved(err):
 		return "Waiting for Google access; the reply is kept and can be sent once Google approves."
 	case gbp.NotConnected(err):
-		return "The Business Profile connection in ordering needs attention."
+		return "Your Business Profile connection needs attention: connect it again or pick your location."
 	}
 	return "Google did not take the reply just now; try again."
 }

@@ -163,7 +163,7 @@ func (s *Service) optimise(ctx context.Context, tid uuid.UUID, may Allowed, c *c
 		c.add()
 		var err error
 		loc, err = s.Google.Location(ctx, tid.String())
-		return asOrdering(err)
+		return asProfileErr(err)
 	})
 	if err != nil {
 		o.Error = plainError(err)
@@ -186,7 +186,7 @@ func (s *Service) optimise(ctx context.Context, tid uuid.UUID, may Allowed, c *c
 		}
 		c.add()
 		if after, err := s.Google.UpdateLocation(ctx, tid.String(), in); err != nil {
-			o.Error = "services not added: " + plainError(asOrdering(err))
+			o.Error = "services not added: " + plainError(asProfileErr(err))
 		} else {
 			for _, n := range o.NewServices {
 				o.Offered = append(o.Offered, strings.ToLower(n))
@@ -207,7 +207,7 @@ func (s *Service) optimise(ctx context.Context, tid uuid.UUID, may Allowed, c *c
 	holidays := UpcomingHolidays(p.country, now, holidayDays)
 	if may.Post && postErr == nil && loc.Metadata.HasVoiceOfMerchant && now.Sub(last) >= postEvery {
 		if err := s.post(ctx, tid, p, offers, holidays, now, c); err != nil {
-			o.LastPostError = plainError(asOrdering(err))
+			o.LastPostError = plainError(asProfileErr(err))
 		} else {
 			o.LastPostAt, o.LastPostError, last = &now, "", now
 		}
@@ -226,13 +226,13 @@ func (s *Service) saveOptimisation(ctx context.Context, tid uuid.UUID, o Optimis
 	return metastore.SetKeys(ctx, s.DB, tid, map[string]any{MetaOptimise: o})
 }
 
-// asOrdering reads the shared client's error as the presence one, which withRetry and plainError
+// asProfileErr reads the shared client's error as the presence one, which withRetry and plainError
 // know.
-func asOrdering(err error) error {
+func asProfileErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	return orderingErr(err)
+	return profileErr(err)
 }
 
 // serviceName is an offer's name as a service: the words before a dash, colon, bracket or price.
@@ -401,7 +401,7 @@ func (s *Service) SetHoliday(ctx context.Context, tid uuid.UUID, date, choice, o
 	}
 	if choice != HolidayUsual {
 		if _, err := s.Google.UpdateLocation(ctx, tid.String(), gbp.LocationUpdate{SpecialHours: []gbp.SpecialDay{day}}); err != nil {
-			return Optimisation{}, asOrdering(err)
+			return Optimisation{}, asProfileErr(err)
 		}
 	}
 	t, err := s.DB.Tenant.Get(ctx, tid)

@@ -23,7 +23,7 @@ type Service struct {
 	// Portal is MarketFlow's public address, where booking, lead and profile pages are served.
 	Portal string
 	Writer *fieldsuggest.Client
-	// Remotes reach each push platform; GBP is the Business Profile one (nil when ordering is
+	// Remotes reach each push platform; GBP is the Business Profile one (nil when the gbp client is
 	// not configured).
 	Remotes map[string]Remote
 	GBP     Remote
@@ -73,7 +73,7 @@ func (s *Service) Profile(ctx context.Context, tid uuid.UUID) (*ent.Tenant, Prof
 var accountPlatforms = map[string]string{"facebook_page": Facebook, "youtube_channel": YouTube,
 	"instagram_business": Instagram, "tiktok_creator": TikTok}
 
-// Targets lists where the business appears: its active connected accounts and, when ordering is
+// Targets lists where the business appears: its active connected accounts and, when the gbp client is
 // configured, its Business Profile.
 func (s *Service) Targets(ctx context.Context, tid uuid.UUID) ([]Target, error) {
 	types := make([]string, 0, len(accountPlatforms))
