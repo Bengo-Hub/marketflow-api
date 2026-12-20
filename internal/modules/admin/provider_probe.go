@@ -17,6 +17,8 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"go.uber.org/zap"
 )
@@ -70,6 +72,13 @@ func (h *PlatformProviderHandler) TestProvider(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		httpapi.JSON(w, http.StatusOK, TestProviderResponse{OK: false, Message: err.Error()})
 		return
+	}
+	// YouTube and Business Profile may leave the client blank and use the Google Ads one; test
+	// the client the connect will really use.
+	if settings["client_id"] == "" && (req.ProviderType == google.ProviderYouTube || req.ProviderType == gbp.ProviderType) {
+		if c, _, lerr := google.LoadClient(r.Context(), h.client, h.keys, req.ProviderType, req.ProviderName); lerr == nil {
+			settings["client_id"] = c.ID
+		}
 	}
 
 	// A probe may outlast the server's write timeout (10 s by default): Ollama loading a model
@@ -192,7 +201,7 @@ func runProbe(ctx context.Context, ptype, pname string, s map[string]string) (st
 			return "Threads app credentials present; the OAuth test runs when a tenant connects Threads", true
 		}
 		return probeMetaApp(ctx, c, s["app_id"], s["app_secret"])
-	case "google_ads", "google_calendar", "youtube":
+	case "google_ads", "google_calendar", "youtube", "google_business":
 		return probeGoogleOAuthClient(ctx, c, s["client_id"])
 	case "linkedin_ads", "tiktok_ads", "x_ads":
 		if s["client_id"] != "" || s["app_id"] != "" || s["consumer_key"] != "" {
