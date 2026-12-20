@@ -61,6 +61,26 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("google api returned status %d", e.StatusCode)
 }
 
+// DisabledAPI names the Business Profile API switched off in the platform's Cloud project
+// (a 403 SERVICE_DISABLED), so the connect can say which one a platform admin must enable,
+// which is a different fix from waiting on Google's approval.
+func DisabledAPI(err error) (string, bool) {
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.StatusCode != http.StatusForbidden {
+		return "", false
+	}
+	m := strings.ToLower(ae.Message)
+	if ae.Status != "SERVICE_DISABLED" && !strings.Contains(m, "has not been used") && !strings.Contains(m, "is disabled") {
+		return "", false
+	}
+	for _, f := range strings.FieldsFunc(m, func(r rune) bool { return r == '/' || r == ' ' || r == '?' }) {
+		if strings.HasSuffix(f, ".googleapis.com") {
+			return f, true
+		}
+	}
+	return "a Business Profile API", true
+}
+
 // isNotApproved is Google refusing because the Cloud project has no Business Profile API access
 // yet: the API is not enabled, or its quota is 0 until Google approves the request.
 func isNotApproved(err error) bool {

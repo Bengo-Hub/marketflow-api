@@ -160,7 +160,9 @@ func (h *Handler) GoogleBusinessCallback(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		h.revokeGrant(ctx, tenantID, tok.Refresh)
 		reason := "account_read_failed"
-		if gbp.NotApproved(gbp.MapError(err)) {
+		if _, off := gbp.DisabledAPI(err); off {
+			reason = "gbp_api_disabled"
+		} else if gbp.NotApproved(gbp.MapError(err)) {
 			reason = "gbp_not_approved"
 		}
 		h.failConnect(w, r, what, tenantID, reason, err.Error())
