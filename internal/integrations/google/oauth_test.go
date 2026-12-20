@@ -114,3 +114,25 @@ func TestHasScopes(t *testing.T) {
 		t.Error("HasScopes")
 	}
 }
+
+// A Google row without its own client borrows the shared one as a whole pair and keeps its own
+// redirect; a row with its own client, or a half-saved shared client, is left as it is.
+func TestWithSharedClient(t *testing.T) {
+	shared := Client{ID: "ads-id", Secret: "shared-s", RedirectURL: "https://api/ads/callback"} // fake fixture, secret-scan:allow
+	own := Client{RedirectURL: "https://api/gbp/callback"}
+	got := withSharedClient(own, shared)
+	if got.ID != "ads-id" || got.Secret != "shared-s" || got.RedirectURL != "https://api/gbp/callback" {
+		t.Fatalf("borrowed %+v", got)
+	}
+	mine := Client{ID: "gbp-id", Secret: "own-s", RedirectURL: "https://api/gbp/callback"} // fake fixture, secret-scan:allow
+	if got := withSharedClient(mine, shared); got != mine {
+		t.Fatalf("own client replaced: %+v", got)
+	}
+	halfOwn := Client{ID: "gbp-id", RedirectURL: "https://api/gbp/callback"}
+	if got := withSharedClient(halfOwn, shared); got.ID != "ads-id" || got.Secret != "shared-s" {
+		t.Fatalf("half-saved own client not replaced as a pair: %+v", got)
+	}
+	if got := withSharedClient(own, Client{ID: "ads-id"}); got != own {
+		t.Fatalf("half shared client used: %+v", got)
+	}
+}

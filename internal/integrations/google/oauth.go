@@ -52,7 +52,43 @@ func LoadYouTubeClient(ctx context.Context, db *ent.Client, keys *encryption.Key
 // from ProviderSetting tenant "platform": client_id, client_secret and redirect_url, plus every
 // other plain key in extra (Google Ads keeps developer_token, login_customer_id and api_version
 // there). Secrets are decrypted (and a legacy plaintext row re-sealed) by SettingValue.
+//
+// All Google products run on one Cloud project, so a row without its own client_id and
+// client_secret borrows them from the shared client (the Google Ads row). It keeps its own
+// redirect_url and extra keys; that redirect must be listed on the shared Web client.
 func LoadClient(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, providerType, providerName string) (Client, map[string]string, error) {
+	c, extra, err := readClient(ctx, db, keys, providerType, providerName)
+	if err != nil {
+		return Client{}, nil, err
+	}
+	if (c.ID == "" || c.Secret == "") && providerType != ProviderGoogleAds {
+		shared, _, serr := readClient(ctx, db, keys, ProviderGoogleAds, ProviderGoogleAdsName)
+		if serr != nil {
+			return Client{}, nil, serr
+		}
+		c = withSharedClient(c, shared)
+	}
+	if c.ID == "" || c.Secret == "" || c.RedirectURL == "" {
+		return Client{}, nil, fmt.Errorf("%s oauth client not configured (client_id, client_secret and redirect_url)", providerType)
+	}
+	return c, extra, nil
+}
+
+// withSharedClient fills a missing id and secret from the shared client, as a pair: half a
+// client from each row would never pass Google's check. The redirect is always the row's own.
+func withSharedClient(own, shared Client) Client {
+	if own.ID != "" && own.Secret != "" {
+		return own
+	}
+	if shared.ID == "" || shared.Secret == "" {
+		return own
+	}
+	own.ID, own.Secret = shared.ID, shared.Secret
+	return own
+}
+
+// readClient reads one provider row as saved, without the shared client fallback.
+func readClient(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, providerType, providerName string) (Client, map[string]string, error) {
 	rows, err := db.ProviderSetting.Query().
 		Where(
 			providersetting.TenantIDEQ("platform"),
@@ -84,9 +120,6 @@ func LoadClient(ctx context.Context, db *ent.Client, keys *encryption.KeyProvide
 		default:
 			extra[r.Key] = v
 		}
-	}
-	if c.ID == "" || c.Secret == "" || c.RedirectURL == "" {
-		return Client{}, nil, fmt.Errorf("%s oauth client not configured (client_id, client_secret and redirect_url)", providerType)
 	}
 	return c, extra, nil
 }
