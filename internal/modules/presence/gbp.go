@@ -1,18 +1,14 @@
 package presence
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
-	"time"
 
-	"github.com/Bengo-Hub/httpware"
 	"github.com/google/uuid"
+
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 )
 
 // The Business Profile is reached through ordering, which keeps the token (Phase 6, ordering
@@ -72,66 +68,54 @@ type GBPClient interface {
 	UpdateLocation(ctx context.Context, tid uuid.UUID, u GBPUpdate) (GBPLocation, error)
 }
 
-// OrderingGBP calls ordering's routes. A zero URL turns it off.
-type OrderingGBP struct {
-	URL, Key string
-	HTTP     *http.Client
-}
+// SharedGBP is the GBPClient over the shared Business Profile client (internal/integrations/gbp),
+// the one the Search page, the review sync and Business Profile posts use, so there is one client
+// with one retry rule. Its answers are read into the presence types and its errors into
+// OrderingError, which the drift check and the retry rule read.
+type SharedGBP struct{ C gbp.Client }
 
-// Location reads the location.
-func (o *OrderingGBP) Location(ctx context.Context, tid uuid.UUID) (GBPLocation, error) {
-	var out GBPLocation
-	return out, o.call(ctx, http.MethodGet, tid, nil, &out)
-}
-
-// UpdateLocation patches the location and answers it as Google saved it.
-func (o *OrderingGBP) UpdateLocation(ctx context.Context, tid uuid.UUID, u GBPUpdate) (GBPLocation, error) {
-	var out GBPLocation
-	return out, o.call(ctx, http.MethodPatch, tid, u, &out)
-}
-
-func (o *OrderingGBP) call(ctx context.Context, method string, tid uuid.UUID, body, out any) error {
-	if o == nil || strings.TrimSpace(o.URL) == "" {
-		return &OrderingError{Status: http.StatusServiceUnavailable, Code: "not_configured", Msg: "ordering is not configured"}
-	}
-	var payload io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		payload = bytes.NewReader(b)
-	}
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	u := strings.TrimSuffix(o.URL, "/") + "/api/v1/s2s/" + url.PathEscape(tid.String()) + "/google/location"
-	req, err := http.NewRequestWithContext(cctx, method, u, payload)
+func (s SharedGBP) Location(ctx context.Context, tid uuid.UUID) (GBPLocation, error) {
+	l, err := s.C.Location(ctx, tid.String())
 	if err != nil {
-		return err
+		return GBPLocation{}, orderingErr(err)
 	}
-	req.Header.Set(httpware.HeaderAPIKey, o.Key)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	hc := o.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 35 * time.Second}
-	}
-	resp, err := hc.Do(req)
-	if err != nil {
-		return &OrderingError{Msg: err.Error()}
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		var e struct {
-			Code  string `json:"code"`
-			Error string `json:"error"`
+	return asGBPLocation(l)
+}
+
+func (s SharedGBP) UpdateLocation(ctx context.Context, tid uuid.UUID, u GBPUpdate) (GBPLocation, error) {
+	in := gbp.LocationUpdate{Description: u.Description, PrimaryPhone: u.PrimaryPhone, WebsiteURI: u.WebsiteURI}
+	if len(u.RegularHours) > 0 {
+		b, _ := json.Marshal(u.RegularHours)
+		if err := json.Unmarshal(b, &in.RegularHours); err != nil {
+			return GBPLocation{}, err
 		}
-		_ = json.Unmarshal(b, &e)
-		return &OrderingError{Status: resp.StatusCode, Code: e.Code, Msg: e.Error}
 	}
-	return json.Unmarshal(b, out)
+	l, err := s.C.UpdateLocation(ctx, tid.String(), in)
+	if err != nil {
+		return GBPLocation{}, orderingErr(err)
+	}
+	return asGBPLocation(l)
+}
+
+// asGBPLocation reads the shared client's location into the presence type: both mirror ordering's
+// JSON, so the fields carry over by name.
+func asGBPLocation(l gbp.Location) (GBPLocation, error) {
+	var out GBPLocation
+	b, err := json.Marshal(l)
+	if err != nil {
+		return out, err
+	}
+	return out, json.Unmarshal(b, &out)
+}
+
+// orderingErr maps the shared client's error to OrderingError; anything else is a failure to reach
+// ordering (status 0).
+func orderingErr(err error) error {
+	var e *gbp.Error
+	if errors.As(err, &e) {
+		return &OrderingError{Status: e.HTTPStatus, Code: e.Code, Msg: e.Message}
+	}
+	return &OrderingError{Msg: err.Error()}
 }
 
 // GBPRemote is the Business Profile as a Remote.

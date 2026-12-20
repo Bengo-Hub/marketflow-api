@@ -2,6 +2,7 @@ package presence
 
 import (
 	"context"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"net/http"
 	"strings"
 	"time"
@@ -64,7 +65,7 @@ func New(d Deps) *Service {
 		s.Remotes[YouTube] = &YouTubeRemote{HTTP: &http.Client{Timeout: 20 * time.Second}, Token: tokens.AccessToken}
 	}
 	if strings.TrimSpace(d.OrderingURL) != "" && d.OrderingKey != "" {
-		s.GBP = &GBPRemote{Client: &OrderingGBP{URL: d.OrderingURL, Key: d.OrderingKey}}
+		s.GBP = &GBPRemote{Client: SharedGBP{C: gbp.Client{Base: d.OrderingURL, Key: d.OrderingKey}}}
 	}
 	return s
 }
