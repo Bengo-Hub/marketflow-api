@@ -149,6 +149,7 @@ func TestConnectedTokenHealth(t *testing.T) {
 	j := NewConnectedTokenHealth(db, keys, notifications.New(notifications.Config{BaseURL: notif.URL, APIKey: "test"}), "https://portal.example.com/", zap.NewNop())
 	j.graphBase = graph.URL
 	j.appToken = func(context.Context) (string, bool) { return "APP|SECRET", true }
+	j.calendar = nil // calendar_token_health_test.go
 
 	if _, _, err := j.check(ctx, now); err != nil {
 		t.Fatal(err)

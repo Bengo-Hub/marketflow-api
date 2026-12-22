@@ -67,6 +67,8 @@ type ConnectedTokenHealth struct {
 	youtube *google.Tokens
 	// tiktok renews TikTok account tokens the same way; a refused renewal is the sign to reconnect.
 	tiktok *tiktok.Tokens
+	// calendar renews tenants' Google Calendar tokens (calendar_token_health.go).
+	calendar *calendarTokens
 	// wa sends the WhatsApp copy of the reconnect notice (whatsapp_notice.go); nil sends email only.
 	wa *waNotifier
 }
@@ -128,6 +130,7 @@ func NewConnectedTokenHealth(db *ent.Client, keys *encryption.KeyProvider, notif
 	j.appToken = j.metaAppToken
 	j.youtube = google.NewTokens(db, keys)
 	j.tiktok = tiktok.NewTokens(db, keys)
+	j.calendar = newCalendarTokens(j)
 	return j
 }
 
@@ -200,6 +203,13 @@ func (j *ConnectedTokenHealth) check(ctx context.Context, now time.Time) (int, i
 	}
 	if j.tiktok != nil {
 		n, err := j.checkTikTok(ctx, notices)
+		checked += n
+		if err != nil {
+			return checked, 0, err
+		}
+	}
+	if j.calendar != nil {
+		n, err := j.checkGoogleCalendar(ctx, notices)
 		checked += n
 		if err != nil {
 			return checked, 0, err

@@ -26,6 +26,17 @@ type accountSummary struct {
 	Problem string `json:"problem,omitempty"`
 }
 
+// calendarReconnect is the Google Calendar card's one account once Google refused its grant.
+func calendarReconnect(calendarID string) accountSummary {
+	return accountSummary{
+		Type:       "calendar",
+		ExternalID: calendarID,
+		Name:       "Google Calendar",
+		Health:     "expired",
+		Problem:    "Google no longer accepts MarketFlow's access to this calendar, so new bookings cannot reach it. Connect Google Calendar again.",
+	}
+}
+
 // platformProvider maps a connected account's platform to the provider type the page keys on.
 var platformProvider = map[string]string{PlatformMeta: "meta_ads", PlatformTikTok: "tiktok_ads"}
 

@@ -115,6 +115,7 @@ func TestConnectedTokenHealthTikTok(t *testing.T) {
 	j := NewConnectedTokenHealth(db, keys, notifications.New(notifications.Config{BaseURL: notif.URL, APIKey: "test"}), "https://portal.example.com/", zap.NewNop())
 	j.appToken = func(context.Context) (string, bool) { return "", false } // Meta not part of this test
 	j.youtube = nil
+	j.calendar = nil
 	j.tiktok.OAuth = tiktok.OAuth{TokenURL: tokens.URL}
 	j.tiktok.App = func(context.Context) (tiktok.App, error) {
 		return tiktok.App{Key: "k", Secret: "s", RedirectURL: "https://api.example.test/cb"}, nil // secret-scan:allow

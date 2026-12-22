@@ -652,6 +652,7 @@ func (h *Handler) ListTenant(w http.ResponseWriter, r *http.Request) {
 		Accounts  []accountSummary  `json:"accounts,omitempty"`
 	}
 	grouped := map[string]*summary{}
+	calendarExpired := false
 	for _, s := range rows {
 		key := s.ProviderType + ":" + s.ProviderName
 		g, ok := grouped[key]
@@ -661,6 +662,11 @@ func (h *Handler) ListTenant(w http.ResponseWriter, r *http.Request) {
 		}
 		if !s.IsSecret && !s.IsEncrypted {
 			g.Fields[s.Key] = s.Value
+		}
+		// The daily token check marks the refresh token expired once Google refused it
+		// (worker calendar_token_health.go).
+		if s.ProviderType == providerGoogleCalendar && s.Key == "refresh_token" && s.Status == "expired" {
+			calendarExpired = true
 		}
 	}
 	// Each connected account (Page, Instagram, ad account) for the cards to show at a glance.
@@ -688,6 +694,11 @@ func (h *Handler) ListTenant(w http.ResponseWriter, r *http.Request) {
 					Fields: map[string]string{}, Accounts: list}
 			}
 		}
+	}
+	// Google Calendar has no connected account rows, so a refused grant is shown as one expired
+	// account: the card then says "Needs reconnecting" with its Reconnect button, like YouTube.
+	if g := grouped[providerGoogleCalendar+":oauth"]; g != nil && calendarExpired {
+		g.Accounts = append(g.Accounts, calendarReconnect(g.Fields["calendar_id"]))
 	}
 	out := make([]*summary, 0, len(grouped))
 	for _, v := range grouped {
