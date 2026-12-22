@@ -1331,11 +1331,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 			r.Route("/testimonials", func(r chi.Router) {
 				r.Get("/", deps.TestimonialHandlers.List)
-				r.Post("/", deps.TestimonialHandlers.Create)
+				// Testimonials are a Lite feature (subscriptions psCRMBlock tier 2): adding or
+				// publishing one follows the plan; a downgraded business still edits and removes
+				// what it has.
+				r.With(planFeature("testimonials")).Post("/", deps.TestimonialHandlers.Create)
 				r.Patch("/{id}", deps.TestimonialHandlers.Update)
 				r.Delete("/{id}", deps.TestimonialHandlers.Delete)
 				if deps.TestimonialHandlers.Approve != nil {
-					r.Post("/{id}/approve", deps.TestimonialHandlers.Approve)
+					r.With(planFeature("testimonials")).Post("/{id}/approve", deps.TestimonialHandlers.Approve)
 					r.Post("/{id}/reject", deps.TestimonialHandlers.Reject)
 				}
 				if deps.TestimonialHandlers.Video != nil {
