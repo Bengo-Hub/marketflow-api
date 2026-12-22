@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 )
 
 func chatFixture() *ent.ChatSession {
@@ -29,7 +30,7 @@ func chatFixture() *ent.ChatSession {
 }
 
 func TestRenderChatSummaryCarriesTheWholeConversation(t *testing.T) {
-	subject, body := renderChatSummaries("Hadia", []chatPart{{s: chatFixture()}})
+	subject, body := renderChatSummaries("Hadia", leads.PlatformLeadFilter(), []chatPart{{s: chatFixture()}})
 	if subject != "Vera chat: I can't access my gift registry" {
 		t.Fatalf("subject %q", subject)
 	}
@@ -50,7 +51,7 @@ func TestRenderChatSummaryCarriesTheWholeConversation(t *testing.T) {
 func TestRenderChatSummariesOneEmailForSeveral(t *testing.T) {
 	a, b := chatFixture(), chatFixture()
 	b.Messages = append(b.Messages, map[string]any{"role": "user", "content": "Thanks"})
-	subject, body := renderChatSummaries("Hadia", []chatPart{{s: a}, {s: b, from: 4}})
+	subject, body := renderChatSummaries("Hadia", leads.PlatformLeadFilter(), []chatPart{{s: a}, {s: b, from: 4}})
 	if subject != "Vera: 2 website conversations" {
 		t.Fatalf("subject %q", subject)
 	}
@@ -61,6 +62,25 @@ func TestRenderChatSummariesOneEmailForSeveral(t *testing.T) {
 	}
 	if strings.Count(body, "Found it.") != 1 {
 		t.Errorf("a continued conversation carries only its new part:\n%s", body)
+	}
+}
+
+// An applicant's chat says it is not a lead (22 Dec 2026: the team saw an attachment request
+// beside "did not leave contact details" with no word that it was not a sale).
+func TestRenderChatSummaryNamesAnApplicant(t *testing.T) {
+	s := chatFixture()
+	s.LeadID = nil
+	s.Messages = []map[string]any{
+		{"role": "user", "content": "To apply for an attachment"},
+		{"role": "assistant", "content": "Applications are closed right now."},
+	}
+	_, body := renderChatSummaries("Codevertex", leads.PlatformLeadFilter(), []chatPart{{s: s}})
+	if !strings.Contains(body, "asking for an attachment or internship, so this chat is not a lead") {
+		t.Fatalf("applicant not named:\n%s", body)
+	}
+	_, body = renderChatSummaries("Hadia", leads.PlatformLeadFilter(), []chatPart{{s: chatFixture()}})
+	if strings.Contains(body, "not a lead") {
+		t.Fatalf("a customer's chat is not labelled:\n%s", body)
 	}
 }
 

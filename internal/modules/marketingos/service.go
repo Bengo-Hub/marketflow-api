@@ -76,6 +76,12 @@ type Settings struct {
 	// shown read only.
 	InboxVeraDM       *bool `json:"inbox_vera_dm"`
 	InboxVeraPlatform bool  `json:"inbox_vera_dm_platform"`
+	// VeraVoice is how Vera talks in this business's chats (svcconfig vera.voice): light humour or
+	// none, and whether it answers in the guest's own mix of English and Swahili. GET shows it
+	// resolved; a save that leaves it unchanged stores nothing, so the business keeps inheriting
+	// the platform's voice (VeraVoicePlatform, read only) until it picks its own (2026-12-22).
+	VeraVoice         *svcconfig.Voice `json:"vera_voice"`
+	VeraVoicePlatform svcconfig.Voice  `json:"vera_voice_platform"`
 	// Competitors are names, domains or Google advertiser ids (AR...) the weekly competitor
 	// scan looks up (Sprint 24), at most MaxCompetitors.
 	Competitors []string `json:"competitors"`
@@ -296,6 +302,9 @@ type OSContext struct {
 	// it may name, and spellings it must correct.
 	PaymentMethods []string       `json:"payment_methods,omitempty"`
 	Glossary       []GlossaryTerm `json:"glossary,omitempty"`
+	// VeraVoice is how Vera talks in this business's chats (svcconfig vera.voice: the tenant's own
+	// choice, else the platform's).
+	VeraVoice svcconfig.Voice `json:"vera_voice"`
 }
 
 // Service serves the Marketing OS data.
@@ -517,6 +526,9 @@ func (s *Service) GetSettings(ctx context.Context, tenantID uuid.UUID) (Settings
 	readInboxOverrides(t.Metadata, &out)
 	// The platform's default for Vera in DMs, shown so the owner sees what "inherit" means.
 	out.InboxVeraPlatform = PlatformVeraDM(svcconfig.Value(ctx, s.db, uuid.Nil, PlatformVeraDMKey))
+	voice := svcconfig.VeraVoice(ctx, s.db, tenantID)
+	out.VeraVoice = &voice
+	out.VeraVoicePlatform = svcconfig.VeraVoice(ctx, s.db, uuid.Nil)
 	readBoostOTPThreshold(t.Metadata, &out)
 	return out, nil
 }
@@ -567,6 +579,9 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	if err := cleanBoostOTPThreshold(in.BoostOTPThresholdKES); err != nil {
 		return in, fmt.Errorf("%w: %v", ErrInvalidSettings, err)
 	}
+	if v := in.VeraVoice; v != nil && v.Humour != svcconfig.HumourLight && v.Humour != svcconfig.HumourOff {
+		return in, fmt.Errorf("%w: vera_voice.humour must be light or off", ErrInvalidSettings)
+	}
 	// The website lookup only runs inside the enricher.
 	if !in.ContactEnrichment {
 		in.ContactEnrichmentWeb = false
@@ -589,8 +604,27 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	if err := s.setKeys(ctx, tenantID, values); err != nil {
 		return in, err
 	}
+	if err := s.saveVoice(ctx, tenantID, in.VeraVoice); err != nil {
+		return in, err
+	}
 	s.changed(ctx, tenantID)
 	return in, nil
+}
+
+// saveVoice stores the business's own Vera voice only when it changed: the same as the platform's
+// removes the business's row (it inherits again), anything else is its own row. Nil keeps it.
+func (s *Service) saveVoice(ctx context.Context, tenantID uuid.UUID, v *svcconfig.Voice) error {
+	if v == nil || *v == svcconfig.VeraVoice(ctx, s.db, tenantID) {
+		return nil
+	}
+	if *v == svcconfig.VeraVoice(ctx, s.db, uuid.Nil) {
+		return svcconfig.ClearTenant(ctx, s.db, tenantID, svcconfig.VeraVoiceKey)
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return svcconfig.SetTenant(ctx, s.db, tenantID, svcconfig.VeraVoiceKey, string(data), "Vera's chat voice, set in Settings > Marketing context")
 }
 
 // queueProfileClear adds the clear marker to values when a save switches the contact enricher
@@ -741,6 +775,7 @@ func (s *Service) Context(ctx context.Context, tenantID uuid.UUID) (OSContext, e
 		out.MarketSignals = &sig
 	}
 	out.PaymentMethods, out.Glossary = s.glossaryFor(ctx, tenantID)
+	out.VeraVoice = svcconfig.VeraVoice(ctx, s.db, tenantID)
 	titles, err := s.db.KnowledgeBaseEntry.Query().
 		Where(knowledge.OwnOfferings(tenantID)).
 		Order(ent.Asc(knowledgebaseentry.FieldTitle)).

@@ -1,0 +1,16 @@
+[
+  {
+    "category": "careers",
+    "title": "Industrial attachment and internships at Codevertex",
+    "content": "Codevertex Africa Limited takes university, college and TVET students for industrial attachment (a student work placement) and internships, and recent graduates who want experience. Applications open only during an intake. When an intake is open, the application form is on https://codevertexafrica.com/careers/attachment; when none is open, that page says so. Applications are not taken in chat. A placement usually runs 8 to 12 weeks, and a different length that the institution requires can be asked for in the application. Students pick one of 17 tracks: engineering (frontend, backend, payments and integrations, mobile, QA and test automation, DevOps and cloud, cybersecurity, network, IoT and hardware), design, data and content (UI/UX and graphic design, data and AI, technical writing, digital marketing and SEO, Digitika learning support) and business and operations (customer support, business development and sales, finance and accounting, project and business analysis). Each student has a named mentor, weekly goals and real project work on staging systems with no access to customer data, and presents a demo at the end. Codevertex completes the logbook and the institution's assessment form and gives a certificate of completion. The introduction letter from the institution is needed after acceptance, not to apply. Any stipend depends on the track and the intake and is confirmed in writing with the offer. Most placements are at Pioneer House in Kisumu, and some tracks can be hybrid.",
+    "tags": ["attachment", "industrial attachment", "internship", "intern", "attachee", "students", "placement", "logbook", "careers"],
+    "metadata": {"help_url": "https://codevertexafrica.com/careers/attachment", "source": "codevertex-website/src/config/attachment.ts", "checked": "2026-12-22"}
+  },
+  {
+    "category": "careers",
+    "title": "Jobs at Codevertex",
+    "content": "Codevertex Africa Limited lists its open jobs on https://codevertexafrica.com/careers, and each role has its own application form there. A role is open only while it is listed. When no role is listed, Codevertex is not hiring at the moment. Applications are not taken in chat.",
+    "tags": ["jobs", "careers", "vacancy", "vacancies", "hiring", "cv", "employment"],
+    "metadata": {"help_url": "https://codevertexafrica.com/careers", "source": "erp-api public careers postings (codevertex)", "checked": "2026-12-22"}
+  }
+]

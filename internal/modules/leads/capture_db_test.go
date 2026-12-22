@@ -281,6 +281,17 @@ func TestNonLeadKind(t *testing.T) {
 		"customer, recruitment system":  {CreateInput{Metadata: map[string]any{"message": "We want an HR system where people apply for jobs"}}, ""},
 		"customer":                      {CreateInput{Interest: strp("POS for my mitumba business")}, ""},
 		"customer with an attachment":   {CreateInput{Metadata: map[string]any{"message": "I sent the attachment with our requirements"}}, ""},
+		// Widget chats from 17 to 22 Dec 2026, and how Kenyan students also ask.
+		"chat: apply for an attachment":  {CreateInput{Metadata: map[string]any{"message": "To apply for an attachment"}}, NonLeadAttachment},
+		"chat: get one for 3 months":     {CreateInput{Metadata: map[string]any{"message": "Can I get an attachment for 3 months starting on January"}}, NonLeadAttachment},
+		"chat: computer science":         {CreateInput{Metadata: map[string]any{"message": "Hii do you offer computer science attachment?"}}, NonLeadAttachment},
+		"chat: industrial attachment":    {CreateInput{Metadata: map[string]any{"message": "I am seeking an opportunity to undertake my industrial attachment at your organisation"}}, NonLeadAttachment},
+		"chat: ICT attachment":           {CreateInput{Metadata: map[string]any{"message": "Do you take ICT attachment students?"}}, NonLeadAttachment},
+		"chat: Swahili":                  {CreateInput{Metadata: map[string]any{"message": "Habari, nataka attachment kwenu mwezi wa kwanza"}}, NonLeadAttachment},
+		"customer: do you have the file": {CreateInput{Metadata: map[string]any{"message": "Do you have the attachment I sent yesterday?"}}, ""},
+		"customer: can I get the file":   {CreateInput{Metadata: map[string]any{"message": "Can I get the attachment of the quotation?"}}, ""},
+		"customer: send an attachment":   {CreateInput{Metadata: map[string]any{"message": "Can I send an attachment with my order?"}}, ""},
+		"customer: part-time course":     {CreateInput{Metadata: map[string]any{"message": "Hi...we can enroll but for part time kindly advice"}}, ""},
 	}
 	for name, c := range cases {
 		if got := f.NonLeadKind(c.in); got != c.want {

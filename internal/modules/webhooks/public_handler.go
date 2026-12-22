@@ -11,6 +11,7 @@ import (
 
 	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/chatsession"
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
@@ -452,6 +453,34 @@ type publicLeadInput struct {
 	// WhatsAppConsent is the lead's own "OK to contact me on WhatsApp" tick. Nurture sends
 	// WhatsApp only when it is true (Kenya Data Protection Act; owner, 2026-11-03).
 	WhatsAppConsent bool `json:"whatsapp_consent"`
+	// Message is what the visitor typed in the chat widget before its form (their last turns), so
+	// the non-lead filter reads their own words. SessionID is that chat: its stored visitor turns are
+	// checked too (a client cannot leave them out), and a new lead is linked to it, so the chat
+	// summary shows the contact and a permanent delete removes the chat (22 December 2026: "To
+	// apply for an attachment" opened the course form and the applicant became a course lead).
+	Message   string `json:"message"`
+	SessionID string `json:"session_id"`
+}
+
+// Bounds for the chat behind a widget form: the message kept on the lead, and how old a chat may be.
+const (
+	widgetMessageMax = 2000
+	widgetChatMaxAge = 24 * time.Hour
+)
+
+// widgetChat is the tenant's recent chat session the form came from, or nil.
+func (h *PublicHandler) widgetChat(ctx context.Context, tenantID uuid.UUID, raw string) *ent.ChatSession {
+	id, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil
+	}
+	s, err := h.entClient.ChatSession.Query().
+		Where(chatsession.ID(id), chatsession.TenantID(tenantID), chatsession.StartedAtGT(time.Now().Add(-widgetChatMaxAge))).
+		Only(ctx)
+	if err != nil {
+		return nil
+	}
+	return s
 }
 
 // PublicCreateLead handles POST /api/v1/public/leads/{slug}
@@ -566,10 +595,30 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 		input.UTMCampaign = &in.UTMCampaign
 	}
 
+	// The visitor's chat words are kept apart from a form's own message: the filter reads them with
+	// ChatKind, which leaves out the job phrases a network-marketing recruit also says.
+	msg := strings.TrimSpace(in.Message)
+	if runes := []rune(msg); len(runes) > widgetMessageMax {
+		msg = string(runes[:widgetMessageMax])
+	}
+	if msg != "" {
+		input.Metadata["chat_message"] = msg
+	}
+	chat := h.widgetChat(r.Context(), t.ID, in.SessionID)
+
 	// Someone asking for attachment, an internship or a job, or pitching their own services, is not
 	// a lead (owner, 2026-11-24): nothing is stored, nurtured or counted, and the answer looks the
-	// same, so a bot learns nothing.
-	if kind := leads.PlatformLeadFilter().WithTenant(t.Metadata).NonLeadKind(input); kind != "" {
+	// same, so a bot learns nothing. The chat behind a widget form is read too.
+	filter := leads.PlatformLeadFilter().WithTenant(t.Metadata)
+	kind := filter.NonLeadKind(input)
+	if kind == "" {
+		said := msg
+		if chat != nil {
+			said += "\n" + leads.VisitorText(chat.Messages)
+		}
+		kind = filter.ChatKind(said)
+	}
+	if kind != "" {
 		h.logger.Info("public submission is not a lead", zap.String("tenant", t.ID.String()), zap.String("kind", kind), zap.String("source", source))
 		httpapi.JSON(w, http.StatusCreated, map[string]any{"status": "received"})
 		return
@@ -596,6 +645,12 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 	body := map[string]any{"id": res.ActivityID, "tenant_id": t.ID, "status": "new", "created_at": time.Now().UTC()}
 	if lead := res.Lead; lead != nil {
 		body = map[string]any{"id": lead.ID, "tenant_id": lead.TenantID, "status": lead.Status, "created_at": lead.CreatedAt}
+		// The chat that led to the form belongs to this lead now (only a chat not linked yet).
+		if chat != nil && chat.LeadID == nil {
+			if err := h.entClient.ChatSession.UpdateOneID(chat.ID).Where(chatsession.LeadIDIsNil()).SetLeadID(lead.ID).Exec(r.Context()); err != nil && !ent.IsNotFound(err) {
+				h.logger.Warn("link widget chat to lead", zap.String("lead", lead.ID.String()), zap.Error(err))
+			}
+		}
 	}
 	httpapi.JSON(w, http.StatusCreated, body)
 }

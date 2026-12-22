@@ -38,10 +38,15 @@ var defaultLeadFilter = LeadFilter{
 		"we're a web development company", "our services include", "white label partner", "seo services", "we offer our services"},
 }
 
+// applicantFiller is the words a student puts before "attachment" ("an ICT attachment", "any
+// computer science attachment", "a 3 months attachment").
+const applicantFiller = `( (a|an|any|some|my|our|his|her|industrial|student|school|college|university|ict|it|computer|science|engineering|\w+ months?|\w+ weeks?))*`
+
 // A phrase list misses the next wording ("apply for my attachments"), so these patterns also read
 // how applicants write. They run on lower-case words with the punctuation removed. A file
 // attachment ("see my attachment", "thanks for the attachment", "email attachments") is not one.
-// codevertex-website's src/config/enquiry-classification.ts holds the same patterns: change both.
+// codevertex-website's src/config/enquiry-classification.ts and marketflow-ai's
+// internal/ai/applicant.go hold the same patterns: change all three together.
 var applicantPatterns = []struct {
 	kind string
 	re   *regexp.Regexp
@@ -50,6 +55,16 @@ var applicantPatterns = []struct {
 	{NonLeadAttachment, regexp.MustCompile(`\battachments? (opportunit(y|ies)|places?|placements?|positions?|vacanc(y|ies)|slots?|program(me)?s?|applications?|students?|intake)\b`)},
 	{NonLeadAttachment, regexp.MustCompile(`\b(industrial|student|school|college) attachments?\b`)},
 	{NonLeadAttachment, regexp.MustCompile(`\b(intern|internships?|attachee)\b`)},
+	// The ways chat visitors ask (17 to 22 Dec 2026): "Can I get an attachment for 3 months", "do
+	// you offer computer science attachment", and Swahili ("nataka attachment", "nafasi ya attachment").
+	// "the attachment" stays a file ("do you have the attachment I sent"), so only these words may
+	// stand between the verb and "attachment".
+	{NonLeadAttachment, regexp.MustCompile(`\b(do|does|did) (you|u|ya|your \w+|codevertex|you guys)( \w+){0,2} (offer|take|accept|give|have)` + applicantFiller + ` attachments?\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\b(can|could|may|will) (i|we|my \w+) (get|have|secure|do|be given)` + applicantFiller + ` attachments?\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\battachments? (for|of) (\w+ )?(\d+|one|two|three|four|five|six|a few) (months?|weeks?)\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\b(\d+|one|two|three|four|five|six) (months?|weeks?) attachments?\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\b(computer science|information technology|ict|it|software|engineering|networking|accounting|business|marketing|electrical|data science|cyber ?security|science|technology|tvet|diploma|degree) attachments?\b`)},
+	{NonLeadAttachment, regexp.MustCompile(`\b(nafasi ya|nataka|natafuta|naomba|tunaomba|tafuta)( \w+){0,2} attachments?\b|\battachments? (kwenu|kwa kampuni|hapo kwenu)\b`)},
 	{NonLeadJob, regexp.MustCompile(`\b(am|i m|im|to|i) (apply|applying) for (a|an|the|any|your)( \w+){0,3} (jobs?|role|position|vacancy)\b`)},
 }
 
@@ -57,6 +72,41 @@ var applicantPatterns = []struct {
 var applicantTopics = map[string]string{"attachment": NonLeadAttachment, "internship": NonLeadAttachment, "job": NonLeadJob}
 
 var notWord = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+
+// Bounds of VisitorText: the visitor's last turns are enough to tell an applicant from a buyer.
+const (
+	visitorTextTurns = 10
+	visitorTextChars = 4000
+)
+
+// VisitorText joins what the visitor wrote in a chat (its "user" turns, the last 10, at most 4000
+// characters) for NonLeadKind. A widget form carries only the form fields, so the chat that led to
+// it is read too (22 December 2026: "To apply for an attachment" opened the course form and the
+// applicant was saved as a course lead).
+func VisitorText(messages []map[string]any) string {
+	// Newest first, so the cap drops the oldest turns; then back into reading order.
+	var turns []string
+	size := 0
+	for i := len(messages) - 1; i >= 0 && len(turns) < visitorTextTurns; i-- {
+		if role, _ := messages[i]["role"].(string); role != "user" {
+			continue
+		}
+		c, _ := messages[i]["content"].(string)
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		if size+len(c)+1 > visitorTextChars {
+			break
+		}
+		size += len(c) + 1
+		turns = append(turns, c)
+	}
+	for l, r := 0, len(turns)-1; l < r; l, r = l+1, r-1 {
+		turns[l], turns[r] = turns[r], turns[l]
+	}
+	return strings.Join(turns, "\n")
+}
 
 // PlatformLeadFilter is the defaults with the MF_LEAD_FILTER_* overrides.
 func PlatformLeadFilter() LeadFilter {
@@ -128,7 +178,18 @@ func (f LeadFilter) NonLeadKind(in CreateInput) string {
 	for _, v := range in.QualificationAnswers {
 		parts = append(parts, fmt.Sprint(v))
 	}
-	text := " " + strings.Join(strings.Fields(strings.ToLower(strings.Join(parts, " "))), " ") + " "
+	return f.kindOf(strings.Join(parts, " "), true)
+}
+
+// ChatKind is NonLeadKind for what a visitor typed in a chat. The job phrases are left out:
+// "interested in joining" and "join your team" are also how a network-marketing recruit asks
+// (a Forever Living lead), so in free chat text only the applicant patterns name a job seeker.
+func (f LeadFilter) ChatKind(said string) string {
+	return f.kindOf(said, false)
+}
+
+func (f LeadFilter) kindOf(raw string, jobPhrases bool) string {
+	text := " " + strings.Join(strings.Fields(strings.ToLower(raw)), " ") + " "
 	has := func(words []string) bool {
 		for _, w := range words {
 			if strings.Contains(text, w) {
@@ -140,7 +201,7 @@ func (f LeadFilter) NonLeadKind(in CreateInput) string {
 	switch {
 	case has(f.Attachment):
 		return NonLeadAttachment
-	case has(f.Job):
+	case jobPhrases && has(f.Job):
 		return NonLeadJob
 	case has(f.ServiceOffer):
 		return NonLeadServiceOffer

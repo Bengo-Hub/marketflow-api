@@ -14,6 +14,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/chatsession"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 )
@@ -174,6 +175,7 @@ type tenantSummaryTarget struct {
 	id         uuid.UUID
 	name       string
 	recipients []string
+	filter     leads.LeadFilter // the tenant's non-lead words, to name an applicant's chat
 }
 
 // target is who hears about a tenant's conversations, nil when summaries are off or no admin has
@@ -190,11 +192,11 @@ func (j *ChatSummaries) target(ctx context.Context, tenantID uuid.UUID) *tenantS
 	if err != nil || len(to) == 0 {
 		return nil
 	}
-	return &tenantSummaryTarget{id: tenantID, name: t.Name, recipients: to}
+	return &tenantSummaryTarget{id: tenantID, name: t.Name, recipients: to, filter: leads.PlatformLeadFilter().WithTenant(t.Metadata)}
 }
 
 func (j *ChatSummaries) send(ctx context.Context, tgt *tenantSummaryTarget, parts []chatPart) bool {
-	subject, body := renderChatSummaries(tgt.name, parts)
+	subject, body := renderChatSummaries(tgt.name, tgt.filter, parts)
 	key := summaryKey(parts)
 	delivered := false
 	for _, email := range tgt.recipients {
@@ -241,7 +243,7 @@ func (j *ChatSummaries) mark(ctx context.Context, s *ent.ChatSession, value stri
 
 // renderChatSummaries is the email: each conversation in full, visitor and Vera in turn. Every
 // message is its own paragraph (the email layout turns blank-line blocks into paragraphs).
-func renderChatSummaries(tenantName string, parts []chatPart) (string, string) {
+func renderChatSummaries(tenantName string, filter leads.LeadFilter, parts []chatPart) (string, string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Hello %s team,\n\n", tenantName)
 	if len(parts) == 1 {
@@ -282,12 +284,30 @@ func renderChatSummaries(tenantName string, parts []chatPart) (string, string) {
 		default:
 			b.WriteString("The visitor did not leave contact details.\n\n")
 		}
+		if s.LeadID == nil {
+			if note := nonLeadNote(filter.ChatKind(leads.VisitorText(s.Messages))); note != "" {
+				b.WriteString(note)
+			}
+		}
 		if s.Escalations > 0 {
 			b.WriteString("Vera passed them to your team: please check they got an answer.\n\n")
 		}
 	}
 	b.WriteString("To stop these emails, switch off chat summaries in MarketFlow settings.")
 	return chatSummarySubject(parts), b.String()
+}
+
+// nonLeadNote names a chat that is not a sale, so the team answers it as what it is.
+func nonLeadNote(kind string) string {
+	switch kind {
+	case leads.NonLeadAttachment:
+		return "The visitor is asking for an attachment or internship, so this chat is not a lead.\n\n"
+	case leads.NonLeadJob:
+		return "The visitor is asking about a job, so this chat is not a lead.\n\n"
+	case leads.NonLeadServiceOffer:
+		return "The visitor is offering their own services, so this chat is not a lead.\n\n"
+	}
+	return ""
 }
 
 func chatSummarySubject(parts []chatPart) string {

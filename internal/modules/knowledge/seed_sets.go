@@ -37,7 +37,25 @@ func SeedSets() []SeedSet {
 		{Name: "flp-compliance", SourceKind: SourceKindFLPComplianceSeed, Entries: FLPComplianceEntries, Legacy: flpComplianceLegacy},
 		{Name: "flp-market", SourceKind: SourceKindFLPMarketSeed, PlatformOnly: true, Entries: FLPMarketEntries},
 		{Name: "hadia-help", SourceKind: SourceKindHadiaHelpSeed, TenantSlug: "hadia", Entries: HadiaHelpEntries},
+		{Name: "codevertex-careers", SourceKind: SourceKindCodevertexCareersSeed, TenantSlug: "codevertex", Entries: CodevertexCareersEntries},
 	}
+}
+
+// SourceKindCodevertexCareersSeed marks Codevertex's attachment and jobs entries. It must never change.
+const SourceKindCodevertexCareersSeed = "codevertex_careers_seed"
+
+// Codevertex's attachment and jobs answers for Vera (22 December 2026: three attachment seekers in
+// a week got "I'm not sure what you mean by attachment", a lead form or an invented team). They
+// are the Codevertex tenant's own rows, never platform rows, which every business's Vera reads.
+// The facts mirror codevertex-website src/config/attachment.ts; whether an intake is open comes
+// live from erp-api's careers postings (marketflow-ai rag/applicant.go), never from this file.
+//
+//go:embed codevertex_careers_kb.json
+var codevertexCareersKBFile []byte
+
+// CodevertexCareersEntries returns Codevertex's careers entries shipped in this binary.
+func CodevertexCareersEntries() ([]PlatformEntry, error) {
+	return parseSeedEntries("codevertex careers knowledge base", codevertexCareersKBFile, "")
 }
 
 // SourceKindHadiaHelpSeed marks Hadia's help articles. It must never change.

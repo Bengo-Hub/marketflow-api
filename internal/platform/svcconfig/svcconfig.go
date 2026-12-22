@@ -172,6 +172,52 @@ func MediaSafeZone(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[
 
 // SetTenant writes the tenant's own row for key (the platform row stays the default); a second
 // writer racing on the unique row updates it instead. description says where it was set.
+// VeraVoiceKey is how Vera talks in chats (marketflow-ai rag/voice.go): a JSON object with humour
+// ("light" or "off") and mirror_language (true: answer in the guest's own mix of English and
+// Swahili or Sheng). Tenant fields over the platform's. Unset is light humour with mirroring on,
+// the owner's default for every business (2026-12-22); a business switches either off in
+// Settings > Marketing context.
+const VeraVoiceKey = "vera.voice"
+
+// Humour levels of VeraVoice.
+const (
+	HumourLight = "light"
+	HumourOff   = "off"
+)
+
+// Voice is Vera's chat voice for one business.
+type Voice struct {
+	Humour         string `json:"humour"`
+	MirrorLanguage bool   `json:"mirror_language"`
+}
+
+// DefaultVoice is the voice when no row sets it.
+func DefaultVoice() Voice { return Voice{Humour: HumourLight, MirrorLanguage: true} }
+
+// VoiceFrom reads a vera.voice object over the default; unknown humour values are ignored.
+func VoiceFrom(m map[string]any) Voice {
+	v := DefaultVoice()
+	if h, ok := m["humour"].(string); ok && (h == HumourLight || h == HumourOff) {
+		v.Humour = h
+	}
+	if b, ok := m["mirror_language"].(bool); ok {
+		v.MirrorLanguage = b
+	}
+	return v
+}
+
+// VeraVoice is the tenant's voice (tenant fields over the platform's over DefaultVoice); tenant
+// uuid.Nil reads the platform's.
+func VeraVoice(ctx context.Context, db *ent.Client, tenantID uuid.UUID) Voice {
+	return VoiceFrom(Object(ctx, db, tenantID, VeraVoiceKey))
+}
+
+// ClearTenant deletes the tenant's own row of key, so the tenant inherits the platform's again.
+func ClearTenant(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string) error {
+	_, err := db.ServiceConfig.Delete().Where(serviceconfig.ConfigKey(key), serviceconfig.TenantID(tenantID)).Exec(ctx)
+	return err
+}
+
 // SetPlatform writes the platform row of key (tenant_id NULL), creating it when missing. It is for
 // values the service itself records (a backfill version); admins change settings in the UI.
 func SetPlatform(ctx context.Context, db *ent.Client, key, value, description string) error {

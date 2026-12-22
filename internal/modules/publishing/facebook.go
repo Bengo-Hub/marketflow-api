@@ -15,18 +15,18 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
-// FacebookReels posts a reel to a Facebook Page (Graph v26.0, Reels publishing guide):
+// FacebookReels posts a reel to a Facebook Page (Graph meta.GraphVersion, Reels publishing guide):
 //  1. POST /{page-id}/video_reels upload_phase=start, which returns video_id and upload_url;
 //  2. POST {upload_url} with the file_url header, so Meta pulls the public file and no bytes
 //     pass through the pod (the offset and file_size headers say where to resume);
 //  3. POST /{page-id}/video_reels upload_phase=finish video_state=PUBLISHED with is_ai_generated;
 //  4. GET /{video-id}?fields=status until publishing completes or fails.
 type FacebookReels struct {
-	Graph string // https://graph.facebook.com/v26.0
+	Graph string // meta.GraphURL
 	HTTP  *http.Client
 }
 
-// NewFacebookReels uses the platform Graph version (meta.GraphVersion is v26.0).
+// NewFacebookReels uses the platform Graph version (meta.GraphURL).
 func NewFacebookReels(graphBase string) *FacebookReels {
 	return &FacebookReels{Graph: strings.TrimSuffix(graphBase, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}}
 }

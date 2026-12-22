@@ -15,7 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
-// Graph sends inbox replies through the Graph API (v26.0), per
+// Graph sends inbox replies through the Graph API (meta.GraphVersion), per
 // docs/integrations/social-inbox-apis.md:
 //   - a Messenger or Page-linked Instagram DM: POST /{page-id}/messages with messaging_type
 //     RESPONSE (inside the 24 hour window);
@@ -24,7 +24,7 @@ import (
 //
 // It also hides, unhides and deletes comments (HideComment, DeleteComment).
 type Graph struct {
-	Base string // https://graph.facebook.com/v26.0
+	Base string // meta.GraphURL
 	HTTP *http.Client
 }
 
