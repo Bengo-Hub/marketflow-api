@@ -243,10 +243,10 @@ func (s *Service) upsertOne(ctx context.Context, tenantID uuid.UUID, row BulkImp
 // MetaAltPhone is the metadata key holding a contact's second phone number.
 const MetaAltPhone = "alt_phone"
 
-// fillEmpty gives an existing contact the row's birthday, names, email and alt phone where the
-// contact has none, through Update so a filled email links the shared person like any edit. A
-// value the contact already has is never replaced. When the row's email already belongs to
-// another contact, the other fields are still filled. It reports whether anything changed.
+// fillEmpty gives an existing contact the row's birthday, names, email, phone and alt phone where
+// the contact has none, through Update so a filled email or phone links the shared person like any
+// edit. A value the contact already has is never replaced. When the row's email or phone already
+// belongs to another contact, the other fields are still filled. It reports whether anything changed.
 func (s *Service) fillEmpty(ctx context.Context, tenantID uuid.UUID, c *ent.Contact, row BulkImportRow) (bool, error) {
 	var in UpdateInput
 	n := 0
@@ -266,6 +266,12 @@ func (s *Service) fillEmpty(ctx context.Context, tenantID uuid.UUID, c *ent.Cont
 		in.Email = trimmedOrNil(row.Email)
 		n++
 	}
+	// A contact matched by email that has no phone takes the row's (website learners and guardians
+	// first come in with an email only).
+	if blank(c.Phone) && !blank(row.Phone) {
+		in.Phone = trimmedOrNil(row.Phone)
+		n++
+	}
 	if row.AltPhone != "" {
 		if cur, _ := c.Metadata[MetaAltPhone].(string); strings.TrimSpace(cur) == "" {
 			in.Metadata = mergeContactMeta(c.Metadata, map[string]any{MetaAltPhone: row.AltPhone})
@@ -276,9 +282,17 @@ func (s *Service) fillEmpty(ctx context.Context, tenantID uuid.UUID, c *ent.Cont
 		return false, nil
 	}
 	_, err := s.Update(ctx, tenantID, c.ID, in)
-	if err != nil && in.Email != nil && ent.IsConstraintError(err) {
-		in.Email = nil
-		if n == 1 {
+	if err != nil && (in.Email != nil || in.Phone != nil) && ent.IsConstraintError(err) {
+		// The email or phone is another contact's: keep the rest, leave those two as they were.
+		if in.Email != nil {
+			in.Email = nil
+			n--
+		}
+		if in.Phone != nil {
+			in.Phone = nil
+			n--
+		}
+		if n == 0 {
 			return false, nil
 		}
 		_, err = s.Update(ctx, tenantID, c.ID, in)

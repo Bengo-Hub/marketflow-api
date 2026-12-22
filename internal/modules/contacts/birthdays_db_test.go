@@ -100,6 +100,30 @@ func TestBulkImportUpdateExisting(t *testing.T) {
 		kept.Metadata[MetaAltPhone] != "+254700000001" {
 		t.Fatalf("existing values were overwritten: %+v", kept)
 	}
+
+	// A contact matched by email with no phone takes the row's phone, normalised for later dedup.
+	onlyEmail := "e" + suffix4() + "@example.com"
+	emailOnly, err := client.Contact.Create().SetTenantID(tid).SetEmail(onlyEmail).
+		SetEmailNormalized(normalizeEmail(onlyEmail)).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phoneC := "+25471" + digits4() + "003"
+	res, err = svc.BulkImport(ctx, tid, []BulkImportRow{{ExternalRef: "email-only", Email: &onlyEmail, Phone: &phoneC}},
+		BulkImportOptions{UpdateExisting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Updated != 1 || res.Created != 0 {
+		t.Fatalf("email-only counts = %+v", res)
+	}
+	filled, err := client.Contact.Get(ctx, emailOnly.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deref(filled.Phone) != phoneC || deref(filled.PhoneSubscriberDigits) != nationalSubscriberDigits(phoneC) {
+		t.Fatalf("phone not filled: phone %q digits %q", deref(filled.Phone), deref(filled.PhoneSubscriberDigits))
+	}
 }
 
 // TestBirthdaysPagination: the birthday list pages by id, honours the limit, and leaves out other
