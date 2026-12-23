@@ -504,9 +504,10 @@ type picturesCall struct {
 // picturesReply is its 200 answer.
 type picturesReply struct {
 	Pictures []struct {
-		Index  int    `json:"index"`
-		Prompt string `json:"prompt"`
-		JPEG   string `json:"jpeg_base64"`
+		Index   int    `json:"index"`
+		Prompt  string `json:"prompt"`
+		JPEG    string `json:"jpeg_base64"`
+		Credits int    `json:"credits"` // what this picture was charged
 	} `json:"pictures"`
 	NotCovered     int `json:"not_covered"`
 	CreditsCharged int `json:"credits_charged"`
@@ -591,38 +592,75 @@ func (m *AIPictureMaker) makeAI(ctx context.Context, tenantID uuid.UUID, job *AI
 		return "The pictures could not be made with AI just now. Nothing was charged. Try again in a few minutes."
 	}
 	job.Credits = reply.CreditsCharged
-	full := false
+	full, refunded := false, 0
 	for _, p := range reply.Pictures {
 		data, err := base64.StdEncoding.DecodeString(p.JPEG)
-		if err != nil {
-			continue
-		}
-		scene := p.Prompt
-		if scene == "" && p.Index >= 0 && p.Index < len(prompts) {
-			scene = prompts[p.Index]
-		}
-		v, err := m.store.AddMadeWithAI(ctx, tenantID, data, brandimages.AIOrigin{Caption: pictureCaption(pb, scene), Tags: pictureTags(pb.Name, pb.Description)})
-		if err != nil {
-			if errors.Is(err, brandimages.ErrFull) {
-				full = true
+		if err == nil {
+			scene := p.Prompt
+			if scene == "" && p.Index >= 0 && p.Index < len(prompts) {
+				scene = prompts[p.Index]
 			}
-			m.logger.Warn("made picture not kept", zap.String("job_id", job.JobID), zap.Error(err))
-			continue
+			var v brandimages.View
+			if v, err = m.store.AddMadeWithAI(ctx, tenantID, data, brandimages.AIOrigin{Caption: pictureCaption(pb, scene), Tags: pictureTags(pb.Name, pb.Description)}); err == nil {
+				job.ImageIDs = append(job.ImageIDs, v.ID)
+				continue
+			}
 		}
-		job.ImageIDs = append(job.ImageIDs, v.ID)
+		// Charged and not kept: the library filled while the pictures were made (the room check
+		// ran first), or the save failed. Its credits go back.
+		full = full || errors.Is(err, brandimages.ErrFull)
+		m.logger.Warn("made picture not kept", zap.String("job_id", job.JobID), zap.Int("index", p.Index), zap.Error(err))
+		if p.Credits > 0 && m.refundPicture(ctx, tenantID, job.JobID, p.Index) {
+			job.Credits -= p.Credits
+			refunded++
+		}
 	}
 	job.Made = len(job.ImageIDs)
 	switch {
+	case job.Made == 0 && full && refunded > 0:
+		return "Your picture library filled up while the pictures were made. Remove some pictures in Brand images, then try again. The credits for them were returned."
 	case job.Made == 0 && full:
 		return "Your picture library is full. Remove some pictures in Brand images, then try again."
+	case job.Made == 0 && refunded > 0:
+		return "The pictures could not be kept just now. Their credits were returned. Try again in a few minutes."
 	case job.Made == 0:
 		return "The pictures could not be kept just now. Try again in a few minutes."
+	case refunded > 0:
+		return fmt.Sprintf("%d of %d pictures were kept. The library filled up or a save failed for the rest, and their credits were returned.", job.Made, len(prompts))
 	case reply.NotCovered > 0:
 		return fmt.Sprintf("%d of %d pictures were made with AI. Your AI credits did not cover the rest.", job.Made, len(prompts))
 	case job.Made < len(prompts):
 		return fmt.Sprintf("%d of %d pictures were made with AI. Nothing was charged for the rest.", job.Made, len(prompts))
 	}
 	return ""
+}
+
+// refundPicture asks marketflow-ai to return one picture's charge, by the picture's own key, after
+// it could not be kept. It reports whether the refund went through; a failure is logged, and the
+// owner's note then does not claim the credits came back.
+func (m *AIPictureMaker) refundPicture(ctx context.Context, tenantID uuid.UUID, jobID string, index int) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	body, _ := json.Marshal(map[string]string{"tenant_id": tenantID.String()})
+	url := fmt.Sprintf("%s/api/v1/internal/creative/pictures/%s/%d/refund", m.aiURL, jobID, index)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(httpware.HeaderAPIKey, m.key)
+	req.Header.Set("X-Tenant-ID", tenantID.String())
+	resp, err := m.hc.Do(req)
+	if err != nil {
+		m.logger.Error("picture not kept, refund not sent", zap.String("job_id", jobID), zap.Int("index", index), zap.Error(err))
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		m.logger.Error("picture not kept, refund refused", zap.String("job_id", jobID), zap.Int("index", index), zap.Int("status", resp.StatusCode))
+		return false
+	}
+	return true
 }
 
 func (m *AIPictureMaker) call(ctx context.Context, body picturesCall) (*picturesReply, error) {
