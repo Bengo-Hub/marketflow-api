@@ -1324,6 +1324,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			KESRate:    tenantProfileHandler.GetKESRate,
 			Sources:    tenantProfileHandler.ListSources,
 			SyncSource: tenantProfileHandler.SyncSource,
+			// notifications-api's fallback phone for platform broadcasts (23 Dec 2026).
+			WhatsAppNumbersInternal: tenantProfileHandler.WhatsAppNumbersInternal,
 		},
 		TenantMemberHandlers: httpapi.TenantMemberHandlers{
 			List:       tenantMembersHandler.ListMembers,

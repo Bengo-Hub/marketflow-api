@@ -514,6 +514,9 @@ type TenantProfileHandlers struct {
 	// Sources lists the settings other services own; SyncSource reads one again now (item 75).
 	Sources    http.HandlerFunc
 	SyncSource http.HandlerFunc
+	// WhatsAppNumbersInternal is GET /internal/tenants/whatsapp-numbers (S2S): the business
+	// WhatsApp numbers notifications-api falls back to for platform broadcasts.
+	WhatsAppNumbersInternal http.HandlerFunc
 }
 
 // TenantMemberHandlers groups team member management endpoints.
@@ -2038,6 +2041,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				})
 				r.Route("/internal", func(r chi.Router) {
 					r.Post("/leads", deps.InternalLeadHandlers.IngestFromService)
+					if deps.TenantProfileHandlers.WhatsAppNumbersInternal != nil {
+						r.Get("/tenants/whatsapp-numbers", deps.TenantProfileHandlers.WhatsAppNumbersInternal)
+					}
 					if deps.AdsSetupHandlers.InternalLeadReady != nil {
 						r.Post("/ads/lead-ready", deps.AdsSetupHandlers.InternalLeadReady)
 					}
