@@ -2455,6 +2455,11 @@ definitions:
         type: object
       script:
         $ref: '#/definitions/creative.VideoScript'
+      sound:
+        allOf:
+        - $ref: '#/definitions/creative.SoundChoice'
+        description: Sound is the Sound panel's transition sounds and Foley choices
+          (sound.go).
     type: object
   creative.ScriptScene:
     properties:
@@ -2580,6 +2585,13 @@ definitions:
       total:
         type: integer
       waitlist_url:
+        type: string
+    type: object
+  creative.SoundChoice:
+    properties:
+      foley:
+        type: string
+      transition_sounds:
         type: string
     type: object
   creative.StockCredit:
@@ -13361,7 +13373,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: Script and end card
+      - description: Script, end card and sound choices
         in: body
         name: request
         required: true

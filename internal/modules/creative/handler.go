@@ -770,14 +770,14 @@ func (h *Handler) CreateVideoAd(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateScript handles PUT /api/v1/creative/versions/{id}/script: the owner's
-// edits of a video ad script waiting for review. Free.
+// edits of a video ad script waiting for review, and the Sound panel's choices. Free.
 // @Summary Edit a video ad's script and end card before rendering
 // @Tags Creative
 // @Accept json
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param id path string true "Video ad version UUID"
-// @Param request body ScriptInput true "Script and end card"
+// @Param request body ScriptInput true "Script, end card and sound choices"
 // @Success 200 {object} map[string]interface{}
 // @Failure 400 {object} httpapi.ErrorResponse
 // @Failure 409 {object} httpapi.ErrorResponse

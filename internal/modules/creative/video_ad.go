@@ -412,6 +412,8 @@ func (s *Service) CreateVideoAd(ctx context.Context, tenantID, briefID uuid.UUID
 type ScriptInput struct {
 	Script  *VideoScript   `json:"script"`
 	EndCard map[string]any `json:"end_card"`
+	// Sound is the Sound panel's transition sounds and Foley choices (sound.go).
+	Sound *SoundChoice `json:"sound,omitempty"`
 }
 
 // VideoScript is marketflow-ai's video_script contract as the studio stores it.
@@ -587,9 +589,15 @@ func (s *Service) UpdateScript(ctx context.Context, tenantID, id uuid.UUID, in S
 		copyFields["end_card"] = card
 	}
 	meta := copyMap(v.Metadata)
-	meta["script_edited_at"] = s.nowFn().UTC().Format(time.RFC3339)
-	// Changed words or scenes make a new generation plan, approved again before the render.
-	delete(meta, metaGenerationPlan)
+	if err := in.Sound.apply(meta); err != nil {
+		return nil, err
+	}
+	if in.Script != nil || in.EndCard != nil {
+		meta["script_edited_at"] = s.nowFn().UTC().Format(time.RFC3339)
+		// Changed words or scenes make a new generation plan, approved again before the render.
+		// A sound choice alone does not: the plan's prompts and frames stay as they were.
+		delete(meta, metaGenerationPlan)
+	}
 	// New words or scenes need a fresh look at the storyboard before a presenter render.
 	if sb, ok := meta["storyboard"].(map[string]any); ok && in.Script != nil {
 		sb = copyMap(sb)
@@ -1014,6 +1022,8 @@ type adCall struct {
 	Mood string `json:"mood,omitempty"`
 	// TransitionSounds "off" leaves out the whoosh on cuts and the end card chime; "" is auto.
 	TransitionSounds string `json:"transition_sounds,omitempty"`
+	// Foley "off" makes no sound from the clips' picture (sound.go); "" is auto.
+	Foley string `json:"foley,omitempty"`
 	// AILabel is the tenant's AI label choice (AILabelKey): false leaves out the on-screen
 	// "AI-generated" note on presenter ads. Always sent; marketflow-ai treats a missing value as on.
 	AILabel bool `json:"ai_label"`
@@ -1082,6 +1092,9 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 		AILabel: TenantAILabelText(ctx, r.db, v.TenantID)}
 	if str(meta[metaSound]) == SoundOff {
 		call.TransitionSounds = SoundOff
+	}
+	if str(meta[metaFoley]) == SoundOff {
+		call.Foley = SoundOff
 	}
 	call.CueWords, call.LocalCues = cueWords(v), localCuesFor(ctx, r.db, v.TenantID)
 	call.People = castLookFor(ctx, r.db, v.TenantID)

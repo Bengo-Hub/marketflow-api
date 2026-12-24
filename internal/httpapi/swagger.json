@@ -8786,7 +8786,7 @@
                         "required": true
                     },
                     {
-                        "description": "Script and end card",
+                        "description": "Script, end card and sound choices",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -22217,6 +22217,14 @@
                 },
                 "script": {
                     "$ref": "#/definitions/creative.VideoScript"
+                },
+                "sound": {
+                    "description": "Sound is the Sound panel's transition sounds and Foley choices (sound.go).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.SoundChoice"
+                        }
+                    ]
                 }
             }
         },
@@ -22382,6 +22390,17 @@
                     "type": "integer"
                 },
                 "waitlist_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.SoundChoice": {
+            "type": "object",
+            "properties": {
+                "foley": {
+                    "type": "string"
+                },
+                "transition_sounds": {
                     "type": "string"
                 }
             }
