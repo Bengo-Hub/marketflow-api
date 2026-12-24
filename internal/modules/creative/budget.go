@@ -24,8 +24,11 @@ import (
 // metaBudgetUSD is the version metadata key of the owner's raised budget.
 const metaBudgetUSD = "budget_usd"
 
-// maxBudgetUSD bounds one video's raised budget (marketflow-ai holds the same bound).
-const maxBudgetUSD = 25.0
+// maxBudgetUSD only refuses nonsense: it is the most the platform's own maximum may be set to
+// (marketflow-ai's media.MaxRaisedBudgetLimitUSD). marketflow-ai holds a raise to the platform's
+// maximum in force (media / routing max_raised_budget_usd, USD 25 by default) and only offers a
+// raise that fits under it.
+const maxBudgetUSD = 100.0
 
 // SetVideoBudget sets (budget > 0) or clears (0) a video ad's own budget before its render. A new
 // budget is a new plan, so the plan the owner approved is cleared and the quote is read again.
