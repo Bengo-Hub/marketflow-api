@@ -45,6 +45,31 @@
         12,
         1
       ]
+    },
+    {
+      "title": "Wanjiru's calmer mornings",
+      "format": "story",
+      "offering": "Forever Aloe Vera Gel",
+      "angle": "inspiring",
+      "audience": "busy adults who want a simple daily habit",
+      "why_today": "The new year is when people plan small habits they can keep.",
+      "prompt": "Wanjiru starts every day in a rush and keeps promising herself a calmer morning. A friend from {{business}} shows her a simple routine with a glass of Forever Aloe Vera Gel, and over a few weeks the small habit sticks.",
+      "story": {
+        "premise": "Wanjiru starts every day in a rush and keeps promising herself a calmer morning. A friend from {{business}} shows her a simple routine with a glass of Forever Aloe Vera Gel, and over a few weeks the small habit sticks.",
+        "genre": "inspiring",
+        "cast": [
+          {"name": "Wanjiru", "role": "a busy young professional", "look": "Kenyan woman in her late twenties, braided hair, office blouse, always holding her phone", "voice": "female"},
+          {"name": "Muthoni", "role": "her friend, a Forever distributor with {{business}}", "look": "Kenyan woman in her thirties, short natural hair, warm smile, bright kitenge top", "voice": "female"}
+        ],
+        "episodes": 4,
+        "beats": [
+          "Wanjiru oversleeps again and runs out with no breakfast, promising tomorrow will be different.",
+          "Muthoni visits and shares the morning routine she keeps with Forever Aloe Vera Gel; Wanjiru doubts she can stick to anything.",
+          "Wanjiru tries the routine for a week and nearly gives up on a hard Monday.",
+          "A month on, her mornings start calmly with the same glass, and she asks Muthoni how to order."
+        ],
+        "cta": "Order from {{business}} on WhatsApp"
+      }
     }
   ],
   "platform": [
@@ -84,6 +109,61 @@
       "audience": "retail shop owners in Kenya",
       "why_today": "December is the busiest sales month for shops; owners need faster checkout and stock control.",
       "prompt": "Make a 30 second vertical video ad for the Codevertex POS System for retail shop owners getting ready for the festive sales. Open on a long queue at a shop counter in December, then show a cashier selling fast on the POS with a receipt printing and stock updating. Make no claims about numbers or savings. End with: Ask for a demo on WhatsApp before the rush.",
+      "months": [
+        11,
+        12,
+        1
+      ]
+    },
+    {
+      "title": "The shop across the road",
+      "format": "story",
+      "offering": "POS System",
+      "angle": "drama",
+      "audience": "retail shop owners in Kenya",
+      "why_today": "Shops are at their busiest, when stock surprises cost the most.",
+      "prompt": "Achieng's shop is full every busy season, but stock runs out without warning and the till never matches her book. Across the road, Otieno always seems to know exactly what he has. In the finale she learns he runs the Codevertex POS System and books a demo.",
+      "story": {
+        "premise": "Achieng's shop is full every busy season, but stock runs out without warning and the till never matches her book. Across the road, Otieno always seems to know exactly what he has. In the finale she learns he runs the Codevertex POS System and books a demo.",
+        "genre": "drama",
+        "cast": [
+          {"name": "Achieng", "role": "the shop owner", "look": "Kenyan woman in her forties, hair tied back, kitenge apron over a blouse", "voice": "female"},
+          {"name": "Otieno", "role": "the rival shop owner across the road", "look": "Kenyan man in his thirties, neat beard, checked shirt with sleeves rolled up", "voice": "male"}
+        ],
+        "episodes": 4,
+        "beats": [
+          "A customer asks for her best seller and Achieng finds the shelf empty, while Otieno's queue keeps moving.",
+          "Closing time: the cash in the till does not match her book, and she suspects her new cashier.",
+          "Achieng sends her nephew to watch Otieno's counter and he comes back with a photo of a screen.",
+          "Otieno shows her the POS System that tells him what he has and what he sold, and she asks for a demo."
+        ],
+        "cta": "Ask for a demo on WhatsApp"
+      }
+    },
+    {
+      "title": "Baraka builds his first game",
+      "format": "story",
+      "offering": "Tech Explorers: Digital Creativity & Coding (Ages 6-10)",
+      "angle": "comedy",
+      "audience": "parents of children aged 6 to 10 in {{place}}",
+      "why_today": "Schools are closed for the long holiday and children are at home.",
+      "prompt": "Eight year old Baraka spends the school holiday on his mother's phone, playing other people's games. His mother Njeri wants that screen time to make something. At Tech Explorers at the Digitika Hub he builds his first simple game, and the finale has the whole family playing it.",
+      "story": {
+        "premise": "Eight year old Baraka spends the school holiday on his mother's phone, playing other people's games. His mother Njeri wants that screen time to make something. At Tech Explorers at the Digitika Hub he builds his first simple game, and the finale has the whole family playing it.",
+        "genre": "comedy",
+        "cast": [
+          {"name": "Baraka", "role": "the boy who never puts the phone down", "look": "Kenyan boy aged eight, short hair, oversized football shirt", "voice": "male"},
+          {"name": "Njeri", "role": "his mother", "look": "Kenyan woman in her thirties, natural hair in a bun, simple blouse and jeans", "voice": "female"}
+        ],
+        "episodes": 4,
+        "beats": [
+          "Njeri hides her phone and Baraka finds it in under a minute, again.",
+          "She signs him up for Tech Explorers and he sulks all the way to the first class.",
+          "Baraka's character on screen jumps for the first time and he refuses to leave at home time.",
+          "The family gathers round to play Baraka's own game, and Njeri books the next class."
+        ],
+        "cta": "Book a holiday seat on WhatsApp"
+      },
       "months": [
         11,
         12,
@@ -133,6 +213,32 @@
         12,
         1
       ]
+    },
+    {
+      "title": "Three kettles and a ruracio",
+      "format": "story",
+      "offering": "Gift registry",
+      "angle": "romance",
+      "audience": "couples planning a wedding or ruracio",
+      "why_today": "Couples plan their celebrations months ahead, and gifts are the first worry.",
+      "prompt": "Wambui and Kamau are planning their ruracio, and every relative asks the same question: what should we bring? Gifts double up and a cousin abroad cannot give at all. In the finale they share one Hadia gift registry link, guests reserve a gift or give by M-Pesa, and nothing doubles up.",
+      "story": {
+        "premise": "Wambui and Kamau are planning their ruracio, and every relative asks the same question: what should we bring? Gifts double up and a cousin abroad cannot give at all. In the finale they share one Hadia gift registry link, guests reserve a gift or give by M-Pesa, and nothing doubles up.",
+        "genre": "romance",
+        "cast": [
+          {"name": "Wambui", "role": "the bride to be", "look": "Kenyan woman in her late twenties, long braids, bright headwrap, engagement ring", "voice": "female"},
+          {"name": "Kamau", "role": "the groom to be", "look": "Kenyan man in his early thirties, clean shaven, neat shirt and trousers", "voice": "male"},
+          {"name": "Shiru", "role": "Wambui's cousin abroad", "look": "Kenyan woman in her twenties in a winter coat, video calling from a cold city", "voice": "female"}
+        ],
+        "episodes": 4,
+        "beats": [
+          "Every relative calls Wambui with the same question and she gives a different answer each time.",
+          "At a family meeting the aunties reveal they have all bought the same kettle.",
+          "Shiru calls from abroad, sad that she cannot send a gift in time.",
+          "Kamau shares one Hadia link: guests reserve what is left, Shiru gives by M-Pesa, and the couple finally laughs about the kettles."
+        ],
+        "cta": "Create your free registry on Hadia"
+      }
     }
   ],
   "generic": [
@@ -172,6 +278,29 @@
       "audience": "people comparing options before buying",
       "why_today": "Buyers compare more before spending in the festive season.",
       "prompt": "Make a 30 second vertical video ad that answers the question our customers ask most before buying, using one of our best sellers. Open with the question in the buyer's words, show the answer with the product, and end with how to order on WhatsApp. Make no claim the facts do not support."
+    },
+    {
+      "title": "Amani finds the answer",
+      "format": "story",
+      "offering": "",
+      "angle": "inspiring",
+      "audience": "people who have the problem our best seller solves",
+      "why_today": "A short story keeps people watching for the next part.",
+      "prompt": "Amani has a problem our best seller solves, but she does not know it yet. Each episode follows one moment in her week where the problem gets in her way, and in the finale she finds the answer at {{business}} and orders on WhatsApp.",
+      "story": {
+        "premise": "Amani has a problem our best seller solves, but she does not know it yet. Each episode follows one moment in her week where the problem gets in her way, and in the finale she finds the answer at {{business}} and orders on WhatsApp.",
+        "genre": "inspiring",
+        "cast": [
+          {"name": "Amani", "role": "the customer", "look": "Kenyan woman in her thirties, short natural hair, everyday work clothes", "voice": "female"}
+        ],
+        "episodes": 3,
+        "beats": [
+          "The problem gets in Amani's way at the worst moment of her day.",
+          "She tries the usual fix and it lets her down again.",
+          "A friend sends her to {{business}}, and the answer fits her week."
+        ],
+        "cta": "Order on WhatsApp"
+      }
     }
   ]
 }

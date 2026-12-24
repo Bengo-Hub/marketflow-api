@@ -110,12 +110,12 @@ const (
 	maxCount          = 6
 	defaultStoryCount = 2
 	maxStoryCount     = 3
-	sharedCount   = 5
-	cacheTTL      = 30 * time.Hour
-	genTimeout    = 60 * time.Second
-	genLockTTL    = 90 * time.Second
-	aiDownBackoff = 10 * time.Minute
-	keyPrefix     = "marketflow:today-prompts:"
+	sharedCount       = 5
+	cacheTTL          = 30 * time.Hour
+	genTimeout        = 60 * time.Second
+	genLockTTL        = 90 * time.Second
+	aiDownBackoff     = 10 * time.Minute
+	keyPrefix         = "marketflow:today-prompts:"
 )
 
 // ReadConfig reads the tenant's config with the documented fallbacks.
@@ -446,6 +446,13 @@ func (s *Service) shared(ctx context.Context, t *ent.Tenant, cfg Config, date st
 	}
 	body := map[string]any{"shared": true, "business_type": "flp", "date": date, "count": sharedCount,
 		"model_class": cfg.ModelClass, "offerings": offers, "market_facts": shareddefaults.SharedComplaints(t, nil), "language": s.language(t)}
+	// Story ideas for Forever distributors on a plan with marketflow_story_ideas (owner, 2026-12-24):
+	// written once into the shared set at the platform's story_count, since one set serves every
+	// distributor. Each distributor's Get keeps them only when its plan has story ideas, and its own
+	// story_count can lower the number it sees (limitItems).
+	if n := s.sharedStoryCount(ctx); n > 0 {
+		body["story_count"] = n
+	}
 	items, err := s.call(ctx, body)
 	if err != nil {
 		return nil, err
@@ -454,6 +461,15 @@ func (s *Service) shared(ctx context.Context, t *ent.Tenant, cfg Config, date st
 		return nil, err
 	}
 	return items, nil
+}
+
+// sharedStoryCount is the platform row's story_count (no tenant's fields), the default without a
+// database.
+func (s *Service) sharedStoryCount(ctx context.Context) int {
+	if s.db == nil {
+		return defaultStoryCount
+	}
+	return ReadConfig(svcconfig.Object(ctx, s.db, uuid.Nil, ConfigKey)).StoryCount
 }
 
 type offering struct {
@@ -672,8 +688,9 @@ func containsMonth(list []int, m int) bool {
 	return false
 }
 
-// Fill writes the business's own name and town into a seed or the shared Forever set. With no
-// town the phrase is left out ("parents in {{place}}" reads "parents").
+// Fill writes the business's own name and town into a seed or the shared Forever set, a story
+// idea's whole form included. With no town the phrase is left out ("parents in {{place}}" reads
+// "parents").
 func Fill(list []Prompt, t *ent.Tenant) []Prompt {
 	business := ""
 	if t != nil {
@@ -693,6 +710,21 @@ func Fill(list []Prompt, t *ent.Tenant) []Prompt {
 	out := make([]Prompt, 0, len(list))
 	for _, p := range list {
 		p.Prompt, p.Title, p.Audience = fill(p.Prompt), fill(p.Title), fill(p.Audience)
+		if p.Story != nil {
+			// A copy: seeds are shared by every business, so the original is never written to.
+			st := *p.Story
+			st.Premise, st.CTA = fill(st.Premise), fill(st.CTA)
+			st.Beats = make([]string, len(p.Story.Beats))
+			for i, b := range p.Story.Beats {
+				st.Beats[i] = fill(b)
+			}
+			st.Cast = make([]creative.StoryCast, len(p.Story.Cast))
+			for i, c := range p.Story.Cast {
+				c.Role, c.Look = fill(c.Role), fill(c.Look)
+				st.Cast[i] = c
+			}
+			p.Story = &st
+		}
 		out = append(out, p)
 	}
 	return out

@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -64,7 +66,7 @@ func TestSeedsBySetAndSeason(t *testing.T) {
 	if len(dec) < 3 || !strings.Contains(dec[0].Prompt, "Digitika Hub") {
 		t.Fatalf("platform December seeds = %+v", dec)
 	}
-	if got := Seeds(platform, "codevertex", time.March); len(got) != 0 {
+	if got := withoutStories(Seeds(platform, "codevertex", time.March)); len(got) != 0 {
 		t.Errorf("holiday seeds shown in March: %+v", got)
 	}
 	fbo := &ent.Tenant{Slug: "254200048131", Name: "Effy Onanda", BusinessType: "flp"}
@@ -87,8 +89,86 @@ func TestSeedsBySetAndSeason(t *testing.T) {
 	if len(hadia) < 3 || !strings.Contains(hadia[0].Prompt, "Hadia") {
 		t.Errorf("hadia seeds = %+v", hadia)
 	}
-	if g := Seeds(&ent.Tenant{Slug: "shop", BusinessType: "generic"}, "codevertex", time.June); len(g) != 1 {
+	if g := withoutStories(Seeds(&ent.Tenant{Slug: "shop", BusinessType: "generic"}, "codevertex", time.June)); len(g) != 1 {
 		t.Errorf("generic evergreen seeds in June = %d", len(g))
+	}
+}
+
+// Seeded story ideas (owner, 2026-12-24): every seed set has one, shown while the day's set is
+// written and only to a plan with story ideas; a distributor's copy carries its own name in the
+// whole form, and the shared seeds are never written to.
+func TestStorySeedsFollowThePlanAndAreFilledInCopies(t *testing.T) {
+	for _, slug := range []string{"codevertex", "hadia", "shop"} {
+		seeds := Seeds(&ent.Tenant{Slug: slug, BusinessType: "generic"}, "codevertex", time.June)
+		if got := limitItems(seeds, Plan{Count: 3, Stories: 2}); len(got) == len(withoutStories(got)) {
+			t.Errorf("%s: no story seed for a plan with story ideas: %+v", slug, got)
+		}
+		if got := limitItems(seeds, Plan{Count: 3}); len(got) != len(withoutStories(got)) {
+			t.Errorf("%s: a plan without story ideas sees a story seed", slug)
+		}
+	}
+	a := Seeds(&ent.Tenant{Slug: "254200048131", Name: "Effy Onanda", BusinessType: "flp"}, "codevertex", time.June)
+	b := Seeds(&ent.Tenant{Slug: "254200048132", Name: "Jane Wairimu", BusinessType: "flp"}, "codevertex", time.June)
+	story := func(list []Prompt) *StoryIdea {
+		for _, p := range list {
+			if p.Format == FormatStory {
+				return p.Story
+			}
+		}
+		return nil
+	}
+	sa, sb := story(a), story(b)
+	if sa == nil || sb == nil {
+		t.Fatal("no Forever story seed")
+	}
+	text := func(s *StoryIdea) string {
+		all := []string{s.Premise, s.CTA}
+		all = append(all, s.Beats...)
+		for _, c := range s.Cast {
+			all = append(all, c.Role, c.Look)
+		}
+		return strings.Join(all, "\n")
+	}
+	if !strings.Contains(text(sa), "Effy Onanda") || strings.Contains(text(sa), "{{business}}") || strings.Contains(text(sb), "Effy Onanda") {
+		t.Errorf("story seed not filled per distributor:\n%s\n---\n%s", text(sa), text(sb))
+	}
+	for _, p := range seedSets["flp"] {
+		if p.Story != nil && !strings.Contains(p.Story.CTA, "{{business}}") {
+			t.Errorf("the shared seed was written to: %+v", p.Story)
+		}
+	}
+}
+
+// The shared Forever set asks for story ideas once, at the platform's count, and each
+// distributor sees them only with story ideas in its plan.
+func TestSharedSetAsksForStoryIdeas(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	var asked map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		_, _ = w.Write([]byte(`{"prompts":[{"title":"Video idea","format":"video","offering":"Forever Aloe Vera Gel","prompt":"Make a video for {{business}}"},
+			{"title":"Calm mornings","format":"story","offering":"Forever Aloe Vera Gel","prompt":"A friend from {{business}} helps",
+			 "story":{"premise":"A friend from {{business}} helps","genre":"inspiring","episodes":3,"cta":"Order from {{business}}",
+			 "cast":[{"name":"Wanjiru","role":"the customer","voice":"female"}],"beats":["one","two","three"]}}]}`))
+	}))
+	defer srv.Close()
+	s := New(nil, rdb, nil, nil, srv.URL, "test-key", "", zap.NewNop())
+	s.claim = func(context.Context, string, time.Duration) bool { return true }
+	fbo := &ent.Tenant{ID: uuid.New(), Slug: "254200048131", Name: "Effy Onanda", BusinessType: "flp"}
+	items, err := s.shared(context.Background(), fbo, ReadConfig(nil), "2026-12-24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked["shared"] != true || asked["story_count"] != float64(defaultStoryCount) {
+		t.Errorf("shared request = %+v", asked)
+	}
+	filled := Fill(items, fbo)
+	if got := limitItems(filled, Plan{Count: 3, Stories: 2}); len(got) != 2 || got[1].Story == nil || got[1].Story.CTA != "Order from Effy Onanda" {
+		t.Errorf("Growth distributor sees %+v", got)
+	}
+	if got := limitItems(filled, Plan{Count: 3}); len(got) != 1 {
+		t.Errorf("a distributor without story ideas sees %d items", len(got))
 	}
 }
 
@@ -116,10 +196,25 @@ func TestSeedsUseTheBusinessesOwnTown(t *testing.T) {
 func TestEverySeedFitsAndIsHonest(t *testing.T) {
 	for set, list := range seedSets {
 		for _, p := range list {
-			if len([]rune(p.Prompt)) > 600 || len([]rune(p.Title)) > 60 || (p.Format != "video" && p.Format != "poster") {
+			if len([]rune(p.Prompt)) > 600 || len([]rune(p.Title)) > 60 || (p.Format != "video" && p.Format != "poster" && p.Format != FormatStory) {
 				t.Errorf("%s seed %q breaks a limit", set, p.Title)
 			}
 			low := strings.ToLower(p.Prompt)
+			if s := p.Story; p.Format == FormatStory {
+				// The Story series form's limits (creative.StorySeriesInput and the ai's story ideas).
+				if s == nil || len([]rune(s.Premise)) < 40 || len([]rune(s.Premise)) > 600 || s.Episodes < 3 || s.Episodes > 8 ||
+					len(s.Beats) != s.Episodes || len(s.Cast) < 1 || len(s.Cast) > 4 || s.CTA == "" {
+					t.Errorf("%s story seed %q breaks the form's limits: %+v", set, p.Title, s)
+					continue
+				}
+				low += "\n" + strings.ToLower(s.CTA+"\n"+strings.Join(s.Beats, "\n"))
+				for _, c := range s.Cast {
+					if c.Name == "" || (c.Voice != "female" && c.Voice != "male") {
+						t.Errorf("%s story seed %q has a cast member without a name or voice", set, p.Title)
+					}
+					low += "\n" + strings.ToLower(c.Role+" "+c.Look)
+				}
+			}
 			for _, bad := range []string{"cures", "heals", "guaranteed", "—", "best in", "#", "% off"} {
 				if strings.Contains(low, bad) {
 					t.Errorf("%s seed %q says %q", set, p.Title, bad)
