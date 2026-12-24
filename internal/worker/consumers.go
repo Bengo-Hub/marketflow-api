@@ -12,6 +12,7 @@ import (
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	eventslib "github.com/Bengo-Hub/shared-events"
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/knowledgebaseentry"
@@ -201,6 +202,8 @@ func (r *Registry) streamFor(subject string) string {
 		return "inventory"
 	case strings.HasPrefix(subject, "maskani."):
 		return "maskani"
+	case strings.HasPrefix(subject, "auth."):
+		return eventslib.AuthStream
 	default:
 		return r.cfg.NATS.Stream
 	}

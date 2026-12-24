@@ -13,7 +13,7 @@ require (
 	github.com/Bengo-Hub/pagination v0.3.0
 	github.com/Bengo-Hub/reports v0.2.0
 	github.com/Bengo-Hub/shared-auth-client v0.5.0
-	github.com/Bengo-Hub/shared-events v0.10.1
+	github.com/Bengo-Hub/shared-events v0.13.0
 	github.com/Bengo-Hub/shared-ratelimit v0.3.1
 	github.com/Bengo-Hub/shared-service-client v0.4.0
 	github.com/alicebob/miniredis/v2 v2.39.0

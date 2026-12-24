@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	eventslib "github.com/Bengo-Hub/shared-events"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/chatsession"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
@@ -575,10 +574,7 @@ func (s *Service) Merge(ctx context.Context, tenantID, survivorID uuid.UUID, dup
 		return nil, fmt.Errorf("one or more duplicate contact ids do not belong to this tenant")
 	}
 
-	event := eventslib.NewEvent("contact.merged", "crm", survivorID, tenantID, map[string]any{
-		"survivor_id": survivorID.String(),
-		"merged_ids":  uuidsToStrings(merged),
-	})
+	event := contactMergedEvent(survivorID, tenantID, merged)
 
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
@@ -589,19 +585,9 @@ func (s *Service) Merge(ctx context.Context, tenantID, survivorID uuid.UUID, dup
 		return nil, e
 	}
 
-	dealsMoved, err := tx.Deal.Update().Where(deal.ContactIDIn(merged...)).SetContactID(survivorID).Save(ctx)
+	dealsMoved, chatsMoved, err := repointContactRefs(ctx, tx, merged, survivorID)
 	if err != nil {
-		return rollback(fmt.Errorf("repoint deals: %w", err))
-	}
-	chatsMoved, err := tx.ChatSession.Update().Where(chatsession.ContactIDIn(merged...)).SetContactID(survivorID).Save(ctx)
-	if err != nil {
-		return rollback(fmt.Errorf("repoint chat sessions: %w", err))
-	}
-	if _, err := tx.ScheduledMeeting.Update().Where(scheduledmeeting.ContactIDIn(merged...)).SetContactID(survivorID).Save(ctx); err != nil {
-		return rollback(fmt.Errorf("repoint scheduled meetings: %w", err))
-	}
-	if _, err := tx.NurtureEnrollment.Update().Where(nurtureenrollment.ContactIDIn(merged...)).SetContactID(survivorID).Save(ctx); err != nil {
-		return rollback(fmt.Errorf("repoint nurture enrollments: %w", err))
+		return rollback(err)
 	}
 
 	// Delete before carrying identity over: the duplicates still hold the email/phone unique keys
@@ -629,6 +615,25 @@ func (s *Service) Merge(ctx context.Context, tenantID, survivorID uuid.UUID, dup
 		zap.Int("chats_moved", chatsMoved),
 	)
 	return &MergeResult{SurvivorID: survivorID, MergedIDs: merged, DealsMoved: dealsMoved, ChatsMoved: chatsMoved}, nil
+}
+
+// repointContactRefs points marketflow's own references to the contacts in merged (deals, chat
+// sessions, scheduled meetings, nurture enrollments) at survivor, so the merged contacts can be
+// deleted.
+func repointContactRefs(ctx context.Context, tx *ent.Tx, merged []uuid.UUID, survivor uuid.UUID) (deals, chats int, err error) {
+	if deals, err = tx.Deal.Update().Where(deal.ContactIDIn(merged...)).SetContactID(survivor).Save(ctx); err != nil {
+		return 0, 0, fmt.Errorf("repoint deals: %w", err)
+	}
+	if chats, err = tx.ChatSession.Update().Where(chatsession.ContactIDIn(merged...)).SetContactID(survivor).Save(ctx); err != nil {
+		return 0, 0, fmt.Errorf("repoint chat sessions: %w", err)
+	}
+	if _, err = tx.ScheduledMeeting.Update().Where(scheduledmeeting.ContactIDIn(merged...)).SetContactID(survivor).Save(ctx); err != nil {
+		return 0, 0, fmt.Errorf("repoint scheduled meetings: %w", err)
+	}
+	if _, err = tx.NurtureEnrollment.Update().Where(nurtureenrollment.ContactIDIn(merged...)).SetContactID(survivor).Save(ctx); err != nil {
+		return 0, 0, fmt.Errorf("repoint nurture enrollments: %w", err)
+	}
+	return deals, chats, nil
 }
 
 func uuidsToStrings(ids []uuid.UUID) []string {

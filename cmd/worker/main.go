@@ -65,6 +65,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/presence"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/modules/tenantmerge"
 	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
@@ -318,6 +319,13 @@ func main() {
 		// An erased person's Google Calendar invites go too (Google keeps their email on each).
 		reg.Add(worker.NewPartyAnonymisedHandler(entClient, cfg.API.CRMLinkServices, cfg.CrossServiceKey, logger).
 			WithCalendarRemover(meetings.NewService(entClient, gcal.NewSyncer(entClient, keys, logger), logger).RemoveCalendarEvent))
+		// Tenant merge (auth.tenant.merge.requested): a business merged into another as one of its
+		// outlets brings its customers along; the merged business's row is synced from auth first.
+		mergeTenants := tenant.NewSyncer(entClient, logger)
+		reg.Add(worker.NewTenantMergeHandler(tenantmerge.New(entClient, func(ctx context.Context, id uuid.UUID, slug string) error {
+			_, err := mergeTenants.GetOrSync(ctx, id, slug)
+			return err
+		}, logger), logger))
 		// Click-to-WhatsApp attribution (Sprint 18): the ad click id on the lead, once.
 		reg.Add(worker.NewWhatsAppReferralHandler(entClient, logger))
 		// Contact enricher (Sprint 10): a new or changed contact's profile from the business's own

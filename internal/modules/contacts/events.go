@@ -22,6 +22,15 @@ func contactUpdatedEvent(c *ent.Contact, changed []string) *eventslib.Event {
 	})
 }
 
+// contactMergedEvent is crm.contact.merged: the duplicates in merged became survivor, so treasury
+// and pos repoint their rows of tenant.
+func contactMergedEvent(survivor, tenant uuid.UUID, merged []uuid.UUID) *eventslib.Event {
+	return eventslib.NewEvent("contact.merged", "crm", survivor, tenant, map[string]any{
+		"survivor_id": survivor.String(),
+		"merged_ids":  uuidsToStrings(merged),
+	})
+}
+
 // contactDeletedEvent carries the id only.
 func contactDeletedEvent(id, tenant uuid.UUID) *eventslib.Event {
 	return eventslib.NewEvent("contact.deleted", "crm", id, tenant, map[string]any{
