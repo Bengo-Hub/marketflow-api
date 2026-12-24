@@ -182,11 +182,11 @@ func tenantCheck(deps RouterDeps, urlParam string) func(http.Handler) http.Handl
 			if !ok || c == nil {
 				return "", "", false, false
 			}
-			// A platform service key (IsService: marketflow-ai's agent tools, the worker) acts
-			// for any tenant by design, like a platform owner; its claims carry the key owner's
-			// tenant, so checking the header against them would refuse every tool call.
-			// Tenant-issued keys are not service keys and stay checked.
-			return c.TenantID, c.GetTenantSlug(), c.IsPlatformOwner || c.IsService, true
+			// A platform App key (marketflow-ai's agent tools, the worker, the shared internal
+			// service key) acts for any tenant by design: auth gives platform Apps the superuser
+			// role, so they arrive as IsPlatformOwner. Every App key is IsService, a tenant's own
+			// App key included (2026-12-24), so IsService alone must not skip the check.
+			return c.TenantID, c.GetTenantSlug(), c.IsPlatformOwner, true
 		},
 		ReportOnly: !deps.EnforceTenantHeader,
 		OnMismatch: func(r *http.Request, source, supplied, claimed string) {
@@ -1095,7 +1095,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 						// A tenant user always acts for the tenant in their token. Handlers trust this
 						// header, so a tenant ID a tenant user sends is overwritten, never kept: keeping
 						// it let a member of one tenant read and write another tenant's contacts.
-						if claims != nil && !claims.IsPlatformOwner && !claims.IsService && claims.TenantID != "" {
+						// A tenant's own App key is the same (2026-12-24): auth gives every App key
+						// IsService, but only platform Apps (the shared internal service key included)
+						// carry superuser, so IsPlatformOwner is what lets a caller act for any tenant.
+						if claims != nil && !claims.IsPlatformOwner && claims.TenantID != "" {
 							r.Header.Set("X-Tenant-ID", claims.TenantID)
 						}
 						if r.Header.Get("X-Tenant-ID") == "" {

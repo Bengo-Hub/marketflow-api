@@ -80,4 +80,14 @@ func TestTenantHeaderFilledFromSlugOrToken(t *testing.T) {
 	if got := get(owner, map[string]string{"X-Tenant-Slug": "unknown"}); got != "" {
 		t.Errorf("an unknown slug resolves to nothing: %q", got)
 	}
+	// A tenant's own App key (IsService, the tenant's id, no superuser) acts for its own tenant
+	// whatever X-Tenant-ID it sends; a platform App (superuser) still acts for the one it names.
+	tenantApp := &authclient.Claims{TenantID: acme.String(), TenantSlug: "acme", IsService: true, ServiceName: "tenant"}
+	if got := get(tenantApp, map[string]string{"X-Tenant-ID": rival.String()}); got != acme.String() {
+		t.Errorf("a tenant App key sending another tenant's UUID still gets its own tenant: %q", got)
+	}
+	platformApp := &authclient.Claims{TenantID: uuid.NewString(), IsService: true, ServiceName: "platform", IsPlatformOwner: true}
+	if got := get(platformApp, map[string]string{"X-Tenant-ID": rival.String()}); got != rival.String() {
+		t.Errorf("a platform App key acts for the tenant it names: %q", got)
+	}
 }
