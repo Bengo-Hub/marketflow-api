@@ -182,6 +182,14 @@
   },
   {
     "scope": "platform",
+    "category": "digitika_courses",
+    "title": "Can I study part-time, online, on weekends or around work at Digitika?",
+    "content": "Digitika does not list a separate part-time track, but most adult courses can be followed in person at the Kisumu hub or online, and some run hybrid, so many learners study online around work. AI for Business and Leaders runs online in 3 weekend sessions. Code-Starter is hybrid: in person in Kisumu with live Zoom access for learners who cannot attend. The kids and teens programmes (Tech Explorers and the two Young Innovators courses) run on Saturdays, or as a daily 2-week bootcamp in the April, August and December school holidays. Class days and times for the adult courses are set per intake, so confirm them for the course you want on WhatsApp +254 743 793 901 or info@codevertexafrica.com, or on the course page at https://codevertexafrica.com/digitika.",
+    "tags": ["part-time", "part time", "weekend", "evening", "schedule", "timetable", "online", "hybrid", "working", "flexible", "class times"],
+    "metadata": {"source": "codevertex-website/prisma/seed/courses.ts (mode and schedule fields)", "checked": "2026-12-24"}
+  },
+  {
+    "scope": "platform",
     "category": "digitika_bootcamp",
     "title": "What is the Code-Starter Bootcamp?",
     "content": "Code-Starter (Introduction to Software Engineering) is Digitika's flagship 10-week bootcamp for complete beginners. Learners cover HTML, CSS and responsive design, Tailwind, Python, JavaScript and the DOM, Git and GitHub, and an AI-assisted development workflow. They finish with 3 or more GitHub portfolio projects, sit 2 ICDL certification exams, get a career roadmap session and a certificate of completion. It runs hybrid: in person at the Kisumu hub with live Zoom access for remote learners. Fee: KES 30,000, payable upfront or in 2 or 3 installments. Enrol at https://codevertexafrica.com/digitika.",
