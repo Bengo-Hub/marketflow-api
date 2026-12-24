@@ -81,4 +81,25 @@ func TestApplyFixupsIdempotent(t *testing.T) {
 	if err := sqlDB.QueryRowContext(ctx, `SELECT indisunique FROM pg_index WHERE indexrelid = 'kb_embeddings_entry_chunk'::regclass`).Scan(&unique); err != nil || !unique {
 		t.Fatalf("unique index missing: %v", err)
 	}
+	var ivfflat bool
+	if err := sqlDB.QueryRowContext(ctx, `SELECT to_regclass('kb_embeddings_vector_idx') IS NOT NULL`).Scan(&ivfflat); err != nil || ivfflat {
+		t.Fatalf("the unused ivfflat index is still there (err %v)", err)
+	}
+}
+
+// The ivfflat index is dropped on every start, so a fresh database built from the 2026-04-09
+// migration loses it too, and the drop sits after the unique index the embedding upsert needs.
+func TestFixupsDropTheIVFFlatIndex(t *testing.T) {
+	unique, drop := -1, -1
+	for i, s := range fixups {
+		switch {
+		case strings.Contains(s, "CREATE UNIQUE INDEX IF NOT EXISTS kb_embeddings_entry_chunk"):
+			unique = i
+		case s == "DROP INDEX IF EXISTS kb_embeddings_vector_idx":
+			drop = i
+		}
+	}
+	if unique < 0 || drop < unique {
+		t.Fatalf("fixups must create kb_embeddings_entry_chunk, then drop kb_embeddings_vector_idx (unique at %d, drop at %d)", unique, drop)
+	}
 }
