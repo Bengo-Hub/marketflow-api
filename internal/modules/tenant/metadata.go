@@ -8,8 +8,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
-	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 )
 
 // Business types. "flp" switches on the Forever Living sections, links and compliance rules.
@@ -195,14 +195,18 @@ func safeURL(s string) bool {
 
 // Business address limits (profile metadata business_address and business_city, owner
 // 2026-11-20): the ads place their scenes in the business's own town and the chat states it.
+// brand_say is how the business name is said aloud (creative.BrandSayKey, owner 2026-12-24),
+// as short as the voice prompt carries.
 const (
 	maxBusinessAddressLen = 200
 	maxBusinessCityLen    = 80
+	maxBrandSayLen        = 60
 )
 
-// ValidateBusinessAddress checks the profile's address fields: strings within their limits.
+// ValidateBusinessAddress checks the profile's private text fields (the address and how the
+// name is said): strings within their limits.
 func ValidateBusinessAddress(meta map[string]any) error {
-	for key, limit := range map[string]int{"business_address": maxBusinessAddressLen, "business_city": maxBusinessCityLen} {
+	for key, limit := range map[string]int{"business_address": maxBusinessAddressLen, "business_city": maxBusinessCityLen, "brand_say": maxBrandSayLen} {
 		v, ok := meta[key]
 		if !ok || v == nil {
 			continue

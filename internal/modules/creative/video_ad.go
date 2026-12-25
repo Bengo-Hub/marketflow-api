@@ -1032,6 +1032,8 @@ type adCall struct {
 	Contacts []contact `json:"contacts,omitempty"`
 	Brand    string    `json:"brand,omitempty"`
 	Place    string    `json:"place,omitempty"`
+	// BrandSay is how the brand is said aloud (brand_say.go), for the Seed Audio voice prompt.
+	BrandSay string `json:"brand_say,omitempty"`
 	// People is the brand market's people (cast_look.go).
 	People string `json:"people,omitempty"`
 	// LogoPlate is how the logo is backed; LogoEveryScene lays it small over every scene
@@ -1098,6 +1100,7 @@ func (r *Renderer) adCallFor(ctx context.Context, v *ent.CreativeVersion, script
 	}
 	call.CueWords, call.LocalCues = cueWords(v), localCuesFor(ctx, r.db, v.TenantID)
 	call.People = castLookFor(ctx, r.db, v.TenantID)
+	call.BrandSay = brandSayFor(ctx, r.db, v.TenantID)
 	call.BudgetUSD = floatOf(meta[metaBudgetUSD])
 	call.Enhance = ownerScenes(v)
 	b, berr := r.db.CreativeBrief.Query().Where(creativebrief.ID(v.BriefID)).Only(ctx)
