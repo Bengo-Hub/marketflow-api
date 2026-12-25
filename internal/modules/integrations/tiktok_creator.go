@@ -90,7 +90,7 @@ func (h *Handler) TikTokCreatorAuthorize(w http.ResponseWriter, r *http.Request)
 // @Router /integrations/tiktok-creator/callback [get]
 func (h *Handler) TikTokCreatorCallback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	tenantID, userID, stErr := h.redeemState(w, r, r.URL.Query().Get("state"))
+	tenantID, userID, chain, stErr := h.redeemStateChain(w, r, r.URL.Query().Get("state"))
 	if stErr != nil {
 		h.failConnect(w, r, connectTikTok, tenantID, stateReason(stErr), stErr.Error())
 		return
@@ -139,8 +139,7 @@ func (h *Handler) TikTokCreatorCallback(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// One grant is one TikTok account: other connected TikTok accounts of the business stay.
-	target := h.integrationsURL(ctx, tenantID, connectTikTok+"=connected&account="+url.QueryEscape(acc.DisplayName))
-	http.Redirect(w, r, target, http.StatusFound)
+	h.continueTikTok(w, r, tenantID, userID, chain, connectTikTok+"=connected&account="+url.QueryEscape(acc.DisplayName))
 }
 
 // revokeTikTok hands a grant back to TikTok, best effort: a failed revoke is only logged.

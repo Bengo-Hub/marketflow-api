@@ -100,7 +100,7 @@ func (h *Handler) TikTokBusinessAuthorize(w http.ResponseWriter, r *http.Request
 func (h *Handler) TikTokBusinessCallback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	tenantID, userID, stErr := h.redeemState(w, r, q.Get("state"))
+	tenantID, userID, chain, stErr := h.redeemStateChain(w, r, q.Get("state"))
 	if stErr != nil {
 		h.failConnect(w, r, connectTikTokBusiness, tenantID, stateReason(stErr), stErr.Error())
 		return
@@ -145,6 +145,5 @@ func (h *Handler) TikTokBusinessCallback(w http.ResponseWriter, r *http.Request)
 		h.failConnect(w, r, connectTikTokBusiness, tenantID, "persist_failed", err.Error())
 		return
 	}
-	target := h.integrationsURL(ctx, tenantID, connectTikTokBusiness+"=connected&account="+url.QueryEscape(acc.DisplayName))
-	http.Redirect(w, r, target, http.StatusFound)
+	h.continueTikTok(w, r, tenantID, userID, chain, connectTikTokBusiness+"=connected&account="+url.QueryEscape(acc.DisplayName))
 }

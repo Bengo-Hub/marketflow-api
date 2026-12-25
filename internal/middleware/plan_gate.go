@@ -75,39 +75,52 @@ func (g *PlanGate) Room(limitKey string) func(http.Handler) http.Handler {
 	return g.RoomUnless(limitKey, nil)
 }
 
+// HasRoom is RoomUnless's decision for code that is not a request handler, such as a connect
+// callback starting the next connection of a chain.
+func (g *PlanGate) HasRoom(ctx context.Context, tenantID uuid.UUID, limitKey string, already func(ctx context.Context, tenantID uuid.UUID) bool) bool {
+	room, _, _ := g.room(ctx, tenantID, limitKey, already)
+	return room
+}
+
+// room says whether the tenant may add one more under limitKey, with the limit and the count when
+// it may not. Anything unknown (no limit reader, a plan without the key, a failed count) allows.
+func (g *PlanGate) room(ctx context.Context, tenantID uuid.UUID, limitKey string, already func(ctx context.Context, tenantID uuid.UUID) bool) (bool, int, int) {
+	if g == nil || g.Limit == nil {
+		return true, 0, 0
+	}
+	count, ok := g.Count[limitKey]
+	if !ok {
+		return true, 0, 0
+	}
+	if already != nil && already(ctx, tenantID) {
+		return true, 0, 0
+	}
+	n, has, known := g.Limit(ctx, tenantID.String(), limitKey)
+	if !known || !has || n < 0 {
+		return true, 0, 0
+	}
+	used, err := count(ctx, tenantID)
+	if err != nil {
+		if g.Logger != nil {
+			g.Logger.Warn("plan limit count failed, allowing", zap.String("limit", limitKey), zap.Error(err))
+		}
+		return true, 0, 0
+	}
+	return used < n, n, used
+}
+
 // RoomUnless is Room that lets the request through when already says the tenant has the thing
 // (a reconnect of an integration it has, which takes no new slot).
 func (g *PlanGate) RoomUnless(limitKey string, already func(ctx context.Context, tenantID uuid.UUID) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if g == nil || g.Limit == nil {
-				next.ServeHTTP(w, r)
-				return
-			}
-			count, ok := g.Count[limitKey]
 			tenantID, err := uuid.Parse(planTenant(r))
-			if !ok || err != nil {
-				next.ServeHTTP(w, r)
-				return
-			}
-			if already != nil && already(r.Context(), tenantID) {
-				next.ServeHTTP(w, r)
-				return
-			}
-			n, has, known := g.Limit(r.Context(), tenantID.String(), limitKey)
-			if !known || !has || n < 0 {
-				next.ServeHTTP(w, r)
-				return
-			}
-			used, err := count(r.Context(), tenantID)
 			if err != nil {
-				if g.Logger != nil {
-					g.Logger.Warn("plan limit count failed, allowing", zap.String("limit", limitKey), zap.Error(err))
-				}
 				next.ServeHTTP(w, r)
 				return
 			}
-			if used < n {
+			room, n, used := g.room(r.Context(), tenantID, limitKey, already)
+			if room {
 				next.ServeHTTP(w, r)
 				return
 			}

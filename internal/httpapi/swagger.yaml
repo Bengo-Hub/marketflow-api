@@ -1583,6 +1583,17 @@ definitions:
           $ref: '#/definitions/brandimages.View'
         type: array
     type: object
+  campaigns.RecapOptions:
+    properties:
+      channels:
+        items:
+          type: string
+        type: array
+      open:
+        type: boolean
+      year:
+        type: integer
+    type: object
   campaigns.createCampaignRequest:
     properties:
       budget_daily:
@@ -1620,6 +1631,23 @@ definitions:
       target_audience:
         additionalProperties: {}
         type: object
+    type: object
+  campaigns.sendRecapRequest:
+    properties:
+      channels:
+        items:
+          type: string
+        type: array
+      email_body:
+        type: string
+      email_subject:
+        type: string
+      segment_id:
+        type: string
+      sms:
+        type: string
+      year:
+        type: integer
     type: object
   campaigns.sendSMSRequest:
     properties:
@@ -6234,6 +6262,16 @@ definitions:
         items:
           $ref: '#/definitions/marketingos.ReferenceAd'
         type: array
+      vera_voice:
+        allOf:
+        - $ref: '#/definitions/svcconfig.Voice'
+        description: |-
+          VeraVoice is how Vera talks in this business's chats (svcconfig vera.voice): light humour or
+          none, and whether it answers in the guest's own mix of English and Swahili. GET shows it
+          resolved; a save that leaves it unchanged stores nothing, so the business keeps inheriting
+          the platform's voice (VeraVoicePlatform, read only) until it picks its own (2026-12-22).
+      vera_voice_platform:
+        $ref: '#/definitions/svcconfig.Voice'
     type: object
   marketingos.TeamFacts:
     properties:
@@ -7344,6 +7382,13 @@ definitions:
       title:
         type: string
     type: object
+  svcconfig.Voice:
+    properties:
+      humour:
+        type: string
+      mirror_language:
+        type: boolean
+    type: object
   tasks.createTaskRequest:
     properties:
       assigned_to_user_id:
@@ -7675,7 +7720,17 @@ definitions:
         type: string
       lead_type:
         type: string
+      message:
+        description: |-
+          Message is what the visitor typed in the chat widget before its form (their last turns), so
+          the non-lead filter reads their own words. SessionID is that chat: its stored visitor turns are
+          checked too (a client cannot leave them out), and a new lead is linked to it, so the chat
+          summary shows the contact and a permanent delete removes the chat (22 December 2026: "To
+          apply for an attachment" opened the course form and the applicant became a course lead).
+        type: string
       phone:
+        type: string
+      session_id:
         type: string
       source:
         type: string
@@ -7711,6 +7766,56 @@ info:
   title: MarketFlow API
   version: 1.0.0
 paths:
+  /{tenantID}/campaigns/{campaignID}/send-recap:
+    post:
+      consumes:
+      - application/json
+      description: Each customer with a year to show gets a link to their own page
+        by SMS or email. Hands the send to notifications-api's broadcast engine (consent,
+        opt-outs, pacing, credits); it waits for approval in Broadcasts. Every message
+        must carry {link}.
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: tenantID
+        required: true
+        type: string
+      - description: Campaign UUID
+        in: path
+        name: campaignID
+        required: true
+        type: string
+      - description: Year in Review send
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/campaigns.sendRecapRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Send customers their Year in Review
+      tags:
+      - Campaigns
   /{tenantID}/campaigns/{campaignID}/send-sms:
     post:
       consumes:
@@ -11138,6 +11243,20 @@ paths:
       security:
       - bearerAuth: []
       summary: Resume a campaign
+      tags:
+      - Campaigns
+  /campaigns/year-in-review:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/campaigns.RecapOptions'
+      security:
+      - bearerAuth: []
+      summary: Year in Review send options
       tags:
       - Campaigns
   /contacts:
@@ -14982,6 +15101,35 @@ paths:
       - text/html
       responses: {}
       summary: TikTok comments OAuth callback
+      tags:
+      - Integrations
+  /integrations/tiktok-all/authorize:
+    get:
+      description: |-
+        Returns the consent URL of the first TikTok connection the business lacks; each
+        callback then opens the next one. url is empty when nothing is left to connect.
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Connect every TikTok product in one run (ads, posting, comments)
       tags:
       - Integrations
   /integrations/tiktok-creator/authorize:

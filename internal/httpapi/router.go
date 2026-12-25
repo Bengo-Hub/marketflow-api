@@ -465,6 +465,7 @@ type IntegrationsHandlers struct {
 	TikTokCreatorCallback             http.HandlerFunc
 	TikTokBusinessAuthorize           http.HandlerFunc
 	TikTokBusinessCallback            http.HandlerFunc
+	TikTokConnectAll                  http.HandlerFunc
 	YouTubeAuthorize                  http.HandlerFunc
 	YouTubeCallback                   http.HandlerFunc
 	GoogleAdsAuthorize                http.HandlerFunc
@@ -1412,6 +1413,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.IntegrationsHandlers.TikTokCreatorAuthorize != nil {
 					r.With(planIntegration("tiktok-creator")).Get("/tiktok-creator/authorize", deps.IntegrationsHandlers.TikTokCreatorAuthorize)
 					r.With(planIntegration("tiktok-accounts")).Get("/tiktok-accounts/authorize", deps.IntegrationsHandlers.TikTokBusinessAuthorize)
+					// Every TikTok connection in one run; each step checks the plan itself.
+					r.Get("/tiktok-all/authorize", deps.IntegrationsHandlers.TikTokConnectAll)
 				}
 				if deps.IntegrationsHandlers.YouTubeAuthorize != nil {
 					r.With(planIntegration("youtube")).Get("/youtube/authorize", deps.IntegrationsHandlers.YouTubeAuthorize)

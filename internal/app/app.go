@@ -1081,6 +1081,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Push:       &gbp.PushVerifier{}}).
 		// OWASP M1: connect states are single use and bound to the starting browser.
 		WithStateStore(redisClient, cfg.Redis.Namespace, cfg.Security.OAuthBrowserBinding).
+		// A chained connect (TikTok in one go) checks max_integrations for each step it starts.
+		WithStepRoom(func(ctx context.Context, tid uuid.UUID, provider string) bool {
+			return planGate.HasRoom(ctx, tid, integrations.LimitKey, func(ctx context.Context, tid uuid.UUID) bool {
+				return integrations.IsConnected(ctx, entClient, tid, provider)
+			})
+		}).
 		// "Set my Page website" (owner, 2026-11-30): the approving roles only.
 		WithPageWebsite(integrations.PageWebsiteDeps{
 			Graph: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
@@ -1402,6 +1408,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			TikTokCreatorCallback:             integrationsHandler.TikTokCreatorCallback,
 			TikTokBusinessAuthorize:           integrationsHandler.TikTokBusinessAuthorize,
 			TikTokBusinessCallback:            integrationsHandler.TikTokBusinessCallback,
+			TikTokConnectAll:                  integrationsHandler.TikTokConnectAll,
 			YouTubeAuthorize:                  integrationsHandler.YouTubeAuthorize,
 			YouTubeCallback:                   integrationsHandler.YouTubeCallback,
 			GoogleAdsAuthorize:                integrationsHandler.GoogleAdsAuthorize,

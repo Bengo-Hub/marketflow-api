@@ -5023,6 +5023,30 @@ const docTemplate = `{
                 }
             }
         },
+        "/campaigns/year-in-review": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Campaigns"
+                ],
+                "summary": "Year in Review send options",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/campaigns.RecapOptions"
+                        }
+                    }
+                }
+            }
+        },
         "/campaigns/{id}": {
             "get": {
                 "security": [
@@ -8788,7 +8812,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Script and end card",
+                        "description": "Script, end card and sound choices",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -11247,6 +11271,49 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {}
+            }
+        },
+        "/integrations/tiktok-all/authorize": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Returns the consent URL of the first TikTok connection the business lacks; each\ncallback then opens the next one. url is empty when nothing is left to connect.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Integrations"
+                ],
+                "summary": "Connect every TikTok product in one run (ads, posting, comments)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/integrations/tiktok-creator/authorize": {
@@ -18760,6 +18827,78 @@ const docTemplate = `{
                 }
             }
         },
+        "/{tenantID}/campaigns/{campaignID}/send-recap": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "description": "Each customer with a year to show gets a link to their own page by SMS or email. Hands the send to notifications-api's broadcast engine (consent, opt-outs, pacing, credits); it waits for approval in Broadcasts. Every message must carry {link}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Campaigns"
+                ],
+                "summary": "Send customers their Year in Review",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "tenantID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Campaign UUID",
+                        "name": "campaignID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Year in Review send",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/campaigns.sendRecapRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/{tenantID}/campaigns/{campaignID}/send-sms": {
             "post": {
                 "security": [
@@ -21017,6 +21156,23 @@ const docTemplate = `{
                 }
             }
         },
+        "campaigns.RecapOptions": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "open": {
+                    "type": "boolean"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
         "campaigns.createCampaignRequest": {
             "type": "object",
             "properties": {
@@ -21070,6 +21226,32 @@ const docTemplate = `{
                 "target_audience": {
                     "type": "object",
                     "additionalProperties": {}
+                }
+            }
+        },
+        "campaigns.sendRecapRequest": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "email_body": {
+                    "type": "string"
+                },
+                "email_subject": {
+                    "type": "string"
+                },
+                "segment_id": {
+                    "type": "string"
+                },
+                "sms": {
+                    "type": "string"
+                },
+                "year": {
+                    "type": "integer"
                 }
             }
         },
@@ -22219,6 +22401,14 @@ const docTemplate = `{
                 },
                 "script": {
                     "$ref": "#/definitions/creative.VideoScript"
+                },
+                "sound": {
+                    "description": "Sound is the Sound panel's transition sounds and Foley choices (sound.go).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/creative.SoundChoice"
+                        }
+                    ]
                 }
             }
         },
@@ -22384,6 +22574,17 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "waitlist_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "creative.SoundChoice": {
+            "type": "object",
+            "properties": {
+                "foley": {
+                    "type": "string"
+                },
+                "transition_sounds": {
                     "type": "string"
                 }
             }
@@ -27421,6 +27622,17 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/marketingos.ReferenceAd"
                     }
+                },
+                "vera_voice": {
+                    "description": "VeraVoice is how Vera talks in this business's chats (svcconfig vera.voice): light humour or\nnone, and whether it answers in the guest's own mix of English and Swahili. GET shows it\nresolved; a save that leaves it unchanged stores nothing, so the business keeps inheriting\nthe platform's voice (VeraVoicePlatform, read only) until it picks its own (2026-12-22).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/svcconfig.Voice"
+                        }
+                    ]
+                },
+                "vera_voice_platform": {
+                    "$ref": "#/definitions/svcconfig.Voice"
                 }
             }
         },
@@ -29038,6 +29250,17 @@ const docTemplate = `{
                 }
             }
         },
+        "svcconfig.Voice": {
+            "type": "object",
+            "properties": {
+                "humour": {
+                    "type": "string"
+                },
+                "mirror_language": {
+                    "type": "boolean"
+                }
+            }
+        },
         "tasks.createTaskRequest": {
             "type": "object",
             "properties": {
@@ -29513,7 +29736,14 @@ const docTemplate = `{
                 "lead_type": {
                     "type": "string"
                 },
+                "message": {
+                    "description": "Message is what the visitor typed in the chat widget before its form (their last turns), so\nthe non-lead filter reads their own words. SessionID is that chat: its stored visitor turns are\nchecked too (a client cannot leave them out), and a new lead is linked to it, so the chat\nsummary shows the contact and a permanent delete removes the chat (22 December 2026: \"To\napply for an attachment\" opened the course form and the applicant became a course lead).",
+                    "type": "string"
+                },
                 "phone": {
+                    "type": "string"
+                },
+                "session_id": {
                     "type": "string"
                 },
                 "source": {

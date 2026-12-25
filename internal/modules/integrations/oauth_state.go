@@ -92,6 +92,8 @@ func (h *Handler) WithStateStore(rdb redis.UniversalClient, namespace string, bi
 type stateRecord struct {
 	UserID    string `json:"user_id"`
 	NonceHash string `json:"nonce_hash,omitempty"`
+	// Chain is the connections still to run after this one (tiktok_chain.go).
+	Chain []string `json:"chain,omitempty"`
 }
 
 func sha256Hex(s string) string {
@@ -108,12 +110,17 @@ func stateCookieName(state string) string {
 // the browser's nonce cookie. A state that could not be stored is an error: the flow would only
 // fail at the callback.
 func (h *Handler) issueState(w http.ResponseWriter, r *http.Request, tenantID string) (string, error) {
-	userID := requestUserID(r)
+	return h.issueStateFor(w, r, tenantID, requestUserID(r), nil)
+}
+
+// issueStateFor is issueState for a given user, with the connections to run after this one. A
+// callback uses it to start the next connection of a chain for the user its own state named.
+func (h *Handler) issueStateFor(w http.ResponseWriter, r *http.Request, tenantID, userID string, chain []string) (string, error) {
 	state := h.signState(tenantID, userID)
 	if h.states == nil {
 		return state, nil
 	}
-	rec := stateRecord{UserID: userID}
+	rec := stateRecord{UserID: userID, Chain: chain}
 	var nonce string
 	if h.bindBrowser {
 		b := make([]byte, 32)
@@ -142,9 +149,15 @@ func (h *Handler) issueState(w http.ResponseWriter, r *http.Request, tenantID st
 // failures, so the browser goes back to the right integrations page. The nonce cookie is cleared
 // either way.
 func (h *Handler) redeemState(w http.ResponseWriter, r *http.Request, state string) (string, string, error) {
+	tenantID, userID, _, err := h.redeemStateChain(w, r, state)
+	return tenantID, userID, err
+}
+
+// redeemStateChain is redeemState that also returns the connections the state says run next.
+func (h *Handler) redeemStateChain(w http.ResponseWriter, r *http.Request, state string) (string, string, []string, error) {
 	tenantID, userID, err := h.checkState(state)
 	if err != nil || h.states == nil {
-		return tenantID, userID, err
+		return tenantID, userID, nil, err
 	}
 	name := stateCookieName(state)
 	defer http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -154,23 +167,23 @@ func (h *Handler) redeemState(w http.ResponseWriter, r *http.Request, state stri
 		if h.logger != nil {
 			h.logger.Warn("connect state store unavailable", zap.Error(err))
 		}
-		return tenantID, userID, errStateUnavailable
+		return tenantID, userID, nil, errStateUnavailable
 	}
 	if !ok {
-		return tenantID, userID, errStateUsed
+		return tenantID, userID, nil, errStateUsed
 	}
 	var rec stateRecord
 	if json.Unmarshal([]byte(raw), &rec) != nil || rec.UserID != userID {
-		return tenantID, userID, errStateInvalid
+		return tenantID, userID, nil, errStateInvalid
 	}
 	if h.bindBrowser {
 		c, err := r.Cookie(name)
 		if err != nil || c.Value == "" || rec.NonceHash == "" ||
 			subtle.ConstantTimeCompare([]byte(sha256Hex(c.Value)), []byte(rec.NonceHash)) != 1 {
-			return tenantID, userID, errStateBrowser
+			return tenantID, userID, nil, errStateBrowser
 		}
 	}
-	return tenantID, userID, nil
+	return tenantID, userID, rec.Chain, nil
 }
 
 func writeStateUnavailable(w http.ResponseWriter) {

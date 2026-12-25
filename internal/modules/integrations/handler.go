@@ -75,6 +75,15 @@ type Handler struct {
 	pageWebsite PageWebsiteDeps
 	// gbp is the Google Business Profile connect (google_business.go).
 	gbp GoogleBusinessDeps
+	// stepRoom says whether the plan has room for one more connection of a provider, for steps a
+	// chain starts without passing an authorize route's plan check (tiktok_chain.go); nil allows.
+	stepRoom func(ctx context.Context, tenantID uuid.UUID, provider string) bool
+}
+
+// WithStepRoom sets the plan check for connections a chain starts.
+func (h *Handler) WithStepRoom(f func(ctx context.Context, tenantID uuid.UUID, provider string) bool) *Handler {
+	h.stepRoom = f
+	return h
 }
 
 // NewHandler constructs a Handler.
@@ -515,13 +524,7 @@ func (h *Handler) TikTokAuthorize(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	authURL := fmt.Sprintf("%s?app_id=%s&redirect_uri=%s&state=%s",
-		tiktokAuthURL,
-		url.QueryEscape(creds["app_id"]),
-		url.QueryEscape(creds["redirect_url"]),
-		url.QueryEscape(state),
-	)
-	httpapi.JSON(w, http.StatusOK, map[string]string{"url": authURL})
+	httpapi.JSON(w, http.StatusOK, map[string]string{"url": tiktokAdsAuthURL(creds, state)})
 }
 
 // TikTokCallback handles the OAuth callback from TikTok.
@@ -532,7 +535,7 @@ func (h *Handler) TikTokAuthorize(w http.ResponseWriter, r *http.Request) {
 // @Router /integrations/tiktok/callback [get]
 func (h *Handler) TikTokCallback(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
-	tenantID, userID, stErr := h.redeemState(w, r, state)
+	tenantID, userID, chain, stErr := h.redeemStateChain(w, r, state)
 	if stErr != nil {
 		h.failConnect(w, r, "tiktok", tenantID, stateReason(stErr), stErr.Error())
 		return
@@ -606,8 +609,7 @@ func (h *Handler) TikTokCallback(w http.ResponseWriter, r *http.Request) {
 		_, _ = h.revokeMissing(r.Context(), tenantID, PlatformTikTok, []string{AccountTikTokAdvertiser},
 			externalIDsOf(advertisers, AccountTikTokAdvertiser))
 	}
-	target := h.integrationsURL(r.Context(), tenantID, "tiktok=connected")
-	http.Redirect(w, r, target, http.StatusFound)
+	h.continueTikTok(w, r, tenantID, userID, chain, "tiktok=connected") // tiktok_chain.go
 }
 
 // ── Tenant integration management ───────────────────────────────────────────
