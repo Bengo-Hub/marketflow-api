@@ -40,6 +40,22 @@ func TestAddFixesKeepsOneOfEachBlockingFirst(t *testing.T) {
 	}
 }
 
+// A big Meta or TikTok budget step carries the learning note on its record; Google's does not.
+func TestPointsWarnOfBigBudgetSteps(t *testing.T) {
+	daily := 3000.0
+	ch := BudgetChange{Daily: &daily}
+	got := points(Budget{Platform: TikTok, Currency: "KES", Mode: "daily", Daily: 1000}, ch)
+	joined := strings.Join(got, " | ")
+	if !strings.Contains(joined, "by 200%") || !strings.Contains(joined, "TikTok may start learning") {
+		t.Fatalf("TikTok tripling its budget: %v", got)
+	}
+	for _, p := range points(Budget{Platform: Google, Currency: "KES", Mode: "daily", Daily: 1000}, ch) {
+		if strings.Contains(p, "learning") {
+			t.Fatalf("Google has no learning note: %v", p)
+		}
+	}
+}
+
 // A TikTok campaign whose click rate halved and that never left learning.
 func TestResultFixes(t *testing.T) {
 	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)

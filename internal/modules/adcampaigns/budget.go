@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	"github.com/bengobox/marketflow-api/internal/platform/adhealth"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -775,6 +776,10 @@ func points(cur Budget, ch BudgetChange) []string {
 	}
 	if ch.Daily != nil {
 		out = append(out, "Daily budget "+m(dailyOf(cur))+" to "+m(*ch.Daily))
+		learns := cur.Platform == Meta || cur.Platform == TikTok
+		if n := adhealth.BudgetStepNote(platformName(cur.Platform), learns, dailyOf(cur), *ch.Daily); n != "" {
+			out = append(out, n)
+		}
 	}
 	if ch.Cap != nil {
 		out = append(out, "Total limit "+m(cur.Cap)+" to "+m(*ch.Cap))

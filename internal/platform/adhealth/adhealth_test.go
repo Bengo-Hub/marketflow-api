@@ -164,6 +164,24 @@ func TestThresholdsFrom(t *testing.T) {
 	}
 }
 
+func TestBudgetStepNote(t *testing.T) {
+	if n := BudgetStepNote("Meta", true, 1000, 1500); !strings.Contains(n, "by 50%") || !strings.Contains(n, "Meta may start learning") {
+		t.Fatalf("a 50%% raise warns: %q", n)
+	}
+	if n := BudgetStepNote("TikTok", true, 1000, 700); !strings.Contains(n, "by 30%") {
+		t.Fatalf("a 30%% cut warns too: %q", n)
+	}
+	if BudgetStepNote("Meta", true, 1000, 1200) != "" {
+		t.Fatal("20% is within the step")
+	}
+	if BudgetStepNote("Google Ads", false, 1000, 3000) != "" {
+		t.Fatal("no note where there is no learning phase")
+	}
+	if BudgetStepNote("Meta", true, 0, 500) != "" {
+		t.Fatal("no note for a first budget")
+	}
+}
+
 func TestLearningDaily(t *testing.T) {
 	if LearningDaily(0) != 0 || LearningDaily(70) != 500 {
 		t.Fatalf("70 a result is 500 a day, got %v", LearningDaily(70))

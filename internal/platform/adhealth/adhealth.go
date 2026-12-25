@@ -27,6 +27,24 @@ func LearningDaily(costPerResult float64) float64 {
 	return math.Ceil(costPerResult * LearningEvents / 7)
 }
 
+// SafeBudgetStep is the largest daily budget change, up or down, that Meta and TikTok take
+// without a fresh learning phase (both advise changes of about 20% at most).
+const SafeBudgetStep = 0.20
+
+// BudgetStepNote warns that a daily budget change bigger than SafeBudgetStep may restart
+// learning on a platform that has a learning phase; "" when the change is within it.
+func BudgetStepNote(platform string, learns bool, from, to float64) string {
+	if !learns || from <= 0 || to <= 0 {
+		return ""
+	}
+	change := math.Abs(to-from) / from
+	if change <= SafeBudgetStep+1e-9 {
+		return ""
+	}
+	return fmt.Sprintf("This changes the daily budget by %s. %s may start learning again after a change of more than about 20%%; steps of up to 20%% a few days apart keep what it learned.",
+		strconv.FormatFloat(math.Round(change*100), 'f', 0, 64)+"%", platform)
+}
+
 // SettingKey is the svcconfig object that tunes the thresholds (platform row, a tenant's own
 // fields win): fatigue_drop, min_impressions, no_result_clicks, quiet_days.
 const SettingKey = "ads.health"
