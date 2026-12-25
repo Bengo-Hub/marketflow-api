@@ -48,8 +48,9 @@ func (h *Handler) PublicView(w http.ResponseWriter, r *http.Request) {
 
 // Preview is a contact's year as their link shows it, and the link itself.
 type Preview struct {
-	Year  int          `json:"year"`
-	Recap *recap.Recap `json:"recap"`
+	Year int `json:"year"`
+	// swaggertype keeps swag from needing --parseDependency for the shared httpware type.
+	Recap *recap.Recap `json:"recap" swaggertype:"object"`
 	URL   string       `json:"url,omitempty"`
 }
 
@@ -113,7 +114,7 @@ func (h *Handler) ContactPreview(w http.ResponseWriter, r *http.Request) {
 // BusinessYear is the business's year across POS and online orders, for the owner's page.
 type BusinessYear struct {
 	Year  int          `json:"year"`
-	Recap *recap.Recap `json:"recap"`
+	Recap *recap.Recap `json:"recap" swaggertype:"object"`
 }
 
 // BusinessView handles GET /api/v1/analytics/year-in-review?year=: the business's year from every

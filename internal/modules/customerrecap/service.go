@@ -244,7 +244,7 @@ type Business struct {
 type Public struct {
 	Business  Business     `json:"business"`
 	FirstName string       `json:"first_name,omitempty"`
-	Recap     *recap.Recap `json:"recap"`
+	Recap     *recap.Recap `json:"recap" swaggertype:"object"`
 }
 
 // erased is a contact stripped after the person asked to be forgotten.
