@@ -7,6 +7,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	"github.com/bengobox/marketflow-api/internal/platform/adhealth"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -22,10 +23,6 @@ const (
 	OptAction      = "action"       // the owner has something to do
 	OptInfo        = "info"         // worth knowing; nothing to choose
 )
-
-// learningEvents is the number of results the platforms' learning phase looks for in a week
-// (Meta: about 50 optimisation events in 7 days; TikTok: 50 conversions; both read 2026-11-29).
-const learningEvents = 50
 
 // Optimisation is one checklist line.
 type Optimisation struct {
@@ -111,12 +108,12 @@ func learningItem(in checkIn, platform, source string) Optimisation {
 	if cpr <= 0 {
 		o.Status = OptInfo
 		o.Detail = fmt.Sprintf("%s learns who responds over about %d results in the first week. There are no past results to size this yet, so watch the first week and avoid big edits while it learns.",
-			platformName(platform), learningEvents)
+			platformName(platform), adhealth.LearningEvents)
 		return o
 	}
-	daily := int64(math.Ceil(cpr * learningEvents / 7))
+	daily := int64(adhealth.LearningDaily(cpr))
 	o.Detail = fmt.Sprintf("Your past cost per result is about %s, so about %d results in the first 7 days needs about %s a day.",
-		money(int64(math.Ceil(cpr)), in.cur), learningEvents, money(daily, in.cur))
+		money(int64(math.Ceil(cpr)), in.cur), adhealth.LearningEvents, money(daily, in.cur))
 	if in.pp.Daily >= daily {
 		o.Status, o.Included = OptApplied, true
 		o.Detail += " Your daily budget already covers it."

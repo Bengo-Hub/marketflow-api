@@ -172,6 +172,7 @@ func (s metaSource) List(ctx context.Context, acc *ent.ConnectedAccount, from, t
 				r.Currency = in.Currency
 			}
 		}
+		r.Fixes = statusFixes(metaStatusFixes, c.EffectiveStatus, r.ManageURL, "Meta Ads Manager")
 		out = append(out, r)
 	}
 	return out, nil
@@ -294,11 +295,13 @@ func (s tiktokSource) List(ctx context.Context, acc *ent.ConnectedAccount, from,
 	out := make([]Row, 0, len(cs))
 	for _, c := range cs {
 		m := byID[c.ID]
-		out = append(out, Row{Platform: TikTok, ExternalID: c.ID, Name: c.Name, Status: tiktokStatus(c), PlatformStatus: firstNonEmpty(c.SecondaryStatus, c.OperationStatus),
+		r := Row{Platform: TikTok, ExternalID: c.ID, Name: c.Name, Status: tiktokStatus(c), PlatformStatus: firstNonEmpty(c.SecondaryStatus, c.OperationStatus),
 			Objective: humanWord(c.Objective), DailyBudget: budgetIfDaily(c), StartDate: dateOf(c.CreateTime),
 			Impressions: m.impressions, Clicks: m.clicks, Conversions: m.conversions, Spend: m.spend,
 			ManageURL: "https://ads.tiktok.com/i18n/perf/campaign?aadvid=" + url.QueryEscape(acc.ExternalID) + "&keyword=" + url.QueryEscape(c.ID),
-			CanToggle: c.OperationStatus != "DELETE"})
+			CanToggle: c.OperationStatus != "DELETE"}
+		r.Fixes = statusFixes(tiktokStatusFixes, c.SecondaryStatus, r.ManageURL, "TikTok Ads Manager")
+		out = append(out, r)
 	}
 	return out, nil
 }

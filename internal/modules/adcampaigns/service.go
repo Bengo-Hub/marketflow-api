@@ -402,16 +402,7 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	}
 	// What the campaign's settings say on top of its status reasons (read only, best effort).
 	if dg, ok := src.(Diagnoser); ok {
-		seen := map[string]bool{}
-		for _, f := range d.Row.Fixes {
-			seen[f.Code] = true
-		}
-		for _, f := range dg.Diagnose(ctx, acc, externalID, d.Row) {
-			if !seen[f.Code] {
-				d.Row.Fixes = append(d.Row.Fixes, f)
-			}
-		}
-		sortFixes(d.Row.Fixes)
+		addFixes(&d.Row, dg.Diagnose(ctx, acc, externalID, d.Row))
 	}
 	to := s.now().UTC()
 	from := to.AddDate(0, 0, -(days - 1))
@@ -421,7 +412,24 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 		return d, nil
 	}
 	d.Days = dayRows
+	// What the daily results show that no status names (adhealth, every platform).
+	addFixes(&d.Row, s.resultFixes(ctx, tid, d.Row, dayRows, from))
 	return d, nil
+}
+
+// addFixes adds the fixes the row does not have yet (by code) and keeps blocking ones first.
+func addFixes(r *Row, fs []Fix) {
+	seen := map[string]bool{}
+	for _, f := range r.Fixes {
+		seen[f.Code] = true
+	}
+	for _, f := range fs {
+		if !seen[f.Code] {
+			seen[f.Code] = true
+			r.Fixes = append(r.Fixes, f)
+		}
+	}
+	sortFixes(r.Fixes)
 }
 
 // SetActive pauses or resumes a campaign on its platform (admins only, routed by the rbac gate),

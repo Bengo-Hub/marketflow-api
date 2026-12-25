@@ -84,6 +84,46 @@ func googleFixes(reasons []string) []Fix {
 	return out
 }
 
+// metaStatusFixes maps a Meta campaign's effective_status (the enum metaStatus already reads)
+// to plain words. ACTIVE and the removed states need no fix.
+var metaStatusFixes = map[string]Fix{
+	"PAUSED":               {Severity: sevBlocking, Title: "The campaign is paused", Fix: "Resume it here or in Meta Ads Manager."},
+	"ADSET_PAUSED":         {Severity: sevBlocking, Title: "Its ad sets are paused", Fix: "Turn on at least one ad set in Meta Ads Manager."},
+	"CAMPAIGN_PAUSED":      {Severity: sevBlocking, Title: "The campaign is paused", Fix: "Resume it here or in Meta Ads Manager."},
+	"PENDING_BILLING_INFO": {Severity: sevBlocking, Title: "Meta needs a payment method", Fix: "Add a card in Meta's Billing and payments for this ad account; nothing runs until one is there."},
+	"WITH_ISSUES":          {Severity: sevLimiting, Title: "Meta found a problem with an ad set or ad", Fix: "Open the campaign in Ads Manager; the issue shows in red on the ad set or ad, with what to change."},
+	"DISAPPROVED":          {Severity: sevBlocking, Title: "An ad was rejected", Fix: "Read Meta's reason on the ad in Ads Manager, edit what it names, or ask for another review from Account Quality."},
+	"IN_PROCESS":           {Severity: sevInfo, Title: "Meta is still processing a change", Fix: "Nothing to do yet; it usually takes a few minutes."},
+	"PENDING_REVIEW":       {Severity: sevInfo, Title: "Meta is reviewing the ads", Fix: "Reviews usually take up to a day. Nothing to do yet."},
+	"PREAPPROVED":          {Severity: sevInfo, Title: "Approved, waiting to start", Fix: "Nothing to do; it starts on its start date."},
+}
+
+// tiktokStatusFixes maps a TikTok campaign's secondary_status (Business API v1.3 enum) to plain
+// words. CAMPAIGN_STATUS_ENABLE and the delete states need no fix.
+var tiktokStatusFixes = map[string]Fix{
+	"CAMPAIGN_STATUS_DISABLE":               {Severity: sevBlocking, Title: "The campaign is paused", Fix: "Resume it here or in TikTok Ads Manager."},
+	"CAMPAIGN_STATUS_BUDGET_EXCEED":         {Severity: sevBlocking, Title: "The campaign budget is used up", Fix: "Raise the campaign budget in TikTok Ads Manager, or run the ad again from MarketFlow."},
+	"CAMPAIGN_STATUS_REVIEW_DISAPPROVED":    {Severity: sevBlocking, Title: "An ad was rejected", Fix: "Open the ad in TikTok Ads Manager, read the rejection reason, edit what it names and submit it again."},
+	"CAMPAIGN_STATUS_AD_UNAVAILABLE":        {Severity: sevBlocking, Title: "No ad in it can run", Fix: "Open its ad groups in TikTok Ads Manager and turn on or fix at least one ad."},
+	"CAMPAIGN_STATUS_ADVERTISER_AUDIT":      {Severity: sevInfo, Title: "TikTok is reviewing the ads account", Fix: "A new account's review usually takes up to a day. Nothing to do yet."},
+	"CAMPAIGN_STATUS_ADVERTISER_AUDIT_DENY": {Severity: sevBlocking, Title: "TikTok did not approve the ads account", Fix: "Open Account info in TikTok Ads Manager, read the reason, correct the business details and submit them again."},
+	"ADVERTISER_CONTRACT_PENDING":           {Severity: sevBlocking, Title: "The ads account setup is not finished", Fix: "Open TikTok Ads Manager and finish the account setup and its agreement; nothing runs until then."},
+	"CAMPAIGN_STATUS_AWAITING_RELEASE":      {Severity: sevInfo, Title: "Waiting to start", Fix: "Nothing to do; it starts on its schedule."},
+}
+
+// statusFixes turns one platform status into a fix that opens the campaign on its platform.
+func statusFixes(table map[string]Fix, status, manageURL, platformName string) []Fix {
+	f, ok := table[status]
+	if !ok {
+		return nil
+	}
+	f.Code = status
+	if f.Severity != sevInfo && manageURL != "" {
+		f.Link, f.LinkLabel = manageURL, "Open in "+platformName
+	}
+	return []Fix{f}
+}
+
 func sortFixes(fs []Fix) {
 	rank := map[string]int{sevBlocking: 0, sevLimiting: 1, sevInfo: 2}
 	for i := 1; i < len(fs); i++ {
