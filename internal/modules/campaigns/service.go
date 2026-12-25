@@ -8,8 +8,8 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
-	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/flp"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -20,6 +20,9 @@ type Service struct {
 	client      *ent.Client
 	logger      *zap.Logger
 	broadcaster Broadcaster
+	recapLinks  bool // the customers' Year in Review links can be signed
+	// recapWhatsApp is the approved WhatsApp template for recap links; empty keeps WhatsApp off.
+	recapWhatsApp string
 }
 
 // NewService creates a new campaign service.

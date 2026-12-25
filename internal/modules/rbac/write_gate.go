@@ -65,7 +65,7 @@ var (
 
 // spendPaths are the writes that spend the business's money or post in its name: launching or
 // restarting a boost or a Run ads plan (and their confirmation codes), every publishing write, a
-// comment or message reply, and sending an SMS campaign. A service key must name the person it acts for (X-Acting-User-ID) to make them.
+// comment or message reply, and sending an SMS campaign or customers' Year in Review links. A service key must name the person it acts for (X-Acting-User-ID) to make them.
 var spendPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^/ads/boosts(/otp)?$`),
 	regexp.MustCompile(`^/ads/boosts/[^/]+/(paid|resume)$`),
@@ -76,8 +76,9 @@ var spendPaths = []*regexp.Regexp{
 	smsSendPath,
 }
 
-// smsSendPath is POST /{tenantID}/campaigns/{campaignID}/send-sms; group 1 is the tenant.
-var smsSendPath = regexp.MustCompile(`^/([^/]+)/campaigns/[^/]+/send-sms$`)
+// smsSendPath is POST /{tenantID}/campaigns/{campaignID}/send-sms, and send-recap (the customers'
+// Year in Review links); group 1 is the tenant.
+var smsSendPath = regexp.MustCompile(`^/([^/]+)/campaigns/[^/]+/send-(?:sms|recap)$`)
 
 func spendOrPublish(method, path string) bool {
 	if method != http.MethodPost {

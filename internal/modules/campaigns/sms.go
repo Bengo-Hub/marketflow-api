@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 )
@@ -47,32 +48,41 @@ type SendSMSResult struct {
 // tenant's approval in notifications-ui. This replaced a one-event-per-contact outbox fan-out
 // that loaded every contact at once and ignored the segment.
 func (s *Service) SendSMS(ctx context.Context, in SendSMSInput) (*SendSMSResult, error) {
-	if s.broadcaster == nil {
-		return nil, ErrNoBroadcaster
-	}
-	camp, err := s.client.Campaign.Query().
-		Where(campaign.ID(in.CampaignID), campaign.TenantID(in.TenantID)).
-		Only(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("load campaign: %w", err)
-	}
 	audience := map[string]any{"type": "tenant_customers"}
 	if in.SegmentID != nil {
 		audience["segment_id"] = in.SegmentID.String()
 	}
-	res, err := s.broadcaster.CreateBroadcast(ctx, notifications.BroadcastRequest{
-		TenantID:    in.TenantID.String(),
-		RequestedBy: in.RequestedBy,
-		Source:      "marketflow",
-		SourceRef:   camp.ID.String(),
-		Submit:      true,
-		Broadcast: map[string]any{
+	return s.handOff(ctx, in.TenantID, in.CampaignID, in.RequestedBy, "sms", func(camp *ent.Campaign) map[string]any {
+		return map[string]any{
 			"title":    camp.Name,
 			"kind":     "marketing",
 			"channels": []string{"sms"},
 			"content":  map[string]any{"sms": map[string]any{"body": in.Message}},
 			"audience": audience,
-		},
+		}
+	})
+}
+
+// handOff creates the campaign's broadcast (submitted for the tenant's approval) and records its
+// id on the campaign.
+func (s *Service) handOff(ctx context.Context, tenantID, campaignID uuid.UUID, requestedBy, what string,
+	broadcast func(camp *ent.Campaign) map[string]any) (*SendSMSResult, error) {
+	if s.broadcaster == nil {
+		return nil, ErrNoBroadcaster
+	}
+	camp, err := s.client.Campaign.Query().
+		Where(campaign.ID(campaignID), campaign.TenantID(tenantID)).
+		Only(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load campaign: %w", err)
+	}
+	res, err := s.broadcaster.CreateBroadcast(ctx, notifications.BroadcastRequest{
+		TenantID:    tenantID.String(),
+		RequestedBy: requestedBy,
+		Source:      "marketflow",
+		SourceRef:   camp.ID.String(),
+		Submit:      true,
+		Broadcast:   broadcast(camp),
 	})
 	if err != nil {
 		return nil, err
@@ -86,7 +96,7 @@ func (s *Service) SendSMS(ctx context.Context, in SendSMSInput) (*SendSMSResult,
 	if err := s.client.Campaign.UpdateOneID(camp.ID).SetMetadata(meta).Exec(ctx); err != nil {
 		s.logger.Warn("campaign: could not record the broadcast id", zap.Error(err))
 	}
-	s.logger.Info("campaign sms handed to the broadcast engine",
+	s.logger.Info("campaign send handed to the broadcast engine", zap.String("send", what),
 		zap.String("campaign_id", camp.ID.String()), zap.String("broadcast_id", res.ID))
 	return &SendSMSResult{BroadcastID: res.ID, Status: res.Status}, nil
 }

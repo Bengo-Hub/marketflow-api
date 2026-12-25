@@ -43,6 +43,9 @@ type RouterDeps struct {
 	// ConsentReconfirm asks contacts whose opt-in has no recorded source to confirm it (owner
 	// 2026-12-01): the Settings card and the public confirm page. Nil parts are not mounted.
 	ConsentReconfirm ConsentReconfirmHandlers
+	// CustomerRecap is the customers' Year in Review (plan 2026-12-24): the public page a link
+	// opens and the staff preview on a contact. Nil parts are not mounted.
+	CustomerRecap CustomerRecapHandlers
 	// Presence is the one presence across connected platforms (growth plan Phase 7). Nil parts
 	// are not mounted.
 	Presence PresenceHandlers
@@ -315,6 +318,13 @@ type ConsentReconfirmHandlers struct {
 	PublicAnswer http.HandlerFunc // Public: POST /public/consent/{token}
 }
 
+// CustomerRecapHandlers serve the customers' Year in Review (customerrecap.Handler).
+type CustomerRecapHandlers struct {
+	PublicView     http.HandlerFunc // Public: GET /public/recap/{token}
+	ContactPreview http.HandlerFunc // GET /contacts/{id}/year-in-review
+	BusinessView   http.HandlerFunc // GET /analytics/year-in-review
+}
+
 type ContactHandlers struct {
 	Create         http.HandlerFunc
 	List           http.HandlerFunc
@@ -371,6 +381,10 @@ type CampaignHandlers struct {
 	Pause   http.HandlerFunc
 	Resume  http.HandlerFunc
 	SendSMS http.HandlerFunc
+	// SendRecap sends the customers their Year in Review links (POST .../send-recap).
+	SendRecap http.HandlerFunc
+	// RecapOptions is what the send dialog may offer (GET /campaigns/year-in-review).
+	RecapOptions http.HandlerFunc
 	// DeletePermanent removes the campaign record for good (admins only); Delete marks it completed.
 	DeletePermanent http.HandlerFunc
 }
@@ -1205,6 +1219,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.ContactHandlers.Get360 != nil {
 					r.Get("/{id}/360", deps.ContactHandlers.Get360)
 				}
+				if deps.CustomerRecap.ContactPreview != nil {
+					// What the contact's Year in Review link would show (customer_year_recap).
+					r.With(planFeature("customer_year_recap")).Get("/{id}/year-in-review", deps.CustomerRecap.ContactPreview)
+				}
 			})
 
 			// Knowledge base management
@@ -1225,6 +1243,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 			r.Route("/campaigns", func(r chi.Router) {
 				r.With(planFeature("basic_campaigns", "unlimited_campaigns"), planRoom("max_campaigns"), deps.TrackCampaignCreated).Post("/", deps.CampaignHandlers.Create)
 				r.Get("/", deps.CampaignHandlers.List)
+				// What the Year in Review send dialog may offer (season, channels).
+				if deps.CampaignHandlers.RecapOptions != nil {
+					r.With(planFeature("customer_year_recap")).Get("/year-in-review", deps.CampaignHandlers.RecapOptions)
+				}
 				r.Get("/{id}", deps.CampaignHandlers.Get)
 				r.Put("/{id}", deps.CampaignHandlers.Update)
 				r.Delete("/{id}", deps.CampaignHandlers.Delete)
@@ -1239,6 +1261,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 			// callers can target a CRM segment without relying on header context.
 			r.Route("/{tenantID}/campaigns/{campaignID}", func(r chi.Router) {
 				r.With(tenantCheck(deps, "tenantID")).Post("/send-sms", deps.CampaignHandlers.SendSMS)
+				// The customers' Year in Review links: the same broadcast hand-off, on the
+				// customer_year_recap feature; the engine spends the channel credits.
+				if deps.CampaignHandlers.SendRecap != nil {
+					r.With(tenantCheck(deps, "tenantID"), planFeature("customer_year_recap")).Post("/send-recap", deps.CampaignHandlers.SendRecap)
+				}
 			})
 
 			// Funnel management
@@ -1365,6 +1392,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.AnalyticsHandlers.Report != nil {
 					r.Get("/report", deps.AnalyticsHandlers.Report)
+				}
+				// The business's Year in Review across POS and online orders (year_recap is on
+				// every plan).
+				if deps.CustomerRecap.BusinessView != nil {
+					r.With(planFeature("year_recap")).Get("/year-in-review", deps.CustomerRecap.BusinessView)
 				}
 			})
 
@@ -2249,6 +2281,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 			if deps.ConsentReconfirm.PublicView != nil {
 				r.With(readLimit).Get("/consent/{token}", deps.ConsentReconfirm.PublicView)
 				r.With(bookLimit).Post("/consent/{token}", deps.ConsentReconfirm.PublicAnswer)
+			}
+			// A customer's Year in Review link (signed, expiring); reading changes nothing.
+			if deps.CustomerRecap.PublicView != nil {
+				r.With(readLimit).Get("/recap/{token}", deps.CustomerRecap.PublicView)
 			}
 		})
 	})

@@ -12,14 +12,12 @@ github.com/Bengo-Hub/auth-client v0.15.1 h1:lz3vQSew1gR+kJn5716muvKaauTgQkF8FnKp
 github.com/Bengo-Hub/auth-client v0.15.1/go.mod h1:i+YzG6wPeBk/KXh+FSOdA1GPEhbcNB7E4FD2LB+tlqk=
 github.com/Bengo-Hub/cache v0.5.11 h1:sq4Oc5rnTHozz6mZp699rI/YUVj5zAn80K+czvb9y/o=
 github.com/Bengo-Hub/cache v0.5.11/go.mod h1:E84NxTCaQD5/Z+9aFlFrg02E+EQaAfYP4UmzxRHgp2A=
-github.com/Bengo-Hub/httpware v0.27.1 h1:1lBsBJe/d+MlM8aH0EES53SjkX5p+jV7GTcjH132v7w=
-github.com/Bengo-Hub/httpware v0.27.1/go.mod h1:r2DF8OhzHmKSZpnoKVPGxZtjNAWgXBl5SxUqx+xRLtc=
+github.com/Bengo-Hub/httpware v0.28.3 h1:OmumgZqLwEHiOmRZKyMbRTSOuWQM1y93CvYGo0dJM4k=
+github.com/Bengo-Hub/httpware v0.28.3/go.mod h1:r2DF8OhzHmKSZpnoKVPGxZtjNAWgXBl5SxUqx+xRLtc=
 github.com/Bengo-Hub/pagination v0.3.0 h1:cvFHj+A5fMD5B+L89Epw/SfVxIPAzL82JViXAYlxjEM=
 github.com/Bengo-Hub/pagination v0.3.0/go.mod h1:qXxXpX45Shf6qplVtxqEeOMeKiSr/W4nT4nMLQqF4/g=
 github.com/Bengo-Hub/reports v0.2.0 h1:8nHchQVOaeLM1QtIFbYLomtCIs0GPleqPe65U/RLnFk=
 github.com/Bengo-Hub/reports v0.2.0/go.mod h1:LaymrWUjuUsEWsin4Epu8lUMHJ0pyEWdfVjwfhyaXos=
-github.com/Bengo-Hub/shared-events v0.10.1 h1:Rv2UEWbex6tJTrR9T7YIvA/z/Xc9u9ET07tKZxCM7go=
-github.com/Bengo-Hub/shared-events v0.10.1/go.mod h1:yL2IdQYZP9ITesXzKL0Bx9yQsLMAUxk8lPnfM5cJ90g=
 github.com/Bengo-Hub/shared-events v0.13.0 h1:ant6nBrKwY2iBKmTE4I4rYZqZUk1YK9ACXXYM8bRhFA=
 github.com/Bengo-Hub/shared-events v0.13.0/go.mod h1:yL2IdQYZP9ITesXzKL0Bx9yQsLMAUxk8lPnfM5cJ90g=
 github.com/Bengo-Hub/shared-ratelimit v0.3.1 h1:Tz+3QYZgDLzKv6wDQJBA1148Q2390z5MH92Bp5DC5nA=

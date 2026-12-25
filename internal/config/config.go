@@ -275,6 +275,9 @@ type CrossServiceConfig struct {
 	OrderingURL string `env:"ORDERING_URL" envDefault:"http://ordering-backend.ordering.svc.cluster.local:4000"`
 	POSURL      string `env:"POS_URL" envDefault:"http://pos-api.pos.svc.cluster.local:4000"`
 	TreasuryURL string `env:"TREASURY_URL" envDefault:"http://treasury-api.treasury.svc.cluster.local:4000"`
+	// RecapWhatsAppTemplate is the approved WhatsApp template for customers' Year in Review links
+	// (broadcast_year_recap_v1 once Meta approves it); empty keeps those sends to SMS and email.
+	RecapWhatsAppTemplate string `env:"RECAP_WHATSAPP_TEMPLATE"`
 	// InventoryURL: the creative studio's offering picker reads sellable items (S2S).
 	InventoryURL string `env:"INVENTORY_URL" envDefault:"http://inventory-api.inventory.svc.cluster.local:4000"`
 	// NotificationsURL: campaign sends are handed to notifications-api's broadcast engine.

@@ -22,6 +22,8 @@ type Handler struct {
 	view360Cfg View360Config
 	// segmentFilter narrows the S2S reach list to a segment (segments' rule engine).
 	segmentFilter SegmentFilter
+	// reachDecorator narrows or enriches the reach list for queries it owns (reach_decorator.go).
+	reachDecorator ReachDecorator
 }
 
 // NewHandler creates a new contact handler.

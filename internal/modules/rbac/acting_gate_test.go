@@ -58,7 +58,7 @@ func TestWriteGateServiceActingUser(t *testing.T) {
 		{"no actor cannot mark a run done", "POST", "/api/v1/ads/run/" + job + "/done", "", "", 403, "acting_user_required"},
 		{"no actor cannot reply", "POST", "/api/v1/inbox/" + job + "/reply", "", "", 403, "acting_user_required"},
 		{"member actor runs ads", "POST", "/api/v1/ads/run", member.String(), "", 200, ""},
-		{"an unknown origin is not enough","POST", "/api/v1/ads/boosts", "", "worker", 403, "acting_user_required"},
+		{"an unknown origin is not enough", "POST", "/api/v1/ads/boosts", "", "worker", 403, "acting_user_required"},
 		{"a bad actor id", "POST", "/api/v1/leads", "not-a-uuid", "", 400, "invalid_acting_user"},
 
 		{"member actor boosts", "POST", "/api/v1/ads/boosts", member.String(), "", 200, ""},
@@ -138,6 +138,8 @@ func TestSpendOrPublish(t *testing.T) {
 		{"POST", "/api/v1/publishing/jobs/x/delete-from-platform", true},
 		{"GET", "/api/v1/publishing/jobs", false},
 		{"POST", "/api/v1/t1/campaigns/c1/send-sms", true},
+		{"POST", "/api/v1/t1/campaigns/c1/send-recap", true},
+		{"POST", "/api/v1/t1/campaigns/c1/send-other", false},
 		{"POST", "/api/v1/campaigns", false},
 		{"POST", "/api/v1/creative/briefs", false},
 	}

@@ -48,6 +48,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	custom_agents "github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	custom_fields "github.com/bengobox/marketflow-api/internal/modules/custom_fields"
+	"github.com/bengobox/marketflow-api/internal/modules/customerrecap"
 	"github.com/bengobox/marketflow-api/internal/modules/dealpricing"
 	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/modules/endpoints"
@@ -382,8 +383,21 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			SendEmail:    identitySender.SendEmailOTP,
 		})
 	segmentService := segments.NewService(entClient, logger)
+	// Customers' Year in Review (plan 2026-12-24): composed from pos-api and ordering-backend by
+	// CRM contact id and opened by a signed link; a recap send's reach narrows to the customers
+	// with a year and adds each one's link.
+	recapLinks := customerrecap.NewLinks(encryption.KeyFromEnv(cfg.Security.EncryptionKey))
+	customerRecaps := &customerrecap.Service{DB: entClient, Cache: sharedcache.New(redisClient, logger),
+		Sources: []customerrecap.Source{
+			{Name: "pos", BaseURL: cfg.CrossService.POSURL},
+			{Name: "ordering", BaseURL: cfg.CrossService.OrderingURL},
+		},
+		ServiceKey: cfg.CrossService.InternalServiceKey, Links: recapLinks,
+		PortalURL: cfg.CrossService.PortalURL, Log: logger.Named("customer-recap")}
+	customerRecapHandler := &customerrecap.Handler{Svc: customerRecaps}
 	contactHandler := contacts.NewHandler(contactService, logger,
 		contacts.WithSegmentFilter(segmentService.MemberPredicates),
+		contacts.WithReachDecorator(customerRecaps.ReachDecorator()),
 		contacts.WithView360Config(contacts.View360Config{
 			OrderingURL: cfg.CrossService.OrderingURL,
 			POSURL:      cfg.CrossService.POSURL,
@@ -398,7 +412,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	kbService := knowledge.NewService(entClient, logger)
 	kbHandler := knowledge.NewHandler(kbService, logger)
 
-	campaignService := campaigns.NewService(entClient, logger).WithBroadcaster(notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey}))
+	campaignService := campaigns.NewService(entClient, logger).WithBroadcaster(notifications.New(notifications.Config{BaseURL: cfg.CrossService.NotificationsURL, APIKey: cfg.CrossService.InternalServiceKey})).
+		WithRecapLinks(recapLinks != nil).WithRecapWhatsApp(cfg.CrossService.RecapWhatsAppTemplate)
 	// Paid campaigns are checked against each platform's lowest daily budget (adbudget).
 	campaignHandler := campaigns.NewHandler(campaignService, logger).WithBudgetCheck(func(ctx context.Context, tid uuid.UUID, in adbudget.Input) adbudget.Result {
 		if in.Floors == nil {
@@ -1206,6 +1221,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			SetWeeklyPost: presenceHandler.SetWeeklyPost},
 		ConsentReconfirm: httpapi.ConsentReconfirmHandlers{Preview: consentHandler.Preview, Start: consentHandler.Start,
 			PublicView: consentHandler.PublicView, PublicAnswer: consentHandler.PublicAnswer},
+		CustomerRecap: httpapi.CustomerRecapHandlers{PublicView: customerRecapHandler.PublicView,
+			ContactPreview: customerRecapHandler.ContactPreview, BusinessView: customerRecapHandler.BusinessView},
 		ContactHandlers: httpapi.ContactHandlers{
 			Create:         contactHandler.Create,
 			List:           contactHandler.List,
@@ -1255,6 +1272,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Pause:   campaignHandler.Pause,
 			Resume:  campaignHandler.Resume,
 			SendSMS: campaignHandler.SendSMS,
+			// The customers' Year in Review links (customer_year_recap).
+			SendRecap:    campaignHandler.SendRecap,
+			RecapOptions: campaignHandler.RecapOptions,
 			// Delete for good (admins only).
 			DeletePermanent: campaignHandler.DeletePermanent,
 		},

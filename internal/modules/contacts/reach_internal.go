@@ -178,6 +178,21 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "reach_failed", "failed to list contacts", nil)
 		return
 	}
+	next := ""
+	if len(rows) == limit {
+		next = rows[len(rows)-1].ID.String()
+	}
+	var dec *ReachDecoration
+	if h.reachDecorator != nil {
+		if dec, err = h.reachDecorator(r.Context(), tenantID, q, rows); err != nil {
+			h.logger.Error("s2s contact reach: decorator failed", zap.Error(err))
+			httpapi.Error(w, http.StatusBadGateway, "reach_failed", "failed to prepare the contacts", nil)
+			return
+		}
+		if dec != nil {
+			rows = dec.Keep
+		}
+	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, c := range rows {
 		country, _ := c.Metadata["country"].(string)
@@ -194,13 +209,19 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 			"contact_type":     c.ContactType,
 			"consent_recorded": consentRecorded(c),
 		}
+		if dec != nil {
+			for k, v := range dec.Extra[c.ID] {
+				row[k] = v
+			}
+		}
 		out = append(out, row)
 	}
-	next := ""
-	if len(rows) == limit {
-		next = rows[len(rows)-1].ID.String()
-	}
 	resp := map[string]any{"data": out, "next": next}
+	if dec != nil {
+		for k, v := range dec.Flags {
+			resp[k] = v
+		}
+	}
 	if q.Has("birth_month") || q.Has("birth_day") {
 		// notifications-api refuses a birthday audience without this, so a MarketFlow that
 		// ignored the filter can never send a birthday greeting to every contact.
