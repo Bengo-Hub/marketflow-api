@@ -94,8 +94,10 @@ func numberOf(raw json.RawMessage) (float64, bool) {
 
 // Pixel is a TikTok pixel.
 type Pixel struct {
-	ID       string `json:"pixel_id"`
-	Name     string `json:"pixel_name"`
+	ID   string `json:"pixel_id"`
+	Name string `json:"pixel_name"`
+	// Code is what the browser pixel loads and what the Events API calls pixel_code.
+	Code     string `json:"pixel_code"`
 	Activity string `json:"activity_status"`
 	Events   []struct {
 		Type string `json:"event_type"`

@@ -163,12 +163,7 @@ func (h *Handler) planTikTokAPI(ctx context.Context, tid uuid.UUID, pc *planCtx,
 		tt.identity = str(acc.Metadata["tiktok_identity_id"])
 		if tok, err := h.RunAds.TikTok.token(ctx, acc); err == nil {
 			if px, err := h.RunAds.TikTok.Client.Pixels(ctx, tok, acc.ExternalID); err == nil {
-				for _, p := range px {
-					if p.ID != "" {
-						tt.pixel = p.ID
-						break
-					}
-				}
+				tt.pixel = tiktok.ChoosePixel(px).ID
 			}
 		}
 	}

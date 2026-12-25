@@ -47,6 +47,8 @@ type ConversionsHandler struct {
 	googleAdsBase   string
 	dataManagerBase string
 	googleSettings  func(context.Context) (map[string]string, error)
+	// tiktokBase is TikTok's API host; empty for TikTok's own (tests set a fake).
+	tiktokBase string
 }
 
 func (*ConversionsHandler) Subject() string { return "conversion.occurred" }
@@ -75,6 +77,10 @@ func (h *ConversionsHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 	}
 	if err := h.dispatchGoogleAdsConversion(ctx, &ev); err != nil {
 		h.logger.Warn("google ads conversion dispatch failed",
+			zap.String("tenant", ev.TenantID), zap.Error(err))
+	}
+	if err := h.dispatchTikTokEvent(ctx, &ev); err != nil { // conversions_tiktok.go
+		h.logger.Warn("tiktok event dispatch failed",
 			zap.String("tenant", ev.TenantID), zap.Error(err))
 	}
 	return nil

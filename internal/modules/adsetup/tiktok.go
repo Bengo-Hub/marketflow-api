@@ -89,10 +89,10 @@ func (in tiktokInput) pixelItem(pixels []tiktok.Pixel, err error) Item {
 		it.Status, it.Detail = StatusOK, "This ad account has the pixel \""+pixels[0].Name+"\"."
 		return it
 	}
-	it.Status, it.Detail = StatusWarning, "This ad account has no pixel, so TikTok cannot learn what people do on your website."
+	it.Status, it.Detail = StatusWarning, "This ad account has no pixel, so TikTok cannot learn who leaves their details after a click."
 	it.Fix = &Fix{Label: "Create the pixel", Changes: []string{
 		"Create one pixel on this ad account.",
-		"No ad is created. The pixel collects nothing until it is added to your website.",
+		"No ad is created. MarketFlow then sends it the leads that come from your TikTok ads, from its own server, so nothing is added to your pages.",
 	}, Fields: []Field{{Key: "name", Label: "Pixel name", Value: clip(strings.TrimSpace(in.Business+" pixel"), 40), Max: 40, Required: true}},
 		run: func(ctx context.Context, v map[string]string) error {
 			return in.Client.CreatePixel(ctx, in.Token, in.AdvertiserID, v["name"])
@@ -118,7 +118,7 @@ func (in tiktokInput) eventItem(pixels []tiktok.Pixel, err error) Item {
 		}
 	}
 	it.Status = StatusWarning
-	it.Detail = "The pixel is not active or has no events. Add it to your website and set up the event Submit form; TikTok's Events Manager walks you through it."
+	it.Detail = "The pixel has no events yet. It turns active when MarketFlow sends it the first lead from a TikTok ad (Submit form). A pixel on your own website is set up in TikTok's Events Manager."
 	return it
 }
 

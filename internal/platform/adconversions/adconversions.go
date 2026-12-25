@@ -40,7 +40,13 @@ type Event struct {
 	Fbclid       string `json:"fbclid,omitempty"`
 	// CtwaClid is the click id of a click-to-WhatsApp ad (Sprint 18); such a sale goes to Meta as
 	// a business_messaging event on the WhatsApp dataset, not a website event.
-	CtwaClid     string `json:"ctwa_clid,omitempty"`
+	CtwaClid string `json:"ctwa_clid,omitempty"`
+	// Ttclid is TikTok's click id and Ttp the TikTok browser pixel's _ttp cookie (2026-12-25).
+	Ttclid string `json:"ttclid,omitempty"`
+	Ttp    string `json:"ttp,omitempty"`
+	// LeadSource is the lead's source (tiktok_ad, meta_ad, ...), so each platform gets only its
+	// own leads.
+	LeadSource   string `json:"lead_source,omitempty"`
 	ClientUserID string `json:"client_user_id,omitempty"` // Lead UUID for dedup
 	Email        string `json:"email,omitempty"`          // Raw, hashed before outbound
 	Phone        string `json:"phone,omitempty"`          // Raw, hashed before outbound
@@ -96,6 +102,7 @@ func Enqueue(ctx context.Context, db *ent.Client, l *ent.Lead, c Conversion) (bo
 		OccurredAt: time.Now().UTC().Format(time.RFC3339),
 		Gclid:      str("gclid"), Wbraid: str("wbraid"), Gbraid: str("gbraid"),
 		ConversionID: id.String(), Fbclid: str("fbclid"), CtwaClid: str("ctwa_clid"),
+		Ttclid: str("ttclid"), Ttp: str("ttp"), LeadSource: l.Source,
 		ClientUserID: l.ID.String(), Email: c.Email, Phone: c.Phone, Source: c.Source,
 	}
 	if ev.Email == "" && l.Email != nil {
