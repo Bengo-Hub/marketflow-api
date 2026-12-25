@@ -3307,6 +3307,44 @@ definitions:
       sort_order:
         type: integer
     type: object
+  customerrecap.Business:
+    properties:
+      logo_url:
+        type: string
+      name:
+        type: string
+      primary_color:
+        type: string
+      slug:
+        type: string
+    type: object
+  customerrecap.BusinessYear:
+    properties:
+      recap:
+        type: object
+      year:
+        type: integer
+    type: object
+  customerrecap.Preview:
+    properties:
+      recap:
+        description: swaggertype keeps swag from needing --parseDependency for the
+          shared httpware type.
+        type: object
+      url:
+        type: string
+      year:
+        type: integer
+    type: object
+  customerrecap.Public:
+    properties:
+      business:
+        $ref: '#/definitions/customerrecap.Business'
+      first_name:
+        type: string
+      recap:
+        type: object
+    type: object
   deals.createDealRequest:
     properties:
       account_id:
@@ -10977,6 +11015,27 @@ paths:
       summary: Per-sequence nurture analytics
       tags:
       - Analytics
+  /analytics/year-in-review:
+    get:
+      parameters:
+      - description: Year (the season's year by default, else the current one)
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/customerrecap.BusinessYear'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: The business's Year in Review
+      tags:
+      - Analytics
   /campaigns:
     get:
       description: Returns paginated campaigns with optional filters
@@ -11404,6 +11463,32 @@ paths:
       security:
       - bearerAuth: []
       summary: Update a contact
+      tags:
+      - Contacts
+  /contacts/{id}/year-in-review:
+    get:
+      parameters:
+      - description: Contact UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Year (the season's year by default)
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/customerrecap.Preview'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Preview a contact's Year in Review
       tags:
       - Contacts
   /contacts/bulk-import:
@@ -17157,6 +17242,32 @@ paths:
               type: string
             type: object
       summary: A provider's billing page
+      tags:
+      - Public
+  /public/recap/{token}:
+    get:
+      parameters:
+      - description: Link token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/customerrecap.Public'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      summary: Read a customer's Year in Review
       tags:
       - Public
   /public/sitemap/funnels:
