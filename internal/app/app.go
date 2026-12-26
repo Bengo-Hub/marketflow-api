@@ -76,6 +76,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
+	"github.com/bengobox/marketflow-api/internal/modules/whatsapppool"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
@@ -1225,6 +1226,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			DraftBios: presenceHandler.DraftBios, ApproveBio: presenceHandler.ApproveBio, SetAutosync: presenceHandler.SetAutosync,
 			Google: presenceHandler.Google, GoogleCheck: presenceHandler.GoogleCheck, GoogleHoliday: presenceHandler.GoogleHoliday,
 			SetWeeklyPost: presenceHandler.SetWeeklyPost},
+		WhatsAppPoolAsk:  whatsapppool.Handler(entClient, logger),
 		ConsentReconfirm: httpapi.ConsentReconfirmHandlers{Preview: consentHandler.Preview, Start: consentHandler.Start,
 			PublicView: consentHandler.PublicView, PublicAnswer: consentHandler.PublicAnswer},
 		CustomerRecap: httpapi.CustomerRecapHandlers{PublicView: customerRecapHandler.PublicView,

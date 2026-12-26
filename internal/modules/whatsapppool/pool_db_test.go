@@ -1,0 +1,72 @@
+package whatsapppool
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
+	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/flp"
+)
+
+func openDB(t *testing.T) *ent.Client {
+	t.Helper()
+	dsn := os.Getenv("TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_DSN not set")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil || db.Ping() != nil {
+		t.Skip("postgres unreachable")
+	}
+	c := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func TestResolveOffersOnlyForeverBusinessesThatKnowThePhone(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	suffix := fmt.Sprintf("7%08d", time.Now().UnixNano()%100000000)
+	seed := func(name, businessType string, withLead bool) uuid.UUID {
+		id := uuid.New()
+		if _, err := db.Tenant.Create().SetID(id).SetName(name + id.String()).SetSlug(id.String()).SetBusinessType(businessType).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = db.Lead.Delete().Where(lead.TenantID(id)).Exec(ctx)
+			_ = db.Tenant.DeleteOneID(id).Exec(ctx)
+		})
+		if withLead {
+			if _, err := db.Lead.Create().SetTenantID(id).SetSource("website_contact").SetLeadType("customer").SetPhone("+254" + suffix).Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return id
+	}
+	mine := seed("Knows ", flp.BusinessType, true)
+	other := seed("Stranger ", flp.BusinessType, false)
+	seed("Shop ", "retail", true)
+
+	got, err := Resolve(ctx, db, "254"+suffix, "hello", "")
+	if err != nil || got.TenantID != nil || len(got.Matches) != 1 || got.Matches[0].TenantID != mine {
+		t.Fatalf("offer: %+v %v", got, err)
+	}
+	got, err = Resolve(ctx, db, "254"+suffix, "", PickPrefix+other.String())
+	if err != nil || got.TenantID == nil || *got.TenantID != other {
+		t.Fatalf("pick: %+v %v", got, err)
+	}
+	got, err = Resolve(ctx, db, "254"+suffix, "stranger "+other.String(), "")
+	if err != nil || got.TenantID == nil || *got.TenantID != other {
+		t.Fatalf("typed name: %+v %v", got, err)
+	}
+}

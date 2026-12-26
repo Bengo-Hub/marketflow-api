@@ -43,6 +43,9 @@ type RouterDeps struct {
 	// ConsentReconfirm asks contacts whose opt-in has no recorded source to confirm it (owner
 	// 2026-12-01): the Settings card and the public confirm page. Nil parts are not mounted.
 	ConsentReconfirm ConsentReconfirmHandlers
+	// WhatsAppPoolAsk tells notifications-api which Forever business a shared-number chat means
+	// (POST /internal/whatsapp/pool-ask, service key).
+	WhatsAppPoolAsk http.HandlerFunc
 	// CustomerRecap is the customers' Year in Review (plan 2026-12-24): the public page a link
 	// opens and the staff preview on a contact. Nil parts are not mounted.
 	CustomerRecap CustomerRecapHandlers
@@ -2140,6 +2143,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Post("/ads/os-turn/run-ads-plan", deps.AdsHandlers.OSTurnRunPlan)
 						r.Post("/ads/os-turn/run-ads", deps.AdsHandlers.OSTurnRun)
 						r.Post("/ads/os-turn/run-ads-otp", deps.AdsHandlers.OSTurnRunOTP)
+					}
+					if deps.WhatsAppPoolAsk != nil {
+						r.Post("/whatsapp/pool-ask", deps.WhatsAppPoolAsk)
 					}
 					if deps.ContactHandlers.GetByEmail != nil {
 						r.Get("/contacts/by-email", deps.ContactHandlers.GetByEmail)
