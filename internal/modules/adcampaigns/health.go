@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/platform/adhealth"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -17,11 +18,40 @@ var resultsVia = map[string]string{
 	TikTok: "its pixel (Events API)",
 }
 
+// frequencyReader is a source that reports reach: the average views per person over a window.
+type frequencyReader interface {
+	Frequency(ctx context.Context, acc *ent.ConnectedAccount, externalID string, from, to time.Time) (float64, error)
+}
+
+// Frequency reads a Meta campaign's views per person over the window.
+func (s metaSource) Frequency(ctx context.Context, acc *ent.ConnectedAccount, externalID string, from, to time.Time) (float64, error) {
+	tok, err := s.token(ctx, acc)
+	if err != nil {
+		return 0, err
+	}
+	return s.client.CampaignFrequency(ctx, tok, externalID, from, to)
+}
+
+// weekFrequency is the campaign's views per person over the last 7 full days, 0 when its source
+// does not report reach, it is not running, or the read fails (best effort, like Diagnose).
+func (s *Service) weekFrequency(ctx context.Context, src Source, acc *ent.ConnectedAccount, row Row) float64 {
+	fr, ok := src.(frequencyReader)
+	if !ok || row.Status != StatusActive {
+		return 0
+	}
+	yesterday := s.now().UTC().AddDate(0, 0, -1)
+	f, err := fr.Frequency(ctx, acc, row.ExternalID, yesterday.AddDate(0, 0, -6), yesterday)
+	if err != nil {
+		return 0
+	}
+	return f
+}
+
 // resultFixes reads one campaign's daily results with the shared ad-health rules: fatigue,
-// learning that never ends, clicks without results and a campaign that stopped showing. They
-// apply to every platform the same way; only the learning check is Meta and TikTok's, because
-// Google reports its own.
-func (s *Service) resultFixes(ctx context.Context, tid uuid.UUID, row Row, days []Day, from time.Time) []Fix {
+// frequency, learning that never ends, clicks without results and a campaign that stopped
+// showing. They apply to every platform the same way; only the learning check is Meta and
+// TikTok's, because Google reports its own, and frequency needs a source that reports reach.
+func (s *Service) resultFixes(ctx context.Context, tid uuid.UUID, row Row, days []Day, from time.Time, freq float64) []Fix {
 	in := adhealth.Input{
 		Platform:   platformName(row.Platform),
 		Currency:   row.Currency,
@@ -29,6 +59,7 @@ func (s *Service) resultFixes(ctx context.Context, tid uuid.UUID, row Row, days 
 		Learns:     row.Platform == Meta || row.Platform == TikTok,
 		Explained:  hasBlocking(row.Fixes),
 		ResultsVia: resultsVia[row.Platform],
+		Frequency:  freq,
 		From:       from,
 		Now:        s.now(),
 	}

@@ -66,6 +66,28 @@ func (c *Client) CampaignDays(ctx context.Context, token, campaignID string, fro
 	return out.Data, nil
 }
 
+// CampaignFrequency reads one campaign's average views per person over a window, as one total:
+// reach is not a sum of days, so it is asked for without time_increment. 0 when Meta has no row.
+func (c *Client) CampaignFrequency(ctx context.Context, token, campaignID string, from, to time.Time) (float64, error) {
+	q := url.Values{
+		"access_token": {token},
+		"fields":       {"reach,frequency"},
+		"time_range":   {fmt.Sprintf(`{"since":"%s","until":"%s"}`, from.Format(time.DateOnly), to.Format(time.DateOnly))},
+	}
+	var out struct {
+		Data []struct {
+			Frequency string `json:"frequency"`
+		} `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/"+url.PathEscape(campaignID)+"/insights?"+q.Encode(), &out); err != nil {
+		return 0, fmt.Errorf("meta campaign frequency: %w", err)
+	}
+	if len(out.Data) == 0 {
+		return 0, nil
+	}
+	return Num(out.Data[0].Frequency), nil
+}
+
 // Num reads one of Graph's numeric strings ("12", "3.45"); "" is 0.
 func Num(s string) float64 {
 	f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)

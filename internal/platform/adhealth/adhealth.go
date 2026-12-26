@@ -46,7 +46,7 @@ func BudgetStepNote(platform string, learns bool, from, to float64) string {
 }
 
 // SettingKey is the svcconfig object that tunes the thresholds (platform row, a tenant's own
-// fields win): fatigue_drop, min_impressions, no_result_clicks, quiet_days.
+// fields win): fatigue_drop, min_impressions, no_result_clicks, quiet_days, max_frequency.
 const SettingKey = "ads.health"
 
 // Thresholds say when a pattern counts.
@@ -59,11 +59,14 @@ type Thresholds struct {
 	NoResultClicks int64
 	// QuietDays is how many full days with no impressions count as stopped.
 	QuietDays int
+	// MaxFrequency is the average views per person in 7 days past which the same people see the
+	// ad too often (platforms that report reach).
+	MaxFrequency float64
 }
 
 // Defaults: a 30% fall in click rate on at least 1,000 impressions a week, 50 clicks with no
-// result, three quiet days.
-var Defaults = Thresholds{FatigueDrop: 0.30, MinImpressions: 1000, NoResultClicks: 50, QuietDays: 3}
+// result, three quiet days, about three views per person a week.
+var Defaults = Thresholds{FatigueDrop: 0.30, MinImpressions: 1000, NoResultClicks: 50, QuietDays: 3, MaxFrequency: 3}
 
 // ThresholdsFrom lays a settings object over the defaults; a missing or out-of-range field keeps
 // its default.
@@ -80,6 +83,9 @@ func ThresholdsFrom(m map[string]any) Thresholds {
 	}
 	if v, ok := num(m["quiet_days"]); ok && v >= 1 && v <= 14 {
 		t.QuietDays = int(v)
+	}
+	if v, ok := num(m["max_frequency"]); ok && v >= 1.5 && v <= 10 {
+		t.MaxFrequency = v
 	}
 	return t
 }
@@ -118,6 +124,7 @@ const (
 	CodeLearning  = "LEARNING_LIMITED"
 	CodeNoResults = "CLICKS_NO_RESULTS"
 	CodeQuiet     = "STOPPED_SHOWING"
+	CodeFrequency = "HIGH_FREQUENCY"
 )
 
 // Finding is one problem, in plain words, with what to do.
@@ -143,6 +150,9 @@ type Input struct {
 	// offline conversions): named in the no-results fix.
 	ResultsVia string
 	Days       []Day
+	// Frequency is the average views per person over the last 7 full days, 0 when the platform
+	// does not report reach.
+	Frequency float64
 	// From is the first day of the window read; platforms leave days without impressions out
 	// of their reports, so every day from here to yesterday counts, empty or not. Zero means the
 	// earliest day given.
@@ -161,6 +171,9 @@ func Check(in Input, t Thresholds) []Finding {
 		out = append(out, f)
 	}
 	if f, ok := fatigue(in, days, t); ok {
+		out = append(out, f)
+	}
+	if f, ok := frequency(in, t); ok {
 		out = append(out, f)
 	}
 	if f, ok := noResults(in, days, t); ok {
@@ -254,6 +267,15 @@ func fatigue(in Input, days []Day, t Thresholds) (Finding, bool) {
 	return Finding{Code: CodeFatigue, Severity: Limiting, Title: "People click less than they did",
 		Fix: fmt.Sprintf("The click rate fell from %s to %s this week, so the creative is tiring. Add a new video or picture to the campaign from the Studio instead of editing the running ad, so it keeps what it learned. %s favours several different creatives over one.",
 			pct(was), pct(now), in.Platform)}, true
+}
+
+func frequency(in Input, t Thresholds) (Finding, bool) {
+	if !in.Active || t.MaxFrequency <= 0 || in.Frequency < t.MaxFrequency {
+		return Finding{}, false
+	}
+	return Finding{Code: CodeFrequency, Severity: Limiting, Title: "The same people see it too often",
+		Fix: fmt.Sprintf("Each person saw it about %s times in the last 7 days. Past about %s a week people start scrolling past it and each result costs more. Add a new video or picture from the Studio, or widen the audience, so it reaches new people.",
+			trim(in.Frequency), trim(t.MaxFrequency))}, true
 }
 
 func noResults(in Input, days []Day, t Thresholds) (Finding, bool) {

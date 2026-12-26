@@ -164,6 +164,25 @@ func TestThresholdsFrom(t *testing.T) {
 	}
 }
 
+func TestFrequency(t *testing.T) {
+	days := series(5, func(int) Day { return Day{Impressions: 900, Clicks: 9, Results: 1} })
+	in := Input{Platform: "Meta", Active: true, Days: days, Now: now, Frequency: 3.4}
+	if f, ok := has(Check(in, Defaults), CodeFrequency); !ok || !strings.Contains(f.Fix, "about 3.4 times") {
+		t.Fatalf("3.4 a week is too often: %+v", Check(in, Defaults))
+	}
+	in.Frequency = 2.1
+	if _, ok := has(Check(in, Defaults), CodeFrequency); ok {
+		t.Fatal("2.1 a week is fine")
+	}
+	in.Frequency, in.Active = 5, false
+	if _, ok := has(Check(in, Defaults), CodeFrequency); ok {
+		t.Fatal("a paused campaign is not judged")
+	}
+	if ThresholdsFrom(map[string]any{"max_frequency": 4.5}).MaxFrequency != 4.5 || ThresholdsFrom(map[string]any{"max_frequency": 0.5}).MaxFrequency != 3 {
+		t.Fatal("max_frequency setting within 1.5 to 10")
+	}
+}
+
 func TestBudgetStepNote(t *testing.T) {
 	if n := BudgetStepNote("Meta", true, 1000, 1500); !strings.Contains(n, "by 50%") || !strings.Contains(n, "Meta may start learning") {
 		t.Fatalf("a 50%% raise warns: %q", n)
