@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
 // WhatsAppTenantInboundHandler takes messages sent to a tenant's own WhatsApp number
@@ -40,6 +41,8 @@ func (*WhatsAppTenantInboundHandler) Durable() string { return "marketflow-whats
 type waTenantInbound struct {
 	waInbound
 	TenantID string `json:"tenant_id"`
+	// OutletID is set when the number written to is an outlet's own.
+	OutletID string `json:"outlet_id"`
 }
 
 func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
@@ -63,7 +66,12 @@ func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream
 	if !ok {
 		return nil
 	}
-	if err := h.process(ctx, tid, in.waInbound); err != nil {
+	work := ctx
+	if in.OutletID != "" {
+		// What this message adds belongs to the outlet whose number it was sent to.
+		work = outletview.Creating(ctx, in.OutletID)
+	}
+	if err := h.process(work, tid, in.waInbound); err != nil {
 		h.a.rdb.Del(context.WithoutCancel(ctx), key)
 		return err
 	}

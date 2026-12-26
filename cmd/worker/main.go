@@ -82,6 +82,7 @@ import (
 	"go.uber.org/zap"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
 // workerSignalSubjects are the marketflow-internal work-signal subjects the worker
@@ -176,6 +177,7 @@ func main() {
 		} else {
 			drv := entsql.OpenDB(dialect.Postgres, db)
 			entClient = ent.NewClient(ent.Driver(drv))
+			outletview.Register(entClient)
 			shareddefaults.Watch(ctx, entClient, time.Minute, logger)
 			defer entClient.Close()
 			logger.Info("ent client ready")
