@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
 // dashboardCacheTTL is short: the numbers feel live, and a busy dashboard costs the
@@ -85,7 +86,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	days := dashboardDays(r.URL.Query().Get("days"))
-	key := sharedcache.Key("mf", "analytics", "dashboard", tenantID.String(), strconv.Itoa(days))
+	key := sharedcache.Key("mf", "analytics", "dashboard", tenantID.String(), strconv.Itoa(days), outletview.Scope(r.Context()))
 	data, err := sharedcache.GetOrSet(r.Context(), h.cache, key, dashboardCacheTTL, func(ctx context.Context) (DashboardData, error) {
 		return h.dashboard(ctx, tenantID, days, time.Now().UTC())
 	})

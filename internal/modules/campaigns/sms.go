@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -76,13 +77,20 @@ func (s *Service) handOff(ctx context.Context, tenantID, campaignID uuid.UUID, r
 	if err != nil {
 		return nil, fmt.Errorf("load campaign: %w", err)
 	}
+	body := broadcast(camp)
+	// A campaign of one outlet reaches that outlet's contacts only.
+	if outlet, _ := camp.Metadata[outletview.Key].(string); outlet != "" {
+		if audience, ok := body["audience"].(map[string]any); ok {
+			audience["outlet_id"] = outlet
+		}
+	}
 	res, err := s.broadcaster.CreateBroadcast(ctx, notifications.BroadcastRequest{
 		TenantID:    tenantID.String(),
 		RequestedBy: requestedBy,
 		Source:      "marketflow",
 		SourceRef:   camp.ID.String(),
 		Submit:      true,
-		Broadcast:   broadcast(camp),
+		Broadcast:   body,
 	})
 	if err != nil {
 		return nil, err

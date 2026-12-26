@@ -125,6 +125,8 @@ type RouterDeps struct {
 	// WriteGate enforces MarketFlow roles (rbac.Service.WriteGate, audit MF #5): the role ladder on
 	// writes, and a restricted role's allow-list (the app reviewer) on reads and writes.
 	WriteGate func(http.Handler) http.Handler
+	// OutletView keeps each outlet's records apart (outletview.Middleware).
+	OutletView func(http.Handler) http.Handler
 	// MyAccess answers GET /api/v1/me/access: the caller's MarketFlow role for the UI.
 	MyAccess             http.HandlerFunc
 	RequirePlatformOwner func(http.Handler) http.Handler
@@ -1148,15 +1150,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 				r.Use(deps.WriteGate)
 			}
 
-			// Optional outlet context — extracts X-Outlet-ID if present
-			r.Use(func(next http.Handler) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if outletID := httpware.OutletHeader(r); outletID != "" {
-						r = r.WithContext(httpware.WithOutletID(r.Context(), outletID))
-					}
-					next.ServeHTTP(w, r)
-				})
-			})
+			// The outlet picked, or held: reads are narrowed to it and new records tagged with it.
+			if deps.OutletView != nil {
+				r.Use(deps.OutletView)
+			}
 
 			// The caller's own MarketFlow role, for the UI's menu and buttons.
 			if deps.MyAccess != nil {

@@ -78,6 +78,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/modules/whatsapppool"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
@@ -152,6 +153,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	if err != nil {
 		return nil, err
 	}
+	outletview.Register(entClient)
 	// Schema migrations run once per rollout in marketflow-migrate (entrypoint, advisory-locked,
 	// direct DSN). The in-app copy (POSTGRES_RUN_MIGRATIONS, default true) is gone: any pod
 	// started without that variable would have migrated unlocked from every replica.
@@ -1765,6 +1767,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		RequireAuthHandler:   requireAuth,
 		CallerSync:           rbacService.SyncMiddleware,
 		WriteGate:            rbacService.WriteGate,
+		OutletView:           outletview.Middleware(entClient),
 		MyAccess:             rbacService.MyAccess,
 		RequirePlatformOwner: requirePlatformOwner(authMiddleware),
 		PlanFeature:          planGate.Feature,

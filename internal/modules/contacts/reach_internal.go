@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
 // SegmentFilter returns the SQL predicates selecting a segment's member contacts (the segments
@@ -139,6 +140,14 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "missing_tenant", "tenant_id query parameter required", nil)
 		return
+	}
+	// A broadcast sent from an outlet reaches that outlet's contacts.
+	if outlet := strings.TrimSpace(q.Get("outlet_id")); outlet != "" {
+		if _, err := uuid.Parse(outlet); err != nil {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_outlet", "outlet_id must be a uuid", nil)
+			return
+		}
+		r = r.WithContext(outletview.With(r.Context(), outlet, h.service.OutletHoldsUntagged(r.Context(), tenantID, outlet)))
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 || limit > 500 {

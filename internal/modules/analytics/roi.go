@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
 // Campaign return (Sprint 7 #54). Cost per lead says what a lead cost; this says what the leads
@@ -92,7 +93,7 @@ func (h *Handler) ROI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	days := dashboardDays(r.URL.Query().Get("days"))
-	key := sharedcache.Key("mf", "analytics", "roi", tenantID.String(), strconv.Itoa(days))
+	key := sharedcache.Key("mf", "analytics", "roi", tenantID.String(), strconv.Itoa(days), outletview.Scope(r.Context()))
 	data, err := sharedcache.GetOrSet(r.Context(), h.cache, key, dashboardCacheTTL, func(ctx context.Context) (ROIReport, error) {
 		now := time.Now().UTC()
 		return ComputeROI(ctx, h.db, tenantID, now.AddDate(0, 0, -days), now)
