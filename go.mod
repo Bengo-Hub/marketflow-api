@@ -13,7 +13,7 @@ require (
 	github.com/Bengo-Hub/pagination v0.3.0
 	github.com/Bengo-Hub/reports v0.2.0
 	github.com/Bengo-Hub/shared-auth-client v0.5.0
-	github.com/Bengo-Hub/shared-events v0.13.0
+	github.com/Bengo-Hub/shared-events v0.14.0
 	github.com/Bengo-Hub/shared-ratelimit v0.3.1
 	github.com/Bengo-Hub/shared-service-client v0.4.0
 	github.com/alicebob/miniredis/v2 v2.39.0
@@ -23,7 +23,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/joho/godotenv v1.5.1
-	github.com/mattn/go-sqlite3 v1.14.17
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/nats-io/nats.go v1.52.0
 	github.com/prometheus/client_golang v1.19.1

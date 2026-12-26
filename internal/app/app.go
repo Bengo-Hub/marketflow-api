@@ -183,10 +183,17 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		})
 
 		outboxRepo := eventslib.NewSQLOutboxRepository(sqlDB)
-		outboxNatsPublisher := eventslib.NewNATSAdapter(natsConn, logger)
-		outboxPub = eventslib.NewOutboxPoller(outboxRepo, outboxNatsPublisher, logger, eventslib.PollerConfig{
+		js, err := natsConn.JetStream()
+		if err != nil {
+			return nil, fmt.Errorf("jetstream for the outbox: %w", err)
+		}
+		// JetStream confirms it stored the event. Core NATS only buffers it in this pod, and the poller
+		// deletes the row either way, so an outage could lose lead.created.
+		out := eventslib.NewJetStreamAdapter(js, logger)
+		outboxPub = eventslib.NewOutboxPoller(outboxRepo, out, logger, eventslib.PollerConfig{
 			BatchSize:  cfg.Events.OutboxBatchSize,
 			PollPeriod: cfg.Events.OutboxPollPeriod,
+			OnParked:   eventslib.ParkedAlert("marketflow", out, logger),
 		})
 		outboxPub.Start(ctx)
 	}
