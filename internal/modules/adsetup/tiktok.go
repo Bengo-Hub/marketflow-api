@@ -118,7 +118,7 @@ func (in tiktokInput) eventItem(pixels []tiktok.Pixel, err error) Item {
 		}
 	}
 	it.Status = StatusWarning
-	it.Detail = "The pixel has no events yet. It turns active when MarketFlow sends it the first lead from a TikTok ad (Submit form). A pixel on your own website is set up in TikTok's Events Manager."
+	it.Detail = "The pixel has no events yet. It turns active when MarketFlow sends it the first lead from a TikTok ad (Lead). A pixel on your own website is set up in TikTok's Events Manager."
 	return it
 }
 

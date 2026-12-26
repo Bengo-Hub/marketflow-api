@@ -11,19 +11,21 @@ import (
 )
 
 // KeyTikTokEvents maps MarketFlow's conversion names to TikTok standard web events, a JSON object
-// such as {"NewLead":"SubmitForm"}. The platform row is the default and a tenant row replaces names
+// such as {"NewLead":"Lead"}. The platform row is the default and a tenant row replaces names
 // for that business; a name mapped to "" is not sent to TikTok.
 const KeyTikTokEvents = "ads.tiktok.events"
 
 // tiktokEvents are the defaults, from TikTok's standard events (help page "About Standard Events
-// in TikTok Ads Manager", read 2026-12-25): a person who leaves their details submitted a form, a
+// in TikTok Ads Manager", read 2026-12-25): a person who leaves their details is a Lead, a
 // qualified lead completed a registration with the business, a meeting is a Schedule and a sale a
-// CompletePayment.
+// Purchase. TikTok renamed SubmitForm to Lead and CompletePayment to Purchase ("How to Adopt
+// TikTok's Updated Standard Events", read 2026-12-26); it still converts the old names, but a new
+// pixel should use the new ones, and an event's history does not carry over to its new name.
 var tiktokEvents = map[string]string{
-	NewLead:  "SubmitForm",
+	NewLead:  "Lead",
 	Lead:     "CompleteRegistration",
 	Booking:  "Schedule",
-	Purchase: "CompletePayment",
+	Purchase: "Purchase",
 }
 
 // TikTokEventName is the TikTok event for one of MarketFlow's conversion names under the given

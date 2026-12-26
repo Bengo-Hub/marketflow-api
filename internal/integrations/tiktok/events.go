@@ -16,7 +16,7 @@ import (
 // WebEvent is one event for a pixel. Email, Phone and ExternalID must already be SHA-256 hashed.
 type WebEvent struct {
 	PixelCode string
-	// Event is a TikTok standard event name, for example SubmitForm or CompletePayment.
+	// Event is a TikTok standard event name, for example Lead or Purchase.
 	Event string
 	// EventID lets TikTok count an event once when the browser pixel sends it too.
 	EventID string

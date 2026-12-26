@@ -119,7 +119,7 @@ func TestTikTokEventDispatch(t *testing.T) {
 	if err := h.dispatchTikTokEvent(ctx, lead); err != nil {
 		t.Fatal(err)
 	}
-	if len(tracked) != 1 || tracked[0]["pixel_code"] != "CXYZ" || tracked[0]["event"] != "SubmitForm" || token != "tt-token" {
+	if len(tracked) != 1 || tracked[0]["pixel_code"] != "CXYZ" || tracked[0]["event"] != "Lead" || token != "tt-token" {
 		t.Fatalf("tracked %v with %q", tracked, token)
 	}
 

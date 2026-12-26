@@ -8,14 +8,16 @@ func TestTikTokEventName(t *testing.T) {
 		name     string
 		want     string
 	}{
-		{nil, NewLead, "SubmitForm"},
+		{nil, NewLead, "Lead"},
 		{nil, Lead, "CompleteRegistration"},
 		{nil, Booking, "Schedule"},
-		{nil, Purchase, "CompletePayment"},
+		{nil, Purchase, "Purchase"},
 		{nil, "Unknown", ""},
 		// A business may rename one and switch another off.
 		{map[string]any{Lead: "Contact"}, Lead, "Contact"},
-		{map[string]any{Lead: "Contact"}, NewLead, "SubmitForm"},
+		{map[string]any{Lead: "Contact"}, NewLead, "Lead"},
+		// A business that keeps a legacy name still gets it.
+		{map[string]any{NewLead: "SubmitForm"}, NewLead, "SubmitForm"},
 		{map[string]any{Booking: ""}, Booking, ""},
 		{map[string]any{Booking: 3}, Booking, ""},
 	}
