@@ -2,6 +2,7 @@ package adcampaigns
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -58,33 +59,45 @@ func TestPointsWarnOfBigBudgetSteps(t *testing.T) {
 }
 
 // Only a running campaign on a source that reports reach reads its frequency.
-func TestWeekFrequency(t *testing.T) {
+func TestReadLive(t *testing.T) {
 	now := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
 	s := &Service{now: func() time.Time { return now }}
-	fake := fakeFrequency{f: 3.6}
-	// The fake answers only for the last 7 full days, 19 to 25 December.
-	if got := s.weekFrequency(context.Background(), fake, nil, Row{Status: StatusActive, ExternalID: "c1"}); got != 3.6 {
-		t.Fatalf("frequency over the last 7 full days: %v", got)
+	fake := fakeLive{f: 3.6, sets: []adhealth.AdSet{{Ads: 1}, {Ads: 3}}}
+	// The fake answers frequency only for the last 7 full days, 19 to 25 December.
+	got := s.readLive(context.Background(), fake, nil, Row{Status: StatusActive, ExternalID: "c1"})
+	if got.Frequency != 3.6 || len(got.AdSets) != 2 || got.AdSets[0].Ads != 1 {
+		t.Fatalf("live reads of a running campaign: %+v", got)
 	}
-	if got := s.weekFrequency(context.Background(), fake, nil, Row{Status: StatusPaused}); got != 0 {
+	if got := s.readLive(context.Background(), fake, nil, Row{Status: StatusPaused}); got.Frequency != 0 || got.AdSets != nil {
 		t.Fatal("a paused campaign is not read")
 	}
-	if got := s.weekFrequency(context.Background(), tiktokSource{}, nil, Row{Status: StatusActive}); got != 0 {
-		t.Fatal("a source without reach is not read")
+	if got := s.readLive(context.Background(), tiktokSource{}, nil, Row{Status: StatusActive}); got.Frequency != 0 || got.AdSets != nil {
+		t.Fatal("a source without reach or ad counts is not read")
+	}
+	failing := fakeLive{f: 2, setsErr: errors.New("graph down")}
+	if got := s.readLive(context.Background(), failing, nil, Row{Status: StatusActive}); got.Frequency != 2 || got.AdSets != nil {
+		t.Fatalf("a failed ad read leaves only that check out: %+v", got)
 	}
 }
 
-// fakeFrequency is a Source that reports reach, only for the window 19 to 25 December.
-type fakeFrequency struct {
+// fakeLive is a Source that reports reach (only for the window 19 to 25 December) and its ads
+// per ad set.
+type fakeLive struct {
 	tiktokSource
-	f float64
+	f       float64
+	sets    []adhealth.AdSet
+	setsErr error
 }
 
-func (f fakeFrequency) Frequency(_ context.Context, _ *ent.ConnectedAccount, _ string, from, to time.Time) (float64, error) {
+func (f fakeLive) Frequency(_ context.Context, _ *ent.ConnectedAccount, _ string, from, to time.Time) (float64, error) {
 	if from.Format("2006-01-02") != "2026-12-19" || to.Format("2006-01-02") != "2026-12-25" {
 		return 0, nil
 	}
 	return f.f, nil
+}
+
+func (f fakeLive) AdSets(context.Context, *ent.ConnectedAccount, string) ([]adhealth.AdSet, error) {
+	return f.sets, f.setsErr
 }
 
 // A TikTok campaign whose click rate halved and that never left learning.
@@ -101,7 +114,8 @@ func TestResultFixes(t *testing.T) {
 		days = append(days, Day{Date: from.AddDate(0, 0, i).Format("2006-01-02"), Impressions: 1000, Clicks: clicks, Conversions: 1, Spend: 500})
 	}
 	row := Row{Platform: TikTok, Status: StatusActive, Currency: "KES", ManageURL: "https://ads.tiktok.example/c1"}
-	got := s.resultFixes(context.Background(), uuid.New(), row, days, from, 4.2)
+	live := liveReads{Frequency: 4.2, AdSets: []adhealth.AdSet{{Ads: 1}, {Ads: 1, Mixed: true}, {Ads: 4}}}
+	got := s.resultFixes(context.Background(), uuid.New(), row, days, from, live)
 	byCode := map[string]Fix{}
 	for _, f := range got {
 		byCode[f.Code] = f
@@ -117,9 +131,13 @@ func TestResultFixes(t *testing.T) {
 	if f, ok := byCode[adhealth.CodeFrequency]; !ok || !strings.Contains(f.Fix, "about 4.2 times") {
 		t.Fatalf("4.2 views a person a week is too often: %+v", got)
 	}
+	// One single-ad ad set; the dynamic one already mixes creatives.
+	if f, ok := byCode[adhealth.CodeFewAds]; !ok || !strings.HasPrefix(f.Fix, "One ad set has") || f.Link != row.ManageURL {
+		t.Fatalf("one ad set short of ads: %+v", got)
+	}
 	// Google reports its own learning.
 	row.Platform = Google
-	for _, f := range s.resultFixes(context.Background(), uuid.New(), row, days, from, 0) {
+	for _, f := range s.resultFixes(context.Background(), uuid.New(), row, days, from, liveReads{}) {
 		if f.Code == adhealth.CodeLearning {
 			t.Fatal("no learning fix for Google")
 		}

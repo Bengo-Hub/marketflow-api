@@ -2,6 +2,7 @@ package meta
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -86,6 +87,60 @@ func (c *Client) CampaignFrequency(ctx context.Context, token, campaignID string
 		return 0, nil
 	}
 	return Num(out.Data[0].Frequency), nil
+}
+
+// AdSetAds is how many running ads one running ad set of a campaign has. Mixed is true when an
+// ad there already mixes several creatives (a dynamic creative ad set, or an ad whose creative
+// carries an asset feed: Meta's flexible format), so a single ad still gives Meta a choice.
+type AdSetAds struct {
+	AdSetID string
+	Ads     int
+	Mixed   bool
+}
+
+// CampaignAdsPerSet reads a campaign's running ads (effective_status ACTIVE, so their ad set and
+// campaign run too) and counts them per ad set. One page of 200 is enough: a campaign with more
+// running ads than that has no ad set short of creatives worth a warning.
+func (c *Client) CampaignAdsPerSet(ctx context.Context, token, campaignID string) ([]AdSetAds, error) {
+	q := url.Values{
+		"access_token":     {token},
+		"fields":           {"adset_id,adset{is_dynamic_creative},creative{asset_feed_spec}"},
+		"effective_status": {`["ACTIVE"]`},
+		"limit":            {"200"},
+	}
+	var out struct {
+		Data []struct {
+			AdSetID string `json:"adset_id"`
+			AdSet   struct {
+				IsDynamicCreative bool `json:"is_dynamic_creative"`
+			} `json:"adset"`
+			Creative struct {
+				AssetFeedSpec json.RawMessage `json:"asset_feed_spec"`
+			} `json:"creative"`
+		} `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/"+url.PathEscape(campaignID)+"/ads?"+q.Encode(), &out); err != nil {
+		return nil, fmt.Errorf("meta campaign ads: %w", err)
+	}
+	var sets []AdSetAds
+	at := map[string]int{}
+	for _, ad := range out.Data {
+		if ad.AdSetID == "" {
+			continue
+		}
+		i, ok := at[ad.AdSetID]
+		if !ok {
+			i = len(sets)
+			at[ad.AdSetID] = i
+			sets = append(sets, AdSetAds{AdSetID: ad.AdSetID})
+		}
+		sets[i].Ads++
+		feed := strings.TrimSpace(string(ad.Creative.AssetFeedSpec))
+		if ad.AdSet.IsDynamicCreative || (feed != "" && feed != "null" && feed != "{}") {
+			sets[i].Mixed = true
+		}
+	}
+	return sets, nil
 }
 
 // Num reads one of Graph's numeric strings ("12", "3.45"); "" is 0.

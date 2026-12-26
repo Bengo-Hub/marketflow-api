@@ -413,7 +413,7 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	}
 	d.Days = dayRows
 	// What the daily results show that no status names (adhealth, every platform).
-	addFixes(&d.Row, s.resultFixes(ctx, tid, d.Row, dayRows, from, s.weekFrequency(ctx, src, acc, d.Row)))
+	addFixes(&d.Row, s.resultFixes(ctx, tid, d.Row, dayRows, from, s.readLive(ctx, src, acc, d.Row)))
 	return d, nil
 }
 

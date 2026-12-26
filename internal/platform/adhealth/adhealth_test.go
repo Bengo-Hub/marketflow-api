@@ -183,6 +183,39 @@ func TestFrequency(t *testing.T) {
 	}
 }
 
+// A running ad set with a single ad gives the platform nothing to rotate; one that mixes several
+// creatives in one ad (dynamic creative, flexible format) does not count as short.
+func TestFewAds(t *testing.T) {
+	days := series(5, func(int) Day { return Day{Impressions: 900, Clicks: 9, Results: 1} })
+	in := Input{Platform: "Meta", Active: true, Days: days, Now: now, AdSets: []AdSet{{Ads: 1}, {Ads: 1}, {Ads: 3}}}
+	f, ok := has(Check(in, Defaults), CodeFewAds)
+	if !ok || !strings.HasPrefix(f.Fix, "2 ad sets have fewer than 2 ads") || f.Severity != Limiting {
+		t.Fatalf("two single-ad sets: %+v", Check(in, Defaults))
+	}
+	in.AdSets = []AdSet{{Ads: 1, Mixed: true}, {Ads: 2}}
+	if _, ok := has(Check(in, Defaults), CodeFewAds); ok {
+		t.Fatal("a dynamic creative ad and a two-ad set are enough")
+	}
+	in.AdSets = nil
+	if _, ok := has(Check(in, Defaults), CodeFewAds); ok {
+		t.Fatal("ads that were not read are not judged")
+	}
+	in.AdSets, in.Active = []AdSet{{Ads: 1}}, false
+	if _, ok := has(Check(in, Defaults), CodeFewAds); ok {
+		t.Fatal("a paused campaign is not judged")
+	}
+	in.Active = true
+	if f, ok := has(Check(in, ThresholdsFrom(map[string]any{"min_ads_per_set": 3})), CodeFewAds); !ok || !strings.HasPrefix(f.Fix, "One ad set has fewer than 3") {
+		t.Fatalf("min_ads_per_set 3: %+v", f)
+	}
+	if _, ok := has(Check(in, ThresholdsFrom(map[string]any{"min_ads_per_set": 0})), CodeFewAds); ok {
+		t.Fatal("min_ads_per_set 0 turns the check off")
+	}
+	if ThresholdsFrom(map[string]any{"min_ads_per_set": 9}).MinAdsPerSet != 2 {
+		t.Fatal("min_ads_per_set above 6 keeps the default")
+	}
+}
+
 func TestBudgetStepNote(t *testing.T) {
 	if n := BudgetStepNote("Meta", true, 1000, 1500); !strings.Contains(n, "by 50%") || !strings.Contains(n, "Meta may start learning") {
 		t.Fatalf("a 50%% raise warns: %q", n)

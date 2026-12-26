@@ -62,11 +62,14 @@ type Thresholds struct {
 	// MaxFrequency is the average views per person in 7 days past which the same people see the
 	// ad too often (platforms that report reach).
 	MaxFrequency float64
+	// MinAdsPerSet is the fewest running ads a running ad set should have, so the platform has
+	// creatives to rotate and compare (platforms that report ads per ad set).
+	MinAdsPerSet int
 }
 
 // Defaults: a 30% fall in click rate on at least 1,000 impressions a week, 50 clicks with no
-// result, three quiet days, about three views per person a week.
-var Defaults = Thresholds{FatigueDrop: 0.30, MinImpressions: 1000, NoResultClicks: 50, QuietDays: 3, MaxFrequency: 3}
+// result, three quiet days, about three views per person a week, and at least two ads per ad set.
+var Defaults = Thresholds{FatigueDrop: 0.30, MinImpressions: 1000, NoResultClicks: 50, QuietDays: 3, MaxFrequency: 3, MinAdsPerSet: 2}
 
 // ThresholdsFrom lays a settings object over the defaults; a missing or out-of-range field keeps
 // its default.
@@ -86,6 +89,10 @@ func ThresholdsFrom(m map[string]any) Thresholds {
 	}
 	if v, ok := num(m["max_frequency"]); ok && v >= 1.5 && v <= 10 {
 		t.MaxFrequency = v
+	}
+	// 0 turns the check off; above 6 it would ask for more ads than anyone keeps running.
+	if v, ok := num(m["min_ads_per_set"]); ok && v >= 0 && v <= 6 {
+		t.MinAdsPerSet = int(v)
 	}
 	return t
 }
@@ -125,7 +132,15 @@ const (
 	CodeNoResults = "CLICKS_NO_RESULTS"
 	CodeQuiet     = "STOPPED_SHOWING"
 	CodeFrequency = "HIGH_FREQUENCY"
+	CodeFewAds    = "FEW_ADS_IN_AD_SET"
 )
+
+// AdSet is one running ad set's running ads. Mixed marks an ad that already mixes several
+// creatives (Meta's dynamic creative or flexible format), which gives the platform a choice alone.
+type AdSet struct {
+	Ads   int
+	Mixed bool
+}
 
 // Finding is one problem, in plain words, with what to do.
 type Finding struct {
@@ -153,6 +168,9 @@ type Input struct {
 	// Frequency is the average views per person over the last 7 full days, 0 when the platform
 	// does not report reach.
 	Frequency float64
+	// AdSets are the running ad sets with their running ads, nil when the platform's ads were
+	// not read.
+	AdSets []AdSet
 	// From is the first day of the window read; platforms leave days without impressions out
 	// of their reports, so every day from here to yesterday counts, empty or not. Zero means the
 	// earliest day given.
@@ -174,6 +192,9 @@ func Check(in Input, t Thresholds) []Finding {
 		out = append(out, f)
 	}
 	if f, ok := frequency(in, t); ok {
+		out = append(out, f)
+	}
+	if f, ok := fewAds(in, t); ok {
 		out = append(out, f)
 	}
 	if f, ok := noResults(in, days, t); ok {
@@ -276,6 +297,31 @@ func frequency(in Input, t Thresholds) (Finding, bool) {
 	return Finding{Code: CodeFrequency, Severity: Limiting, Title: "The same people see it too often",
 		Fix: fmt.Sprintf("Each person saw it about %s times in the last 7 days. Past about %s a week people start scrolling past it and each result costs more. Add a new video or picture from the Studio, or widen the audience, so it reaches new people.",
 			trim(in.Frequency), trim(t.MaxFrequency))}, true
+}
+
+// fewAds flags running ad sets with fewer running ads than MinAdsPerSet. With one ad the platform
+// has nothing to rotate or compare: that ad tires sooner and nothing shows which message works.
+// Meta and TikTok both advise several creatives in each ad set or ad group.
+func fewAds(in Input, t Thresholds) (Finding, bool) {
+	if !in.Active || t.MinAdsPerSet < 2 {
+		return Finding{}, false
+	}
+	short := 0
+	for _, s := range in.AdSets {
+		if s.Ads > 0 && s.Ads < t.MinAdsPerSet && !s.Mixed {
+			short++
+		}
+	}
+	if short == 0 {
+		return Finding{}, false
+	}
+	sets := "One ad set has"
+	if short > 1 {
+		sets = fmt.Sprintf("%d ad sets have", short)
+	}
+	return Finding{Code: CodeFewAds, Severity: Limiting, Title: "Too few ads to compare",
+		Fix: fmt.Sprintf("%s fewer than %d ads running, so %s has nothing to rotate and the ad tires sooner. Add 2 or 3 more from the Studio to the same ad set, each with a different opening, picture or offer, and %s will show the one that works best.",
+			sets, t.MinAdsPerSet, in.Platform, in.Platform)}, true
 }
 
 func noResults(in Input, days []Day, t Thresholds) (Finding, bool) {
