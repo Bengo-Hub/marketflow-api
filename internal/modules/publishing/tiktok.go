@@ -191,9 +191,10 @@ func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (U
 // allows right now (creator_info is read again at post time, so a setting changed on TikTok
 // since the dialog still wins). A job without choices (scheduled before they existed, or by the
 // autopilot) keeps the earlier behaviour: the fallback privacy level and the creator's own
-// interaction settings.
+// interaction settings. The fallback narrows to what the account allows (a private account has
+// no PUBLIC_TO_EVERYONE); a person's own choice is never changed.
 func tiktokPostInfo(ci tiktokCreator, p Post, fallbackPrivacy string) (map[string]any, error) {
-	o := TikTokOptions{PrivacyLevel: fallbackPrivacy, AllowComment: !p.DisableComments, AllowDuet: true, AllowStitch: true}
+	o := TikTokOptions{PrivacyLevel: allowedPrivacy(ci.PrivacyLevelOptions, fallbackPrivacy), AllowComment: !p.DisableComments, AllowDuet: true, AllowStitch: true}
 	if p.TikTok != nil {
 		o = *p.TikTok
 	}
@@ -218,6 +219,25 @@ func tiktokPostInfo(ci tiktokCreator, p Post, fallbackPrivacy string) (map[strin
 		info["brand_content_toggle"] = true
 	}
 	return info, nil
+}
+
+// privacyWidest orders TikTok's privacy levels from the widest audience to the narrowest.
+var privacyWidest = []string{"PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"}
+
+// allowedPrivacy is the widest level the account allows that is no wider than want. It never
+// drops a post meant for an audience to SELF_ONLY, where nobody would see it: then, as when want
+// is allowed or not a known level, it returns want so the caller's check refuses the post.
+func allowedPrivacy(allowed []string, want string) string {
+	i := slices.Index(privacyWidest, want)
+	if i < 0 || slices.Contains(allowed, want) {
+		return want
+	}
+	for _, l := range privacyWidest[i+1:] {
+		if l != "SELF_ONLY" && slices.Contains(allowed, l) {
+			return l
+		}
+	}
+	return want
 }
 
 type tiktokInit struct {

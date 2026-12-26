@@ -48,6 +48,47 @@ func TestTikTokPostInfoWithoutChoiceKeepsDefaults(t *testing.T) {
 	}
 }
 
+// An autopilot post set to everyone on a private account goes to the widest audience the account
+// allows, never wider than the setting and never down to Only me; a person's own choice is never
+// changed.
+func TestTikTokPostInfoAutopilotNarrowsToAllowed(t *testing.T) {
+	private := tiktokCreator{PrivacyLevelOptions: []string{"FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"}}
+	cases := []struct {
+		ci       tiktokCreator
+		fallback string
+		want     string
+	}{
+		{private, "PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR"},
+		{tiktokCreator{PrivacyLevelOptions: []string{"MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY"}}, "PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS"},
+		// Never wider than the setting, even when the account allows more.
+		{tiktokCreator{PrivacyLevelOptions: []string{"PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "SELF_ONLY"}}, "FOLLOWER_OF_CREATOR", "FOLLOWER_OF_CREATOR"},
+		{tiktokCreator{PrivacyLevelOptions: []string{"SELF_ONLY"}}, "SELF_ONLY", "SELF_ONLY"},
+	}
+	for _, c := range cases {
+		info, err := tiktokPostInfo(c.ci, Post{}, c.fallback)
+		if err != nil || info["privacy_level"] != c.want {
+			t.Errorf("%v from %s: got %v (%v), want %s", c.ci.PrivacyLevelOptions, c.fallback, info["privacy_level"], err, c.want)
+		}
+	}
+	// A post meant for an audience is refused rather than sent where nobody sees it.
+	for _, c := range []struct {
+		ci       tiktokCreator
+		fallback string
+	}{
+		{tiktokCreator{PrivacyLevelOptions: []string{"SELF_ONLY"}}, "PUBLIC_TO_EVERYONE"},
+		{tiktokCreator{PrivacyLevelOptions: []string{"PUBLIC_TO_EVERYONE", "SELF_ONLY"}}, "MUTUAL_FOLLOW_FRIENDS"},
+		{tiktokCreator{}, "PUBLIC_TO_EVERYONE"},
+	} {
+		if _, err := tiktokPostInfo(c.ci, Post{}, c.fallback); err == nil {
+			t.Errorf("%v from %s must fail", c.ci.PrivacyLevelOptions, c.fallback)
+		}
+	}
+	// The person's own choice is not narrowed: the post is refused instead.
+	if _, err := tiktokPostInfo(private, Post{TikTok: &TikTokOptions{PrivacyLevel: "PUBLIC_TO_EVERYONE"}}, ""); err == nil {
+		t.Error("a chosen level the account does not allow must fail")
+	}
+}
+
 func TestTikTokBrandedContentNotPrivate(t *testing.T) {
 	ci := tiktokCreator{PrivacyLevelOptions: []string{"SELF_ONLY"}}
 	if _, err := tiktokPostInfo(ci, Post{TikTok: &TikTokOptions{PrivacyLevel: "SELF_ONLY", BrandContent: true}}, ""); err == nil {
