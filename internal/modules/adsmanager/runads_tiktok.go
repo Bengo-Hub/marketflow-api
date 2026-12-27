@@ -155,6 +155,10 @@ func (h *Handler) planTikTokAPI(ctx context.Context, tid uuid.UUID, pc *planCtx,
 		// No interests or ages are set, so TikTok finds the audience itself (its automatic targeting).
 		pp.Notes = append(pp.Notes, "TikTok finds the people most likely to click; no interests or ages limit who sees the ad.")
 	}
+	pp.Area = wholeCountry
+	if pc.area == AreaNear {
+		pp.Notes = append(pp.Notes, "TikTok ads made here show in the whole country; to keep them near "+pc.city+", change the location in TikTok Ads Manager.")
+	}
 	country := countryCodes(pc.tenant)[0]
 	if tt.location = TikTokLocation(ctx, h.DB, tid, country); tt.location == "" {
 		pp.Blockers = append(pp.Blockers, "TikTok's location id for "+country+" is not set (platform setting "+KeyTikTokLocations+")")

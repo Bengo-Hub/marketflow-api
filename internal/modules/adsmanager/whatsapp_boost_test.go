@@ -23,7 +23,10 @@ func TestMergeWABoost(t *testing.T) {
 	if got != (WABoostDefaults{BudgetKES: 1500, Days: 3, Objective: "traffic", AdAccountConnID: "acc-1"}) {
 		t.Fatalf("tenant values: %+v", got)
 	}
-	bad := mergeWABoost(base, map[string]any{WhatsAppBoostKey: map[string]any{"budget_kes": float64(-5), "days": float64(400), "objective": "leads"}})
+	if form := mergeWABoost(base, map[string]any{WhatsAppBoostKey: map[string]any{"objective": "leads"}}); form.Objective != "leads" {
+		t.Fatalf("a sign-up form can be the business's choice: %+v", form)
+	}
+	bad := mergeWABoost(base, map[string]any{WhatsAppBoostKey: map[string]any{"budget_kes": float64(-5), "days": float64(400), "objective": "sales"}})
 	if bad != base {
 		t.Fatalf("invalid values must keep the platform's: %+v", bad)
 	}

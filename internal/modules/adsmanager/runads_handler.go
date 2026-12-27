@@ -700,6 +700,9 @@ func PlanSummary(p *RunPlan) string {
 		if pp.Goal != "" {
 			b.WriteString(", for " + pp.Goal)
 		}
+		if pp.Area != "" {
+			b.WriteString(", shown in " + pp.Area)
+		}
 		if pp.LaunchCredits > 0 {
 			fmt.Fprintf(&b, ", launch %d AI credits", pp.LaunchCredits)
 		}
@@ -748,6 +751,9 @@ func PlanText(p *RunPlan) string {
 		case runads.TikTok:
 			b.WriteString(", you set it up with the links I send")
 		}
+		if pp.Area != "" {
+			b.WriteString("\n  Shown in " + pp.Area)
+		}
 		for _, e := range pp.Estimates {
 			fmt.Fprintf(&b, "\n  About %s %s a %s (%s)", thousands(e.Value), e.Metric, e.Per, sourceWord(e.Source))
 		}
@@ -775,7 +781,7 @@ func PlanText(p *RunPlan) string {
 	for _, x := range p.Blockers {
 		b.WriteString("\n\nCannot run yet: " + x)
 	}
-	b.WriteString("\n\nNothing is spent until you confirm. To change budgets, days or platforms, open Run ads in the Studio.")
+	b.WriteString("\n\nNothing is spent until you confirm. To change budgets, days, platforms or where the ads show, open Run ads in the Studio.")
 	return b.String()
 }
 

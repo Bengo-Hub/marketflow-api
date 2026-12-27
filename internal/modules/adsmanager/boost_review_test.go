@@ -3,6 +3,8 @@ package adsmanager
 import (
 	"context"
 	"testing"
+
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
 // The budget and adults tips (the local tip needs Meta and is covered by the city search test).
@@ -36,5 +38,25 @@ func TestCopyTipsFold(t *testing.T) {
 	}
 	if got := copyTips("Kids 6 to 10 in Kisumu: learn to code in 8 weeks.\n\nMore details here.", "Kisumu"); len(got) != 0 {
 		t.Fatalf("a short opening with the place passes: %+v", got)
+	}
+}
+
+// Meta lists a longer name first at times; the business's own city wins, else the first result.
+func TestBestCity(t *testing.T) {
+	found := []meta.GeoCity{{Key: "1", Name: "Kisumu East"}, {Key: "2", Name: "Kisumu"}}
+	if got := bestCity(found, " kisumu "); got.Key != "2" {
+		t.Fatalf("the city's own name wins: %+v", got)
+	}
+	if got := bestCity(found, "Kisumu City"); got.Key != "1" {
+		t.Fatalf("no exact name takes the first: %+v", got)
+	}
+}
+
+// A handler without Meta or a business city never guesses an area.
+func TestLocalCityNeedsACity(t *testing.T) {
+	for _, city := range []string{"", "Kisumu"} {
+		if c, ok := (&Handler{}).localCity(context.Background(), [16]byte{}, city, "", "KE"); ok {
+			t.Fatalf("city %q without Meta: %+v", city, c)
+		}
 	}
 }

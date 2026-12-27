@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
@@ -31,7 +33,7 @@ import (
 // the launch credits, and a launch that stays PAUSED until Meta's review and the funding.
 
 // WhatsAppBoostKey in Tenant.metadata holds the tenant's WhatsApp boost defaults:
-// {"budget_kes": 3000, "days": 7, "objective": "whatsapp", "ad_account_connected_id": "...",
+// {"budget_kes": 3000, "days": 7, "objective": "leads", "ad_account_connected_id": "...",
 // "page_connected_id": "..."}. A missing or invalid value falls back to Handler.WABoost
 // (platform config) and to the account choice in pickAccount.
 const WhatsAppBoostKey = "whatsapp_boost"
@@ -40,9 +42,11 @@ const WhatsAppBoostKey = "whatsapp_boost"
 type WABoostDefaults struct {
 	// BudgetKES is always in KES; an ad account in another currency gets it converted with
 	// treasury's platform rate, so a USD account never reads 3000 as USD 3,000.
-	BudgetKES int64  `json:"budget_kes"`
-	Days      int    `json:"days"`
-	Objective string `json:"objective"` // whatsapp | traffic (leads needs a privacy link, so the portal only)
+	BudgetKES int64 `json:"budget_kes"`
+	Days      int   `json:"days"`
+	// Objective is leads (the default since 2026-12-28, owner: "preselect the fill a form"), whatsapp
+	// or traffic. A form needs a privacy policy link: the business's own, else the platform's.
+	Objective string `json:"objective"`
 	// AdAccountConnID and PageConnID are the tenant's chosen accounts (connected account ids).
 	AdAccountConnID string `json:"ad_account_connected_id,omitempty"`
 	PageConnID      string `json:"page_connected_id,omitempty"`
@@ -63,8 +67,8 @@ func (h *Handler) waBoostDefaults(ctx context.Context, tid uuid.UUID) WABoostDef
 	if d.Days < MinDays || d.Days > MaxDays {
 		d.Days = DefaultWABoostDays
 	}
-	if d.Objective != "whatsapp" && d.Objective != "traffic" {
-		d.Objective = "whatsapp"
+	if _, ok := objectives[d.Objective]; !ok {
+		d.Objective = "leads"
 	}
 	t, err := h.DB.Tenant.Get(ctx, tid)
 	if err != nil {
@@ -91,7 +95,7 @@ func mergeWABoost(d WABoostDefaults, meta map[string]any) WABoostDefaults {
 	if v, ok := m["days"].(float64); ok && int(v) >= MinDays && int(v) <= MaxDays {
 		d.Days = int(v)
 	}
-	if v, ok := m["objective"].(string); ok && (v == "whatsapp" || v == "traffic") {
+	if v, ok := m["objective"].(string); ok && objectives[v] != "" {
 		d.Objective = v
 	}
 	return d
@@ -115,6 +119,7 @@ type waBoostPlan struct {
 	AccountName string
 	PageName    string
 	Objective   string
+	Area        string // where the ad shows, in words
 }
 
 var (
@@ -166,8 +171,9 @@ func (h *Handler) budgetIn(ctx context.Context, kes int64, currency string) (int
 
 // waPlan picks the boost for an approved version: the tenant's chosen ad account and Page, else a
 // KES ad account and the first Page by name. budget is in the ad account's currency (what the
-// quote showed); zero means the tenant's default, converted from KES.
-func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, days int) (*waBoostPlan, error) {
+// quote showed); zero means the tenant's default, converted from KES. The ad shows near city
+// (homeCity); "" is the whole country.
+func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, days int, city string) (*waBoostPlan, error) {
 	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
 	if err != nil {
 		return nil, err
@@ -212,18 +218,35 @@ func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, 
 	}
 	// A video ad keeps its words on its end card; without any the business name stands in, as Meta
 	// needs a text.
+	t, err := h.DB.Tenant.Get(ctx, tid)
+	if err != nil {
+		return nil, err
+	}
 	msg := postcaption.Words(v.Copy)
 	if msg == "" {
-		if t, err := h.DB.Tenant.Get(ctx, tid); err == nil {
-			msg = t.Name
-		}
+		msg = t.Name
 	}
 	in := BoostInput{QuoteInput: QuoteInput{AdAccountConnID: acc.ID.String(), Budget: budget, Days: days},
-		PageConnID: page.ID.String(), AssetID: asset.ID.String(), Objective: d.Objective, Message: msg}
-	if d.Objective == "traffic" {
+		PageConnID: page.ID.String(), AssetID: asset.ID.String(), Objective: d.Objective, Message: msg,
+		Countries: countryCodes(t), AgeMin: adultAge}
+	switch d.Objective {
+	case "traffic":
 		in.Link = h.boostLink(ctx, v)
+	case "leads":
+		if h.PrivacyURL != nil {
+			in.PrivacyURL = h.PrivacyURL(t)
+		}
+		if in.PrivacyURL == "" {
+			in.Objective = "whatsapp" // Meta takes no form without a policy link
+		}
 	}
-	return &waBoostPlan{Input: in, AccountName: acc.DisplayName, PageName: page.DisplayName, Objective: d.Objective}, nil
+	// Near the business, as the Boost dialog starts (boost_review.go).
+	area := wholeCountry
+	if c, ok := h.localCity(ctx, tid, city, in.AdAccountConnID, in.Countries[0]); ok {
+		in.Cities = []meta.GeoCity{c}
+		area = fmt.Sprintf("%s and %d km around it", c.Name, c.RadiusKm)
+	}
+	return &waBoostPlan{Input: in, AccountName: acc.DisplayName, PageName: page.DisplayName, Objective: in.Objective, Area: area}, nil
 }
 
 // readOSBoost reads the body and checks the user may launch ads, writing the refusal.
@@ -278,7 +301,7 @@ func (h *Handler) OSTurnBoostQuote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days)
+	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid))
 	if err != nil {
 		h.waPlanFailed(w, err)
 		return
@@ -289,7 +312,7 @@ func (h *Handler) OSTurnBoostQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, http.StatusOK, map[string]any{"quote": q, "budget": q.Budget, "days": q.Days, "objective": p.Objective,
-		"ad_account": p.AccountName, "page": p.PageName, "ready": len(q.Blockers) == 0})
+		"ad_account": p.AccountName, "page": p.PageName, "area": p.Area, "ready": len(q.Blockers) == 0})
 }
 
 // OSTurnBoost handles S2S POST /api/v1/internal/ads/os-turn/boost: launches the quoted boost
@@ -315,7 +338,7 @@ func (h *Handler) osDelegate(w http.ResponseWriter, r *http.Request, next http.H
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "budget and days from the quote are required", nil)
 		return
 	}
-	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days)
+	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid))
 	if err != nil {
 		h.waPlanFailed(w, err)
 		return

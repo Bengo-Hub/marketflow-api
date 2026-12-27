@@ -128,6 +128,8 @@ type PlatformPlan struct {
 	// Goal is what the ads are aimed at and Link where they lead ("" for WhatsApp messages).
 	Goal string `json:"goal,omitempty"`
 	Link string `json:"link,omitempty"`
+	// Area is where the ads show, in words ("Kisumu and 45 km around it"); "" when not known yet.
+	Area string `json:"area,omitempty"`
 	// SmartCreative is set on TikTok in api mode: whether the new ad group's ad is a Smart Creative
 	// ad (TikTok mixes the texts and calls to action) or one manual ad.
 	SmartCreative *bool `json:"smart_creative,omitempty"`
@@ -168,6 +170,10 @@ type RunPlan struct {
 	Ready         bool           `json:"ready"`
 	OTPRequired   bool           `json:"otp_required"`
 	Fingerprint   string         `json:"fingerprint"`
+	// Area is where the ads show (AreaNear or AreaCountry) and AreaCity the city "near" means; ""
+	// when the business has no head office city, so there is nothing to choose.
+	Area     string `json:"area"`
+	AreaCity string `json:"area_city,omitempty"`
 	// Budget is the shared budget check over the platforms switched on: each one's lowest daily
 	// budget, the cap the days need and a recommended daily budget and cap.
 	Budget *adbudget.Result `json:"budget,omitempty"`
@@ -192,6 +198,8 @@ type Choice struct {
 	Days      int              `json:"days,omitempty"`
 	TotalCap  *int64           `json:"total_cap,omitempty"`
 	Platforms []PlatformChoice `json:"platforms,omitempty"`
+	// Area is AreaNear or AreaCountry; "" is near the business's city when it has one (run_area.go).
+	Area string `json:"area,omitempty"`
 }
 
 func (c Choice) of(p string) PlatformChoice {
@@ -211,6 +219,8 @@ type planCtx struct {
 	settings runads.Settings
 	cur      string // the plan's currency
 	local    string // the tenant's currency
+	area     string // AreaNear or AreaCountry
+	city     string // the business's head office city, "" when unknown
 	meta     *waBoostPlan
 	google   *googleTarget
 	tiktok   *ent.ConnectedAccount
@@ -289,8 +299,9 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		}
 	}
 	amounts := firstNonEmpty(settings.AmountsCurrency, local)
-	pc := &planCtx{tenant: t, version: v, asset: asset, settings: settings, cur: cur, local: local, brand: brand}
-	plan := &RunPlan{VersionID: vid.String(), Currency: cur, Days: settings.Days, Blockers: []string{}, Notes: notes}
+	city := h.homeCity(ctx, tid)
+	pc := &planCtx{tenant: t, version: v, asset: asset, settings: settings, cur: cur, local: local, brand: brand, area: runArea(ch.Area, city), city: city}
+	plan := &RunPlan{VersionID: vid.String(), Currency: cur, Days: settings.Days, Blockers: []string{}, Notes: notes, Area: pc.area, AreaCity: city}
 	runs := v.Metadata
 	if brand {
 		plan.VersionID = ""
@@ -448,8 +459,8 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 }
 
 // planFingerprint binds a confirmation to what the owner saw: the video, the days, the cap and,
-// for every platform on, its account, amounts, goal, link and mode. ended counts the video's runs that are
-// over, so the same plan can be confirmed again later as a new run.
+// for every platform on, its account, amounts, goal, link, area and mode. ended counts the video's runs that
+// are over, so the same plan can be confirmed again later as a new run.
 func planFingerprint(p *RunPlan, ended int) string {
 	parts := []string{p.VersionID, strconv.Itoa(ended), strconv.Itoa(p.Days), strconv.FormatInt(p.TotalCap, 10), p.Currency}
 	for _, pp := range p.Platforms {
@@ -463,6 +474,9 @@ func planFingerprint(p *RunPlan, ended int) string {
 		parts = append(parts, pp.Platform, pp.Mode, acc, pp.Goal, pp.Link, strconv.FormatInt(pp.Daily, 10), strconv.FormatInt(pp.AccountTotal, 10))
 		if pp.SmartCreative != nil {
 			parts = append(parts, "smart="+strconv.FormatBool(*pp.SmartCreative))
+		}
+		if pp.Area != "" {
+			parts = append(parts, "area="+pp.Area)
 		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "|")))
@@ -723,10 +737,17 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 	pp.Blockers = append(pp.Blockers, q.Blockers...)
 	pp.LaunchCredits = q.LaunchCredits
 	pp.Funding = metaFunding(q)
-	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days)
+	near := ""
+	if pc.area == AreaNear {
+		near = pc.city
+	}
+	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days, near)
 	if err == nil {
 		pc.meta = wp
-		pp.Goal, pp.Link = metaGoalText(wp.Objective), wp.Input.Link
+		pp.Goal, pp.Link, pp.Area = metaGoalText(wp.Objective), wp.Input.Link, wp.Area
+		if near != "" && len(wp.Input.Cities) == 0 {
+			pp.Notes = append(pp.Notes, "Meta could not find "+near+", so the ad shows in the whole country.")
+		}
 		if wp.Objective == "traffic" && !strings.HasPrefix(wp.Input.Link, "https://") {
 			pp.Blockers = append(pp.Blockers, "the ad has no link to send people to")
 		}
@@ -794,10 +815,14 @@ func (h *Handler) planTikTok(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 	if adv == "" {
 		pp.Steps = append(pp.Steps, PlanStep{Label: "Sign in to TikTok Ads Manager (or create an account)", URL: s.TikTokLinkOr("signup")})
 	}
+	place := ""
+	if pc.area == AreaNear {
+		place = ", the location " + pc.city + " (or the nearest area TikTok lists)"
+	}
 	pp.Steps = append(pp.Steps,
 		PlanStep{Label: "Download the approved video", Path: "/studio"},
-		PlanStep{Label: fmt.Sprintf("Create a campaign; in the ad group set a lifetime budget of %s %d (not a daily one, so the total holds), scheduled %s to %s, and upload the video",
-			accCur, pp.AccountTotal, start.Format("2 Jan"), end.Format("2 Jan 2006")), URL: s.TikTokLink("campaign", adv)},
+		PlanStep{Label: fmt.Sprintf("Create a campaign; in the ad group set a lifetime budget of %s %d (not a daily one, so the total holds)%s, scheduled %s to %s, and upload the video",
+			accCur, pp.AccountTotal, place, start.Format("2 Jan"), end.Format("2 Jan 2006")), URL: s.TikTokLink("campaign", adv)},
 		PlanStep{Label: fmt.Sprintf("Add at least %s %d on TikTok's payment page", accCur, pp.AccountTotal), URL: s.TikTokLink("payment", adv)},
 	)
 }

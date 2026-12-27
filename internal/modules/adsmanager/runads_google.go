@@ -50,6 +50,7 @@ type googleTarget struct {
 	finalURL   string
 	logoURL    string
 	pictures   []string
+	place      google.Place // the county or city the ads show in; zero is the whole country
 }
 
 // googleCaller builds a Google Ads caller for a connected customer with the platform client's
@@ -161,6 +162,7 @@ func (h *Handler) planGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 			pp.Blockers = append(pp.Blockers, "Google ended this connection or did not renew it; connect Google Ads again")
 		default:
 			gt.ads = ads
+			h.googleArea(ctx, pc, gt, pp)
 			h.googleFunding(ctx, pc, pp)
 			h.googleResults(ctx, gt, pp, in, cur)
 			if gt.finalURL != "" {
@@ -567,7 +569,9 @@ func (h *Handler) launchGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, 
 	} else {
 		spec.DailyMicros = pp.AccountDaily * 1_000_000
 	}
-	if g := google.CountryGeoTarget(countryCodes(pc.tenant)[0]); g > 0 {
+	if gt.place.ID > 0 {
+		spec.GeoTargets = []int64{gt.place.ID}
+	} else if g := google.CountryGeoTarget(countryCodes(pc.tenant)[0]); g > 0 {
 		spec.GeoTargets = []int64{g}
 	}
 	spec.Sitelinks = h.bookingSitelinks(ctx, pc, gt.finalURL)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,7 +20,9 @@ import (
 // about USD 3 a day, for an in-person class in Kisumu). Before a boost goes out, the Boost dialog
 // asks for tips and shows each with its fix, which the owner applies with one click or ignores:
 //   - local: the business has a head office city and the audience is whole countries, so the ad is
-//     suggested near that city (platform setting ads.meta.local_radius_km, default 25);
+//     suggested near that city (platform setting ads.meta.local_radius_km, default 45). Since
+//     2026-12-28 the dialog and a WhatsApp boost start there, so the tip shows only when the
+//     owner chose the whole country;
 //   - budget: a leads boost under the daily amount Meta needs to learn (ads.meta.leads_daily_kes,
 //     default 650, about USD 5), converted to the ad account's currency;
 //   - adults: a lead form collects personal data, so its audience starts at 18 (Meta's lead ads and
@@ -92,10 +95,7 @@ func (h *Handler) reviewTips(ctx context.Context, tid uuid.UUID, in ReviewInput)
 		tips = append(tips, Tip{Code: "adults", Apply: map[string]any{"age_min": 18},
 			Message: "A sign-up form collects names and phone numbers, so it is shown to adults: 18 and over. Your picture and words can still speak to children and teens; their parents sign up."})
 	}
-	city := ""
-	if h.BusinessCity != nil {
-		city = h.BusinessCity(ctx, tid)
-	}
+	city := h.homeCity(ctx, tid)
 	if strings.TrimSpace(in.Headline) == "" && strings.TrimSpace(in.Message) != "" {
 		tip := Tip{Code: "headline"}
 		// The headline is written for the owner (headline.go), so the tip carries it to apply.
@@ -116,37 +116,64 @@ func (h *Handler) reviewTips(ctx context.Context, tid uuid.UUID, in ReviewInput)
 
 // localTip suggests the area around the business's city when the boost reaches whole countries.
 func (h *Handler) localTip(ctx context.Context, tid uuid.UUID, in ReviewInput) (Tip, bool) {
-	if len(in.Cities) > 0 || h.BusinessCity == nil || h.Meta == nil {
-		return Tip{}, false
-	}
-	city := h.BusinessCity(ctx, tid)
-	if city == "" {
-		return Tip{}, false
-	}
-	acc, err := h.account(ctx, tid, in.AdAccountConnID, "meta_ad_account")
-	if err != nil {
-		return Tip{}, false
-	}
-	token, err := h.token(ctx, acc)
-	if err != nil {
+	if len(in.Cities) > 0 {
 		return Tip{}, false
 	}
 	country := ""
 	if len(in.Countries) == 1 {
 		country = in.Countries[0]
 	}
-	found, err := h.Meta.SearchCities(ctx, token, city, country)
-	if err != nil || len(found) == 0 {
+	c, ok := h.localCity(ctx, tid, h.homeCity(ctx, tid), in.AdAccountConnID, country)
+	if !ok {
 		return Tip{}, false
 	}
-	radius := 25
-	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, h.DB, uuid.Nil, KeyLocalRadiusKm))); err == nil && n > 0 {
-		radius = meta.CityRadius(n)
-	}
-	c := found[0]
-	c.RadiusKm = radius
 	return Tip{Code: "local", Apply: map[string]any{"cities": []meta.GeoCity{c}},
-		Message: fmt.Sprintf("Your business is in %s. Show the ad to people within %d km of %s, so the budget reaches people who can come, not the whole country.", c.Name, radius, c.Name)}, true
+		Message: fmt.Sprintf("Your business is in %s. Show the ad to people within %d km of %s, so the budget reaches people who can come, not the whole country.", c.Name, c.RadiusKm, c.Name)}, true
+}
+
+// DefaultLocalRadiusKm is the area around the business's city when the platform sets none. 45 km
+// since 2026-12-28: the owner's Kisumu ad for kids and teens courses brought its good leads there.
+const DefaultLocalRadiusKm = 45
+
+// localCityWait bounds the reads behind localCity, so a slow answer never holds the boost dialog.
+const localCityWait = 6 * time.Second
+
+// localCity is a city (homeCity) as Meta targets it, with the default radius. False without a city,
+// without a usable ad account, or when Meta does not know the place.
+func (h *Handler) localCity(ctx context.Context, tid uuid.UUID, city, adAccountConnID, country string) (meta.GeoCity, bool) {
+	if city == "" || h.Meta == nil {
+		return meta.GeoCity{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, localCityWait)
+	defer cancel()
+	acc, err := h.account(ctx, tid, adAccountConnID, "meta_ad_account")
+	if err != nil {
+		return meta.GeoCity{}, false
+	}
+	token, err := h.token(ctx, acc)
+	if err != nil {
+		return meta.GeoCity{}, false
+	}
+	found, err := h.Meta.SearchCities(ctx, token, city, country)
+	if err != nil || len(found) == 0 {
+		return meta.GeoCity{}, false
+	}
+	c := bestCity(found, city)
+	c.RadiusKm = DefaultLocalRadiusKm
+	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, h.DB, uuid.Nil, KeyLocalRadiusKm))); err == nil && n > 0 {
+		c.RadiusKm = meta.CityRadius(n)
+	}
+	return c, true
+}
+
+// bestCity is the search result with the city's own name; Meta may list a longer name first.
+func bestCity(found []meta.GeoCity, city string) meta.GeoCity {
+	for _, c := range found {
+		if strings.EqualFold(strings.TrimSpace(c.Name), strings.TrimSpace(city)) {
+			return c
+		}
+	}
+	return found[0]
 }
 
 // budgetTip suggests the daily amount a leads boost needs for Meta to learn.
