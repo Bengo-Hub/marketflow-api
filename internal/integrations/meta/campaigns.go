@@ -26,8 +26,8 @@ type AccountCampaign struct {
 	} `json:"insights"`
 }
 
-// ListCampaigns reads an ad account's campaigns (up to 100, newest first) with their results
-// between from and to (one Graph call; insights ride along as a field expansion).
+// ListCampaigns reads an ad account's campaigns with their results between from and to (insights
+// ride along as a field expansion): every page, 100 a page, at most maxCampaignPages.
 func (c *Client) ListCampaigns(ctx context.Context, token, adAccountID string, from, to time.Time) ([]AccountCampaign, error) {
 	if token == "" || adAccountID == "" {
 		return nil, fmt.Errorf("meta: access token and ad account required")
@@ -39,14 +39,23 @@ func (c *Client) ListCampaigns(ctx context.Context, token, adAccountID string, f
 		"fields": {"id,name,status,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time," +
 			"insights.time_range(" + rng + "){impressions,clicks,spend,ctr,actions,account_currency}"},
 	}
-	var out struct {
-		Data []AccountCampaign `json:"data"`
+	var all []AccountCampaign
+	after := ""
+	for page := 0; page < maxCampaignPages; page++ {
+		rows, next, err := c.campaignPage(ctx, adAccountID, q, after)
+		if err != nil {
+			if len(all) > 0 {
+				return all, nil // the newest campaigns still show; the next read tries again
+			}
+			return nil, fmt.Errorf("meta campaigns: %w", err)
+		}
+		all = append(all, rows...)
+		if next == "" {
+			break
+		}
+		after = next
 	}
-	path := "/act_" + url.PathEscape(strings.TrimPrefix(adAccountID, "act_")) + "/campaigns?" + q.Encode()
-	if err := c.getJSON(ctx, path, &out); err != nil {
-		return nil, fmt.Errorf("meta campaigns: %w", err)
-	}
-	return out.Data, nil
+	return all, nil
 }
 
 // CampaignDays reads one campaign's results per day between from and to.

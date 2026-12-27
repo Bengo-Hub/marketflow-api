@@ -457,7 +457,7 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -475,7 +475,7 @@ func (c *Client) postJSON(ctx context.Context, path string, form url.Values, out
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -491,6 +491,7 @@ func (c *Client) postJSON(ctx context.Context, path string, form url.Values, out
 type GraphError struct {
 	Status  int
 	Code    int
+	Subcode int
 	Message string
 }
 
@@ -506,6 +507,7 @@ func graphErr(status int, b []byte) error {
 		Error struct {
 			Message   string `json:"message"`
 			Code      int    `json:"code"`
+			Subcode   int    `json:"error_subcode"`
 			UserTitle string `json:"error_user_title"`
 			UserMsg   string `json:"error_user_msg"`
 		} `json:"error"`
@@ -516,7 +518,7 @@ func graphErr(status int, b []byte) error {
 		if why := firstOr(strings.TrimSpace(ge.Error.UserMsg), strings.TrimSpace(ge.Error.UserTitle)); why != "" && !strings.Contains(msg, why) {
 			msg += ": " + truncate(why, 300)
 		}
-		return &GraphError{Status: status, Code: ge.Error.Code, Message: msg}
+		return &GraphError{Status: status, Code: ge.Error.Code, Subcode: ge.Error.Subcode, Message: msg}
 	}
 	return &GraphError{Status: status, Message: truncate(string(b), 200)}
 }

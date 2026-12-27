@@ -202,29 +202,6 @@ func TenantPixel(ctx context.Context, db *ent.Client, tid uuid.UUID) string {
 	return strings.TrimSpace(row.Value)
 }
 
-// IsDynamicBoost reports whether a campaign is a boost launched as a dynamic creative ad, which
-// Meta does not let anyone delete or archive.
-func IsDynamicBoost(c *ent.Campaign) bool {
-	st, ok := launchStateOf(c)
-	return ok && st.Dynamic != nil
-}
-
-func launchStateOf(c *ent.Campaign) (State, bool) {
-	raw, ok := c.Metadata["launch"]
-	if !ok {
-		return State{}, false
-	}
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return State{}, false
-	}
-	var l stored
-	if json.Unmarshal(b, &l) != nil {
-		return State{}, false
-	}
-	return l.State, true
-}
-
 // PickDynamicResults turns Meta's per-asset rows into the stored results: each body mapped to its
 // hook, each video to its Studio asset, best first. The best is the one with results at the lowest
 // cost, else the best click rate; only an asset with MinAssetImpressions can be the top one.

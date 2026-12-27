@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -66,6 +67,27 @@ func (c *Client) ListCampaigns(ctx context.Context, advertiserID, token string) 
 		return nil, err
 	}
 	return data.List, nil
+}
+
+// CampaignStatus is one campaign's operation status now; DELETE when TikTok no longer lists it.
+func (c *Client) CampaignStatus(ctx context.Context, advertiserID, token, campaignID string) (string, error) {
+	var data struct {
+		List []AdCampaign `json:"list"`
+	}
+	f, _ := json.Marshal(map[string]any{"campaign_ids": []string{campaignID}})
+	q := url.Values{"advertiser_id": {advertiserID}, "filtering": {string(f)}}
+	if err := c.get(ctx, "/campaign/get/", q, token, &data); err != nil {
+		return "", err
+	}
+	for _, cp := range data.List {
+		if cp.ID == campaignID {
+			if strings.Contains(cp.SecondaryStatus, "DELETE") {
+				return "DELETE", nil
+			}
+			return cp.OperationStatus, nil
+		}
+	}
+	return "DELETE", nil
 }
 
 // CampaignReport reads results per campaign between from and to; byDay splits them per day, and

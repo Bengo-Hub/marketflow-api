@@ -109,7 +109,9 @@ func (s googleSource) End(ctx context.Context, acc *ent.ConnectedAccount, extern
 	if err != nil {
 		return err
 	}
-	return ads.RemoveCampaign(ctx, acc.ExternalID, externalID)
+	return checkGone(ads.RemoveCampaign(ctx, acc.ExternalID, externalID), "REMOVED", func() (string, error) {
+		return ads.CampaignStatus(ctx, acc.ExternalID, externalID)
+	})
 }
 
 func googleStatus(status, primary string) string {
@@ -215,27 +217,18 @@ func (s metaSource) End(ctx context.Context, acc *ent.ConnectedAccount, external
 	if err != nil {
 		return err
 	}
-	_, err = s.client.UpdateCampaign(ctx, tok, externalID, meta.CampaignInput{Status: "ARCHIVED"})
-	return err
+	return metaRefusal(s.client.ArchiveCampaign(ctx, tok, acc.ExternalID, externalID))
 }
 
-// Delete removes the campaign on Meta (DELETE /{id}). One already deleted there (for example in
-// Ads Manager) counts as done, so MarketFlow's record can still be cleared.
+// Delete removes the campaign on Meta. One already deleted there (for example in Ads Manager)
+// counts as done, so MarketFlow's record can still be cleared; Meta's status or the account's own
+// list decides that, never the wording of an error (meta.RemoveCampaign).
 func (s metaSource) Delete(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error {
 	tok, err := s.token(ctx, acc)
 	if err != nil {
 		return err
 	}
-	if err := s.client.DeleteCampaign(ctx, tok, externalID); err != nil && !metaGone(err) {
-		return err
-	}
-	return nil
-}
-
-// metaGone says Meta answered that the object no longer exists.
-func metaGone(err error) bool {
-	m := strings.ToLower(err.Error())
-	return strings.Contains(m, "does not exist") || strings.Contains(m, "has been deleted")
+	return metaRefusal(s.client.RemoveCampaign(ctx, tok, acc.ExternalID, externalID))
 }
 
 func metaStatus(c meta.AccountCampaign) string {
@@ -353,7 +346,9 @@ func (s tiktokSource) End(ctx context.Context, acc *ent.ConnectedAccount, extern
 	if err != nil {
 		return err
 	}
-	return s.client.UpdateCampaignStatus(ctx, acc.ExternalID, tok, externalID, "DELETE")
+	return checkGone(s.client.UpdateCampaignStatus(ctx, acc.ExternalID, tok, externalID, "DELETE"), "DELETE", func() (string, error) {
+		return s.client.CampaignStatus(ctx, acc.ExternalID, tok, externalID)
+	})
 }
 
 func tiktokStatus(c tiktok.AdCampaign) string {

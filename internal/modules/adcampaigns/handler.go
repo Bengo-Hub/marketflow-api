@@ -157,11 +157,14 @@ func (h *Handler) End(w http.ResponseWriter, r *http.Request) {
 		name = name[:200]
 	}
 	err := h.svc.End(r.Context(), tid, chi.URLParam(r, "platform"), chi.URLParam(r, "account"), chi.URLParam(r, "external"), name, actorOf(r), in.Delete)
+	var kept *KeptError
 	switch {
 	case errors.Is(err, ErrNoAccount):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
-	case errors.Is(err, ErrPausedInstead):
-		httpapi.JSON(w, http.StatusOK, map[string]any{"status": StatusPaused, "paused_instead": true, "message": ErrPausedInstead.Error()})
+	case errors.As(err, &kept):
+		// The platform refused: the answer says so in its own words, never "deleted".
+		httpapi.JSON(w, http.StatusOK, map[string]any{"status": kept.Status, "kept": true, "paused_instead": kept.Status == StatusPaused,
+			"message": kept.Error(), "reason": kept.Reason})
 	case err != nil:
 		h.logger.Warn("campaign end", zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "the platform did not end the campaign: "+safeErr(err), nil)

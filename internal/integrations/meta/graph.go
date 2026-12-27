@@ -56,6 +56,17 @@ func (c *Client) WithSecret(secret SecretSource) *Client {
 	return c
 }
 
+// do sends a request. Go puts the whole address in a failed request's error, and the address
+// carries the access token, so only the reason is passed on (errors reach the logs and the owner).
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	resp, err := c.httpClient.Do(req)
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return nil, fmt.Errorf("Meta did not answer: %w", ue.Err)
+	}
+	return resp, err
+}
+
 // CampaignInput is the minimal shape of a Meta campaign. Objective, special
 // ad categories and targeting live on AdSet; we expose only what marketflow
 // currently surfaces in the Campaign schema.
@@ -147,10 +158,14 @@ func (c *Client) UpdateCampaign(ctx context.Context, accessToken, campaignID str
 	if err != nil {
 		return nil, err
 	}
+	if err := refusedQuietly(resp); err != nil {
+		return nil, err
+	}
 	return decodeCampaign(resp)
 }
 
-// DeleteCampaign issues DELETE /{campaign_id}.
+// DeleteCampaign sends DELETE /{campaign_id} once. No error is not yet proof: RemoveCampaign
+// checks what Meta says about the campaign afterwards.
 func (c *Client) DeleteCampaign(ctx context.Context, accessToken, campaignID string) error {
 	if accessToken == "" || campaignID == "" {
 		return fmt.Errorf("meta: access token + campaign id required")
@@ -160,16 +175,16 @@ func (c *Client) DeleteCampaign(ctx context.Context, accessToken, campaignID str
 	if err != nil {
 		return err
 	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("meta delete %d: %s", resp.StatusCode, truncate(string(b), 200))
+		return graphErr(resp.StatusCode, b)
 	}
-	return nil
+	return refusedQuietly(b)
 }
 
 // Insights is the aggregate metrics row for a campaign over a date range. Leads and messaging
@@ -255,7 +270,7 @@ func (c *Client) GetCampaignInsights(ctx context.Context, accessToken, campaignI
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +297,7 @@ func (c *Client) postForm(ctx context.Context, endpoint string, form url.Values)
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +360,7 @@ func (c *Client) adLifetimeInsights(ctx context.Context, accessToken, adSetID, f
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
