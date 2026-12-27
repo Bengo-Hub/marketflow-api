@@ -57,7 +57,8 @@ var ErrVersionInUse = fmt.Errorf("%w: a boost, Run ads campaign or scheduled pos
 // can be deleted like a video). Every stored file goes, then its asset rows and its row (removeVersion).
 // Refused while a campaign or a post still uses it (inUse). The ad's last version takes the ad with
 // it: it is archived and deleted through DeleteBrief, which checks the whole ad again. Posts already
-// on Facebook, Instagram, YouTube or TikTok stay there. It reports whether the ad went too.
+// on Facebook, Instagram, YouTube or TikTok stay there, and the calendar keeps each one with its
+// caption and its link to the platform. It reports whether the ad went too.
 func (s *Service) DeleteForever(ctx context.Context, tenantID, id uuid.UUID) (briefDeleted bool, err error) {
 	v, err := s.version(ctx, tenantID, id)
 	if err != nil {
@@ -74,8 +75,14 @@ func (s *Service) DeleteForever(ctx context.Context, tenantID, id uuid.UUID) (br
 	if busy {
 		return false, ErrVersionInUse
 	}
-	others, err := s.db.CreativeVersion.Query().
-		Where(creativeversion.BriefID(v.BriefID), creativeversion.TenantID(tenantID), creativeversion.IDNEQ(id)).Count(ctx)
+	left := s.db.CreativeVersion.Query().
+		Where(creativeversion.BriefID(v.BriefID), creativeversion.TenantID(tenantID), creativeversion.IDNEQ(id))
+	if v.ApprovedAt != nil {
+		// A finished ad whose only other versions failed, were discarded or were replaced has nothing
+		// left to show, so it goes whole (owner, 2026-12-28: "fully delete it").
+		left.Where(creativeversion.StatusNotIn(StatusFailed, StatusRejected, StatusSuperseded))
+	}
+	others, err := left.Count(ctx)
 	if err != nil {
 		return false, err
 	}

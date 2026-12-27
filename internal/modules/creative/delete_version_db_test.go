@@ -172,3 +172,36 @@ func TestDeletePosterForever(t *testing.T) {
 		t.Fatal("the ad is still there")
 	}
 }
+
+// A posted ad is deleted whole (owner, 2026-12-28): a failed version left beside it does not keep
+// the ad in the Studio, and the calendar keeps the post with its link to the platform.
+func TestDeletePostedAdLeavesOnlyTheCalendar(t *testing.T) {
+	db := openDB(t)
+	files := &fakeFiles{}
+	s := NewService(db, zap.NewNop()).WithFiles(files)
+	tid := newTenant(t, db)
+	ctx := context.Background()
+	db.Tenant.Create().SetID(tid).SetName("Posted Co").SetSlug("posted-" + tid.String()).ExecX(ctx)
+	b := newBrief(t, s, tid)
+	poster, _ := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "a"})
+	failed, _ := s.CreateVersion(ctx, tid, b.ID, VersionInput{Prompt: "b"})
+	db.CreativeVersion.UpdateOneID(poster.ID).SetApprovedAt(time.Now()).SetStatus(StatusApproved).ExecX(ctx)
+	db.CreativeVersion.UpdateOneID(failed.ID).SetStatus(StatusFailed).SetError("it took too long").ExecX(ctx)
+	img := db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(poster.ID).SetKind("image").
+		SetStorageKey("k/posted.jpg").SetURL("https://media.example.com/posted.jpg").SaveX(ctx)
+	job := db.PublishJob.Create().SetTenantID(tid).SetAssetID(img.ID).SetConnectedAccountID(tid).SetPlatform("instagram").
+		SetScheduledAt(time.Now()).SetStatus("published").SetPermalink("https://www.instagram.com/p/abc/").
+		SetDedupeKey(img.ID.String() + ":ig").SaveX(ctx)
+
+	gone, err := s.DeleteForever(ctx, tid, poster.ID)
+	if err != nil || !gone {
+		t.Fatalf("the ad goes with its posted poster: gone %v, %v", gone, err)
+	}
+	if _, err := db.CreativeBrief.Get(ctx, b.ID); err == nil {
+		t.Fatal("the ad is still in the Studio")
+	}
+	kept, err := db.PublishJob.Get(ctx, job.ID)
+	if err != nil || kept.Permalink != "https://www.instagram.com/p/abc/" || kept.Status != "published" {
+		t.Fatalf("the calendar keeps the post and its link: %+v, %v", kept, err)
+	}
+}

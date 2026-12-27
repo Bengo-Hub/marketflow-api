@@ -199,6 +199,12 @@ func (s *Service) StartUpload(ctx context.Context, tenantID uuid.UUID, createdBy
 	return ticket, nil
 }
 
+// videoRefused is the sentence a failed video upload shows: what was wrong with the file, and what
+// to do about it.
+func videoRefused(err error) string {
+	return "this video cannot be used: " + err.Error() + ". Save it as an MP4 or MOV file and upload it again"
+}
+
 // CompleteUpload checks the sent file and queues its encode. A file that is not a video, or is
 // too big, is deleted and the version fails with the reason.
 func (s *Service) CompleteUpload(ctx context.Context, tenantID, versionID uuid.UUID, parts []UploadPart) (*ent.CreativeVersion, error) {
@@ -227,15 +233,25 @@ func (s *Service) CompleteUpload(ctx context.Context, tenantID, versionID uuid.U
 	meta := copyMap(v.Metadata)
 	delete(meta, "upload_id")
 	u := s.db.CreativeVersion.Update().Where(creativeversion.ID(v.ID), creativeversion.StatusEQ(StatusUploading))
-	if info, err := s.uploads.VerifyUpload(ctx, key); err != nil {
-		_ = s.uploads.Delete(ctx, key)
-		if _, uerr := u.SetStatus(StatusFailed).SetError("the file is not a video we can use, or it is too big").SetMetadata(meta).Save(ctx); uerr != nil {
+	// VerifyUpload deletes a file that breaks the type's rules. Any other error is the file store
+	// itself: the version keeps waiting for its file, so the same call can be sent again.
+	info, err := s.uploads.VerifyUpload(ctx, key)
+	if err != nil {
+		s.logger.Warn("uploaded video not accepted", zap.String("version_id", v.ID.String()), zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		if !objectstore.IsUploadError(err) {
+			// The parts are joined already, so the next try must not join them again.
+			if _, uerr := u.SetMetadata(meta).Save(ctx); uerr != nil {
+				return nil, uerr
+			}
+			return nil, fmt.Errorf("%w: the video could not be checked right now, try again", ErrFilesUnavailable)
+		}
+		reason := videoRefused(err)
+		if _, uerr := u.SetStatus(StatusFailed).SetError(reason).SetMetadata(meta).Save(ctx); uerr != nil {
 			return nil, uerr
 		}
-		return nil, fmt.Errorf("%w: the file is not a video we can use, or it is too big", ErrInvalid)
-	} else {
-		meta["source_bytes"] = info.Size
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, reason)
 	}
+	meta["source_bytes"] = info.Size
 	if _, err := u.SetStatus(StatusQueued).SetMetadata(meta).Save(ctx); err != nil {
 		return nil, err
 	}
