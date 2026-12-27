@@ -31,7 +31,7 @@ func (a Ads) ReadGroupCopy(ctx context.Context, customerID, groupID string) (Gro
 	if !digitsOnly.MatchString(groupID) {
 		return GroupCopy{}, fmt.Errorf("google ads: %q is not an asset group id", groupID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT asset_group_asset.asset, asset_group_asset.field_type, asset_group_asset.status "+
+	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group_asset.asset, asset_group_asset.field_type, asset_group_asset.status "+
 		"FROM asset_group_asset WHERE asset_group.id = "+groupID+" AND asset_group_asset.status != 'REMOVED' LIMIT 500")
 	if err != nil {
 		return GroupCopy{}, err
@@ -46,7 +46,7 @@ func (a Ads) ReadGroupCopy(ctx context.Context, customerID, groupID string) (Gro
 	if len(out.Links) == 0 {
 		return out, fmt.Errorf("google ads: asset group %s has no assets to copy", groupID)
 	}
-	sig, err := a.search(ctx, customerID, "SELECT asset_group_signal.search_theme.text, asset_group_signal.audience.audience "+
+	sig, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group_signal.search_theme.text, asset_group_signal.audience.audience "+
 		"FROM asset_group_signal WHERE asset_group.id = "+groupID+" LIMIT 100")
 	if err == nil {
 		for _, r := range sig {

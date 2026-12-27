@@ -79,7 +79,7 @@ func (a Ads) CampaignAssets(ctx context.Context, customerID, campaignID string) 
 	if !digitsOnly.MatchString(campaignID) {
 		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status FROM asset_group "+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status FROM asset_group "+
 		"WHERE campaign.id = "+campaignID+" AND asset_group.status != 'REMOVED' LIMIT 50")
 	if err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (a Ads) Signals(ctx context.Context, customerID, campaignID string) ([]Sign
 		}
 		where = "campaign.id = " + campaignID + " AND asset_group.status != 'REMOVED'"
 	}
-	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group_signal.resource_name, asset_group_signal.search_theme.text, "+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.status, asset_group.id, asset_group.status, asset_group_signal.resource_name, asset_group_signal.search_theme.text, "+
 		"asset_group_signal.approval_status, asset_group_signal.disapproval_reasons, asset_group_signal.audience.audience "+
 		"FROM asset_group_signal WHERE "+where+" LIMIT 5000")
 	if err != nil {

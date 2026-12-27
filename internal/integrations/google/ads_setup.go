@@ -150,14 +150,14 @@ func (a Ads) SetupGoals(ctx context.Context, customerID string) (account, campai
 		return nil, nil, nil, err
 	}
 	account = goalRows(rows, "customerConversionGoal")
-	rows, err = a.search(ctx, customerID, "SELECT campaign_conversion_goal.campaign, "+
+	rows, err = a.search(ctx, customerID, "SELECT campaign.status, campaign_conversion_goal.campaign, "+
 		"campaign_conversion_goal.category, campaign_conversion_goal.origin, campaign_conversion_goal.biddable "+
 		"FROM campaign_conversion_goal WHERE campaign.status = 'ENABLED'")
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	campaigns = goalRows(rows, "campaignConversionGoal")
-	rows, err = a.search(ctx, customerID, "SELECT conversion_goal_campaign_config.campaign, conversion_goal_campaign_config.goal_config_level "+
+	rows, err = a.search(ctx, customerID, "SELECT campaign.status, conversion_goal_campaign_config.campaign, conversion_goal_campaign_config.goal_config_level "+
 		"FROM conversion_goal_campaign_config WHERE campaign.status = 'ENABLED'")
 	if err != nil {
 		return nil, nil, nil, err
@@ -303,7 +303,7 @@ type LimitedAd struct {
 
 // LimitedAds lists enabled ads with a policy problem.
 func (a Ads) LimitedAds(ctx context.Context, customerID string) ([]LimitedAd, error) {
-	rows, err := a.search(ctx, customerID, "SELECT campaign.name, ad_group_ad.policy_summary.approval_status, "+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.name, campaign.status, ad_group_ad.status, ad_group_ad.policy_summary.approval_status, "+
 		"ad_group_ad.policy_summary.policy_topic_entries FROM ad_group_ad WHERE ad_group_ad.status = 'ENABLED' AND campaign.status = 'ENABLED' "+
 		"AND ad_group_ad.policy_summary.approval_status IN ('DISAPPROVED','APPROVED_LIMITED','AREA_OF_INTEREST_ONLY') LIMIT 50")
 	if err != nil {

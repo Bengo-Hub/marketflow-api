@@ -7,13 +7,12 @@ import (
 
 // CampaignLinks is where a Performance Max campaign keeps its links, read only: the asset
 // groups' final URLs, every asset of the groups that has final URLs of its own, and the
-// campaign's final URL suffix and URL expansion opt-out. It answers where an ad's link sits when
-// an asset group made in Google Ads shows none.
+// campaign's final URL suffix. It answers where an ad's link sits when an asset group made in
+// Google Ads shows none.
 type CampaignLinks struct {
-	FinalURLSuffix     string       `json:"final_url_suffix"`
-	URLExpansionOptOut *bool        `json:"url_expansion_opt_out,omitempty"`
-	Groups             []GroupLinks `json:"groups"`
-	Assets             []AssetLinks `json:"assets"`
+	FinalURLSuffix string       `json:"final_url_suffix"`
+	Groups         []GroupLinks `json:"groups"`
+	Assets         []AssetLinks `json:"assets"`
 }
 
 // GroupLinks is one asset group's final URLs.
@@ -38,18 +37,14 @@ func (a Ads) CampaignLinks(ctx context.Context, customerID, campaignID string) (
 	if !digitsOnly.MatchString(campaignID) {
 		return out, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.final_url_suffix, campaign.url_expansion_opt_out FROM campaign WHERE campaign.id = "+campaignID)
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.final_url_suffix FROM campaign WHERE campaign.id = "+campaignID)
 	if err != nil {
 		return out, err
 	}
 	for _, r := range rows {
-		c := obj(r, "campaign")
-		out.FinalURLSuffix = text(c, "finalUrlSuffix")
-		if b, ok := c["urlExpansionOptOut"].(bool); ok {
-			out.URLExpansionOptOut = &b
-		}
+		out.FinalURLSuffix = text(obj(r, "campaign"), "finalUrlSuffix")
 	}
-	rows, err = a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.final_urls FROM asset_group "+
+	rows, err = a.search(ctx, customerID, "SELECT campaign.id, asset_group.id, asset_group.name, asset_group.final_urls FROM asset_group "+
 		"WHERE campaign.id = "+campaignID+" AND asset_group.status != 'REMOVED' LIMIT 50")
 	if err != nil {
 		return out, err
@@ -58,7 +53,7 @@ func (a Ads) CampaignLinks(ctx context.Context, customerID, campaignID string) (
 		g := obj(r, "assetGroup")
 		out.Groups = append(out.Groups, GroupLinks{ID: idText(g["id"]), Name: text(g, "name"), FinalURLs: urlsOf(g["finalUrls"])})
 	}
-	rows, err = a.search(ctx, customerID, "SELECT asset_group.id, asset_group_asset.field_type, asset.id, asset.type, asset.final_urls "+
+	rows, err = a.search(ctx, customerID, "SELECT campaign.id, asset_group.id, asset_group_asset.field_type, asset.id, asset.type, asset.final_urls "+
 		"FROM asset_group_asset WHERE campaign.id = "+campaignID+" AND asset_group_asset.status != 'REMOVED' LIMIT 500")
 	if err != nil {
 		return out, err
@@ -101,9 +96,9 @@ func (a Ads) CampaignSetupAssets(ctx context.Context, customerID, campaignID str
 		return out, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
 	for _, q := range []string{
-		"SELECT asset_group_asset.field_type FROM asset_group_asset WHERE campaign.id = " + campaignID +
+		"SELECT campaign.id, asset_group_asset.field_type FROM asset_group_asset WHERE campaign.id = " + campaignID +
 			" AND asset_group_asset.field_type IN ('LOGO','LANDSCAPE_LOGO') AND asset_group_asset.status != 'REMOVED' LIMIT 100",
-		"SELECT campaign_asset.field_type, asset.final_urls FROM campaign_asset WHERE campaign.id = " + campaignID +
+		"SELECT campaign.id, campaign_asset.field_type, asset.final_urls FROM campaign_asset WHERE campaign.id = " + campaignID +
 			" AND campaign_asset.field_type IN ('LOGO','LANDSCAPE_LOGO','SITELINK') AND campaign_asset.status != 'REMOVED' LIMIT 200",
 		"SELECT customer_asset.field_type, asset.final_urls FROM customer_asset WHERE customer_asset.field_type = 'SITELINK' AND customer_asset.status != 'REMOVED' LIMIT 200",
 	} {

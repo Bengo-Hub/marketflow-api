@@ -203,7 +203,7 @@ func (a Ads) CampaignAssetLinks(ctx context.Context, customerID, campaignID stri
 
 // GroupFinalURLs reads the final URLs of the running Performance Max asset groups, by group id.
 func (a Ads) GroupFinalURLs(ctx context.Context, customerID string) (map[string][]string, error) {
-	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.final_urls FROM asset_group "+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.status, asset_group.id, asset_group.status, asset_group.final_urls FROM asset_group "+
 		"WHERE asset_group.status = 'ENABLED' AND campaign.status = 'ENABLED' LIMIT 50")
 	if err != nil {
 		return nil, err

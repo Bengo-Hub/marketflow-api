@@ -45,13 +45,15 @@ var metaRankWords = map[string][2]string{
 	"conversion": {"conversion", "Make the next step match the ad: the same offer and price on the form or page, with fewer fields to fill."},
 }
 
+var errNoMetaClient = errors.New("the Meta client is not configured")
+
 // runMeta reads a Meta ad account's recommendations, rankings and score, and logs them as changes.
 func (o *AutoOptimiser) runMeta(ctx context.Context, a *ent.ConnectedAccount) error {
 	if !o.has(ctx, a, adtier.AutoOptimise) {
 		return nil
 	}
 	if o.H.Meta == nil {
-		return errors.New("the Meta client is not configured")
+		return errNoMetaClient
 	}
 	tok, err := o.H.token(ctx, a)
 	if err != nil || tok == "" {

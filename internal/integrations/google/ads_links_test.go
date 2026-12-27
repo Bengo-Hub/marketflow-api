@@ -14,7 +14,7 @@ import (
 // assets view returns under "links" is exactly this.
 func TestCampaignLinks(t *testing.T) {
 	answers := map[string]string{
-		"campaign":          `{"results":[{"campaign":{"resourceName":"customers/1/campaigns/7","id":"7","finalUrlSuffix":"utm_source=google","urlExpansionOptOut":false}}]}`,
+		"campaign":          `{"results":[{"campaign":{"resourceName":"customers/1/campaigns/7","id":"7","finalUrlSuffix":"utm_source=google"}}]}`,
 		"asset_group":       `{"results":[{"assetGroup":{"id":"44","name":"Asset Group 1"}}]}`,
 		"asset_group_asset": `{"results":[{"assetGroup":{"id":"44"},"assetGroupAsset":{"fieldType":"HEADLINE"},"asset":{"id":"11","type":"TEXT"}},{"assetGroup":{"id":"44"},"assetGroupAsset":{"fieldType":"MARKETING_IMAGE"},"asset":{"id":"12","type":"IMAGE","finalUrls":["https://hadia.example/"]}}]}`,
 	}
@@ -34,7 +34,7 @@ func TestCampaignLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(l)
-	want := `{"final_url_suffix":"utm_source=google","url_expansion_opt_out":false,"groups":[{"id":"44","name":"Asset Group 1","final_urls":[]}],` +
+	want := `{"final_url_suffix":"utm_source=google","groups":[{"id":"44","name":"Asset Group 1","final_urls":[]}],` +
 		`"assets":[{"group_id":"44","field_type":"MARKETING_IMAGE","asset_id":"12","asset_type":"IMAGE","final_urls":["https://hadia.example/"]}]}`
 	if string(got) != want {
 		t.Fatalf("got  %s\nwant %s", got, want)

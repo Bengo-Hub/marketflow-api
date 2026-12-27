@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"regexp"
 	"strings"
@@ -133,7 +135,37 @@ const errProjectNotApproved = "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION"
 const ProjectAccessMessage = "MarketFlow's Google Cloud project only has Test access to the Google Ads API. " +
 	"The platform owner requests Explorer or Basic access on the project's Google Ads API Overview page in the Cloud Console."
 
+// maxWriteTries is how often a write is sent while Google answers CONCURRENT_MODIFICATION.
+const maxWriteTries = 4
+
+// writeWait is the pause after the given try: 2, 4 and 8 seconds, each with up to half again on
+// top so two writers never keep meeting (tests shorten the base).
+var writeWaitBase = 2 * time.Second
+
+func writeWait(try int) time.Duration {
+	d := writeWaitBase << (try - 1)
+	return d + rand.N(d/2+1)
+}
+
+// do sends one call. Two writes that meet on one object (MarketFlow adds pictures while Google
+// itself still settles the group's texts) are refused with CONCURRENT_MODIFICATION and nothing is
+// changed, so that one refusal, and no other, is tried again after a pause.
 func (a Ads) do(ctx context.Context, method, path string, body any, out any) error {
+	for try := 1; ; try++ {
+		err := a.doOnce(ctx, method, path, body, out)
+		var refused *AdsError
+		if try >= maxWriteTries || !errors.As(err, &refused) || !strings.HasPrefix(refused.Code, "CONCURRENT_MODIFICATION") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(writeWait(try)):
+		}
+	}
+}
+
+func (a Ads) doOnce(ctx context.Context, method, path string, body any, out any) error {
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -318,6 +350,22 @@ func (a Ads) RemoveCampaign(ctx context.Context, customerID, campaignID string) 
 		"remove": "customers/" + CustomerDigits(customerID) + "/campaigns/" + campaignID,
 	}})
 	return err
+}
+
+// CampaignStatus is one campaign's own status on Google now: ENABLED, PAUSED or REMOVED. A
+// campaign Google does not know counts as REMOVED.
+func (a Ads) CampaignStatus(ctx context.Context, customerID, campaignID string) (string, error) {
+	if !regexp.MustCompile(`^\d+$`).MatchString(campaignID) {
+		return "", fmt.Errorf("google ads: %q is not a campaign id", campaignID)
+	}
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id = "+campaignID)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range rows {
+		return text(obj(r, "campaign"), "status"), nil
+	}
+	return "REMOVED", nil
 }
 
 // CampaignDay is one campaign's results on one day (the account's time zone).

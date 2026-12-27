@@ -97,9 +97,11 @@ const (
 	KeyAutoAssets      = "ads.auto_optimise.google_assets"          // on (default) or off
 )
 
-// autoTargets is how many of each kind a strong asset group holds (Google's advice, read
-// 2026-11-29: 11 headlines, 2 to 5 long headlines, 4 descriptions, a video of your own).
-var autoTargets = map[string]int{"HEADLINE": 11, "LONG_HEADLINE": 3, "DESCRIPTION": 4, "YOUTUBE_VIDEO": 1}
+// autoTargets is how many of each kind the optimiser fills an asset group to: every place Google
+// has for texts (15 headlines, 5 long headlines, 5 descriptions; owner, 2026-12-28: all assets in
+// the correct numbers) and a video of the business's own. Pictures fill to their own limit
+// (auto_pictures.go) and videos to the plan's (googlevideos.Limit).
+var autoTargets = map[string]int{"HEADLINE": 15, "LONG_HEADLINE": 5, "DESCRIPTION": 5, "YOUTUBE_VIDEO": 1}
 
 // aiField is marketflow-ai's field for each text kind (team/field_suggest.go).
 var aiField = map[string]string{"HEADLINE": "ad_headline", "LONG_HEADLINE": "ad_long_headline", "DESCRIPTION": "ad_description"}
@@ -232,11 +234,14 @@ type AutoOptimiser struct {
 	Logger       *zap.Logger
 }
 
-// accountBudget bounds one account's run.
-const accountBudget = 3 * time.Minute
+// accountBudget bounds one account's run, picture cuts and uploads included.
+const accountBudget = 5 * time.Minute
 
 // Run checks hourly; each account runs once per interval.
 func (o *AutoOptimiser) Run(ctx context.Context) {
+	if missing := o.missingParts(); len(missing) > 0 {
+		o.Logger.Error("auto-optimiser: started without parts it needs, so those fixes never run", zap.Strings("missing", missing))
+	}
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {
@@ -247,6 +252,22 @@ func (o *AutoOptimiser) Run(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+// missingParts names what the handler was built without. Every one of these is optional in a test
+// and each leaves out a whole group of fixes without an error, which is how the worker ran for
+// weeks with no Meta fixes and no pictures for Google (found 2026-12-28).
+func (o *AutoOptimiser) missingParts() []string {
+	var out []string
+	for name, there := range map[string]bool{"meta client": o.H.Meta != nil, "tiktok client": o.H.TikTok != nil,
+		"brand picture links": o.H.Links != nil, "picture reader": o.H.Fetch != nil, "business facts": o.H.Facts != nil,
+		"website reader": o.H.Web != nil, "google tokens": o.H.Tokens != nil, "brand images": o.H.Images != nil} {
+		if !there {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (o *AutoOptimiser) now() time.Time {
@@ -302,6 +323,9 @@ const autoMeta = "auto_optimise"
 
 func (o *AutoOptimiser) backingOff(a *ent.ConnectedAccount) bool {
 	m, _ := a.Metadata[autoMeta].(map[string]any)
+	if e, _ := m["error"].(string); e == errNoMetaClient.Error() && o.H.Meta != nil {
+		return false // that wait was for our own missing client, not for the account
+	}
 	s, _ := m["next_at"].(string)
 	t, err := time.Parse(time.RFC3339, s)
 	return err == nil && o.now().Before(t)
@@ -454,9 +478,36 @@ func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccou
 		case ChangeUndone, ChangeDismissed, ChangeApproved, ChangeApplied, ChangeManual, ChangeResolved:
 			return true
 		case ChangeFailed:
-			if !retryFailed && o.now().Sub(r.OccurredAt) < 7*24*time.Hour {
+			if !retryFailed && !passingFault(c.Error) && o.now().Sub(r.OccurredAt) < 7*24*time.Hour {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// passingFault is a failure that says nothing about the change itself (no answer, two writes that
+// met, a fault on Google's side), so the next run tries it again instead of waiting a week.
+func passingFault(e string) bool {
+	for _, s := range []string{"CONCURRENT_MODIFICATION", "no answer", "INTERNAL_ERROR", "TRANSIENT_ERROR", "deadline exceeded"} {
+		if strings.Contains(e, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerSaidNo reports a key the owner undid or dismissed.
+func (o *AutoOptimiser) ownerSaidNo(ctx context.Context, a *ent.ConnectedAccount, key string) bool {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("key", key)).
+		Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(5).All(ctx)
+	if err != nil {
+		return true // unsure: do nothing rather than repeat what the owner took out
+	}
+	for _, r := range rows {
+		if st := changeOf(r).Status; st == ChangeUndone || st == ChangeDismissed {
+			return true
 		}
 	}
 	return false
@@ -498,14 +549,15 @@ func (o *AutoOptimiser) log(ctx context.Context, a *ent.ConnectedAccount, c Chan
 func (o *AutoOptimiser) fillGroup(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, p Profile, videos int) {
 	for _, k := range materialKinds {
 		target := autoTargets[k.Field]
-		key := KindGroupAssets + ":" + g.ID + ":" + k.Field
 		if k.Field == "YOUTUBE_VIDEO" {
 			target = videos
-			// One change per batch: the key carries the count, so more videos can follow later.
-			key += ":" + strconv.Itoa(g.Count[k.Field])
 		}
+		// One change per batch: the key carries the count, so more can follow later. Until
+		// 2026-12-28 a text key had no count, and a group topped up once was never filled again.
+		once := KindGroupAssets + ":" + g.ID + ":" + k.Field
+		key := once + ":" + strconv.Itoa(g.Count[k.Field])
 		need := target - g.Count[k.Field]
-		if need <= 0 || (k.Limit == 0 && k.Field != "YOUTUBE_VIDEO") || o.settled(ctx, a, key) {
+		if need <= 0 || (k.Limit == 0 && k.Field != "YOUTUBE_VIDEO") || o.settled(ctx, a, key) || o.ownerSaidNo(ctx, a, once) {
 			continue // pictures stay the owner's choice (people in them, rights)
 		}
 		var add []google.GroupAsset

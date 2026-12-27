@@ -685,6 +685,11 @@ func main() {
 			Tokens: google.NewTokensFor(entClient, keys, google.ProviderGoogleAds, google.ProviderGoogleAdsName),
 			HTTP:   &http.Client{Timeout: 30 * time.Second}, Web: publicweb.Client(8*time.Second, 3), Logger: logger.Named("ads-setup"),
 			Fetch: publicweb.Client(30*time.Second, 3),
+			// The same parts as the API's handler. Until 2026-12-28 these four were missing here, so
+			// no Meta ad set was ever fixed on its own, and Google campaigns got no pictures, no
+			// logos and no pages from the business's own website.
+			Meta: meta.NewClient("").WithSecret(metaSecret), TikTok: tiktok.NewClient(),
+			Links: renderLinks.Links, Facts: placeFacts.BusinessFacts,
 			// A budget raise approved by WhatsApp is held at the Run ads cap in the account's currency.
 			Currency: func(ctx context.Context, tenantID uuid.UUID) string {
 				return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)

@@ -57,7 +57,7 @@ func (a Ads) CampaignHealth(ctx context.Context, customerID, campaignID string) 
 			}
 		}
 	}
-	groups, aerr := a.search(ctx, customerID, "SELECT asset_group.name, asset_group.ad_strength, asset_group.primary_status, "+
+	groups, aerr := a.search(ctx, customerID, "SELECT campaign.resource_name, asset_group.name, asset_group.ad_strength, asset_group.primary_status, "+
 		"asset_group.primary_status_reasons FROM asset_group WHERE campaign.resource_name = '"+rn+"' AND asset_group.status != 'REMOVED' LIMIT 50")
 	for _, r := range groups {
 		g, _ := r["assetGroup"].(map[string]any)
