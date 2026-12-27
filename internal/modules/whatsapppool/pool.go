@@ -1,12 +1,15 @@
 // Package whatsapppool answers notifications-api about a message on the shared Forever WhatsApp
 // number that belongs to no business yet (owner decision of 26 December 2026): which business the
-// person picked or typed, else which ones hold them as a contact or lead. It returns public
-// business names only, never anything from a business's records.
+// person picked or named, else which ones hold them as a contact or lead. A business is known by
+// its own name and by the people who run it. Only those names are returned, never anything from a
+// business's records.
 package whatsapppool
 
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -24,78 +27,102 @@ import (
 // PickPrefix marks the id of a tapped list row that names a business.
 const PickPrefix = "pool:"
 
+// idRe finds an FBO ID, typed with or without spaces and dashes.
+var idRe = regexp.MustCompile(`\d[\d -]{7,}\d`)
+
 // maxMatches is how many businesses are offered (a WhatsApp list holds ten rows).
 const maxMatches = 9
 
-// Business is one Forever business the person can pick.
+// Business is one Forever business the person can pick, named as its customers know it.
 type Business struct {
 	TenantID uuid.UUID `json:"tenant_id"`
 	Name     string    `json:"name"`
+	// Detail is the business name when Name is the person who runs it.
+	Detail string `json:"detail,omitempty"`
 }
 
 // Answer is the chosen business, or the ones to offer.
 type Answer struct {
 	TenantID *uuid.UUID `json:"tenant_id,omitempty"`
-	Matches  []Business `json:"matches"`
+	// Name is the chosen business as its customers know it.
+	Name    string     `json:"name,omitempty"`
+	Matches []Business `json:"matches"`
+	// Named is true when Matches fit a name in the message, false when they only know the phone.
+	Named bool `json:"named"`
 }
 
-// Resolve reads the person's pick or typed name or FBO ID; without one it offers the businesses
-// that already hold this phone number.
-func Resolve(ctx context.Context, db *ent.Client, phone, text, replyID string) (Answer, error) {
-	out := Answer{Matches: []Business{}}
-	isFLP := tenant.BusinessTypeEqualFold(flp.BusinessType)
+func chosen(c candidate) Answer {
+	return Answer{TenantID: &c.id, Name: c.shown(), Matches: []Business{}}
+}
 
-	if id, err := uuid.Parse(strings.TrimPrefix(replyID, PickPrefix)); err == nil && strings.HasPrefix(replyID, PickPrefix) {
-		ok, err := db.Tenant.Query().Where(tenant.ID(id), isFLP).Exist(ctx)
-		if err != nil || !ok {
-			return out, err
+func offer(list []candidate, named bool) Answer {
+	out := Answer{Matches: []Business{}, Named: named}
+	for _, c := range list[:min(len(list), maxMatches)] {
+		b := Business{TenantID: c.id, Name: c.shown()}
+		if c.names[0] != b.Name {
+			b.Detail = c.names[0]
 		}
-		out.TenantID = &id
-		return out, nil
+		out.Matches = append(out.Matches, b)
 	}
+	return out
+}
 
-	// A typed FBO ID (the business's slug) or business name counts when only one business fits.
-	typed := strings.TrimSpace(text)
-	if id := digits(typed); len(id) >= 9 && len(id) == len(strings.Map(dropSpaceDash, typed)) {
-		if t, err := db.Tenant.Query().Where(tenant.Slug(id), isFLP).Only(ctx); err == nil {
-			out.TenantID = &t.ID
-			return out, nil
-		} else if !ent.IsNotFound(err) {
-			return out, err
+// Resolve reads the person's pick, or the name or FBO ID in their message; without one it offers
+// the businesses that already hold this phone number.
+func Resolve(ctx context.Context, dir *Directory, phone, text, replyID string) (Answer, error) {
+	none := Answer{Matches: []Business{}}
+	all, err := dir.all(ctx)
+	if err != nil {
+		return none, err
+	}
+	if picked, ok := strings.CutPrefix(replyID, PickPrefix); ok {
+		for _, c := range all {
+			if c.id.String() == picked {
+				return chosen(c), nil
+			}
 		}
-	} else if len([]rune(typed)) >= 4 && len([]rune(typed)) <= 80 {
-		ids, err := db.Tenant.Query().Where(tenant.NameEqualFold(typed), isFLP).Limit(2).IDs(ctx)
-		if err != nil {
-			return out, err
+	}
+	for _, id := range idRe.FindAllString(text, -1) {
+		id = digits(id)
+		for _, c := range all {
+			if len(id) >= 9 && c.slug == id {
+				return chosen(c), nil
+			}
 		}
-		if len(ids) == 1 {
-			out.TenantID = &ids[0]
-			return out, nil
-		}
+	}
+	sure, maybe := matchNames(text, all)
+	if sure != nil {
+		return chosen(*sure), nil
+	}
+	if len(maybe) > 0 {
+		return offer(maybe, true), nil
 	}
 
 	p := digits(phone)
 	if len(p) < 9 {
-		return out, nil
+		return none, nil
 	}
 	p = p[len(p)-9:]
-	rows, err := db.Tenant.Query().
-		Where(isFLP, tenant.Or(
+	ids, err := dir.DB.Tenant.Query().
+		Where(tenant.BusinessTypeEqualFold(flp.BusinessType), tenant.Or(
 			tenant.HasContactsWith(contact.PhoneSubscriberDigits(p)),
 			tenant.HasLeadsWith(lead.PhoneHasSuffix(p)),
 		)).
-		Order(ent.Asc(tenant.FieldName)).Limit(maxMatches).All(ctx)
+		Order(ent.Asc(tenant.FieldName)).Limit(maxMatches).IDs(ctx)
 	if err != nil {
-		return out, err
+		return none, err
 	}
-	for _, t := range rows {
-		out.Matches = append(out.Matches, Business{TenantID: t.ID, Name: t.Name})
+	var known []candidate
+	for _, c := range all {
+		if slices.Contains(ids, c.id) {
+			known = append(known, c)
+		}
 	}
-	return out, nil
+	return offer(known, false), nil
 }
 
 // Handler serves POST /api/v1/internal/whatsapp/pool-ask (service key).
-func Handler(db *ent.Client, log *zap.Logger) http.HandlerFunc {
+func Handler(dir *Directory, log *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Phone   string `json:"phone"`
@@ -106,7 +133,7 @@ func Handler(db *ent.Client, log *zap.Logger) http.HandlerFunc {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_body", "phone is required", nil)
 			return
 		}
-		out, err := Resolve(r.Context(), db, req.Phone, req.Text, req.ReplyID)
+		out, err := Resolve(r.Context(), dir, req.Phone, req.Text, req.ReplyID)
 		if err != nil {
 			log.Error("whatsapp pool ask failed", zap.Error(err))
 			httpapi.Error(w, http.StatusInternalServerError, "pool_ask_failed", "could not look the business up", nil)
@@ -123,11 +150,4 @@ func digits(s string) string {
 		}
 		return -1
 	}, s)
-}
-
-func dropSpaceDash(r rune) rune {
-	if r == ' ' || r == '-' {
-		return -1
-	}
-	return r
 }
