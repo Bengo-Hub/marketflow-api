@@ -361,6 +361,31 @@ func FeaturedOfferingNames(t *ent.Tenant) []string {
 	return featuredNamesAny(Meta(t)["offerings"])
 }
 
+// FeaturedOffering is one featured product with what it is, in the brand's own words.
+type FeaturedOffering struct {
+	Name, Description string
+}
+
+// FeaturedOfferings are the tenant's featured products after inheritance, each with its
+// description. A name on its own ("Kids Chewables") leaves a writer to guess what is sold.
+func FeaturedOfferings(t *ent.Tenant) []FeaturedOffering {
+	list, _ := Meta(t)["offerings"].([]any)
+	out := make([]FeaturedOffering, 0, len(list))
+	for _, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := m["name"].(string)
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		desc, _ := m["description"].(string)
+		out = append(out, FeaturedOffering{Name: name, Description: strings.TrimSpace(desc)})
+	}
+	return out
+}
+
 func strList(v any) []string {
 	var out []string
 	switch x := v.(type) {

@@ -163,6 +163,17 @@ func TestSharedSetAsksForStoryIdeas(t *testing.T) {
 	if asked["shared"] != true || asked["story_count"] != float64(defaultStoryCount) {
 		t.Errorf("shared request = %+v", asked)
 	}
+	// Names alone let the writer guess what is sold ("Kids Chewables" once became a kids course).
+	offers, _ := asked["offerings"].([]any)
+	if len(offers) == 0 {
+		t.Fatal("the shared request names no products")
+	}
+	for _, e := range offers {
+		o, _ := e.(map[string]any)
+		if d, _ := o["description"].(string); strings.TrimSpace(d) == "" {
+			t.Errorf("product sent without saying what it is: %v", o)
+		}
+	}
 	filled := Fill(items, fbo)
 	if got := limitItems(filled, Plan{Count: 3, Stories: 2}); len(got) != 2 || got[1].Story == nil || got[1].Story.CTA != "Order from Effy Onanda" {
 		t.Errorf("Growth distributor sees %+v", got)

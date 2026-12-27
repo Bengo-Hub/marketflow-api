@@ -441,8 +441,8 @@ func (s *Service) shared(ctx context.Context, t *ent.Tenant, cfg Config, date st
 		return nil, ErrBusy // another distributor's request is writing it
 	}
 	var offers []offering
-	for _, name := range shareddefaults.FeaturedOfferingNames(t) {
-		offers = append(offers, offering{Name: name, BestSeller: true})
+	for _, o := range shareddefaults.FeaturedOfferings(t) {
+		offers = append(offers, offering{Name: o.Name, Description: trim(o.Description, 240), BestSeller: true})
 	}
 	body := map[string]any{"shared": true, "business_type": "flp", "date": date, "count": sharedCount,
 		"model_class": cfg.ModelClass, "offerings": offers, "market_facts": shareddefaults.SharedComplaints(t, nil), "language": s.language(t)}
