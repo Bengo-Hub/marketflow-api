@@ -17,6 +17,16 @@ const LimitKey = "max_integrations"
 // many Pages, channels or ad accounts it brings.
 var countedProviders = []string{providerGoogleCalendar, "meta_ads", "tiktok_ads", providerYouTube, providerGoogleAds, providerTikTok, providerTikTokBusiness}
 
+// planSlot is what a provider counts as. TikTok asks for a sign-in each for ads, posting and
+// comments, but to a business it is one connection (owner, 2026-12-27).
+func planSlot(provider string) string {
+	switch provider {
+	case "tiktok_ads", providerTikTok, providerTikTokBusiness:
+		return providerTikTok
+	}
+	return provider
+}
+
 // AuthorizeProviders maps each /integrations/{route}/authorize route to the provider it connects.
 var AuthorizeProviders = map[string]string{
 	"google": providerGoogleCalendar, "meta": "meta_ads", "tiktok": "tiktok_ads",
@@ -24,10 +34,10 @@ var AuthorizeProviders = map[string]string{
 	"tiktok-accounts": providerTikTokBusiness,
 }
 
-// ConnectedProviders is the set of counted providers the tenant has connected: tenant provider
-// settings that are active, and accounts that are not revoked (YouTube, TikTok posting and Google
-// Ads keep no settings of their own). Two small indexed queries.
-func ConnectedProviders(ctx context.Context, db *ent.Client, tenantID uuid.UUID) (map[string]bool, error) {
+// connectedSlots is the set of connections the tenant uses (planSlot): tenant provider settings
+// that are active, and accounts that are not revoked (YouTube, TikTok posting and Google Ads keep
+// no settings of their own). Two small indexed queries.
+func connectedSlots(ctx context.Context, db *ent.Client, tenantID uuid.UUID) (map[string]bool, error) {
 	out := map[string]bool{}
 	types, err := db.ProviderSetting.Query().
 		Where(providersetting.TenantIDEQ(tenantID.String()), providersetting.IsActiveEQ(true),
@@ -37,7 +47,7 @@ func ConnectedProviders(ctx context.Context, db *ent.Client, tenantID uuid.UUID)
 		return nil, err
 	}
 	for _, t := range types {
-		out[t] = true
+		out[planSlot(t)] = true
 	}
 	accts, err := db.ConnectedAccount.Query().
 		Where(connectedaccount.TenantID(tenantID), connectedaccount.StatusNEQ("revoked")).
@@ -52,7 +62,7 @@ func ConnectedProviders(ctx context.Context, db *ent.Client, tenantID uuid.UUID)
 	}
 	for _, a := range accts {
 		if p := providerOf(a); counted[p] {
-			out[p] = true
+			out[planSlot(p)] = true
 		}
 	}
 	return out, nil
@@ -60,13 +70,13 @@ func ConnectedProviders(ctx context.Context, db *ent.Client, tenantID uuid.UUID)
 
 // CountConnected counts the tenant's connected integrations (the max_integrations counter).
 func CountConnected(ctx context.Context, db *ent.Client, tenantID uuid.UUID) (int, error) {
-	m, err := ConnectedProviders(ctx, db, tenantID)
+	m, err := connectedSlots(ctx, db, tenantID)
 	return len(m), err
 }
 
-// IsConnected reports whether the tenant already has provider connected, so a reconnect is never
-// held by the limit. An error counts as connected (fail open).
+// IsConnected reports whether connecting provider takes no new slot: a reconnect, or another
+// TikTok sign-in beside the first. An error counts as connected (fail open).
 func IsConnected(ctx context.Context, db *ent.Client, tenantID uuid.UUID, provider string) bool {
-	m, err := ConnectedProviders(ctx, db, tenantID)
-	return err != nil || m[provider]
+	m, err := connectedSlots(ctx, db, tenantID)
+	return err != nil || m[planSlot(provider)]
 }
