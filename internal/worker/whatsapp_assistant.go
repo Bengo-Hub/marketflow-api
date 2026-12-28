@@ -100,6 +100,9 @@ type waInbound struct {
 	ContactName   string `json:"contact_name"`
 	// ReplyID is the id of a tapped reply button or list row (Text is then its title).
 	ReplyID string `json:"reply_id"`
+
+	// intent is set once the message was judged, so it is judged once.
+	intent *intentAnswer
 }
 
 func (h *WhatsAppAssistantHandler) Handle(ctx context.Context, msg jetstream.Msg) error {

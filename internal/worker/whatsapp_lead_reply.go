@@ -153,14 +153,14 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 	})
 }
 
-// waChat is one WhatsApp chat the assistant answers, with a lead or with a customer.
+// waChat is one WhatsApp chat the assistant answers, with a lead or with a contact who is none.
 type waChat struct {
 	timeline
 	// conversation names the chat to marketflow-ai.
 	conversation string
 	// since is when the assistant's answers start to count under the cap, zero for all of them.
 	since  time.Time
-	status string // the lead's status, "" for a customer
+	status string // the lead's status, "" for a contact
 	// sales is the context sent with answer n of capN.
 	sales func(n, capN int) map[string]any
 	// closing is what the last answer ends with.
@@ -186,9 +186,13 @@ func (h *WhatsAppAssistantHandler) answerChat(ctx context.Context, t *ent.Tenant
 	}
 	// A message that reads like instructions to the assistant is never answered by it: the owner
 	// takes over, as for any other hand-off. Same check and bar as the social inbox.
-	intent, err := askInboxIntent(ctx, h.http, h.aiURL, h.aiKey, in.Text, "whatsapp", "dm")
-	if err != nil {
-		return fmt.Errorf("lead reply intent: %w", err)
+	intent := in.intent
+	if intent == nil {
+		a, err := askInboxIntent(ctx, h.http, h.aiURL, h.aiKey, in.Text, "whatsapp", "dm")
+		if err != nil {
+			return fmt.Errorf("lead reply intent: %w", err)
+		}
+		intent = &a
 	}
 	if intent.Injection >= InjectionBar {
 		c.handOff("the message looked like an attempt to instruct the assistant")

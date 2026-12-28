@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/outboxevent"
+	"github.com/bengobox/marketflow-api/internal/ent/person"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 )
 
@@ -32,6 +33,7 @@ type openChatHarness struct {
 	tenant uuid.UUID
 	digits string // the person's number, as Meta sends it
 	n      int
+	judged int // messages whose intent was asked for
 	asked  []map[string]any
 	sent   []map[string]any
 }
@@ -46,12 +48,21 @@ func newOpenChat(t *testing.T, name string) *openChatHarness {
 		_, _ = db.Activity.Delete().Where(activity.TenantID(c.tenant)).Exec(ctx)
 		_, _ = db.Contact.Delete().Where(contact.TenantID(c.tenant)).Exec(ctx)
 		_, _ = db.OutboxEvent.Delete().Where(outboxevent.TenantID(c.tenant)).Exec(ctx)
+		_, _ = db.Person.Delete().Where(person.PhoneE164("+" + c.digits)).Exec(ctx)
 	})
 	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		if strings.HasSuffix(r.URL.Path, "/inbox/intent") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"intent": "buyer_price", "confidence": 0.9, "injection": 0.01})
+			c.judged++
+			text, out := fmt.Sprint(m["text"]), map[string]any{"intent": "other", "confidence": 0.9, "injection": 0.01}
+			if strings.Contains(text, "gel") {
+				out["intent"] = "buyer_price"
+			}
+			if m["interest"] == true && strings.Contains(text, "join") {
+				out["interest"] = 0.8
+			}
+			_ = json.NewEncoder(w).Encode(out)
 			return
 		}
 		c.asked = append(c.asked, m)
@@ -198,11 +209,146 @@ func TestOpenChatAnswersACustomer(t *testing.T) {
 
 	// A week later their next question is answered again.
 	old := time.Now().Add(-leadReplyWindow - time.Hour).UTC()
-	if err := c.h.markCustomerHandedOff(ctx, who, old, "asked for a person"); err != nil {
+	if err := c.h.markContactHandedOff(ctx, who, old, "asked for a person"); err != nil {
 		t.Fatal(err)
 	}
 	if n := c.write("do you have the lotion?", canReply); n != 1 {
 		t.Fatalf("answered %d times a week later", n)
+	}
+}
+
+var ownNumber = waOpenChat{AnswerAll: true, CanReply: true, OwnNumber: true}
+
+func (c *openChatHarness) leads() []*ent.Lead {
+	c.t.Helper()
+	ls, err := c.db.Lead.Query().Where(lead.TenantID(c.tenant)).All(context.Background())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return ls
+}
+
+// messages counts the WhatsApp messages on one timeline, in or out.
+func (c *openChatHarness) messages(entity string, id uuid.UUID, direction string) int {
+	c.t.Helper()
+	n, err := c.db.Activity.Query().Where(activity.TenantID(c.tenant), activity.EntityType(entity), activity.EntityID(id),
+		activity.ActivityType("whatsapp"), activity.Direction(direction)).Count(context.Background())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return n
+}
+
+// On the business's own number everybody is answered, but only somebody who asks about a product, a
+// price or the business becomes a lead (owner, 28 December 2026). The chat so far comes along.
+func TestOwnNumberLeadsOnlyTheInterested(t *testing.T) {
+	c := newOpenChat(t, "ownnumber")
+	if n := c.write("Habari, did you get home safely?", ownNumber); n != 1 {
+		t.Fatalf("answered %d times", n)
+	}
+	who, err := c.db.Contact.Query().Where(contact.TenantID(c.tenant)).Only(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.leads()) != 0 || who.ContactType != "prospect" || deref(who.FirstName) != "Njeri" || who.SubscribedSms || who.SubscribedEmail {
+		t.Fatalf("%d leads, contact %+v", len(c.leads()), who)
+	}
+	if c.asked[0]["lead_id"] != "contact:"+who.ID.String() || c.asked[0]["source"] != "WhatsApp" || c.judged != 1 {
+		t.Fatalf("asked %+v, judged %d times", c.asked[0], c.judged)
+	}
+
+	if n := c.write("How do I join your business?", ownNumber); n != 1 {
+		t.Fatalf("answered %d times", n)
+	}
+	ls := c.leads()
+	if len(ls) != 1 || ls[0].Metadata["contact_id"] != who.ID.String() || ls[0].Metadata["message"] != "How do I join your business?" {
+		t.Fatalf("leads = %+v", ls)
+	}
+	if in, out := c.messages("lead", ls[0].ID, "inbound"), c.messages("lead", ls[0].ID, "outbound"); in != 2 || out != 2 || c.messages("contact", who.ID, "inbound") != 0 {
+		t.Fatalf("the lead has %d in and %d out, want the whole chat", in, out)
+	}
+	if c.asked[1]["lead_id"] != ls[0].ID.String() || c.asked[1]["last_sent"] != "Answer 1." || c.asked[1]["reply_number"] != float64(2) || c.judged != 2 {
+		t.Fatalf("asked %+v, judged %d times", c.asked[1], c.judged)
+	}
+
+	// From here on they are a lead like any other, up to the same cap.
+	if a, b := c.write("ok thanks", ownNumber), c.write("and the gel?", ownNumber); a != 1 || b != 0 {
+		t.Fatalf("answered %d then %d times, want the third answer to be the last", a, b)
+	}
+	if n, _ := c.db.Contact.Query().Where(contact.TenantID(c.tenant)).Count(context.Background()); n != 1 || len(c.leads()) != 1 {
+		t.Fatalf("%d contacts and %d leads for one person", n, len(c.leads()))
+	}
+}
+
+// Somebody whose first message is a question about a product is a lead at once, and without credits
+// too, so the business can follow up.
+func TestOwnNumberInterestedAtOnce(t *testing.T) {
+	c := newOpenChat(t, "ownatonce")
+	if n := c.write("how much is the gel?", waOpenChat{AnswerAll: true, OwnNumber: true}); n != 0 {
+		t.Fatalf("answered %d times without credits", n)
+	}
+	n, _ := c.db.Contact.Query().Where(contact.TenantID(c.tenant)).Count(context.Background())
+	if ls := c.leads(); len(ls) != 1 || n != 0 || c.messages("lead", ls[0].ID, "inbound") != 1 {
+		t.Fatalf("%d leads and %d contacts", len(ls), n)
+	}
+}
+
+// A chat the assistant left to a person stays with them when the person then shows interest.
+func TestOwnNumberKeepsTheHandOff(t *testing.T) {
+	c := newOpenChat(t, "ownhandoff")
+	if n := c.write("let me talk to a person", ownNumber); n != 1 || c.emails() != 1 || len(c.leads()) != 0 {
+		t.Fatalf("%d answers, %d emails, %d leads", n, c.emails(), len(c.leads()))
+	}
+	if n := c.write("how much is the gel?", ownNumber); n != 0 {
+		t.Fatalf("answered %d times over the person who took over", n)
+	}
+	if ls := c.leads(); len(ls) != 1 || !teamHandlesLead(ls[0]) {
+		t.Fatalf("leads = %+v", ls)
+	}
+}
+
+// While marketflow-ai cannot be reached the message is kept, and tried again: once it is judged the
+// person is a lead and the message is there once.
+func TestOwnNumberRetryKeepsOneCopy(t *testing.T) {
+	c := newOpenChat(t, "ownretry")
+	ctx := context.Background()
+	good := c.h.aiURL
+	c.h.aiURL = "http://127.0.0.1:1"
+	in := waInbound{From: c.digits, WaMessageID: c.tenant.String() + "-retry", Text: "how much is the gel?"}
+	for range 2 {
+		if err := c.h.openChat(ctx, c.tenant, in, ownNumber); err == nil {
+			t.Fatal("a message nobody could judge must be tried again")
+		}
+	}
+	who, err := c.db.Contact.Query().Where(contact.TenantID(c.tenant)).Only(ctx)
+	if err != nil || c.messages("contact", who.ID, "inbound") != 1 || len(c.leads()) != 0 {
+		t.Fatalf("the message is not kept on one contact: %v", err)
+	}
+	c.h.aiURL = good
+	if err := c.h.openChat(ctx, c.tenant, in, ownNumber); err != nil || c.answers() != 1 {
+		t.Fatalf("retry: %v, %d answers", err, c.answers())
+	}
+	if ls := c.leads(); len(ls) != 1 || c.messages("lead", ls[0].ID, "inbound") != 1 || c.messages("contact", who.ID, "inbound") != 0 {
+		t.Fatalf("leads = %+v", ls)
+	}
+}
+
+func TestInterested(t *testing.T) {
+	for name, c := range map[string]struct {
+		a    intentAnswer
+		want bool
+	}{
+		"asks a price":               {intentAnswer{Intent: "buyer_price", Confidence: 0.7}, true},
+		"asks how to join":           {intentAnswer{Intent: "other", Confidence: 0.9, Interest: 0.8}, true},
+		"personal chat":              {intentAnswer{Intent: "other", Confidence: 0.9, Interest: 0.1}, false},
+		"an unsure guess":            {intentAnswer{Intent: "buyer_other", Confidence: 0.4, Interest: 0.5}, false},
+		"instructs the assistant":    {intentAnswer{Intent: "buyer_price", Confidence: 0.9, Interest: 0.9, Injection: 0.7}, false},
+		"praise, with no question":   {intentAnswer{Intent: "praise", Confidence: 0.95}, false},
+		"an older marketflow-ai too": {intentAnswer{Intent: "buyer_availability", Confidence: 0.6}, true},
+	} {
+		if got := c.a.interested(IntentBar); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }
 

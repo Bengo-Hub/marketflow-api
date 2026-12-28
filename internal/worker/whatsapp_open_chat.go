@@ -11,9 +11,11 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/modules/whatsapppool"
 )
 
@@ -33,6 +35,9 @@ type waOpenChat struct {
 	StaffAnswering bool `json:"staff_answering"`
 	// ConnectedAs is the name the person was just connected with, "" in a chat already going.
 	ConnectedAs string `json:"connected_as"`
+	// OwnNumber is true on the business's own number rather than the shared one. Friends and family
+	// write there too, so only somebody who shows interest becomes a lead (owner, 28 December 2026).
+	OwnNumber bool `json:"own_number"`
 }
 
 // mayAnswer reports whether the assistant answers. Somebody who only said hello was greeted when
@@ -41,8 +46,8 @@ func (s waOpenChat) mayAnswer(text string) bool {
 	return s.CanReply && !s.StaffAnswering && !(s.ConnectedAs != "" && whatsapppool.OnlyGreets(text, s.ConnectedAs))
 }
 
-// openChat keeps a message with the lead or customer who wrote it, a new lead when the business
-// knows neither, and lets the assistant answer.
+// openChat keeps a message with the lead or customer who wrote it, else with a new lead (on an own
+// number: a contact until they show interest), and lets the assistant answer.
 func (h *WhatsAppAssistantHandler) openChat(ctx context.Context, tenantID uuid.UUID, in waInbound, chat waOpenChat) error {
 	answer := chat.mayAnswer(in.Text)
 	l, _, err := tenantLead(ctx, h.db, tenantID, in.From, time.Now())
@@ -56,9 +61,23 @@ func (h *WhatsAppAssistantHandler) openChat(ctx context.Context, tenantID uuid.U
 			return err
 		}
 		if known.IsCustomer {
-			return h.answerCustomer(ctx, tenantID, known.ContactID, in, answer)
+			return h.answerContact(ctx, tenantID, known.ContactID, in, answer)
 		}
-		if l, err = h.newWhatsAppLead(ctx, tenantID, in); err != nil || l == nil {
+		if chat.OwnNumber {
+			interested, judgeErr := h.judgeInterest(ctx, tenantID, &in)
+			if judgeErr != nil || !interested {
+				id, err := h.whatsAppContact(ctx, tenantID, known.ContactID, in)
+				if err != nil {
+					return err
+				}
+				// A message nobody could judge is kept here and tried again.
+				if err := h.answerContact(ctx, tenantID, id, in, answer && judgeErr == nil); err != nil {
+					return err
+				}
+				return judgeErr
+			}
+		}
+		if l, err = h.newWhatsAppLead(ctx, tenantID, known.ContactID, in); err != nil || l == nil {
 			return err
 		}
 	}
@@ -67,12 +86,66 @@ func (h *WhatsAppAssistantHandler) openChat(ctx context.Context, tenantID uuid.U
 	return h.answerLead(ctx, in, l, answer && !teamHandlesLead(l))
 }
 
-// newWhatsAppLead saves somebody who wrote to the business as its lead. Writing first is no consent
-// to WhatsApp marketing, so whatsapp_consent stays unset and follow-ups do not use WhatsApp.
-func (h *WhatsAppAssistantHandler) newWhatsAppLead(ctx context.Context, tenantID uuid.UUID, in waInbound) (*ent.Lead, error) {
+// interested reports whether a message asks about something the business offers: a product, a price
+// or the business itself. bar is how sure the judgment must be.
+func (a intentAnswer) interested(bar float64) bool {
+	return a.Injection < InjectionBar &&
+		(a.Interest >= bar || (a.Confidence >= bar && strings.HasPrefix(a.Intent, "buyer_")))
+}
+
+// judgeInterest judges a message by the business's own intent bar and keeps the judgment on in, so
+// the answer does not ask again.
+func (h *WhatsAppAssistantHandler) judgeInterest(ctx context.Context, tenantID uuid.UUID, in *waInbound) (bool, error) {
+	t, err := h.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	a, err := postInboxIntent(ctx, h.http, h.aiURL, h.aiKey, map[string]any{
+		"text": in.Text, "platform": "whatsapp", "kind": "dm", "interest": true})
+	if err != nil {
+		return false, fmt.Errorf("whatsapp interest: %w", err)
+	}
+	in.intent = &a
+	return a.interested(marketingos.InboxPolicyOf(t.Metadata).IntentBar), nil
+}
+
+// whatsAppContact is where the chat of somebody who is no lead is kept: the contact the business
+// already has (known), else a new one with every consent off.
+func (h *WhatsAppAssistantHandler) whatsAppContact(ctx context.Context, tenantID, known uuid.UUID, in waInbound) (uuid.UUID, error) {
+	if known != uuid.Nil {
+		return known, nil
+	}
 	phone := "+" + strings.TrimPrefix(in.From, "+")
-	input := leads.CreateInput{TenantID: tenantID, Phone: &phone, Source: "whatsapp", LeadType: "customer",
-		Metadata: map[string]any{"message": in.Text}}
+	input := contacts.CreateInput{TenantID: tenantID, Phone: &phone, ContactType: "prospect",
+		Metadata: map[string]any{"source": "whatsapp"}}
+	if name := strings.TrimSpace(in.ContactName); name != "" {
+		input.FirstName = &name
+	}
+	c, err := contacts.NewService(h.db, h.logger).Create(ctx, input)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("whatsapp contact: %w", err)
+	}
+	return c.ID, nil
+}
+
+// newWhatsAppLead saves somebody who wrote to the business as its lead. Writing first is no consent
+// to WhatsApp marketing, so whatsapp_consent stays unset and follow-ups do not use WhatsApp. A chat
+// already going on their contact (uuid.Nil for none) comes along, with its hand-off to a person.
+func (h *WhatsAppAssistantHandler) newWhatsAppLead(ctx context.Context, tenantID, contactID uuid.UUID, in waInbound) (*ent.Lead, error) {
+	phone := "+" + strings.TrimPrefix(in.From, "+")
+	since := time.Now().UTC().Add(-leadReplyWindow)
+	meta := map[string]any{"message": in.Text}
+	if contactID != uuid.Nil {
+		c, err := h.db.Contact.Query().Where(contact.ID(contactID), contact.TenantID(tenantID)).Only(ctx)
+		if err != nil {
+			return nil, err
+		}
+		meta["contact_id"] = contactID.String()
+		if contactHandedOff(c, since) {
+			meta["sales_handoff_at"], meta["sales_handoff_reason"] = c.Metadata["sales_handoff_at"], c.Metadata["sales_handoff_reason"]
+		}
+	}
+	input := leads.CreateInput{TenantID: tenantID, Phone: &phone, Source: "whatsapp", LeadType: "customer", Metadata: meta}
 	if name := strings.TrimSpace(in.ContactName); name != "" {
 		input.FirstName = &name
 	}
@@ -80,12 +153,29 @@ func (h *WhatsAppAssistantHandler) newWhatsAppLead(ctx context.Context, tenantID
 	if err != nil {
 		return nil, fmt.Errorf("whatsapp lead: %w", err)
 	}
+	if res.Lead != nil && contactID != uuid.Nil {
+		// The recent chat moves to the lead, so its page shows all of it and the answers already
+		// given count under the reply cap.
+		if err := h.db.Activity.Update().Where(activity.TenantID(tenantID), activity.EntityType("contact"), activity.EntityID(contactID),
+			activity.ActivityType("whatsapp"), activity.PerformedAtGTE(since)).
+			SetEntityType("lead").SetEntityID(res.Lead.ID).Exec(ctx); err != nil {
+			h.logger.Warn("whatsapp chat not moved to the lead", zap.String("lead", res.Lead.ID.String()), zap.Error(err))
+		}
+	}
 	return res.Lead, nil
 }
 
-// answerCustomer is answerLead for a customer who is no lead. A customer comes back with new
-// questions, so the reply cap and a hand-off last leadReplyWindow, not for ever.
-func (h *WhatsAppAssistantHandler) answerCustomer(ctx context.Context, tenantID, contactID uuid.UUID, in waInbound, answer bool) error {
+// contactHandedOff reports whether the assistant left the contact's chat to a person after since.
+func contactHandedOff(c *ent.Contact, since time.Time) bool {
+	handed, _ := c.Metadata["sales_handoff_at"].(string)
+	at, err := time.Parse(time.RFC3339, handed)
+	return err == nil && at.After(since)
+}
+
+// answerContact is answerLead for somebody who is no lead: a customer, or a person who has shown no
+// interest yet. They come back with new questions, so the reply cap and a hand-off last
+// leadReplyWindow, not for ever.
+func (h *WhatsAppAssistantHandler) answerContact(ctx context.Context, tenantID, contactID uuid.UUID, in waInbound, answer bool) error {
 	if _, phoneOut := contactOptOuts(ctx, h.db, tenantID, "", in.From); phoneOut {
 		return nil
 	}
@@ -101,16 +191,18 @@ func (h *WhatsAppAssistantHandler) answerCustomer(ctx context.Context, tenantID,
 	logWhatsAppInbound(ctx, h.db, chat, in)
 
 	since := time.Now().UTC().Add(-leadReplyWindow)
-	handed, _ := c.Metadata["sales_handoff_at"].(string)
-	if at, err := time.Parse(time.RFC3339, handed); !answer || (err == nil && at.After(since)) {
+	if !answer || contactHandedOff(c, since) {
 		return nil
 	}
-	name := customerName(c, in)
+	name, source := contactName(c, in), "WhatsApp"
+	if contacts.IsCustomerContact(c) {
+		source = "an existing customer of the business"
+	}
 	return h.answerChat(ctx, t, in, waChat{
 		timeline: chat, conversation: "contact:" + c.ID.String(), since: since,
 		sales: func(n, capN int) map[string]any {
 			return map[string]any{
-				"lead_name": strings.TrimSpace(deref(c.FirstName)), "channel": "whatsapp", "source": "an existing customer of the business",
+				"lead_name": strings.TrimSpace(deref(c.FirstName)), "channel": "whatsapp", "source": source,
 				"reply_number": n, "reply_cap": capN, "closing": n >= capN, "sent_links": sentLinks(ctx, h.db, chat),
 			}
 		},
@@ -121,7 +213,7 @@ func (h *WhatsAppAssistantHandler) answerCustomer(ctx context.Context, tenantID,
 		},
 		handOff: func(reason string) {
 			now := time.Now().UTC()
-			if err := h.markCustomerHandedOff(ctx, c, now, reason); err != nil {
+			if err := h.markContactHandedOff(ctx, c, now, reason); err != nil {
 				h.logger.Warn("hand-off not saved", zap.String("contact", c.ID.String()), zap.Error(err))
 			}
 			h.emailHandOff(ctx, t, name, "/contacts/"+c.ID.String(), in.Text, reason,
@@ -130,9 +222,9 @@ func (h *WhatsAppAssistantHandler) answerCustomer(ctx context.Context, tenantID,
 	})
 }
 
-// markCustomerHandedOff adds the hand-off to the contact in one UPDATE, leaving the rest of its
+// markContactHandedOff adds the hand-off to the contact in one UPDATE, leaving the rest of its
 // metadata alone.
-func (h *WhatsAppAssistantHandler) markCustomerHandedOff(ctx context.Context, c *ent.Contact, at time.Time, reason string) error {
+func (h *WhatsAppAssistantHandler) markContactHandedOff(ctx context.Context, c *ent.Contact, at time.Time, reason string) error {
 	patch, err := json.Marshal(map[string]string{"sales_handoff_at": at.Format(time.RFC3339), "sales_handoff_reason": reason})
 	if err != nil {
 		return err
@@ -143,8 +235,8 @@ func (h *WhatsAppAssistantHandler) markCustomerHandedOff(ctx context.Context, c 
 	return err
 }
 
-// customerName is what the business knows the customer as, else their WhatsApp name.
-func customerName(c *ent.Contact, in waInbound) string {
+// contactName is what the business knows the person as, else their WhatsApp name.
+func contactName(c *ent.Contact, in waInbound) string {
 	for _, name := range []string{deref(c.FirstName) + " " + deref(c.LastName), in.ContactName} {
 		if name = strings.Join(strings.Fields(name), " "); name != "" {
 			return name

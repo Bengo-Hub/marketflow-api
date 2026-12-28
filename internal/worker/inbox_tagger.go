@@ -108,7 +108,9 @@ type intentAnswer struct {
 	Intent     string  `json:"intent"`
 	Confidence float64 `json:"confidence"`
 	Injection  float64 `json:"injection"`
-	Fallback   bool    `json:"fallback"`
+	// Interest is how likely the person is interested in the business, only when asked for.
+	Interest float64 `json:"interest"`
+	Fallback bool    `json:"fallback"`
 }
 
 // tick tags one batch and returns how many rows it settled.
@@ -198,7 +200,11 @@ func (t *InboxTagger) ask(ctx context.Context, text, platform, kind string) (int
 // askInboxIntent asks marketflow-ai for a message's intent and injection probability. The inbox
 // tagger and the WhatsApp lead reply both use it.
 func askInboxIntent(ctx context.Context, hc *http.Client, aiURL, aiKey, text, platform, kind string) (intentAnswer, error) {
-	body, _ := json.Marshal(map[string]string{"text": text, "platform": platform, "kind": kind})
+	return postInboxIntent(ctx, hc, aiURL, aiKey, map[string]any{"text": text, "platform": platform, "kind": kind})
+}
+
+func postInboxIntent(ctx context.Context, hc *http.Client, aiURL, aiKey string, in map[string]any) (intentAnswer, error) {
+	body, _ := json.Marshal(in)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, aiURL+"/api/v1/internal/inbox/intent", bytes.NewReader(body))
 	if err != nil {
 		return intentAnswer{}, err
