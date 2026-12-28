@@ -27,6 +27,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/platform/adimage"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
@@ -276,6 +277,19 @@ func TestRunAdsNeedsApproval(t *testing.T) {
 	h := runAdsHandler(db)
 	if w := postJSON(h.Plan, tid, RunInput{VersionID: vid.String()}, ""); w.Code != http.StatusConflict {
 		t.Fatalf("plan for an unapproved video = %d", w.Code)
+	}
+}
+
+// The size of Meta's audience is told as Meta counts it, and only when it has a count.
+func TestAudienceText(t *testing.T) {
+	if s := audienceText(meta.AudienceSize{Ready: true, Low: 320000, High: 380000}); s != "Meta counts 320,000 to 380,000 people in this area and age." {
+		t.Fatal(s)
+	}
+	if s := audienceText(meta.AudienceSize{Ready: true, Low: 9000, High: 11000}); !strings.Contains(s, "small audience") {
+		t.Fatal(s)
+	}
+	if s := audienceText(meta.AudienceSize{Low: 5, High: 9}) + audienceText(meta.AudienceSize{Ready: true}); s != "" {
+		t.Fatal(s)
 	}
 }
 

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
@@ -24,11 +26,19 @@ import (
 type FacebookReels struct {
 	Graph string // meta.GraphURL
 	HTTP  *http.Client
+	// Logger takes what went wrong after a post was already live.
+	Logger *zap.Logger
 }
 
 // NewFacebookReels uses the platform Graph version (meta.GraphURL).
 func NewFacebookReels(graphBase string) *FacebookReels {
-	return &FacebookReels{Graph: strings.TrimSuffix(graphBase, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}}
+	return &FacebookReels{Graph: strings.TrimSuffix(graphBase, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}, Logger: zap.NewNop()}
+}
+
+// WithLogger logs to logger.
+func (f *FacebookReels) WithLogger(logger *zap.Logger) *FacebookReels {
+	f.Logger = logger.Named("publishing.facebook")
+	return f
 }
 
 // WithProof signs every Graph call with appsecret_proof (needed once "Require app secret" is on
@@ -207,8 +217,9 @@ func (f *FacebookReels) Status(ctx context.Context, a Account, st UploadState) (
 }
 
 // PostPhoto posts a picture to the Page in one call (Graph API, POST /{page-id}/photos with url
-// and caption; Meta pulls the public file), then reads the post's permalink. A permalink that
-// cannot be read leaves the post published without one.
+// and caption; Meta pulls the public file), then sets the AI label on the post (POST /{post-id}
+// is_ai_generated, since v27.0) and reads its permalink. The post is live by then, so a label or a
+// permalink that fails is logged and never makes the job post again.
 func (f *FacebookReels) PostPhoto(ctx context.Context, a Account, v Video, p Post) (Result, error) {
 	form := url.Values{"url": {v.URL}, "caption": {p.Caption}, "published": {"true"}, "access_token": {a.Token}}
 	var out struct {
@@ -225,6 +236,11 @@ func (f *FacebookReels) PostPhoto(ctx context.Context, a Account, v Video, p Pos
 	if id == "" {
 		return Result{}, fmt.Errorf("facebook photo: no post id in the answer")
 	}
+	if p.AIGenerated {
+		if err := f.labelAI(ctx, a, id); err != nil {
+			f.Logger.Warn("facebook photo is live without its AI label", zap.String("post", id), zap.Error(err))
+		}
+	}
 	res := Result{Done: true, Published: true, ExternalID: id}
 	u := f.Graph + "/" + url.PathEscape(id) + "?fields=permalink_url&access_token=" + url.QueryEscape(a.Token)
 	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil); err == nil {
@@ -239,6 +255,19 @@ func (f *FacebookReels) PostPhoto(ctx context.Context, a Account, v Video, p Pos
 		}
 	}
 	return res, nil
+}
+
+// labelAI marks a published post as AI made, asking once more when the first call fails.
+func (f *FacebookReels) labelAI(ctx context.Context, a Account, postID string) error {
+	form := url.Values{"is_ai_generated": {"true"}, "access_token": {a.Token}}
+	var out struct {
+		Success bool `json:"success"`
+	}
+	u := f.Graph + "/" + url.PathEscape(postID)
+	if f.postForm(ctx, u, form, &out) == nil {
+		return nil
+	}
+	return f.postForm(ctx, u, form, &out)
 }
 
 func (f *FacebookReels) postForm(ctx context.Context, u string, form url.Values, out any) error {

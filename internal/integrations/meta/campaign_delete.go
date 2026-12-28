@@ -37,9 +37,11 @@ type StillThereError struct {
 	Reason error  // Meta's words, nil when it accepted the request and changed nothing
 }
 
+// Error says what to do when Meta answers "success" and changes nothing, as it did for ten paused
+// campaigns made outside MarketFlow (2026-12-28): only Meta Ads Manager can take those out.
 func (e *StillThereError) Error() string {
 	if e.Reason == nil {
-		return "Meta accepted the request but the campaign is still there as " + strings.ToLower(e.Status)
+		return "Meta answered yes but still shows the campaign as " + strings.ToLower(e.Status) + "; delete it in Meta Ads Manager"
 	}
 	return e.Reason.Error()
 }
@@ -72,7 +74,7 @@ func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaig
 	if first != nil && Transient(first) {
 		return first
 	}
-	status, err := c.settledStatus(ctx, token, adAccountID, campaignID, first == nil)
+	status, err := c.settledStatus(ctx, token, adAccountID, campaignID, statusDeleted, first == nil)
 	switch {
 	case err != nil && first == nil:
 		return nil // Meta said success and only the reading back failed
@@ -95,7 +97,7 @@ func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaig
 	if second != nil && (reason == nil || notReadable(reason) && !notReadable(second)) {
 		reason = second
 	}
-	now, err := c.settledStatus(ctx, token, adAccountID, campaignID, second == nil)
+	now, err := c.settledStatus(ctx, token, adAccountID, campaignID, statusDeleted, second == nil)
 	if err == nil && now == statusDeleted {
 		return nil
 	}
@@ -105,15 +107,17 @@ func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaig
 	return &StillThereError{Status: status, Reason: reason}
 }
 
-// ArchiveCampaign ends a campaign and keeps its results. A *StillThereError means Meta refused.
+// ArchiveCampaign ends a campaign and keeps its results. It is proved like a delete: Meta's
+// "success" counts only when Meta then shows the campaign as archived. A *StillThereError means it
+// does not.
 func (c *Client) ArchiveCampaign(ctx context.Context, token, adAccountID, campaignID string) error {
 	err := c.setStatus(ctx, token, campaignID, statusArchived)
-	if err == nil || Transient(err) {
+	if err != nil && Transient(err) {
 		return err
 	}
-	status, serr := c.campaignStatus(ctx, token, adAccountID, campaignID)
+	status, serr := c.settledStatus(ctx, token, adAccountID, campaignID, statusArchived, err == nil)
 	if serr != nil {
-		return err
+		return err // refused, or accepted and only the reading back failed (nil)
 	}
 	if status == statusArchived || status == statusDeleted {
 		return nil
@@ -121,10 +125,11 @@ func (c *Client) ArchiveCampaign(ctx context.Context, token, adAccountID, campai
 	return &StillThereError{Status: status, Reason: err}
 }
 
-// settledStatus reads the status, a few times when Meta accepted a delete (its reads can lag).
-func (c *Client) settledStatus(ctx context.Context, token, adAccountID, campaignID string, accepted bool) (string, error) {
+// settledStatus reads the status, a few times when Meta accepted the change to want (its reads can
+// lag). A campaign that is deleted is settled whatever was asked.
+func (c *Client) settledStatus(ctx context.Context, token, adAccountID, campaignID, want string, accepted bool) (string, error) {
 	status, err := c.campaignStatus(ctx, token, adAccountID, campaignID)
-	for i := 1; accepted && i < deleteChecks && err == nil && status != statusDeleted; i++ {
+	for i := 1; accepted && i < deleteChecks && err == nil && status != want && status != statusDeleted; i++ {
 		select {
 		case <-ctx.Done():
 			return status, ctx.Err()

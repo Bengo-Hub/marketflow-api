@@ -104,11 +104,21 @@ func TestPhotoPreflight(t *testing.T) {
 	}
 }
 
-// Facebook: POST /{page}/photos with url and caption, then the permalink.
+// Facebook: POST /{page}/photos with url and caption, the AI label on the post, then the permalink.
 func TestFacebookPostPhoto(t *testing.T) {
 	var form string
+	var labels int
+	refuseLabel := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/page-1_post-1":
+			_ = r.ParseForm()
+			labels++
+			if refuseLabel || r.PostForm.Get("is_ai_generated") != "true" {
+				http.Error(w, `{"error":{"message":"no"}}`, http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(`{"success":true}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/page-1/photos":
 			_ = r.ParseForm()
 			form = r.PostForm.Encode()
@@ -129,6 +139,19 @@ func TestFacebookPostPhoto(t *testing.T) {
 		!strings.Contains(form, "url=https%3A%2F%2Fm%2Fposter.jpg") || !strings.Contains(form, "caption=Fresh") {
 		t.Fatalf("res=%+v form=%s", res, form)
 	}
+	if labels != 0 {
+		t.Fatal("a picture without the tick was labelled as AI made")
+	}
+	made := Post{Media: MediaPhoto, Caption: "Fresh", AIGenerated: true}
+	acct, pic := Account{ExternalID: "page-1", Token: "t"}, Video{URL: "https://m/poster.jpg"}
+	if res, err := f.PostPhoto(context.Background(), acct, pic, made); err != nil || !res.Published || labels != 1 {
+		t.Fatalf("labelled: %+v %v, %d label calls", res, err, labels)
+	}
+	// A refused label leaves the post published, so the job never posts it twice.
+	refuseLabel, labels = true, 0
+	if res, err := f.PostPhoto(context.Background(), acct, pic, made); err != nil || !res.Published || labels != 2 {
+		t.Fatalf("label refused: %+v %v, %d label calls", res, err, labels)
+	}
 }
 
 // Instagram: an image container, FINISHED, media_publish, then the permalink.
@@ -140,7 +163,7 @@ func TestInstagramPostPhoto(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[{"quota_usage":1,"config":{"quota_total":50}}]}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/ig-1/media":
 			_ = r.ParseForm()
-			if r.PostForm.Get("image_url") != "https://m/poster.jpg" || r.PostForm.Get("media_type") != "" {
+			if r.PostForm.Get("image_url") != "https://m/poster.jpg" || r.PostForm.Get("media_type") != "" || r.PostForm.Get("is_ai_generated") != "true" {
 				http.Error(w, "bad container", http.StatusBadRequest)
 				return
 			}
@@ -158,7 +181,7 @@ func TestInstagramPostPhoto(t *testing.T) {
 	}))
 	defer srv.Close()
 	g := NewInstagramReels(srv.URL)
-	res, err := g.PostPhoto(context.Background(), Account{ExternalID: "ig-1", Token: "t"}, Video{URL: "https://m/poster.jpg"}, Post{Media: MediaPhoto, Caption: "Fresh"})
+	res, err := g.PostPhoto(context.Background(), Account{ExternalID: "ig-1", Token: "t"}, Video{URL: "https://m/poster.jpg"}, Post{Media: MediaPhoto, Caption: "Fresh", AIGenerated: true})
 	if err != nil {
 		t.Fatal(err)
 	}

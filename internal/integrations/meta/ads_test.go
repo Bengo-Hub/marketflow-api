@@ -96,8 +96,12 @@ func TestAdsLaunchShapes(t *testing.T) {
 	}
 	// Advantage+ creative: each free feature opted in on its own (v22 and later).
 	if dof := forms["/v27.0/act_77/adcreatives"].Get("degrees_of_freedom_spec"); dof !=
-		`{"creative_features_spec":{"inline_comment":{"enroll_status":"OPT_IN"},"video_auto_crop":{"enroll_status":"OPT_IN"}}}` {
+		`{"creative_features_spec":{"inline_comment":{"enroll_status":"OPT_IN"},"product_extensions":{"enroll_status":"OPT_OUT"},"video_auto_crop":{"enroll_status":"OPT_IN"}}}` {
 		t.Fatalf("degrees of freedom: %s", dof)
+	}
+	// Other products beside the ad only when the list names it.
+	if s := featureSpec([]string{"product_extensions"}); s != `{"creative_features_spec":{"product_extensions":{"enroll_status":"OPT_IN"}}}` {
+		t.Fatalf("named: %s", s)
 	}
 	// An empty list opts in nothing and opts out of the defaults explicitly (owner, 2026-12-01).
 	if s := featureSpec([]string{}); strings.Contains(s, "OPT_IN") || !strings.Contains(s, "OPT_OUT") {

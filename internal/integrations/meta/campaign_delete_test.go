@@ -23,7 +23,9 @@ type deleteGraph struct {
 	bySets    bool   // the campaign can go once its ad set is gone (dynamic creative)
 	noArchive bool
 	silent    bool // a delete answers success and changes nothing
-	calls     []string
+	// quietArchive: an archive answers success and changes nothing.
+	quietArchive bool
+	calls        []string
 }
 
 const vagueRefusal = `{"error":{"message":"Unsupported delete request. Object with ID '120' does not exist, cannot be loaded due to missing permissions, or does not support this operation","code":100,"error_subcode":33}}`
@@ -64,7 +66,9 @@ func (g *deleteGraph) client(t *testing.T) *Client {
 				fail(`{"error":{"message":"Archive refused","code":100}}`)
 				return
 			}
-			g.status = "ARCHIVED"
+			if !g.quietArchive {
+				g.status = "ARCHIVED"
+			}
 			ok()
 		case g.silent:
 			ok()
@@ -139,6 +143,12 @@ func TestArchiveCampaign(t *testing.T) {
 	var still *StillThereError
 	if err := g.client(t).ArchiveCampaign(context.Background(), "tok", "1", "120"); !errors.As(err, &still) || still.Status != "PAUSED" {
 		t.Fatalf("a refused archive: %v", err)
+	}
+	// 2026-12-28: Meta answered success to ten archives and kept every campaign paused.
+	g = &deleteGraph{status: "PAUSED", listed: true, quietArchive: true}
+	err := g.client(t).ArchiveCampaign(context.Background(), "tok", "1", "120")
+	if !errors.As(err, &still) || still.Reason != nil || !strings.Contains(err.Error(), "delete it in Meta Ads Manager") {
+		t.Fatalf("an accepted archive that did nothing is not an archive: %v", err)
 	}
 }
 

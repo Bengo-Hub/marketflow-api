@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
@@ -669,10 +670,47 @@ func pickDaily(pp *PlatformPlan, in runads.TierInput, own int64) {
 
 // --- Meta ---
 
-var metaGoals = map[string]struct{ goal, metric string }{
-	"whatsapp": {"CONVERSATIONS", "conversations"},
-	"traffic":  {"LINK_CLICKS", "clicks"},
-	"leads":    {"LEAD_GENERATION", "leads"},
+// metaGoals is the optimisation goal each objective is launched with.
+var metaGoals = map[string]string{"whatsapp": "CONVERSATIONS", "traffic": "LINK_CLICKS", "leads": "LEAD_GENERATION"}
+
+// smallAudience is the size under which Meta runs out of new people fast on a boost's budget, so
+// the plan says to widen the area. A rule of thumb, not Meta's.
+const smallAudience = 50_000
+
+// audienceNote is how many people Meta counts in the ad's audience ("" when it has no number).
+func (h *Handler) audienceNote(ctx context.Context, tok, account string, in BoostInput) string {
+	goal, ok := metaGoals[in.Objective]
+	if !ok || tok == "" || h.Meta == nil {
+		return ""
+	}
+	size, err := h.Meta.AudienceSize(ctx, tok, account, goal, in.Countries, in.Cities, in.AgeMin)
+	if err != nil {
+		h.Logger.Warn("meta audience size", zap.Error(err))
+		return ""
+	}
+	return audienceText(size)
+}
+
+func audienceText(size meta.AudienceSize) string {
+	if !size.Ready || size.High <= 0 {
+		return ""
+	}
+	s := "Meta counts " + commas(size.Low) + " to " + commas(size.High) + " people in this area and age."
+	if size.High < smallAudience {
+		s += " That is a small audience: a wider area gives the ad more new people to reach."
+	}
+	return s
+}
+
+// metaPlanProblem says in plain words why an ad cannot be prepared for Meta.
+func metaPlanProblem(err error) string {
+	switch {
+	case errors.Is(err, brandimages.ErrFaceUse):
+		return err.Error()
+	case ent.IsNotFound(err):
+		return "the video of this ad is not available any more"
+	}
+	return "this ad could not be prepared for Meta; try again shortly"
 }
 
 func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *PlatformPlan, in *runads.TierInput, own int64) {
@@ -697,19 +735,6 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 		accCur := accountCurrency(acc)
 		pp.Account = &PlanAccount{ConnectedID: acc.ID.String(), ExternalID: acc.ExternalID, Name: acc.DisplayName, Currency: accCur}
 		tok, _ = h.token(ctx, acc)
-		if g, ok := metaGoals[d.Objective]; ok && tok != "" && h.Meta != nil {
-			if est, err := h.Meta.DeliveryEstimate(ctx, tok, acc.ExternalID, g.goal, nil); err == nil {
-				for _, pt := range est.Curve {
-					whole := FromMinor(strconv.FormatInt(int64(pt.Spend), 10), firstNonEmpty(accCur, "KES"))
-					if n, ok := h.convert(ctx, whole, firstNonEmpty(accCur, "KES"), pc.cur); ok && n > 0 {
-						in.Curve = append(in.Curve, runads.CurvePoint{Spend: float64(n), Reach: pt.Reach, Actions: pt.Actions})
-					}
-				}
-				in.CurveLabel, in.ActionMetric = "Meta delivery estimate for this ad account", g.metric
-			} else {
-				h.Logger.Debug("meta delivery estimate", zap.Error(err))
-			}
-		}
 	}
 	pickDaily(pp, *in, own)
 	if acc == nil || page == nil || pp.Daily <= 0 {
@@ -742,17 +767,23 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 		near = pc.city
 	}
 	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days, near)
-	if err == nil {
-		pc.meta = wp
-		pp.Goal, pp.Link, pp.Area = metaGoalText(wp.Objective), wp.Input.Link, wp.Area
-		if near != "" && len(wp.Input.Cities) == 0 {
-			pp.Notes = append(pp.Notes, "Meta could not find "+near+", so the ad shows in the whole country.")
-		}
-		if wp.Objective == "traffic" && !strings.HasPrefix(wp.Input.Link, "https://") {
-			pp.Blockers = append(pp.Blockers, "the ad has no link to send people to")
-		}
-		pp.Notes = append(pp.Notes, "Runs as "+wp.PageName+", aimed at "+metaGoalText(wp.Objective)+"; starts paused and goes live once Meta approves it.")
+	if err != nil {
+		h.Logger.Warn("meta ad plan", zap.Error(err))
+		pp.Blockers = append(pp.Blockers, metaPlanProblem(err))
+		return
 	}
+	pc.meta = wp
+	pp.Goal, pp.Link, pp.Area = metaGoalText(wp.Objective), wp.Input.Link, wp.Area
+	if near != "" && len(wp.Input.Cities) == 0 {
+		pp.Notes = append(pp.Notes, "Meta could not find "+near+", so the ad shows in the whole country.")
+	}
+	if wp.Objective == "traffic" && !strings.HasPrefix(wp.Input.Link, "https://") {
+		pp.Blockers = append(pp.Blockers, "the ad has no link to send people to")
+	}
+	if s := h.audienceNote(ctx, tok, acc.ExternalID, wp.Input); s != "" {
+		pp.Notes = append(pp.Notes, s)
+	}
+	pp.Notes = append(pp.Notes, "Runs as "+wp.PageName+", aimed at "+metaGoalText(wp.Objective)+"; starts paused and goes live once Meta approves it.")
 }
 
 func metaGoalText(objective string) string {

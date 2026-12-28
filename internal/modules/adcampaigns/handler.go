@@ -29,6 +29,9 @@ func NewHandler(svc *Service, logger *zap.Logger) *Handler {
 	return &Handler{svc: svc, logger: logger.Named("adcampaigns.handler")}
 }
 
+// endBudget bounds ending or deleting one campaign on its platform. The ingress waits 60 s.
+const endBudget = 45 * time.Second
+
 // Service is the handler's service (wiring: budget approvals from the optimiser's routes and the
 // worker).
 func (h *Handler) Service() *Service { return h.svc }
@@ -156,7 +159,13 @@ func (h *Handler) End(w http.ResponseWriter, r *http.Request) {
 	if len(name) > 200 {
 		name = name[:200]
 	}
-	err := h.svc.End(r.Context(), tid, chi.URLParam(r, "platform"), chi.URLParam(r, "account"), chi.URLParam(r, "external"), name, actorOf(r), in.Delete)
+	// Proving a delete on Meta takes up to 15 s (its reads lag), longer than the server's write
+	// timeout: on 2026-12-28 nine of ten answers were cut off as 502 while the work went on. It also
+	// finishes when the page is closed, so what happened is always recorded.
+	httpapi.AllowLongWork(w, endBudget+10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), endBudget)
+	defer cancel()
+	err := h.svc.End(ctx, tid, chi.URLParam(r, "platform"), chi.URLParam(r, "account"), chi.URLParam(r, "external"), name, actorOf(r), in.Delete)
 	var kept *KeptError
 	switch {
 	case errors.Is(err, ErrNoAccount):

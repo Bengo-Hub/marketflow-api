@@ -288,11 +288,16 @@ type CreativeInput struct {
 // the owner's reviewed words. The worker sets it from service_config ads.meta.creative_features.
 var CreativeFeatures = []string{"video_auto_crop", "inline_comment"}
 
-// featureSpec is the degrees_of_freedom_spec for features, "" for none. An empty, non-nil list
-// opts out of the default features explicitly (a business that turned Advantage+ creative off, or
-// a plan without it): Meta may otherwise apply some on its own.
+// otherProducts is the creative feature that shows other products of a catalog next to the ad. Meta
+// may switch it on by itself since Marketing API v27, so every ad opts out unless the feature list
+// names it: an ad is about the one offering it was made for.
+const otherProducts = "product_extensions"
+
+// featureSpec is the degrees_of_freedom_spec for features. An empty, non-nil list opts out of the
+// default features explicitly (a business that turned Advantage+ creative off, or a plan without
+// it): Meta may otherwise apply some on its own.
 func featureSpec(features []string) string {
-	spec := map[string]any{}
+	spec := map[string]any{otherProducts: map[string]any{"enroll_status": "OPT_OUT"}}
 	if features != nil && len(features) == 0 {
 		for _, f := range CreativeFeatures {
 			if f = strings.TrimSpace(f); f != "" {
@@ -307,9 +312,6 @@ func featureSpec(features []string) string {
 		if f = strings.TrimSpace(f); f != "" {
 			spec[f] = map[string]any{"enroll_status": "OPT_IN"}
 		}
-	}
-	if len(spec) == 0 {
-		return ""
 	}
 	b, _ := json.Marshal(map[string]any{"creative_features_spec": spec})
 	return string(b)

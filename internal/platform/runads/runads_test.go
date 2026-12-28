@@ -110,18 +110,6 @@ func TestBuildTiersPlatformOptions(t *testing.T) {
 	}
 }
 
-func TestCurveIsNotExtrapolated(t *testing.T) {
-	in := TierInput{Curve: []CurvePoint{{Spend: 100, Reach: 1000, Actions: 2}, {Spend: 300, Reach: 2000, Actions: 4}},
-		CurveLabel: "Meta", ActionMetric: "conversations"}
-	est := EstimatesFor(200, in)
-	if len(est) != 2 || est[0].Value != 1500 || est[1].Value != 3 {
-		t.Fatalf("estimates at 200 = %+v", est)
-	}
-	if est := EstimatesFor(301, in); len(est) != 0 {
-		t.Fatalf("extrapolated past the curve: %+v", est)
-	}
-}
-
 func TestPick(t *testing.T) {
 	tiers := []Tier{{Name: TierLow, Daily: 1}, {Name: TierRecommended, Daily: 2, Recommended: true}}
 	if d, n := Pick(tiers, TierHigh, 0); d != 2 || n != TierRecommended {

@@ -18,9 +18,10 @@ import (
 )
 
 // GraphVersion is the one Graph API version MarketFlow calls. v27.0 since 2026-11-10 (Marketing
-// API v27.0 changes checked against MarketFlow's calls: none affect it). The worker's
-// GraphVersionWatch emails the platform owner when Meta releases the next version; upgrades stay
-// a reviewed change. GraphURL and DialogURL are its bases; every Meta call site uses them.
+// API v27.0 changes checked against MarketFlow's calls: none affect it), the newest one on
+// 2026-12-28. Meta has announced that the next one drops method override (method=), field aliases
+// (.as()) and JSONP callbacks; MarketFlow uses none of them. The worker's GraphVersionWatch emails
+// the platform owner when Meta releases it; upgrades stay a reviewed change. GraphURL and DialogURL are its bases; every Meta call site uses them.
 const (
 	GraphVersion = "v27.0"
 	GraphURL     = "https://graph.facebook.com/" + GraphVersion

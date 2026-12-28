@@ -168,8 +168,9 @@ func (g *InstagramReels) Status(ctx context.Context, a Account, st UploadState) 
 	return Result{Done: true, Published: true, ExternalID: st.ExternalID, Permalink: out.Permalink}, nil
 }
 
-// PostPhoto posts a picture (content publishing guide: POST /{ig-user-id}/media image_url and
-// caption, wait until the container is FINISHED, POST media_publish), then reads its permalink.
+// PostPhoto posts a picture (content publishing guide: POST /{ig-user-id}/media image_url,
+// caption and is_ai_generated, which takes pictures since 2026-06-22; wait until the container is
+// FINISHED, POST media_publish), then reads its permalink.
 func (g *InstagramReels) PostPhoto(ctx context.Context, a Account, v Video, p Post) (Result, error) {
 	left, err := g.QuotaLeft(ctx, a)
 	if err != nil {
@@ -178,7 +179,8 @@ func (g *InstagramReels) PostPhoto(ctx context.Context, a Account, v Video, p Po
 	if left <= 0 {
 		return Result{}, fmt.Errorf("this Instagram account has used its posts for the last 24 hours; try again later")
 	}
-	form := url.Values{"image_url": {v.URL}, "caption": {p.Caption}, "access_token": {a.Token}}
+	form := url.Values{"image_url": {v.URL}, "caption": {p.Caption},
+		"is_ai_generated": {strconv.FormatBool(p.AIGenerated)}, "access_token": {a.Token}}
 	var out struct {
 		ID string `json:"id"`
 	}

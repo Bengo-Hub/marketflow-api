@@ -46,14 +46,6 @@ type Option struct {
 	Estimates   []Estimate
 }
 
-// CurvePoint is one point of Meta's delivery estimate: daily spend (tenant currency) and what
-// Meta estimates it reaches and gets.
-type CurvePoint struct {
-	Spend   float64
-	Reach   float64
-	Actions float64
-}
-
 // Past is the tenant's own results on a platform (tenant currency).
 type Past struct {
 	Spend       float64
@@ -69,11 +61,7 @@ type TierInput struct {
 	OptionsLabel string
 	// RuleOfThumb is in the tenant's currency.
 	RuleOfThumb Tiers
-	Curve       []CurvePoint
-	CurveLabel  string
-	// ActionMetric names what Meta's curve counts as an action (leads, clicks, conversations).
-	ActionMetric string
-	Past         *Past
+	Past        *Past
 }
 
 // Labels shown with a source.
@@ -84,8 +72,8 @@ const (
 
 // BuildTiers makes up to three tiers (low, recommended, high). Amounts come from the platform's own
 // options, else the rule of thumb; with neither there are no tiers and the owner types an amount.
-// Each tier then gets the estimates there are a source for: the platform's own, Meta's delivery
-// curve, or the tenant's past cost per result. Nothing is extrapolated past the data.
+// Each tier then gets the estimates there are a source for: the platform's own, or the tenant's
+// past cost per result.
 func BuildTiers(in TierInput) []Tier {
 	var tiers []Tier
 	switch {
@@ -108,20 +96,9 @@ func BuildTiers(in TierInput) []Tier {
 	return tiers
 }
 
-// EstimatesFor is what a daily amount buys from the curve, else from past results.
+// EstimatesFor is what a daily amount buys at the business's own past cost per result.
 func EstimatesFor(daily int64, in TierInput) []Estimate {
 	out := []Estimate{}
-	if reach, actions, ok := onCurve(in.Curve, float64(daily)); ok {
-		if reach > 0 {
-			out = append(out, Estimate{Metric: "reach", Value: int64(math.Round(reach)), Per: "day", Source: SourcePlatform, Label: in.CurveLabel})
-		}
-		if actions > 0 && in.ActionMetric != "" {
-			out = append(out, Estimate{Metric: in.ActionMetric, Value: int64(math.Round(actions)), Per: "day", Source: SourcePlatform, Label: in.CurveLabel})
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
 	if p := in.Past; p != nil && p.Spend > 0 && in.Days > 0 {
 		total := float64(daily) * float64(in.Days)
 		add := func(metric string, n int64) {
@@ -166,35 +143,6 @@ func fromOptions(opts []Option, label string) []Tier {
 			Source: SourcePlatform, Label: label, Estimates: est})
 	}
 	return out
-}
-
-// onCurve interpolates the curve at spend; ok is false without data or past its last point.
-func onCurve(curve []CurvePoint, spend float64) (reach, actions float64, ok bool) {
-	pts := make([]CurvePoint, 0, len(curve)+1)
-	for _, p := range curve {
-		if p.Spend > 0 {
-			pts = append(pts, p)
-		}
-	}
-	if len(pts) == 0 || spend <= 0 {
-		return 0, 0, false
-	}
-	sort.Slice(pts, func(i, j int) bool { return pts[i].Spend < pts[j].Spend })
-	if spend < pts[0].Spend || spend > pts[len(pts)-1].Spend {
-		return 0, 0, false
-	}
-	if spend == pts[0].Spend {
-		return pts[0].Reach, pts[0].Actions, true
-	}
-	prev := pts[0]
-	for _, p := range pts[1:] {
-		if spend <= p.Spend && p.Spend > prev.Spend {
-			f := (spend - prev.Spend) / (p.Spend - prev.Spend)
-			return prev.Reach + f*(p.Reach-prev.Reach), prev.Actions + f*(p.Actions-prev.Actions), true
-		}
-		prev = p
-	}
-	return 0, 0, false
 }
 
 // Pick is the daily amount for a platform: the tenant's own amount, else the named tier, else the
