@@ -134,6 +134,8 @@ func TestSpendOrPublish(t *testing.T) {
 		{"GET", "/api/v1/ads/boosts/x", false},
 		{"POST", "/api/v1/ads/boosts/x/pause", false},
 		{"POST", "/api/v1/ads/boosts/x/paid", true},
+		{"POST", "/api/v1/ads/boosts/x/goal", true},
+		{"POST", "/api/v1/ads/boosts/x/retry", true},
 		{"POST", "/api/v1/publishing/jobs/x/move", true},
 		{"POST", "/api/v1/publishing/jobs/x/delete-from-platform", true},
 		{"GET", "/api/v1/publishing/jobs", false},

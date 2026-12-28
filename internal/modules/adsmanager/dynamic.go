@@ -90,7 +90,7 @@ const MinAssetImpressions = 1000
 // dynamicOn reports whether a plan runs as one dynamic creative ad: asked for, a website boost
 // with a pixel and an https link, and something to test (a second video or a hook).
 func dynamicOn(p Plan) bool {
-	return p.Dynamic && p.Objective == "OUTCOME_TRAFFIC" && p.PixelID != "" && strings.HasPrefix(p.Link, "https://") &&
+	return p.Dynamic && p.Objective == outcomeTraffic && p.PixelID != "" && strings.HasPrefix(p.Link, "https://") &&
 		(len(p.Extras) > 0 || len(p.Hooks) > 0)
 }
 

@@ -356,7 +356,7 @@ type BoostInput struct {
 	// ExtraAssetIDs are up to two more approved videos run as more ads in the same ad set (away
 	// decision 23): the budget is shared, so the optimiser can pause the weaker ones.
 	ExtraAssetIDs []string `json:"extra_asset_ids,omitempty"`
-	Objective     string   `json:"objective"` // whatsapp | leads | traffic
+	Objective     string   `json:"objective"` // the goal: leads | sales | whatsapp | traffic (goal.go)
 	Countries     []string `json:"countries"`
 	// Cities, when set, target people near these cities instead of whole countries (keys from
 	// GET /ads/geo/cities).
@@ -386,8 +386,6 @@ type BoostInput struct {
 	// (null), the launch finds them; an empty list means none.
 	Interests []meta.Interest `json:"interests"`
 }
-
-var objectives = map[string]string{"whatsapp": "OUTCOME_ENGAGEMENT", "leads": "OUTCOME_LEADS", "traffic": "OUTCOME_TRAFFIC"}
 
 // Boost handles POST /api/v1/ads/boosts: checks everything, charges the launch credits once,
 // and queues the launch; the worker creates the PAUSED Meta objects and goes live after review
@@ -429,15 +427,15 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	objective, okObj := objectives[in.Objective]
 	switch {
 	case !okObj:
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "objective must be whatsapp, leads or traffic", nil)
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", errGoal, nil)
 		return
 	case strings.TrimSpace(in.Message) == "" || utf8.RuneCountInString(in.Message) > 2000:
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "the ad text is required (at most 2,000 characters)", nil)
 		return
-	case objective == "OUTCOME_LEADS" && !strings.HasPrefix(strings.TrimSpace(in.PrivacyURL), "https://"):
+	case objective == outcomeLeads && !strings.HasPrefix(strings.TrimSpace(in.PrivacyURL), "https://"):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "a leads ad needs your privacy policy link (https), which Meta shows on the form", nil)
 		return
-	case objective == "OUTCOME_TRAFFIC" && !strings.HasPrefix(in.Link, "https://"):
+	case objective == outcomeTraffic && !strings.HasPrefix(in.Link, "https://"):
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "a link ad needs an https link", nil)
 		return
 	}
@@ -445,7 +443,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		// Meta's docs allow a dynamic creative traffic ad set only with OFFSITE_CONVERSIONS (a
 		// pixel event), and an instant form or WhatsApp ad is not in the documented asset feed.
 		switch {
-		case objective != "OUTCOME_TRAFFIC":
+		case objective != outcomeTraffic:
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "testing hooks and videos in one ad runs on website ads only", nil)
 			return
 		case utf8.RuneCountInString(strings.TrimSpace(in.Message)) > meta.MaxFeedBodyRunes:
@@ -507,6 +505,12 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_page", "choose the Facebook Page the ad runs as", nil)
 		return
+	}
+	if objective == outcomeLeads {
+		if terms := h.leadTerms(ctx, page); terms != nil && !*terms {
+			leadTermsRequired(w)
+			return
+		}
 	}
 	assetID, err := uuid.Parse(in.AssetID)
 	if err != nil {
@@ -872,7 +876,12 @@ func view(c *ent.Campaign) map[string]any {
 	}
 	// retryable: the campaign page's "Try again" calls POST /ads/boosts/{id}/retry only when the
 	// boost failed while launching at a step it can resume from (the same rule as Retry).
-	out["retryable"] = retryable(c.Status, launchOf(c).State) == nil
+	l := launchOf(c)
+	out["retryable"] = retryable(c.Status, l.State) == nil
+	// What Change goal starts from (change_goal.go).
+	if g := goalOf(l.Plan.Objective); g != "" {
+		out["goal"], out["message"], out["link"], out["privacy_url"] = g, l.Plan.Message, l.Plan.Link, l.Plan.PrivacyURL
+	}
 	return out
 }
 

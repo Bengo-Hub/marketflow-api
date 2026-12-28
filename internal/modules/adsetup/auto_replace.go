@@ -78,7 +78,11 @@ func (o *AutoOptimiser) ReplaceGroup(ctx context.Context, ads google.Ads, a *ent
 	if err != nil {
 		return c, err
 	}
-	dest := o.destination(ctx, t, o.leadPageOf(ctx, t), subject(nil, c.CampaignName, groupName(c.Title)), newPage(c), "google", "paid")
+	named := newPage(c)
+	if !o.ownerPage(ctx, t) {
+		named = firstNonEmptyS(o.campaignPage(ctx, t, camp), named) // the campaign's own page may be newer than the step
+	}
+	dest := o.destination(ctx, t, o.leadPageOf(ctx, t), subject(nil, c.CampaignName, groupName(c.Title)), named, "google", "paid")
 	if !httpsURL(dest) {
 		return c, fmt.Errorf("there is no lead page or booking page to send the clicks to yet")
 	}

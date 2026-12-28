@@ -42,7 +42,8 @@ func loadProfile(ctx context.Context, t *ent.Tenant, facts func(context.Context)
 		if d = strings.TrimSpace(d); d != "" {
 			p.Descriptions = append(p.Descriptions, d)
 		}
-		p.Offers = append(p.Offers, ProfileOffer{Name: name, Description: d, URL: strings.TrimSpace(u)})
+		pic, _ := m["image_url"].(string)
+		p.Offers = append(p.Offers, ProfileOffer{Name: name, Description: d, URL: strings.TrimSpace(u), ImageURL: strings.TrimSpace(pic)})
 	}
 	if facts != nil {
 		if f, err := facts(ctx); err == nil {

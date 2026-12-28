@@ -238,9 +238,15 @@ func (a Ads) SetGroupFinalURLs(ctx context.Context, customerID, groupID string, 
 // policy and the call to action (LEARN_MORE, GET_QUOTE, BOOK_NOW, SIGN_UP...). Leads are sent to
 // WebhookURL with Secret (google_key) when given.
 type LeadForm struct {
+	// Name is the form's name in Google Ads, for the owner only.
+	Name                                                                 string
 	BusinessName, Headline, Description, PrivacyURL, CTA, CTADescription string
 	WebhookURL, Secret                                                   string
 }
+
+// CampaignLeadForm is a lead form a campaign holds: its asset, its name in Google Ads ("" for one
+// without) and the address its leads are sent to ("" for a form that keeps them in Google Ads).
+type CampaignLeadForm struct{ Asset, Name, Webhook string }
 
 // HasCampaignLeadForm reports whether a campaign already carries a lead form asset.
 func (a Ads) HasCampaignLeadForm(ctx context.Context, customerID, campaignID string) (bool, error) {
@@ -252,33 +258,40 @@ func (a Ads) HasCampaignLeadForm(ctx context.Context, customerID, campaignID str
 	return len(rows) > 0, err
 }
 
-// CampaignLeadFormWebhooks lists the campaign's lead forms, each by the address it sends its leads
-// to ("" for a form that keeps them in Google Ads).
-func (a Ads) CampaignLeadFormWebhooks(ctx context.Context, customerID, campaignID string) ([]string, error) {
+// CampaignLeadForms lists the campaign's lead forms.
+func (a Ads) CampaignLeadForms(ctx context.Context, customerID, campaignID string) ([]CampaignLeadForm, error) {
 	if !digitsOnly.MatchString(campaignID) {
 		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign_asset.resource_name, campaign_asset.field_type, campaign_asset.status, asset.id, asset.lead_form_asset.delivery_methods FROM campaign_asset "+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign_asset.resource_name, campaign_asset.field_type, campaign_asset.status, asset.id, asset.resource_name, asset.name, asset.lead_form_asset.delivery_methods FROM campaign_asset "+
 		"WHERE campaign.id = "+campaignID+" AND campaign_asset.field_type = 'LEAD_FORM' AND campaign_asset.status != 'REMOVED' LIMIT 20")
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(rows))
+	out := make([]CampaignLeadForm, 0, len(rows))
 	for _, r := range rows {
-		asset, _ := r["asset"].(map[string]any)
-		form, _ := asset["leadFormAsset"].(map[string]any)
-		methods, _ := form["deliveryMethods"].([]any)
-		link := ""
+		asset := obj(r, "asset")
+		f := CampaignLeadForm{Asset: text(asset, "resourceName"), Name: text(asset, "name")}
+		methods, _ := obj(asset, "leadFormAsset")["deliveryMethods"].([]any)
 		for _, m := range methods {
 			method, _ := m.(map[string]any)
-			hook, _ := method["webhook"].(map[string]any)
-			if u, _ := hook["advertiserWebhookUrl"].(string); u != "" {
-				link = u
+			if u := text(obj(method, "webhook"), "advertiserWebhookUrl"); u != "" {
+				f.Webhook = u
 			}
 		}
-		out = append(out, link)
+		out = append(out, f)
 	}
 	return out, nil
+}
+
+// NameAsset gives an asset its name in Google Ads. Nobody who sees the ad reads it.
+func (a Ads) NameAsset(ctx context.Context, customerID, asset, name string) error {
+	if !strings.HasPrefix(asset, "customers/"+CustomerDigits(customerID)+"/assets/") || name == "" {
+		return fmt.Errorf("google ads: %q is no asset of this account", asset)
+	}
+	_, err := a.mutate(ctx, customerID, "assets", []map[string]any{{"updateMask": "name",
+		"update": map[string]any{"resourceName": asset, "name": name}}})
+	return err
 }
 
 // LeadFormTermsAccepted reports whether the account accepted Google's lead form terms. They can be
@@ -317,6 +330,10 @@ func (a Ads) AddLeadForm(ctx context.Context, customerID, campaignID string, f L
 			"googleSecret": f.Secret, "payloadSchemaVersion": "3"}}}
 	}
 	rn := "customers/" + cid + "/assets/-1"
+	asset := map[string]any{"resourceName": rn, "leadFormAsset": form}
+	if f.Name != "" {
+		asset["name"] = f.Name
+	}
 	var out struct {
 		Responses []struct {
 			Link *struct {
@@ -325,7 +342,7 @@ func (a Ads) AddLeadForm(ctx context.Context, customerID, campaignID string, f L
 		} `json:"mutateOperationResponses"`
 	}
 	ops := []map[string]any{
-		{"assetOperation": map[string]any{"create": map[string]any{"resourceName": rn, "leadFormAsset": form}}},
+		{"assetOperation": map[string]any{"create": asset}},
 		{"campaignAssetOperation": map[string]any{"create": map[string]any{"campaign": "customers/" + cid + "/campaigns/" + campaignID,
 			"asset": rn, "fieldType": "LEAD_FORM"}}},
 	}

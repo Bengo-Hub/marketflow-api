@@ -28,7 +28,7 @@ const (
 // run, never only in the prompt.
 type AutopilotConfig struct {
 	OfferingIDs  []string `json:"offering_ids"`
-	Objective    string   `json:"objective"` // whatsapp | leads | traffic
+	Objective    string   `json:"objective"` // leads | sales | traffic | whatsapp
 	Languages    []string `json:"languages"`
 	VideoTiers   []string `json:"video_tiers"` // template | presenter | presenter_premium
 	Cadence      string   `json:"cadence"`     // daily | weekly
@@ -66,7 +66,7 @@ type AutopilotConfig struct {
 }
 
 var (
-	objectiveSet = []string{"whatsapp", "leads", "traffic"}
+	objectiveSet = []string{"leads", "sales", "traffic", "whatsapp"} // the goals of adsmanager/goal.go
 	tierSet      = []string{"template", "presenter", "presenter_premium"}
 	platformSet  = []string{"facebook", "instagram", "youtube", "tiktok"}
 	languageSet  = []string{"en", "sw"}
@@ -112,7 +112,7 @@ func (c *AutopilotConfig) Validate(canAutoPublish bool) error {
 		add("choose 1 to %d offerings to rotate", MaxOfferings)
 	}
 	if !slices.Contains(objectiveSet, c.Objective) {
-		add("objective must be whatsapp, leads or traffic")
+		add("objective must be leads, sales, traffic or whatsapp")
 	}
 	if len(c.Languages) == 0 {
 		c.Languages = []string{"en"}

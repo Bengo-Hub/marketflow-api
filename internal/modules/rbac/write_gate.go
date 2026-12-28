@@ -68,7 +68,7 @@ var (
 // comment or message reply, and sending an SMS campaign or customers' Year in Review links. A service key must name the person it acts for (X-Acting-User-ID) to make them.
 var spendPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^/ads/boosts(/otp)?$`),
-	regexp.MustCompile(`^/ads/boosts/[^/]+/(paid|resume)$`),
+	regexp.MustCompile(`^/ads/boosts/[^/]+/(paid|resume|retry|goal)$`),
 	regexp.MustCompile(`^/ads/boosts/[^/]+/ads/[^/]+/resume$`),
 	regexp.MustCompile(`^/ads/run(/otp|/[^/]+/done)?$`),
 	regexp.MustCompile(`^/publishing/jobs(/[^/]+/[^/]+)?$`),

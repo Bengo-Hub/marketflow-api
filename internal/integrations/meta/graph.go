@@ -194,8 +194,8 @@ func (c *Client) deleteOnce(ctx context.Context, accessToken, campaignID string)
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	answer := answerOf(resp.StatusCode, b, resp.Header.Get("X-Fb-Trace-Id"))
-	if resp.StatusCode >= 300 {
-		return answer, graphErr(resp.StatusCode, b)
+	if err := answerErr(resp.StatusCode, b); err != nil {
+		return answer, err
 	}
 	return answer, refusedQuietly(b)
 }
@@ -289,8 +289,8 @@ func (c *Client) GetCampaignInsights(ctx context.Context, accessToken, campaignI
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("meta insights %d: %s", resp.StatusCode, truncate(string(b), 200))
+	if err := answerErr(resp.StatusCode, b); err != nil {
+		return nil, fmt.Errorf("meta insights: %w", err)
 	}
 	var env struct {
 		Data []Insights `json:"data"`
@@ -316,8 +316,8 @@ func (c *Client) postForm(ctx context.Context, endpoint string, form url.Values)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return nil, graphErr(resp.StatusCode, b)
+	if err := answerErr(resp.StatusCode, b); err != nil {
+		return nil, err
 	}
 	return b, nil
 }
@@ -379,8 +379,8 @@ func (c *Client) adLifetimeInsights(ctx context.Context, accessToken, adSetID, f
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("meta ad insights %d: %s", resp.StatusCode, truncate(string(b), 200))
+	if err := answerErr(resp.StatusCode, b); err != nil {
+		return nil, fmt.Errorf("meta ad insights: %w", err)
 	}
 	var env struct {
 		Data []Insights `json:"data"`

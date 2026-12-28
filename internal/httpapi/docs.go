@@ -2043,6 +2043,60 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads-setup/{id}/campaigns/{campaign}/lead-page": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Make a Google campaign's lead page and send its ads there",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected Google Ads account id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Google campaign id",
+                        "name": "campaign",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ads-setup/{id}/fix": {
             "post": {
                 "security": [
@@ -2661,6 +2715,71 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/ads/boosts/{id}/goal": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Change what a Meta ad is for",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Campaign UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The new goal",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/adsmanager.GoalInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
                     }
                 }
@@ -20270,7 +20389,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "objective": {
-                    "description": "whatsapp | leads | traffic",
+                    "description": "the goal: leads | sales | whatsapp | traffic (goal.go)",
                     "type": "string"
                 },
                 "otp_code": {
@@ -20326,6 +20445,12 @@ const docTemplate = `{
                 "days": {
                     "type": "integer"
                 },
+                "goal_note": {
+                    "type": "string"
+                },
+                "lead_terms_url": {
+                    "type": "string"
+                },
                 "link": {
                     "description": "Link is the ad's lead page, PrivacyURL the business's own policy (\"\" when it has none).",
                     "type": "string"
@@ -20334,6 +20459,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "objective": {
+                    "description": "Objective is the goal the dialog starts with (goal.go). GoalNote says why it is not the default\none, and LeadTermsURL is set when the Page's owner must accept Meta's lead ads terms first.",
                     "type": "string"
                 },
                 "page_connected_id": {
@@ -20422,6 +20548,37 @@ const docTemplate = `{
                 }
             }
         },
+        "adsmanager.GoalInput": {
+            "type": "object",
+            "properties": {
+                "link": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "objective": {
+                    "description": "leads | sales | whatsapp | traffic",
+                    "type": "string"
+                },
+                "otp_code": {
+                    "type": "string"
+                },
+                "otp_id": {
+                    "type": "string"
+                },
+                "privacy_url": {
+                    "type": "string"
+                },
+                "start": {
+                    "description": "Start launches the ad right away; without it an ad that was paused or stopped waits for Resume.",
+                    "type": "boolean"
+                },
+                "whatsapp_number": {
+                    "type": "string"
+                }
+            }
+        },
         "adsmanager.Optimisation": {
             "type": "object",
             "properties": {
@@ -20506,6 +20663,10 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "goal": {
+                    "description": "Goal is what the Meta ad is for (goal.go); \"\" keeps the default.",
+                    "type": "string"
+                },
                 "platform": {
                     "type": "string"
                 },
@@ -20567,6 +20728,10 @@ const docTemplate = `{
                 },
                 "goal": {
                     "description": "Goal is what the ads are aimed at and Link where they lead (\"\" for WhatsApp messages).",
+                    "type": "string"
+                },
+                "goal_key": {
+                    "description": "GoalKey is the Meta goal as PlatformChoice.Goal takes it (goal.go).",
                     "type": "string"
                 },
                 "launch_credits": {
@@ -23530,7 +23695,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "objective": {
-                    "description": "whatsapp | leads | traffic",
+                    "description": "leads | sales | traffic | whatsapp",
                     "type": "string"
                 },
                 "offering_ids": {

@@ -227,6 +227,8 @@ type AutoOptimiser struct {
 	WebhookBase string
 	// Portal is where lead and booking pages are served (/f/{slug}, /book/{slug}).
 	Portal string
+	// Funnels makes a lead page for a campaign that has none (auto_funnel.go); nil makes none.
+	Funnels FunnelMaker
 	// YouTubeToken hands out a channel's access token and YouTubeAPI is the Data API base ("" for
 	// Google's), for the YouTube audit (youtube_audit.go).
 	YouTubeToken func(ctx context.Context, a *ent.ConnectedAccount) (string, error)

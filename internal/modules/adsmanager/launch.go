@@ -56,7 +56,7 @@ type Plan struct {
 	// Days is the quote's days: the run, or for a daily boost with no end the days it was quoted for.
 	Days           int
 	Start, End     time.Time
-	Objective      string // OUTCOME_ENGAGEMENT (click to WhatsApp) | OUTCOME_LEADS | OUTCOME_TRAFFIC
+	Objective      string // the Meta objective of the goal (goal.go)
 	PageID         string
 	InstagramID    string
 	WhatsAppNumber string
@@ -181,6 +181,19 @@ const (
 	FundingPollSlow = 15 * time.Minute
 )
 
+// needsOwner goes before Meta's words when it refuses every change until the account's owner acts.
+const needsOwner = "Facebook wants the owner of this ad account to confirm it is really them. Open Meta Ads Manager on Facebook, follow its message, then press Try again. Facebook said: "
+
+// refusedField is a request Meta will refuse again as it is (code 100): trying five times only delays
+// the answer. Steps after the video still retry it, as a video in processing answers 100 too.
+func refusedField(err error) (string, bool) {
+	var ge *meta.GraphError
+	if errors.As(err, &ge) && ge.Code == 100 {
+		return ge.Message, true
+	}
+	return "", false
+}
+
 // Step moves a launch forward until it has to wait (review, funding, a retry) or ends. It
 // returns only a Saver error; Meta errors are kept on the state.
 func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded FundingCheck, save Saver) (State, error) {
@@ -195,6 +208,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		return st, save(ctx, st)
 	}
 	retry := func(err error) (State, error) {
+		if meta.NeedsPerson(err) {
+			return fail(needsOwner + err.Error())
+		}
 		st.Attempts++
 		st.Error = err.Error()
 		if st.Attempts >= MaxLaunchAttempts {
@@ -228,11 +244,8 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		case StageCampaign:
 			c, err := g.CreateCampaign(ctx, p.Token, p.AdAccountID, meta.CampaignInput{Name: p.Name, Objective: p.Objective, Status: "PAUSED"})
 			if err != nil {
-				// Code 100 is a field Meta will refuse again: trying five times only delays the answer.
-				// Later steps still retry it (a video Meta is still processing answers 100 too).
-				var ge *meta.GraphError
-				if errors.As(err, &ge) && ge.Code == 100 {
-					return fail("Meta did not accept the campaign: " + ge.Message)
+				if why, ok := refusedField(err); ok {
+					return fail("Meta did not accept the campaign: " + why)
 				}
 				return retry(err)
 			}
@@ -248,9 +261,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				in.LifetimeBudget, in.DailyBudget = 0, daily
 			}
 			switch p.Objective {
-			case "OUTCOME_ENGAGEMENT":
+			case outcomeEngagement, outcomeSales:
 				in.OptimizationGoal, in.DestinationType, in.WhatsAppNumber = "CONVERSATIONS", "WHATSAPP", p.WhatsAppNumber
-			case "OUTCOME_LEADS":
+			case outcomeLeads:
 				in.OptimizationGoal, in.DestinationType = "LEAD_GENERATION", "ON_AD"
 			default:
 				in.OptimizationGoal = "LINK_CLICKS"
@@ -267,6 +280,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			id, err := g.CreateAdSet(ctx, p.Token, p.AdAccountID, in)
 			if err != nil {
+				if why, ok := refusedField(err); ok {
+					return fail("Meta did not accept the audience, budget or goal of this ad: " + why)
+				}
 				return retry(err)
 			}
 			st.AdSetID = id
@@ -274,7 +290,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return st, err
 			}
 		case StageVideo:
-			if st.VideoID == "" || st.Dynamic == nil {
+			if st.VideoID == "" {
 				id, err := g.UploadAdVideo(ctx, p.Token, p.AdAccountID, p.VideoURL, p.Name)
 				if err != nil {
 					return retry(err)
@@ -317,28 +333,21 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				}
 				continue
 			}
-			cta := "LEARN_MORE"
-			if p.Objective == "OUTCOME_ENGAGEMENT" {
-				cta = "WHATSAPP_MESSAGE"
-			} else if p.Objective == "OUTCOME_LEADS" {
-				cta = "SIGN_UP"
-				// The instant form is made once and saved before the creative, so a creative
-				// that must wait for Meta's video processing never makes a second form.
-				if st.FormID == "" {
-					id, err := g.CreateLeadForm(ctx, p.PageToken, p.PageID, meta.LeadFormInput{
-						Name: formName(p.Name, st.CampaignID), PrivacyURL: p.PrivacyURL, Questions: []string{"FULL_NAME", "PHONE", "EMAIL"},
-						AskWhatsAppConsent: true, FollowUpURL: followUpURL(p)})
-					if err != nil {
-						var ge *meta.GraphError
-						if errors.As(err, &ge) && ge.Code == 100 {
-							return fail("Meta did not accept the lead form: " + ge.Message)
-						}
-						return retry(err)
+			// The instant form is made once and saved before the creative, so a creative that must wait
+			// for Meta's video processing never makes a second form.
+			if p.Objective == outcomeLeads && st.FormID == "" {
+				id, err := g.CreateLeadForm(ctx, p.PageToken, p.PageID, meta.LeadFormInput{
+					Name: formName(p.Name, st.CampaignID), PrivacyURL: p.PrivacyURL, Questions: []string{"FULL_NAME", "PHONE", "EMAIL"},
+					AskWhatsAppConsent: true, FollowUpURL: followUpURL(p)})
+				if err != nil {
+					if why, ok := refusedField(err); ok {
+						return fail("Meta did not accept the lead form: " + why)
 					}
-					st.FormID = id
-					if err := save(ctx, st); err != nil {
-						return st, err
-					}
+					return retry(err)
+				}
+				st.FormID = id
+				if err := save(ctx, st); err != nil {
+					return st, err
 				}
 			}
 			thumb, err := thumbnailFor(ctx, g, p.Token, st.VideoID, p.ThumbnailURL)
@@ -347,7 +356,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			id, err := g.CreateAdCreative(ctx, p.Token, p.AdAccountID, meta.CreativeInput{Name: p.Name, PageID: p.PageID,
 				InstagramUserID: p.InstagramID, VideoID: st.VideoID, ThumbnailURL: thumb, Message: p.Message,
-				Title: p.Headline, Description: p.Description, CTA: cta, Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures})
+				Title: p.Headline, Description: p.Description, CTA: creativeCTA(p.Objective), Link: p.Link, WelcomeMessage: p.Welcome, LeadFormID: st.FormID, Features: p.CreativeFeatures})
 			if err != nil {
 				// A video Meta is still processing fails the creative; the retry waits for it.
 				return retry(err)
@@ -537,10 +546,10 @@ func makeAd(ctx context.Context, g Graph, p Plan, name, adSetID, creativeID stri
 
 // creativeCTA is the call to action for a boost objective.
 func creativeCTA(objective string) string {
-	switch objective {
-	case "OUTCOME_ENGAGEMENT":
+	switch {
+	case opensWhatsApp(objective):
 		return "WHATSAPP_MESSAGE"
-	case "OUTCOME_LEADS":
+	case objective == outcomeLeads:
 		return "SIGN_UP"
 	}
 	return "LEARN_MORE"

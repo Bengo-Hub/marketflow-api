@@ -63,9 +63,9 @@ func (h *Handler) headlineForm(ctx context.Context, tid uuid.UUID, briefTitle, m
 // boostCTAWords is the button a boost of this objective shows, in words.
 func boostCTAWords(objective string) string {
 	switch objective {
-	case "whatsapp", "OUTCOME_ENGAGEMENT":
+	case GoalWhatsApp, GoalSales, outcomeEngagement, outcomeSales:
 		return "Send WhatsApp message"
-	case "leads", "OUTCOME_LEADS":
+	case GoalLeads, outcomeLeads:
 		return "Sign up"
 	}
 	return "Learn more"

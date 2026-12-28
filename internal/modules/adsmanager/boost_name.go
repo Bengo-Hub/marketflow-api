@@ -13,7 +13,7 @@ import (
 )
 
 // boostGoals names each boost objective the way the owner reads it in Ads Manager.
-var boostGoals = map[string]string{"whatsapp": "WhatsApp chats", "leads": "Leads", "traffic": "Website visits"}
+var boostGoals = map[string]string{GoalLeads: "Leads", GoalSales: "Sales", GoalWhatsApp: "WhatsApp chats", GoalTraffic: "Website visits"}
 
 // boostTitleMax keeps the campaign name readable in Ads Manager's list.
 const boostTitleMax = 60

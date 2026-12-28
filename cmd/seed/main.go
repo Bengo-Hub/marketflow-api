@@ -829,6 +829,7 @@ var runAdsDefaults = []configDefault{
 	{adsetup.KeyAutoLogos, "on", "string", "The auto-optimiser adds the business's logo to running Performance Max campaigns, square and landscape (on or off)."},
 	{adsetup.KeyLogoVersions, "5", "int", "Logos of each shape a Performance Max campaign should have, in the layouts the logo allows (1 to 5, Google's limit)."},
 	{adsetup.KeyAutoSitelinks, "on", "string", "The auto-optimiser adds sitelinks and callouts to every running Google campaign from the business's own pages and services, on the domain its ads open (on or off)."},
+	{adsetup.KeyAutoFunnels, "on", "string", "The auto-optimiser makes a lead page (name, phone and email form) for a running Google campaign whose ads open no page of the business, from the offerings its texts name (on or off)."},
 	{adsetup.KeyWantSitelinks, "6", "int", "Sitelinks the auto-optimiser aims for on each running Google campaign (2 to 20; Google advises 6 or more)."},
 	{adsetup.KeyWantCallouts, "4", "int", "Callouts the auto-optimiser aims for on each running Google campaign (0 to 20)."},
 	{"ads.auto_optimise.crm_signals", "on", "string", "The audience signals the auto-optimiser adds also use the CRM (what leads asked about, deals won) on a plan that includes it (on or off)."},

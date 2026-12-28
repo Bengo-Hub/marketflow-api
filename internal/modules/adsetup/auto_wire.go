@@ -12,6 +12,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/funnels"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 )
@@ -29,6 +30,7 @@ func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
 	return &AutoOptimiser{H: h, AIURL: aiURL, AIKey: aiKey, HTTP: &http.Client{Timeout: 40 * time.Second},
 		YouTubeToken: ytTokens.AccessToken,
 		Claim:        sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase, Portal: portal,
+		Funnels: funnels.NewService(h.DB, h.Logger),
 		LeadPage: func(ctx context.Context, t *ent.Tenant) string {
 			// A Forever distributor's own page is their lead page (owner, 2026-11-29), as it is for
 			// their posts and boosts (creative.PostKit). Anyone else has a lead page per subject.

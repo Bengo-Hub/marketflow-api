@@ -24,8 +24,9 @@ import (
 // Lead-ready Google campaigns (owner, 2026-11-30, from "Codevertex Software Campaign": 122 clicks,
 // no lead, tracking set up correctly). Four free changes, each logged with Undo, for every tenant:
 //  1. the asset groups' final URL moves from the website's home page to a MarketFlow lead page (the
-//     tenant's ads.lead_page_url, else a Forever distributor's own page, else its newest published
-//     lead page about what the campaign sells), and Google's final URL
+//     tenant's ads.lead_page_url, else the page made for this campaign (auto_funnel.go), else a
+//     Forever distributor's own page, else its newest published lead page about what the campaign
+//     sells), and Google's final URL
 //     expansion is turned off so clicks reach that page. Applied on its own once a campaign has had
 //     ads.auto_optimise.lead_page_min_clicks clicks (default 100) in 30 days with no conversion;
 //     before that it waits for the owner's approval;
@@ -114,9 +115,13 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 			note(err)
 		}
 	}
-	pageFor := o.leadPageOf(ctx, t)
-	if named := strings.TrimSpace(opt.LeadPageURL); named != "" {
-		pageFor = func(string) string { return named }
+	named := strings.TrimSpace(opt.LeadPageURL)
+	if named == "" {
+		note(o.leadFunnels(ctx, a, t, groups, urls, opt.CampaignID)) // auto_funnel.go
+	}
+	pageFor := o.campaignPageOf(ctx, t)
+	if named != "" {
+		pageFor = func(_, _ string) string { return named }
 	}
 	minClicks := int64(100)
 	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyLeadPageClicks))); err == nil && n >= 0 {
@@ -137,7 +142,7 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 		}
 		ready := opt.Approved || (res.Clicks >= minClicks && res.Conversions == 0)
 		have, read := urls[g.ID]
-		if page := pageFor(groupSubject(g, have)); page != "" {
+		if page := pageFor(g.CampaignID, groupSubject(g, have)); page != "" {
 			explicit := opt.Approved && opt.LeadPageURL != ""
 			if read && len(have) == 0 && !explicit {
 				o.profileStep(ctx, a, g, page)
@@ -252,12 +257,26 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 // The item holds the steps and the approval that makes a new group with the lead page.
 func (o *AutoOptimiser) profileStep(ctx context.Context, a *ent.ConnectedAccount, g google.AssetGroup, page string) {
 	key := KindLeadPage + ":" + g.ID
+	if c, row := o.lastChange(ctx, a, key); row != nil && c.Status == ChangeManual && newPage(c) != page {
+		// The step still waits and the campaign has a better page since: it names that one.
+		step := profileStepOf(g, page)
+		c.Points, c.Steps = step.Points, step.Steps
+		if _, err := row.Update().SetPayload(c.payload()).Save(ctx); err != nil {
+			o.Logger.Warn("auto-optimiser: lead page step not updated", zap.Error(err))
+		}
+		return
+	}
 	if g.CampaignID == "" || o.settled(ctx, a, key) || o.profileGroup(ctx, a, g.ID) {
 		return
 	}
-	o.log(ctx, a, Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, AssetGroupID: g.ID, Kind: KindLeadPage, Key: key, Status: ChangeManual,
+	o.log(ctx, a, profileStepOf(g, page))
+}
+
+// profileStepOf is that item for one asset group and page.
+func profileStepOf(g google.AssetGroup, page string) Change {
+	return Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, AssetGroupID: g.ID, Kind: KindLeadPage, Key: KindLeadPage + ":" + g.ID, Status: ChangeManual,
 		Title:  "Send the clicks of \"" + g.Name + "\" to your lead page (a step in Google Ads)",
-		Points: []string{"Was: no final URL on the asset group", "Now: " + page}, Steps: businessProfileSteps(page, g.Name)})
+		Points: []string{"Was: no final URL on the asset group", "Now: " + page}, Steps: businessProfileSteps(page, g.Name)}
 }
 
 // profileGroup reports an asset group Google already refused a final URL for because it sends
@@ -373,13 +392,12 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	}
 	key := KindLeadForm + ":" + g.CampaignID
 	if o.settled(ctx, a, key) {
-		return nil
+		return o.nameLeadForm(ctx, ads, a, t, g)
 	}
-	const hookPath = "/api/v1/public/google-lead-form/"
 	has, ours := false, false
-	if hooks, err := ads.CampaignLeadFormWebhooks(ctx, a.ExternalID, g.CampaignID); err == nil {
-		has = len(hooks) > 0
-		ours = slices.ContainsFunc(hooks, func(u string) bool { return strings.HasSuffix(u, hookPath+a.ID.String()) })
+	if forms, err := ads.CampaignLeadForms(ctx, a.ExternalID, g.CampaignID); err == nil {
+		has = len(forms) > 0
+		ours = slices.ContainsFunc(forms, func(f google.CampaignLeadForm) bool { return ourForm(a, f) })
 	} else if has, err = ads.HasCampaignLeadForm(ctx, a.ExternalID, g.CampaignID); err != nil {
 		return err
 	}
@@ -396,7 +414,7 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	if err != nil {
 		return err
 	}
-	f := google.LeadForm{BusinessName: clip(t.Name, 25), Headline: clip("Talk to "+t.Name, 30),
+	f := google.LeadForm{Name: o.leadFormName(t, g), BusinessName: clip(t.Name, 25), Headline: clip("Talk to "+t.Name, 30),
 		Description: clip("Leave your name and number and "+t.Name+" will call you back.", 200), PrivacyURL: privacy,
 		CTA: "LEARN_MORE", CTADescription: clip("Get a call back", 30), Secret: secret}
 	if o.WebhookBase != "" {
@@ -435,8 +453,56 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 		}
 		return err
 	}
-	c.Status, c.Undo = ChangeApplied, map[string]any{"campaign_assets": []string{link}}
+	c.Status, c.Undo = ChangeApplied, map[string]any{"campaign_assets": []string{link}, "form_name": f.Name}
+	c.Points = append(c.Points, "Its name in Google Ads: "+f.Name)
 	o.log(ctx, a, c)
+	return nil
+}
+
+// hookPath is where Google sends the leads of an account's lead forms, before the account's id.
+const hookPath = "/api/v1/public/google-lead-form/"
+
+// ourForm reports a lead form whose leads arrive in MarketFlow for this account.
+func ourForm(a *ent.ConnectedAccount, f google.CampaignLeadForm) bool {
+	return strings.HasSuffix(f.Webhook, hookPath+a.ID.String())
+}
+
+// leadFormName is what the owner reads in Google Ads. The date keeps it apart from a form made for
+// the same campaign before: Google keeps the assets of forms that were taken off.
+func (o *AutoOptimiser) leadFormName(t *ent.Tenant, g google.AssetGroup) string {
+	return clip(t.Name+" lead form", 60) + ", " + clip(firstNonEmptyS(g.CampaignName, "campaign "+g.CampaignID), 60) + ", " + o.now().UTC().Format("2 Jan 2006")
+}
+
+// nameLeadForm names a form MarketFlow added before it gave its forms a name (owner, 2026-12-28:
+// Google Ads showed the form name as not defined). It is tried once per form, whatever Google says.
+func (o *AutoOptimiser) nameLeadForm(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, g google.AssetGroup) error {
+	c, row := o.lastChange(ctx, a, KindLeadForm+":"+g.CampaignID)
+	if row == nil || c.Status != ChangeApplied || c.Undo["form_name"] != nil {
+		return nil
+	}
+	forms, err := ads.CampaignLeadForms(ctx, a.ExternalID, g.CampaignID)
+	if err != nil {
+		return err
+	}
+	if c.Undo == nil {
+		c.Undo = map[string]any{}
+	}
+	c.Undo["form_name"] = ""
+	for _, f := range forms {
+		if !ourForm(a, f) || f.Name != "" {
+			continue
+		}
+		name := o.leadFormName(t, g)
+		if err := ads.NameAsset(ctx, a.ExternalID, f.Asset, name); err != nil {
+			o.Logger.Warn("auto-optimiser: lead form not named", zap.String("account", a.ID.String()), zap.Error(err))
+			continue
+		}
+		c.Undo["form_name"] = name
+		c.Points = append(c.Points, "Its name in Google Ads: "+name)
+	}
+	if _, err := row.Update().SetPayload(c.payload()).Save(ctx); err != nil {
+		return fmt.Errorf("%w: %v", errNotSaved, err)
+	}
 	return nil
 }
 

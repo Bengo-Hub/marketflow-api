@@ -41,7 +41,7 @@ func TestAutopilotValidateGuards(t *testing.T) {
 		t.Fatalf("per-ad above ceiling: %v", err)
 	}
 	c = okConfig()
-	c.Objective, c.Cadence, c.Time, c.CreditCap = "sales", "hourly", "9am", 0
+	c.Objective, c.Cadence, c.Time, c.CreditCap = "engagement", "hourly", "9am", 0
 	err := c.Validate(false)
 	for _, want := range []string{"objective", "cadence", "HH:MM", "credit ceiling"} {
 		if err == nil || !strings.Contains(err.Error(), want) {

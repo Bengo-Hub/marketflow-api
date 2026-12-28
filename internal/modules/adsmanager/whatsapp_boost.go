@@ -44,8 +44,8 @@ type WABoostDefaults struct {
 	// treasury's platform rate, so a USD account never reads 3000 as USD 3,000.
 	BudgetKES int64 `json:"budget_kes"`
 	Days      int   `json:"days"`
-	// Objective is leads (the default since 2026-12-28, owner: "preselect the fill a form"), whatsapp
-	// or traffic. A form needs a privacy policy link: the business's own, else the platform's.
+	// Objective is the goal (goal.go): leads by default since 2026-12-28, owner: "preselect the fill
+	// a form". A form needs a privacy policy link: the business's own, else the platform's.
 	Objective string `json:"objective"`
 	// AdAccountConnID and PageConnID are the tenant's chosen accounts (connected account ids).
 	AdAccountConnID string `json:"ad_account_connected_id,omitempty"`
@@ -68,7 +68,7 @@ func (h *Handler) waBoostDefaults(ctx context.Context, tid uuid.UUID) WABoostDef
 		d.Days = DefaultWABoostDays
 	}
 	if _, ok := objectives[d.Objective]; !ok {
-		d.Objective = "leads"
+		d.Objective = GoalLeads
 	}
 	own := map[string]any(nil)
 	if t, err := h.DB.Tenant.Get(ctx, tid); err == nil {
@@ -85,7 +85,7 @@ func learningBudget(d WABoostDefaults, own map[string]any, dailyKES int64) WABoo
 			return d
 		}
 	}
-	if d.Objective == "leads" {
+	if d.Objective == GoalLeads {
 		d.BudgetKES = max(d.BudgetKES, dailyKES*int64(d.Days))
 	}
 	return d
@@ -134,7 +134,10 @@ type waBoostPlan struct {
 	PageName    string
 	Objective   string
 	Area        string // where the ad shows, in words
-	version     *ent.CreativeVersion
+	// Problem is why the goal somebody picked cannot run yet, "" when it can; Note says that another
+	// goal than the default was taken, and why.
+	Problem, Note string
+	version       *ent.CreativeVersion
 }
 
 var (
@@ -187,8 +190,9 @@ func (h *Handler) budgetIn(ctx context.Context, kes int64, currency string) (int
 // waPlan picks the boost for an approved version: the tenant's chosen ad account and Page, else a
 // KES ad account and the first Page by name. budget is in the ad account's currency (what the
 // quote showed); zero means the tenant's default, converted from KES. The ad shows within radiusKm
-// (0: the default) of city (homeCity); "" is the whole country.
-func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, days int, city string, radiusKm int) (*waBoostPlan, error) {
+// (0: the default) of city (homeCity); "" is the whole country. goal is the one somebody picked, ""
+// for the default.
+func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, days int, city string, radiusKm int, goal string) (*waBoostPlan, error) {
 	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
 	if err != nil {
 		return nil, err
@@ -241,19 +245,23 @@ func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, 
 	if msg == "" {
 		msg = t.Name
 	}
+	picked := objectives[goal] != ""
+	if !picked {
+		goal = d.Objective
+	}
 	in := BoostInput{QuoteInput: QuoteInput{AdAccountConnID: acc.ID.String(), Budget: budget, Days: days},
-		PageConnID: page.ID.String(), AssetID: asset.ID.String(), Objective: d.Objective, Message: msg,
+		PageConnID: page.ID.String(), AssetID: asset.ID.String(), Objective: goal, Message: msg,
 		Countries: countryCodes(t), AgeMin: adultAge}
-	switch d.Objective {
-	case "traffic":
-		in.Link = h.boostLink(ctx, v)
-	case "leads":
+	plan := &waBoostPlan{AccountName: acc.DisplayName, PageName: page.DisplayName, version: v}
+	terms := make(chan *bool, 1) // read next to the place below: both ask Meta
+	switch goal {
+	case GoalLeads:
 		if h.PrivacyURL != nil {
 			in.PrivacyURL = h.PrivacyURL(t)
 		}
-		if in.PrivacyURL == "" {
-			in.Objective = "whatsapp" // Meta takes no form without a policy link
-		}
+		go func() { terms <- h.leadTerms(ctx, page) }()
+	case GoalTraffic:
+		in.Link = h.boostLink(ctx, v)
 	}
 	// Near the business, as the Boost dialog starts (boost_review.go).
 	area := wholeCountry
@@ -264,7 +272,18 @@ func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, 
 		in.Cities = []meta.GeoCity{c}
 		area = fmt.Sprintf("%s and %d km around it", c.Name, c.RadiusKm)
 	}
-	return &waBoostPlan{Input: in, AccountName: acc.DisplayName, PageName: page.DisplayName, Objective: in.Objective, Area: area, version: v}, nil
+	if goal == GoalLeads {
+		if why := formProblem(<-terms, in.PrivacyURL); why != "" {
+			if picked {
+				plan.Problem = why
+			} else {
+				in.Objective, in.PrivacyURL = GoalSales, ""
+				plan.Note = why + " Until then this ad sends people to your WhatsApp to order."
+			}
+		}
+	}
+	plan.Input, plan.Objective, plan.Area = in, in.Objective, area
+	return plan, nil
 }
 
 // launchInput is the boost as it goes out: with the ad text the Boost dialog would show (adText)
@@ -332,7 +351,7 @@ func (h *Handler) OSTurnBoostQuote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid), 0)
+	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid), 0, "")
 	if err != nil {
 		h.waPlanFailed(w, err)
 		return
@@ -370,7 +389,7 @@ func (h *Handler) osDelegate(w http.ResponseWriter, r *http.Request, next http.H
 		return
 	}
 	extendDeadline(w, planDeadline) // the ad text and the headline may be written on the way
-	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid), 0)
+	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid), 0, "")
 	if err != nil {
 		h.waPlanFailed(w, err)
 		return

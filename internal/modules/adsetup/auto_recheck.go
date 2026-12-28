@@ -229,7 +229,7 @@ func (o *AutoOptimiser) retryOne(ctx context.Context, ads google.Ads, a *ent.Con
 		err = o.expansionOff(ctx, ads, a, c.CampaignID, c.CampaignName)
 	case c.Kind == KindAutomation:
 		err = o.automation(ctx, ads, a)
-	case c.Kind == KindLeadPage:
+	case c.Kind == KindLeadPage, c.Kind == KindLeadFunnel:
 		err = o.leadReady(ctx, ads, a, t, LeadReadyOptions{CampaignID: c.CampaignID})
 	case c.Kind == KindCustomerMatch:
 		err = o.RetryCustomerMatch(ctx, a) // a refresh that gave up starts over now

@@ -206,5 +206,7 @@ func guide(c *Change, customerID string) {
 		c.Links = []Link{{Label: "Google's recommendations", URL: adlinks.GoogleRecommendations(customerID, camp)}}
 	case KindConversions:
 		c.Links = []Link{{Label: "Conversions", URL: adlinks.GoogleConversions(customerID)}}
+	case KindLeadFunnel:
+		c.Links = funnelLinks(*c, customerID)
 	}
 }

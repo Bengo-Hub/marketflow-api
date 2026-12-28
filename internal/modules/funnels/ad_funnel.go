@@ -54,18 +54,22 @@ func (s *Service) CreateForAd(ctx context.Context, in AdFunnelInput) (AdFunnel, 
 	if strings.TrimSpace(in.Offering) != "" {
 		kind = "product_inquiry"
 	}
-	slug := adSlug(headline, in.BriefID)
-	f, err := s.Create(ctx, CreateInput{
+	return s.publishNew(ctx, CreateInput{
 		TenantID:   in.TenantID,
 		Name:       clipRunes("Ad: "+firstNonEmpty(in.Title, headline), 120),
-		Slug:       slug,
+		Slug:       adSlug(headline, in.BriefID),
 		FunnelType: &kind,
 		Steps:      []map[string]any{leadForm(in.Language)},
 		Metadata:   meta,
 	})
+}
+
+// publishNew makes a page and publishes it.
+func (s *Service) publishNew(ctx context.Context, in CreateInput) (AdFunnel, error) {
+	f, err := s.Create(ctx, in)
 	if ent.IsConstraintError(err) {
 		// The slug carries the ad's id, so this is the same ad's page made by a post at the same time.
-		f, err = s.client.Funnel.Query().Where(funnel.TenantID(in.TenantID), funnel.SlugEQ(slug)).Only(ctx)
+		f, err = s.client.Funnel.Query().Where(funnel.TenantID(in.TenantID), funnel.SlugEQ(in.Slug)).Only(ctx)
 	}
 	if err != nil {
 		return AdFunnel{}, err

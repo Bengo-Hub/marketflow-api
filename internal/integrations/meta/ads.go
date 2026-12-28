@@ -483,8 +483,8 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if resp.StatusCode >= 300 {
-		return graphErr(resp.StatusCode, b)
+	if err := answerErr(resp.StatusCode, b); err != nil {
+		return err
 	}
 	return json.Unmarshal(b, out)
 }
@@ -501,8 +501,8 @@ func (c *Client) postJSON(ctx context.Context, path string, form url.Values, out
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if resp.StatusCode >= 300 {
-		return graphErr(resp.StatusCode, b)
+	if err := answerErr(resp.StatusCode, b); err != nil {
+		return err
 	}
 	return json.Unmarshal(b, out)
 }
@@ -526,9 +526,8 @@ func madeID(raw []byte) (string, error) {
 	if json.Unmarshal(raw, &out) == nil && out.ID != "" {
 		return out.ID, nil
 	}
-	var ge *GraphError
-	if err := graphErr(http.StatusOK, raw); errors.As(err, &ge) && ge.Code != 0 {
-		return "", ge // an error sent with a success status
+	if err := answerErr(http.StatusOK, raw); err != nil {
+		return "", err
 	}
 	return "", fmt.Errorf("Meta gave no id for it and answered: %s", truncate(string(raw), 300)) //nolint:staticcheck // shown to the owner
 }
@@ -548,6 +547,32 @@ func (e *GraphError) Error() string {
 // RateLimited reports Meta's ads rate limit errors.
 func (e *GraphError) RateLimited() bool { return e.Code == 613 || e.Code == 80004 || e.Code == 17 }
 
+// NeedsPerson reports that Facebook waits for the account's owner to act on Facebook itself: code 31,
+// "This request requires the user to take a pending action", which it sent when it suspected somebody
+// else was using the ad account (2026-12-28). Every change is refused until then, so trying again
+// gives the same answer.
+func (e *GraphError) NeedsPerson() bool { return e.Code == 31 }
+
+// NeedsPerson is GraphError.NeedsPerson for any error.
+func NeedsPerson(err error) bool {
+	var ge *GraphError
+	return errors.As(err, &ge) && ge.NeedsPerson()
+}
+
+// answerErr is the error in Meta's answer, nil without one. Meta also sends errors with a success
+// status: on 2026-12-28 code 31 came back as HTTP 200 to deletes and to an ad's creation, and both
+// were read as done.
+func answerErr(status int, b []byte) error {
+	if status >= http.StatusMultipleChoices {
+		return graphErr(status, b)
+	}
+	var ge *GraphError
+	if errors.As(graphErr(status, b), &ge) && ge.Code != 0 {
+		return ge
+	}
+	return nil
+}
+
 func graphErr(status int, b []byte) error {
 	var ge struct {
 		Error struct {
@@ -562,7 +587,7 @@ func graphErr(status int, b []byte) error {
 		// "Invalid parameter" alone says nothing: Meta puts the reason in its message for people.
 		msg := ge.Error.Message
 		if why := firstOr(strings.TrimSpace(ge.Error.UserMsg), strings.TrimSpace(ge.Error.UserTitle)); why != "" && !strings.Contains(msg, why) {
-			msg += ": " + truncate(why, 300)
+			msg += ": " + truncate(why, 600)
 		}
 		return &GraphError{Status: status, Code: ge.Error.Code, Subcode: ge.Error.Subcode, Message: msg}
 	}

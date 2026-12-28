@@ -90,7 +90,7 @@ func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaig
 		return err
 	}
 	answer, first := c.deleteOnce(ctx, token, campaignID)
-	if first != nil && Transient(first) {
+	if first != nil && (Transient(first) || NeedsPerson(first)) {
 		return first
 	}
 	status, err := c.settledStatus(ctx, token, adAccountID, campaignID, statusDeleted, first == nil)
@@ -137,7 +137,7 @@ func (c *Client) ArchiveCampaign(ctx context.Context, token, adAccountID, campai
 		return err
 	}
 	err := c.setStatus(ctx, token, campaignID, statusArchived)
-	if err != nil && Transient(err) {
+	if err != nil && (Transient(err) || NeedsPerson(err)) {
 		return err
 	}
 	status, serr := c.settledStatus(ctx, token, adAccountID, campaignID, statusArchived, err == nil)

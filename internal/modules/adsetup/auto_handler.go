@@ -320,6 +320,8 @@ func (h *Handler) Decide(ctx context.Context, tid, id uuid.UUID, action, who str
 	case handles(cur.Kind) && h.Auto != nil:
 		// Video uploads and Google-made pictures: MarketFlow does these itself (auto_assets.go).
 		c, err = h.Auto.Act(ctx, a, cur, action)
+	case cur.Kind == KindLeadFunnel && action == "undo" && h.Auto != nil:
+		c, err = h.Auto.undoFunnel(ctx, a, cur) // the page is ours, not Google's (auto_funnel.go)
 	case cur.Kind == KindCustomerMatch && h.Auto != nil:
 		c, err = h.Auto.CustomerMatchAct(ctx, ads, a, cur, action, who)
 	case action == "approve" && cur.Kind == KindRecommendation && cur.Status == ChangePending && h.Auto != nil:

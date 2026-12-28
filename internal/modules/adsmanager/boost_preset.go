@@ -22,8 +22,12 @@ import (
 type BoostPreset struct {
 	AdAccountConnID string `json:"ad_account_connected_id,omitempty"`
 	PageConnID      string `json:"page_connected_id,omitempty"`
-	Objective       string `json:"objective"`
-	Days            int    `json:"days"`
+	// Objective is the goal the dialog starts with (goal.go). GoalNote says why it is not the default
+	// one, and LeadTermsURL is set when the Page's owner must accept Meta's lead ads terms first.
+	Objective    string `json:"objective"`
+	GoalNote     string `json:"goal_note,omitempty"`
+	LeadTermsURL string `json:"lead_terms_url,omitempty"`
+	Days         int    `json:"days"`
 	// Budgets is the default budget per ad account, in that account's own currency; an account whose
 	// rate cannot be read is missing.
 	Budgets map[string]int64 `json:"budgets"`
@@ -131,9 +135,12 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	if pg := pickPage(pages, d.PageConnID); pg != nil {
+	terms := make(chan *bool, 1) // read next to the place below: both ask Meta
+	pg := pickPage(pages, d.PageConnID)
+	if pg != nil {
 		p.PageConnID = pg.ID.String()
 	}
+	go func() { terms <- h.leadTerms(ctx, pg) }()
 	country := "KE"
 	if t, err := h.DB.Tenant.Get(ctx, tid); err == nil {
 		country = countryCodes(t)[0]
@@ -150,6 +157,13 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 	}
 	if c, ok := h.localCity(ctx, tid, p.Place, p.AdAccountConnID, country); ok {
 		p.Cities = append(p.Cities, c)
+	}
+	accepted := <-terms
+	if accepted != nil && !*accepted {
+		p.LeadTermsURL = LeadTermsURL
+	}
+	if why := formProblem(accepted, p.PrivacyURL); why != "" && p.Objective == GoalLeads {
+		p.Objective, p.GoalNote = GoalSales, why+" Until then this ad starts as Sales: people order on your WhatsApp."
 	}
 	p.Message = <-text
 	httpapi.JSON(w, http.StatusOK, p)

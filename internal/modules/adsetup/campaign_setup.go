@@ -182,7 +182,7 @@ func (h *Handler) campaignSetupInput(ctx context.Context, ads google.Ads, a *ent
 	if h.Auto != nil {
 		// A campaign that already opens one of the business's own pages is right as it is.
 		if in.LeadPage = h.Auto.ownPage(in.GroupURLs); in.LeadPage == "" {
-			in.LeadPage = h.Auto.leadPageOf(ctx, t)(subject(in.GroupURLs, names...))
+			in.LeadPage = h.Auto.campaignPageOf(ctx, t)(camp, subject(in.GroupURLs, names...))
 		}
 	}
 	if s, err := ads.CampaignSetupAssets(ctx, a.ExternalID, camp); err == nil {

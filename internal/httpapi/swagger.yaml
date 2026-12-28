@@ -801,7 +801,7 @@ definitions:
           the days it is quoted for.
         type: boolean
       objective:
-        description: whatsapp | leads | traffic
+        description: 'the goal: leads | sales | whatsapp | traffic (goal.go)'
         type: string
       otp_code:
         type: string
@@ -847,6 +847,10 @@ definitions:
         type: array
       days:
         type: integer
+      goal_note:
+        type: string
+      lead_terms_url:
+        type: string
       link:
         description: Link is the ad's lead page, PrivacyURL the business's own policy
           ("" when it has none).
@@ -854,6 +858,9 @@ definitions:
       message:
         type: string
       objective:
+        description: |-
+          Objective is the goal the dialog starts with (goal.go). GoalNote says why it is not the default
+          one, and LeadTermsURL is set when the Page's owner must accept Meta's lead ads terms first.
         type: string
       page_connected_id:
         type: string
@@ -919,6 +926,28 @@ definitions:
       status:
         type: string
     type: object
+  adsmanager.GoalInput:
+    properties:
+      link:
+        type: string
+      message:
+        type: string
+      objective:
+        description: leads | sales | whatsapp | traffic
+        type: string
+      otp_code:
+        type: string
+      otp_id:
+        type: string
+      privacy_url:
+        type: string
+      start:
+        description: Start launches the ad right away; without it an ad that was paused
+          or stopped waits for Resume.
+        type: boolean
+      whatsapp_number:
+        type: string
+    type: object
   adsmanager.Optimisation:
     properties:
       cap_needed:
@@ -979,6 +1008,9 @@ definitions:
         type: integer
       enabled:
         type: boolean
+      goal:
+        description: Goal is what the Meta ad is for (goal.go); "" keeps the default.
+        type: string
       platform:
         type: string
       smart_creative:
@@ -1027,6 +1059,9 @@ definitions:
       goal:
         description: Goal is what the ads are aimed at and Link where they lead (""
           for WhatsApp messages).
+        type: string
+      goal_key:
+        description: GoalKey is the Meta goal as PlatformChoice.Goal takes it (goal.go).
         type: string
       launch_credits:
         description: LaunchCredits is MarketFlow's charge for a Meta launch (0 on
@@ -3193,7 +3228,7 @@ definitions:
           with a photo joins the catalogue.
         type: boolean
       objective:
-        description: whatsapp | leads | traffic
+        description: leads | sales | traffic | whatsapp
         type: string
       offering_ids:
         items:
@@ -9060,6 +9095,41 @@ paths:
       summary: Set how many of our videos a Google campaign links
       tags:
       - Ads
+  /ads-setup/{id}/campaigns/{campaign}/lead-page:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected Google Ads account id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Google campaign id
+        in: path
+        name: campaign
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Make a Google campaign's lead page and send its ads there
+      tags:
+      - Ads
   /ads-setup/{id}/fix:
     post:
       consumes:
@@ -9631,6 +9701,48 @@ paths:
       security:
       - bearerAuth: []
       summary: A boost with its launch progress
+      tags:
+      - Ads
+  /ads/boosts/{id}/goal:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Campaign UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The new goal
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/adsmanager.GoalInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Change what a Meta ad is for
       tags:
       - Ads
   /ads/boosts/{id}/paid:

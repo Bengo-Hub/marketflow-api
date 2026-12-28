@@ -1715,7 +1715,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			BoostPreset: adsHandler.BoostPresetFor, BoostAudience: adsHandler.BoostAudienceFor,
 			AdAccounts:  adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
 			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, BudgetCheck: adsHandler.BudgetCheck, BoostReview: adsHandler.BoostReview, GeoCities: adsHandler.GeoCities, Boost: adsHandler.Boost,
-			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Retry: adsHandler.Retry, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
+			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Retry: adsHandler.Retry, ChangeGoal: adsHandler.ChangeGoal, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,
 			BoostOTP:       adsHandler.BoostOTP,
 			GoogleAccounts: googleAdsHandler.Accounts, GoogleCampaigns: googleAdsHandler.Campaigns,
 			GoogleConversionActions: googleAdsHandler.ConversionActions, GoogleSetMapping: googleAdsHandler.SetMapping,
@@ -1734,6 +1734,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			InternalLeadReady: adsSetupHandler.InternalLeadReady, GoogleLeadForm: adsSetupHandler.GoogleLeadForm,
 			GoogleAssets: adsSetupHandler.GoogleAssets, GetPreferences: adsSetupHandler.GetPreferences,
 			PutPreferences: adsSetupHandler.PutPreferences, GoogleCampaignSetup: adsSetupHandler.GoogleCampaignSetup,
+				CampaignLeadPage: adsSetupHandler.CampaignLeadPage,
 			LibraryUsage: adsetup.LibraryUsage(libraryGuard)},
 		InboxHandlers: httpapi.InboxHandlers{
 			List:    inboxHandler.List,

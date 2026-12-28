@@ -84,6 +84,7 @@ func boostFormHandler(t *testing.T, db *ent.Client, tid uuid.UUID, town string) 
 	client := meta.NewClient("v27.0").WithBaseURL(graph.URL)
 	return &Handler{DB: db, Keys: keys, Logger: zap.NewNop(), Meta: client,
 		BusinessCity: func(context.Context, uuid.UUID) string { return town },
+		PrivacyURL:   func(*ent.Tenant) string { return "https://shop.example/privacy" },
 		AdText:       func(context.Context, *ent.CreativeVersion) string { return "Soft skin in a week, made in Nairobi." },
 		Interests: &adinterests.Finder{DB: db, Meta: client, Logger: zap.NewNop(),
 			Writer: &fieldsuggest.Client{URL: ai.URL, Key: "k", HTTP: ai.Client(), Sleep: func(context.Context, time.Duration) {}}},
@@ -189,7 +190,7 @@ func TestRunAdsRadius(t *testing.T) {
 	tid, vid := runAdsFixture(t, db, nil)
 	h, _ := boostFormHandler(t, db, tid, "Nairobi")
 	for radius, want := range map[int]string{0: "Nairobi and 45 km around it", 30: "Nairobi and 30 km around it", 200: "Nairobi and 65 km around it"} {
-		p, err := h.waPlan(context.Background(), tid, vid, 5000, 7, "Nairobi", radius)
+		p, err := h.waPlan(context.Background(), tid, vid, 5000, 7, "Nairobi", radius, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +199,7 @@ func TestRunAdsRadius(t *testing.T) {
 		}
 	}
 	// The plan holds the video's own words; the launch sends the written ad text.
-	p, err := h.waPlan(context.Background(), tid, vid, 5000, 7, "Nairobi", 0)
+	p, err := h.waPlan(context.Background(), tid, vid, 5000, 7, "Nairobi", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}

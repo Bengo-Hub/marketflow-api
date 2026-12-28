@@ -46,7 +46,7 @@ func CreditsThisMonth(ctx context.Context, db *ent.Client, tenantID, agentID uui
 
 // creativeObjective maps the autopilot objective onto the creative module's objectives. A
 // click-to-WhatsApp ad is a lead ad: the conversation is the lead.
-var creativeObjective = map[string]string{"whatsapp": "leads", "leads": "leads", "traffic": "traffic"}
+var creativeObjective = map[string]string{"whatsapp": "leads", "leads": "leads", "sales": "sales", "traffic": "traffic"}
 
 // NextBrief builds run number n (0 for the first run) for the agent. offerings are the
 // catalogue snapshots of cfg.OfferingIDs in the same order, as the offering picker returns them;

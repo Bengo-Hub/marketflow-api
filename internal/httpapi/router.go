@@ -806,6 +806,8 @@ type AdsSetupHandlers struct {
 	GoogleAssets, GetPreferences, PutPreferences http.HandlerFunc
 	// GoogleCampaignSetup is one Google campaign's setup list (campaign_setup.go).
 	GoogleCampaignSetup http.HandlerFunc
+	// CampaignLeadPage makes a running Google campaign's lead page and links it (auto_funnel.go).
+	CampaignLeadPage http.HandlerFunc
 	// LibraryUsage is the business's kept files and uploads against its plan (plan M3).
 	LibraryUsage http.HandlerFunc
 }
@@ -833,8 +835,10 @@ type AdsHandlers struct {
 	Get         http.HandlerFunc
 	ConfirmPaid http.HandlerFunc
 	Retry       http.HandlerFunc
-	Pause       http.HandlerFunc
-	Resume      http.HandlerFunc
+	// ChangeGoal is POST /ads/boosts/{id}/goal: the same ad for another goal (change_goal.go).
+	ChangeGoal http.HandlerFunc
+	Pause      http.HandlerFunc
+	Resume     http.HandlerFunc
 	// ResumeAd switches back on one ad the budget optimiser paused.
 	ResumeAd http.HandlerFunc
 	// BoostOTP sends the WhatsApp confirmation code a large boost needs.
@@ -1802,6 +1806,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					if deps.AdsHandlers.Retry != nil {
 						r.Post("/boosts/{id}/retry", deps.AdsHandlers.Retry)
 					}
+					if deps.AdsHandlers.ChangeGoal != nil {
+						r.Post("/boosts/{id}/goal", deps.AdsHandlers.ChangeGoal)
+					}
 					r.Post("/boosts/{id}/pause", deps.AdsHandlers.Pause)
 					if deps.AdsHandlers.Resume != nil {
 						r.Post("/boosts/{id}/resume", deps.AdsHandlers.Resume)
@@ -1873,6 +1880,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						}
 						if s.SetCampaignVideos != nil {
 							r.Put("/{id}/campaign-videos", s.SetCampaignVideos)
+						}
+						if s.CampaignLeadPage != nil {
+							r.Post("/{id}/campaigns/{campaign}/lead-page", s.CampaignLeadPage)
 						}
 					}
 				})

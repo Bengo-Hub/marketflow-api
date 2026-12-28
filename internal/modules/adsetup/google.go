@@ -32,7 +32,7 @@ type Profile struct {
 }
 
 // ProfileOffer is one offering as the business describes it.
-type ProfileOffer struct{ Name, Description, URL string }
+type ProfileOffer struct{ Name, Description, URL, ImageURL string }
 
 // Page is a page on the business's website.
 type Page struct{ Title, URL string }

@@ -39,6 +39,9 @@ const (
 type stored struct {
 	Plan  storedPlan `json:"plan"`
 	State State      `json:"state"`
+	// Round grows each time the launch starts again for another goal (change_goal.go), so a save the
+	// worker had begun for the old goal is not written over the new one.
+	Round int `json:"round,omitempty"`
 }
 
 type storedPlan struct {
@@ -73,6 +76,8 @@ type storedPlan struct {
 	// Interests are the ones the owner kept in the Boost dialog: null means the launch finds them
 	// (adinterests), an empty list that the owner wants none.
 	Interests []meta.Interest `json:"interests"`
+	// Replaced are Meta campaigns of an earlier goal that Meta did not remove; they are paused there.
+	Replaced []string `json:"replaced_campaigns,omitempty"`
 }
 
 // Worker runs due launches. One pod per period (ClaimPeriod), at most Batch launches a tick.
@@ -325,7 +330,7 @@ func SaveLaunch(ctx context.Context, db *ent.Client, id uuid.UUID, l stored, sta
 	})
 	u := db.Campaign.Update().
 		// A paused or cancelled boost is never moved back by a worker save.
-		Where(campaign.IDEQ(id), campaign.StatusIn(CampaignLaunching, CampaignActive)).
+		Where(campaign.IDEQ(id), campaign.StatusIn(CampaignLaunching, CampaignActive), inRound(l.Round)).
 		SetStatus(status).
 		Modify(func(ub *entsql.UpdateBuilder) { ub.Set(campaign.FieldMetadata, value) })
 	if l.State.CampaignID != "" {

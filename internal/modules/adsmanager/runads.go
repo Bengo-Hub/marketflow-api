@@ -129,6 +129,8 @@ type PlatformPlan struct {
 	// Goal is what the ads are aimed at and Link where they lead ("" for WhatsApp messages).
 	Goal string `json:"goal,omitempty"`
 	Link string `json:"link,omitempty"`
+	// GoalKey is the Meta goal as PlatformChoice.Goal takes it (goal.go).
+	GoalKey string `json:"goal_key,omitempty"`
 	// Area is where the ads show, in words ("Kisumu and 45 km around it"); "" when not known yet.
 	Area string `json:"area,omitempty"`
 	// SmartCreative is set on TikTok in api mode: whether the new ad group's ad is a Smart Creative
@@ -192,6 +194,8 @@ type PlatformChoice struct {
 	// SmartCreative switches TikTok's Smart Creative on or off for this plan's new ad group (TikTok
 	// in api mode only); nil keeps ads.tiktok.smart_creative.
 	SmartCreative *bool `json:"smart_creative,omitempty"`
+	// Goal is what the Meta ad is for (goal.go); "" keeps the default.
+	Goal string `json:"goal,omitempty"`
 }
 
 // Choice is the owner's changes to the default plan.
@@ -391,7 +395,7 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 		}
 		switch p {
 		case runads.Meta:
-			h.planMeta(ctx, tid, pc, &pp, &in, own)
+			h.planMeta(ctx, tid, pc, &pp, &in, own, c.Goal)
 		case runads.Google:
 			h.planGoogle(ctx, tid, pc, &pp, &in, own, cur)
 		case runads.TikTok:
@@ -680,7 +684,7 @@ func pickDaily(pp *PlatformPlan, in runads.TierInput, own int64) {
 // --- Meta ---
 
 // metaGoals is the optimisation goal each objective is launched with.
-var metaGoals = map[string]string{"whatsapp": "CONVERSATIONS", "traffic": "LINK_CLICKS", "leads": "LEAD_GENERATION"}
+var metaGoals = map[string]string{GoalWhatsApp: "CONVERSATIONS", GoalSales: "CONVERSATIONS", GoalTraffic: "LINK_CLICKS", GoalLeads: "LEAD_GENERATION"}
 
 // smallAudience is the size under which Meta runs out of new people fast on a boost's budget, so
 // the plan says to widen the area. A rule of thumb, not Meta's.
@@ -722,7 +726,7 @@ func metaPlanProblem(err error) string {
 	return "this ad could not be prepared for Meta; try again shortly"
 }
 
-func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *PlatformPlan, in *runads.TierInput, own int64) {
+func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *PlatformPlan, in *runads.TierInput, own int64, goal string) {
 	pp.Mode = "automatic"
 	if h.Enabled != nil && !h.Enabled(ctx) {
 		pp.Setup = append(pp.Setup, PlanStep{Label: "Paid Meta ads are not switched on for MarketFlow yet"})
@@ -775,18 +779,24 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 	if pc.area == AreaNear {
 		near = pc.city
 	}
-	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days, near, pc.radiusKm)
+	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days, near, pc.radiusKm, goal)
 	if err != nil {
 		h.Logger.Warn("meta ad plan", zap.Error(err))
 		pp.Blockers = append(pp.Blockers, metaPlanProblem(err))
 		return
 	}
 	pc.meta = wp
-	pp.Goal, pp.Link, pp.Area = metaGoalText(wp.Objective), wp.Input.Link, wp.Area
+	pp.Goal, pp.GoalKey, pp.Link, pp.Area = metaGoalText(wp.Objective), wp.Objective, wp.Input.Link, wp.Area
+	if wp.Problem != "" {
+		pp.Blockers = append(pp.Blockers, wp.Problem)
+	}
+	if wp.Note != "" {
+		pp.Notes = append(pp.Notes, wp.Note)
+	}
 	if near != "" && len(wp.Input.Cities) == 0 {
 		pp.Notes = append(pp.Notes, "Meta could not find "+near+", so the ad shows in the whole country.")
 	}
-	if wp.Objective == "traffic" && !strings.HasPrefix(wp.Input.Link, "https://") {
+	if wp.Objective == GoalTraffic && !strings.HasPrefix(wp.Input.Link, "https://") {
 		pp.Blockers = append(pp.Blockers, "the ad has no link to send people to")
 	}
 	if s := h.audienceNote(ctx, tok, acc.ExternalID, wp.Input); s != "" {
@@ -797,10 +807,12 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 
 func metaGoalText(objective string) string {
 	switch objective {
-	case "traffic":
+	case GoalTraffic:
 		return "visits to your link"
-	case "leads":
+	case GoalLeads:
 		return "leads"
+	case GoalSales:
+		return "orders on your WhatsApp"
 	}
 	return "WhatsApp messages to your business"
 }
