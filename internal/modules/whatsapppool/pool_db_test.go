@@ -90,6 +90,13 @@ func TestResolveOffersOnlyForeverBusinessesThatKnowThePhone(t *testing.T) {
 	picked("business name", "stranger "+other.String(), "", "")
 	picked("owner name", "hi, may I talk to "+person, "", "")
 	picked("name before a question", "Hello "+person+", how much is the gel?", "", "")
+	// Asking for anyone still says who knows the phone; a name in the message settles it.
+	if got, err := ask("any distributor please", "", ""); err != nil || got.TenantID != nil || !got.Anyone || len(got.Matches) != 1 {
+		t.Fatalf("anyone: %+v %v", got, err)
+	}
+	if got, err := ask("any distributor, or "+person, "", ""); err != nil || got.TenantID == nil || got.Anyone {
+		t.Fatalf("anyone, with a name: %+v %v", got, err)
+	}
 	// In a chat with another business: a call moves it, a name alone is asked about, and an
 	// ordinary message, even from a phone the business knows, changes nothing.
 	picked("called in a chat", "Hello "+person, "", mine.String())

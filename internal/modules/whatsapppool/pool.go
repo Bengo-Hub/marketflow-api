@@ -49,6 +49,9 @@ type Answer struct {
 	Matches []Business `json:"matches"`
 	// Named is true when Matches fit a name in the message, false when they only know the phone.
 	Named bool `json:"named"`
+	// Anyone is true when the message names nobody and asks for whichever distributor can help.
+	// Who that is belongs to notifications-api, which knows whose turn it is.
+	Anyone bool `json:"anyone,omitempty"`
 }
 
 func chosen(c candidate) Answer {
@@ -125,6 +128,7 @@ func Resolve(ctx context.Context, dir *Directory, q Question) (Answer, error) {
 		return offer(maybe, true), nil
 	}
 
+	none.Anyone = wantsAnyone(text)
 	p := digits(q.Phone)
 	if len(p) < 9 {
 		return none, nil
@@ -145,7 +149,9 @@ func Resolve(ctx context.Context, dir *Directory, q Question) (Answer, error) {
 			known = append(known, c)
 		}
 	}
-	return offer(known, false), nil
+	out := offer(known, false)
+	out.Anyone = none.Anyone
+	return out, nil
 }
 
 // Handler serves POST /api/v1/internal/whatsapp/pool-ask (service key).

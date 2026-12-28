@@ -53,6 +53,22 @@ var callWords = wordSet(`hello hi hey habari hujambo jambo mambo niaje sasa morn
 // "good morning from Jane".
 var mentionWords = wordSet(`about from`)
 
+// anyone finds people who want a distributor and do not mind which ("one of the products
+// distributors", "is there anyone I can talk to", "natafuta distributor yeyote"). "Someone" counts
+// only where it is who they want to reach, not in "someone told me about the gel".
+var anyone = regexp.MustCompile(`\b(?:anyone|anybody|any (?:one|body|person)|any of (?:you|them)|whoever|yeyote|yoyote)\b` +
+	`|\b(?:any|(?:one|some) of (?:the|your|our)|(?:to|with|for|need|want|find|get|be|become|natafuta|nataka) (?:an?|some|the nearest)|natafuta|nataka) ` +
+	`(?:\w+ ){0,3}?(?:distributors?|consultants?|coach|coaches|agents?|sellers?|dealers?|representatives?|advisors?|fbos?)\b` +
+	`|\b(?:to|with) some(?:one|body)(?: (?:who|that|to|from|in|near|please|about)\b|$)`)
+
+// wantsAnyone reports whether a message in which no name was recognised asks for whichever
+// distributor can help. "A distributor called Mary" is a certain one, known here or not.
+func wantsAnyone(text string) bool {
+	typed := typedWords(text)
+	return !slices.Contains(typed, "called") && !slices.Contains(typed, "named") &&
+		anyone.MatchString(strings.Join(typed, " "))
+}
+
 // maxWords is how much of a long message is read for a name.
 const maxWords = 60
 

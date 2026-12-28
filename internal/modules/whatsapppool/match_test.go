@@ -118,6 +118,36 @@ func TestMatchNames(t *testing.T) {
 	}
 }
 
+func TestWantsAnyone(t *testing.T) {
+	for text, want := range map[string]bool{
+		"I'd like to talk to one of the products distributors and my name is Njeri Autma": true,
+		"Any distributor": true,
+		"any available Forever distributor in Kisumu?": true,
+		"Anyone available":                               true,
+		"is there anybody I can talk to":                 true,
+		"I need a distributor":                           true,
+		"connect me with a wellness coach please":        true,
+		"I want to become a Forever distributor":         true,
+		"can I talk to someone":                          true,
+		"can I talk to someone who sells aloe gel":       true,
+		"nataka kuongea na mtu yeyote":                   true,
+		"natafuta distributor":                           true,
+		"someone told me about the gel":                  false,
+		"I want to talk to someone called Mary Wambui":   false,
+		"looking for a distributor named Mary":           false,
+		"my distributor is not answering":                false,
+		"hello":                                          false,
+		"how much is the gel?":                           false,
+		"do you have any aloe gel for a skin infection?": false,
+		"Mary Wambui":                                    false,
+		"":                                               false,
+	} {
+		if got := wantsAnyone(text); got != want {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+}
+
 func TestOnlyGreets(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Hello Zawadi":                    true,
