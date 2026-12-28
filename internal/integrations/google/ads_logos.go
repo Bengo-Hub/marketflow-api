@@ -68,15 +68,31 @@ func (a Ads) CampaignBrands(ctx context.Context, customerID, campaignID string) 
 // AddCampaignImages creates pictures and links them to the campaign, all or nothing; it returns the
 // campaign asset links, for Undo.
 func (a Ads) AddCampaignImages(ctx context.Context, customerID, campaignID string, add []GroupAsset) ([]string, error) {
+	list := make([]campaignAsset, 0, len(add))
+	for _, x := range add {
+		list = append(list, campaignAsset{x.FieldType, map[string]any{"name": x.Name, "type": "IMAGE", "imageAsset": map[string]any{"data": x.Image}}})
+	}
+	return a.addCampaignAssets(ctx, customerID, campaignID, list)
+}
+
+// campaignAsset is an asset to create and the place on the campaign it is linked to.
+type campaignAsset struct {
+	FieldType string
+	Create    map[string]any
+}
+
+// addCampaignAssets creates the assets and links them to the campaign, all or nothing; it returns
+// the campaign asset links.
+func (a Ads) addCampaignAssets(ctx context.Context, customerID, campaignID string, add []campaignAsset) ([]string, error) {
 	if !digitsOnly.MatchString(campaignID) || len(add) == 0 {
-		return nil, fmt.Errorf("google ads: pictures need a campaign")
+		return nil, fmt.Errorf("google ads: assets need a campaign")
 	}
 	cid := CustomerDigits(customerID)
 	var assets, links []map[string]any
 	for i, x := range add {
 		rn := "customers/" + cid + "/assets/" + strconv.Itoa(-1-i)
-		assets = append(assets, map[string]any{"assetOperation": map[string]any{"create": map[string]any{
-			"resourceName": rn, "name": x.Name, "type": "IMAGE", "imageAsset": map[string]any{"data": x.Image}}}})
+		x.Create["resourceName"] = rn
+		assets = append(assets, map[string]any{"assetOperation": map[string]any{"create": x.Create}})
 		links = append(links, map[string]any{"campaignAssetOperation": map[string]any{"create": map[string]any{
 			"campaign": "customers/" + cid + "/campaigns/" + campaignID, "asset": rn, "fieldType": x.FieldType}}})
 	}

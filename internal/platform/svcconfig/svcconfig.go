@@ -41,6 +41,15 @@ func Value(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string) 
 	return platform
 }
 
+// Int is Value as a whole number within [min, max], or fallback when it is unset, unreadable or
+// outside them.
+func Int(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string, fallback, min, max int) int {
+	if n, err := strconv.Atoi(Value(ctx, db, tenantID, key)); err == nil && n >= min && n <= max {
+		return n
+	}
+	return fallback
+}
+
 // TenantValue is the tenant's own value for key, "" when it has none (the platform row is not read),
 // so a caller can tell an inherited setting from a customised one.
 func TenantValue(ctx context.Context, db *ent.Client, tenantID uuid.UUID, key string) string {

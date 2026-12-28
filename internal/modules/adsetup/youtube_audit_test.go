@@ -16,6 +16,8 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
+	"github.com/bengobox/marketflow-api/internal/ent/funnel"
+	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -107,7 +109,7 @@ func newYTFixture(t *testing.T) *ytFixture {
 	db := autoDB(t)
 	ctx := context.Background()
 	tid := uuid.New()
-	db.Tenant.Create().SetID(tid).SetName("Mama Fees").SetSlug("yt-" + tid.String()[:8]).SetMetadata(map[string]any{"booking_enabled": false}).ExecX(ctx)
+	db.Tenant.Create().SetID(tid).SetName("Mama Fees").SetSlug("yt-" + tid.String()[:8]).SetBusinessType("generic").SetMetadata(map[string]any{"booking_enabled": false}).ExecX(ctx)
 	a := db.ConnectedAccount.Create().SetTenantID(tid).SetAccountType(typeYouTube).SetPlatform("youtube").SetExternalID("UC1").
 		SetStatus("active").SetDisplayName("Mama Fees").SaveX(ctx)
 	now := time.Now()
@@ -160,7 +162,8 @@ func TestYouTubeAuditFixesStepsAndUndo(t *testing.T) {
 	if x.f.auth != "Bearer yt-token" {
 		t.Fatalf("auth %q", x.f.auth)
 	}
-	link := x.o.destination(x.ctx, x.db.Tenant.GetX(x.ctx, x.a.TenantID), "", "youtube", "organic")
+	tn := x.db.Tenant.GetX(x.ctx, x.a.TenantID)
+	link := x.o.destination(x.ctx, tn, x.o.leadPageOf(x.ctx, tn), "New video", "", "youtube", "organic")
 	if !strings.Contains(link, "utm_source=youtube") && !strings.HasPrefix(link, "https://portal.test/") {
 		t.Fatalf("link %q", link)
 	}
@@ -292,6 +295,46 @@ func TestYouTubeAuditBudgetRefusalAndPlan(t *testing.T) {
 	row := x.db.AuditLog.Query().Where(auditlog.SubjectIDEQ(x.a.ID), payloadIs("key", "yt_meta:v1")).OnlyX(x.ctx)
 	if c, err := x.o.RetryOne(x.ctx, x.a, row); err != nil || c.Status != ChangeApplied {
 		t.Fatalf("try again %+v %v", c, err)
+	}
+}
+
+// The audit once put the newest lead page under every video. It takes such a link out again when
+// the page is about something else than the video, once and with Undo, and leaves the video's own
+// lead page alone (Codevertex's tech hub video, 2026-12-28).
+func TestYouTubeWrongLinkIsTakenOut(t *testing.T) {
+	x := newYTFixture(t)
+	x.o.LeadPage = nil
+	tid := x.a.TenantID
+	t.Cleanup(func() { _, _ = x.db.Funnel.Delete().Where(funnel.TenantID(tid)).Exec(x.ctx) })
+	urls := map[string]string{}
+	for _, f := range [][2]string{{"fees", "School fees"}, {"c9", "Forever C9 Combo"}} {
+		slug := f[0] + "-" + tid.String()[:8]
+		urls[f[0]] = "https://portal.test/f/" + slug
+		x.db.Funnel.Create().SetTenantID(tid).SetName("Ad: " + f[1]).SetSlug(slug).SetStatus("published").SetMetadata(map[string]any{"headline": f[1]}).ExecX(x.ctx)
+	}
+	v1 := x.f.videos["v1"]["snippet"].(map[string]any)
+	v1["title"], v1["description"], v1["tags"] = "School fees made simple", "Pay from your phone.\n"+urls["fees"]+"?utm_source=social\n\n#fees\n\nFind out more: "+urls["c9"], []any{"fees"}
+	v2 := x.f.videos["v2"]["snippet"].(map[string]any)
+	v2["description"] = "How we work\n\nFind out more: " + urls["fees"]
+	for id, l := range map[string]string{"v1": urls["c9"], "v2": urls["fees"]} {
+		x.o.log(x.ctx, x.a, Change{Kind: KindYouTubeMeta, Key: "yt_meta:" + id, Status: ChangeApplied, Points: []string{ytLinkPoint + l},
+			Undo: map[string]any{"video_id": id, "description": "old"}})
+	}
+	// v2 says nothing about school fees, but its caption does.
+	x.db.PublishJob.Update().Where(publishjob.TenantIDEQ(tid), publishjob.ExternalIDEQ("v2")).SetCaption("How we collect school fees").ExecX(x.ctx)
+	for i := 0; i < 2; i++ {
+		if err := x.o.RunAccount(x.ctx, x.a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(x.f.updates) != 1 || x.f.updates[0]["id"] != "v1" {
+		t.Fatalf("updates %+v", x.f.updates)
+	}
+	if got := x.f.updates[0]["snippet"].(map[string]any)["description"]; got != "Pay from your phone.\n"+urls["fees"]+"?utm_source=social\n\n#fees" {
+		t.Fatalf("description %q", got)
+	}
+	if c := metaChanges(t, x.db, x.ctx, x.a)["yt_wrong_link:v1"]; c.Status != ChangeApplied || !c.CanUndo || !strings.Contains(c.Points[0], urls["c9"]) {
+		t.Fatalf("change %+v", c)
 	}
 }
 

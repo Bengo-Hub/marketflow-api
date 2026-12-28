@@ -12,10 +12,9 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 )
 
-// Google Ads text limits (Google Ads help, sitelink and callout assets).
 const (
-	maxSitelinkText = 25
-	maxCalloutText  = 25
+	maxSitelinkText = google.MaxSitelinkText
+	maxCalloutText  = google.MaxCalloutText
 	sitelinkRows    = 4
 	calloutRows     = 4
 )

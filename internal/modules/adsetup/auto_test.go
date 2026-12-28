@@ -49,6 +49,7 @@ func autoReads() map[string]string {
 			`"metrics":{"clicks":"120","conversions":0}}]}`,
 		"recommendation": `{"results":[{"recommendation":{"resourceName":"customers/1/recommendations/9","type":"CAMPAIGN_BUDGET","campaign":"customers/1/campaigns/7"}},` +
 			`{"recommendation":{"resourceName":"customers/1/recommendations/10","type":"SITELINK_ASSET","campaign":"customers/1/campaigns/7"}}]}`,
+		"ad_group_ad":                  `{}`,
 		"campaign_asset":               `{}`,
 		"customer_asset":               `{}`,
 		"customer_negative_criterion":  `{"results":[{"customerNegativeCriterion":{"mobileAppCategory":{"mobileAppCategoryConstant":"mobileAppCategoryConstants/60001"}}}]}`,

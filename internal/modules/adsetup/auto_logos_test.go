@@ -20,8 +20,8 @@ import (
 const logoWrite = `{"mutateOperationResponses":[{"assetResult":{"resourceName":"customers/1/assets/3"}},` +
 	`{"campaignAssetResult":{"resourceName":"customers/1/campaignAssets/7~3~LOGO"}},{"assetGroupAssetResult":{"resourceName":"customers/1/assetGroupAssets/44~3~LANDSCAPE_LOGO"}}]}`
 
-// A campaign with brand guidelines gets both logos on the campaign; one without gets only the
-// missing shape, on its groups. A second run adds nothing.
+// A campaign with brand guidelines gets both shapes on the campaign; one without gets them on its
+// groups, never more than Google's 5 a shape. A second run adds nothing.
 func TestLogosFillWhatIsMissingOnce(t *testing.T) {
 	db := autoDB(t)
 	ctx := context.Background()
@@ -43,7 +43,9 @@ func TestLogosFillWhatIsMissingOnce(t *testing.T) {
 		{"guidelines on", `{"results":[{"campaign":{"id":"7","brandGuidelinesEnabled":true}}]}`, map[string]int{},
 			[]string{`"campaignAssetOperation"`, `"fieldType":"LOGO"`, `"fieldType":"LANDSCAPE_LOGO"`}, []string{`"assetGroupAssetOperation"`}, 2},
 		{"guidelines off, square logo there", `{"results":[{"campaign":{"id":"7"}}]}`, map[string]int{"LOGO": 1},
-			[]string{`"assetGroupAssetOperation"`, `"fieldType":"LANDSCAPE_LOGO"`}, []string{`"campaignAssetOperation"`, `"fieldType":"LOGO"`}, 1},
+			[]string{`"assetGroupAssetOperation"`, `"fieldType":"LANDSCAPE_LOGO"`, `"fieldType":"LOGO"`}, []string{`"campaignAssetOperation"`}, 2},
+		{"every place taken", `{"results":[{"campaign":{"id":"7"}}]}`, map[string]int{"LOGO": 5, "LANDSCAPE_LOGO": 4},
+			[]string{`"fieldType":"LANDSCAPE_LOGO"`}, []string{`"fieldType":"LOGO"`, "With more space"}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tid := uuid.New()

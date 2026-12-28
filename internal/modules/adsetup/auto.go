@@ -220,8 +220,9 @@ type AutoOptimiser struct {
 	HTTP         *http.Client
 	// Claim takes an account's run for a period across replicas (sharedcache.ClaimOnce).
 	Claim func(ctx context.Context, key string, ttl time.Duration) bool
-	// LeadPage is the tenant's newest published lead page link ("" without one); WebhookBase is
-	// the public API base Google posts lead form leads to.
+	// LeadPage is the one page all of the tenant's ads open ("" when it has none: leadPageOf then
+	// takes the lead page about the campaign); WebhookBase is the public API base Google posts lead
+	// form leads to.
 	LeadPage    func(ctx context.Context, t *ent.Tenant) string
 	WebhookBase string
 	// Portal is where lead and booking pages are served (/f/{slug}, /book/{slug}).
@@ -323,12 +324,19 @@ const autoMeta = "auto_optimise"
 
 func (o *AutoOptimiser) backingOff(a *ent.ConnectedAccount) bool {
 	m, _ := a.Metadata[autoMeta].(map[string]any)
-	if e, _ := m["error"].(string); e == errNoMetaClient.Error() && o.H.Meta != nil {
-		return false // that wait was for our own missing client, not for the account
+	if e, _ := m["error"].(string); (e == errNoMetaClient.Error() && o.H.Meta != nil) || ourQueryFault(e) {
+		return false // that wait was for our own mistake, not for the account
 	}
 	s, _ := m["next_at"].(string)
 	t, err := time.Parse(time.RFC3339, s)
 	return err == nil && o.now().Before(t)
+}
+
+// ourQueryFault is Google refusing a query MarketFlow wrote wrong. Waiting longer does not help the
+// account, and a release that fixes the query should be tried at the next interval; the claim per
+// interval still bounds it to one run.
+func ourQueryFault(e string) bool {
+	return strings.Contains(e, "EXPECTED_REFERENCED_FIELD") || strings.Contains(e, "UNRECOGNIZED_FIELD")
 }
 
 // recordRun keeps the last run and, after a failure, waits 2, 4, 8... intervals (at most 7 days).
@@ -424,6 +432,11 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 				errs = append(errs, err)
 			}
 		}
+		if on(ctx, db, a.TenantID, KeyAutoSitelinks) {
+			if err := o.sitelinks(ctx, ads, a, t, groups, p); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		errs = append(errs, o.runAssets(ctx, ads, a, groups, p)...)
 	}
 	if on(ctx, db, a.TenantID, KeyAutoAutomation) {
@@ -487,9 +500,10 @@ func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccou
 }
 
 // passingFault is a failure that says nothing about the change itself (no answer, two writes that
-// met, a fault on Google's side), so the next run tries it again instead of waiting a week.
+// met, a fault on Google's side, lead form terms the owner has yet to accept), so the next run
+// tries it again instead of waiting a week.
 func passingFault(e string) bool {
-	for _, s := range []string{"CONCURRENT_MODIFICATION", "no answer", "INTERNAL_ERROR", "TRANSIENT_ERROR", "deadline exceeded"} {
+	for _, s := range []string{"CONCURRENT_MODIFICATION", "no answer", "INTERNAL_ERROR", "TRANSIENT_ERROR", "deadline exceeded", "LEAD_FORM_MISSING_AGREEMENT"} {
 		if strings.Contains(e, s) {
 			return true
 		}

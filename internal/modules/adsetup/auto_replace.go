@@ -31,15 +31,11 @@ const replaceLabel = "Create a new asset group with my lead page"
 // replaceRefused starts the reason shown when Google refuses the new asset group.
 const replaceRefused = "Google did not accept the new asset group: "
 
-// groupDestination is the Final URL of a replacement group: the tenant's ads.destination (booking:
-// its booking page; website: its website), else the lead page the change named, else the tenant's
-// lead page (ads.lead_page_url or its newest published one), else the booking page.
-func (o *AutoOptimiser) groupDestination(ctx context.Context, t *ent.Tenant, named string) string {
-	return o.destination(ctx, t, named, "google", "paid")
-}
-
-// destination is groupDestination with the UTM source and medium of where the link is shown.
-func (o *AutoOptimiser) destination(ctx context.Context, t *ent.Tenant, named, source, medium string) string {
+// destination is where a link under an ad or a video goes: the tenant's ads.destination (booking:
+// its booking page; website: its website), else the lead page the change named, else the lead page
+// about the same thing (leadPageOf), else the booking page. source and medium are the UTM tags of
+// where the link is shown.
+func (o *AutoOptimiser) destination(ctx context.Context, t *ent.Tenant, pageFor func(about string) string, about, named, source, medium string) string {
 	booking := ""
 	if o.Portal != "" && t.Slug != "" {
 		if on, set := t.Metadata["booking_enabled"].(bool); !set || on {
@@ -61,7 +57,7 @@ func (o *AutoOptimiser) destination(ctx context.Context, t *ent.Tenant, named, s
 	if httpsURL(named) {
 		return named
 	}
-	if p := o.leadPage(ctx, t); httpsURL(p) {
+	if p := pageFor(about); httpsURL(p) {
 		return p
 	}
 	return booking
@@ -82,7 +78,7 @@ func (o *AutoOptimiser) ReplaceGroup(ctx context.Context, ads google.Ads, a *ent
 	if err != nil {
 		return c, err
 	}
-	dest := o.groupDestination(ctx, t, newPage(c))
+	dest := o.destination(ctx, t, o.leadPageOf(ctx, t), subject(nil, c.CampaignName, groupName(c.Title)), newPage(c), "google", "paid")
 	if !httpsURL(dest) {
 		return c, fmt.Errorf("there is no lead page or booking page to send the clicks to yet")
 	}

@@ -70,6 +70,34 @@ func recheckReads() map[string]string {
 	return r
 }
 
+// Google's lead form terms wait on the owner: the refusal does not fail the account's run (which
+// would hold back every other fix for days), and the form is tried again on the next run.
+func TestLeadFormTermsDoNotHoldTheAccountBack(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	f := &fake{reads: recheckReads(), fail: map[string]string{"googleAds:mutate": `{"error":{"message":"x","details":[{"errors":[{"errorCode":{"assetError":"LEAD_FORM_MISSING_AGREEMENT"}}]}]}}`}}
+	srv := f.server(t)
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), WebhookBase: "https://api.example"}
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	tn := db.Tenant.GetX(ctx, tid)
+	for run := 1; run <= 2; run++ {
+		if err := o.leadForm(ctx, ads, a, tn, google.AssetGroup{CampaignID: "7", CampaignName: "Software"}, ""); err != nil || len(f.writes) != run {
+			t.Fatalf("run %d: %v, %d writes", run, err, len(f.writes))
+		}
+	}
+	c := changeOf(db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).OnlyX(ctx))
+	if c.Status != ChangeFailed || !leadFormTermsRefusal(c.Error) || len(c.Attempts) != 1 {
+		t.Fatalf("record %+v", c)
+	}
+	// A wait caused by a query of our own that Google refused is lifted; any other wait is kept.
+	for e, want := range map[string]bool{"google ads 400: x (UNRECOGNIZED_FIELD)": false, "google ads 403: no access": true} {
+		row := &ent.ConnectedAccount{Metadata: map[string]any{autoMeta: map[string]any{"error": e, "next_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}}
+		if got := o.backingOff(row); got != want {
+			t.Errorf("%s: waits %v", e, got)
+		}
+	}
+}
+
 func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
 	db, a, tid := recheckSetup(t)
 	ctx := context.Background()
@@ -79,7 +107,7 @@ func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
 	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
 	tn := db.Tenant.GetX(ctx, tid)
 	o.log(ctx, a, Change{Kind: KindLeadForm, Key: KindLeadForm + ":7", CampaignID: "7", CampaignName: "Software", Status: ChangeFailed,
-		Title: "Added a Google lead form", Error: "google ads 400: x (LEAD_FORM_MISSING_AGREEMENT)"})
+		Title: "Added a Google lead form", Error: "google ads 400: x (POLICY_FINDING)"})
 
 	// The scheduled pass keeps the weekly wait: nothing is sent.
 	if err := o.leadForm(ctx, ads, a, tn, google.AssetGroup{CampaignID: "7", CampaignName: "Software"}, ""); err != nil || len(f.writes) != 0 {
@@ -91,7 +119,7 @@ func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
 	}
 	row := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).OnlyX(ctx)
 	c, err := o.retryOne(ctx, ads, a, row)
-	if err != nil || c.Status != ChangeApplied || len(c.Attempts) != 1 || !strings.Contains(c.Attempts[0].Error, "LEAD_FORM_MISSING_AGREEMENT") {
+	if err != nil || c.Status != ChangeApplied || len(c.Attempts) != 1 || !strings.Contains(c.Attempts[0].Error, "POLICY_FINDING") {
 		t.Fatalf("retry: %+v %v", c, err)
 	}
 	if all := strings.Join(f.writes, "\n"); !strings.Contains(all, `"leadFormAsset"`) || !strings.Contains(all, `"privacyPolicyUrl":"https://biz.example/privacy"`) {

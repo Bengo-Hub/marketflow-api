@@ -262,8 +262,18 @@ func hexColour(s string) bool {
 	return true
 }
 
-// Sitelink is a link under the ad.
-type Sitelink struct{ Text, URL string }
+// Sitelink is a link under the ad. Line1 and Line2 are its description lines; Google takes both or
+// none (ads_sitelinks.go has the limits).
+type Sitelink struct{ Text, URL, Line1, Line2 string }
+
+// asset is the sitelink as Google's asset.
+func (l Sitelink) asset() map[string]any {
+	s := map[string]any{"linkText": l.Text}
+	if l.Line1 != "" && l.Line2 != "" {
+		s["description1"], s["description2"] = l.Line1, l.Line2
+	}
+	return map[string]any{"finalUrls": []string{l.URL}, "sitelinkAsset": s}
+}
 
 // Check reports what the spec still lacks for Google, in plain words.
 func (s PMaxSpec) Check() []string {
@@ -431,9 +441,10 @@ func (a Ads) CreatePMax(ctx context.Context, customerID string, s PMaxSpec) (str
 		}
 		id := rn("assets", next)
 		next--
+		link := sl.asset()
+		link["resourceName"] = id
 		ops = append(ops,
-			map[string]any{"assetOperation": map[string]any{"create": map[string]any{"resourceName": id,
-				"finalUrls": []string{sl.URL}, "sitelinkAsset": map[string]any{"linkText": sl.Text}}}},
+			map[string]any{"assetOperation": map[string]any{"create": link}},
 			map[string]any{"campaignAssetOperation": map[string]any{"create": map[string]any{
 				"campaign": campaignRN, "asset": id, "fieldType": "SITELINK"}}})
 	}

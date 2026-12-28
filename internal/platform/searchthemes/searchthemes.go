@@ -124,6 +124,56 @@ func Descriptive(name, description string) bool {
 	return true
 }
 
+// joined are the marks that join two words.
+var joined = strings.NewReplacer("-", " ", "/", " ", "_", " ", "|", " ", ",", " ", ":", " ", "+", " ")
+
+// topics are the words of a phrase that say what is sold, without numbers and in the singular.
+func topics(s string) map[string]bool {
+	out := map[string]bool{}
+	for w := range content(joined.Replace(s)) {
+		if strings.Trim(w, "0123456789") == "" {
+			continue
+		}
+		out[singular(w)] = true
+	}
+	return out
+}
+
+// singular takes the plural ending off a word: "shops", "classes" and "parties" meet "shop", "class"
+// and "party". Short words ("pos") stay as they are.
+func singular(w string) string {
+	if len(w) <= 3 || strings.HasSuffix(w, "ss") {
+		return w
+	}
+	if stem, ok := strings.CutSuffix(w, "ies"); ok && len(stem) > 1 {
+		return stem + "y"
+	}
+	for _, end := range []string{"sses", "xes", "ches", "shes"} {
+		if strings.HasSuffix(w, end) {
+			return strings.TrimSuffix(w, "es")
+		}
+	}
+	return strings.TrimSuffix(w, "s")
+}
+
+// About reports that text is about what phrase names: it holds more than half of the phrase's words
+// that say what is sold. business is the seller's own name, which says nothing about the subject.
+// A phrase with no such words ("Services") is about nothing in particular, so it is false.
+func About(phrase, text, business string) bool {
+	own, have := topics(business), topics(text)
+	all, found := 0, 0
+	for w := range topics(phrase) {
+		if own[w] {
+			continue
+		}
+		all++
+		if have[w] {
+			found++
+		}
+	}
+	return found*2 > all
+}
+
 // carries reports a theme holding one of the words (whole words, any case).
 func carries(theme string, avoid []string) bool {
 	if len(avoid) == 0 {

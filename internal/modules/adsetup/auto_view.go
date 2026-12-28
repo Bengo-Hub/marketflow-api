@@ -174,6 +174,10 @@ func guide(c *Change, customerID string) {
 		if camp != "" {
 			c.Links = []Link{{Label: "Campaign assets", URL: adlinks.GoogleCampaignAssets(customerID, camp)}}
 		}
+	case KindSitelinks, KindCallouts, KindLogos:
+		if camp != "" {
+			c.Links = []Link{{Label: "Campaign assets", URL: adlinks.GoogleCampaignAssets(customerID, camp)}}
+		}
 	case KindGroupAssets:
 		if gid != "" && camp != "" {
 			c.Links = []Link{{Label: "Open the asset group", URL: adlinks.GoogleAssetGroup(customerID, camp, gid)}}

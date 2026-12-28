@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,9 +35,10 @@ import (
 // youtube.audit.daily_units, default 2000), counted from the units its changes record.
 //
 //   - Fixed by MarketFlow (one videos.update, 50 units, Undo puts the old text back): the action
-//     link in the description (the business's lead page, booking page or website, tagged
-//     youtube/organic) and tags when the video has none (the caption's hashtags and the business
-//     name).
+//     link in the description (the lead page about what the video sells, the booking page or the
+//     website, tagged youtube/organic; none when the text already opens one of the business's own
+//     pages) and tags when the video has none (the caption's hashtags and the business name). A link
+//     the audit added earlier to a page about something else is taken out.
 //   - Fixed by MarketFlow (50 units, Undo removes it): a video the person put in no playlist goes
 //     into the channel's "<business> videos" playlist, made once (50 units more).
 //   - Manual steps with YouTube Studio's link: a title that is a placeholder or longer than search
@@ -126,15 +128,23 @@ func (o *AutoOptimiser) runYouTube(ctx context.Context, a *ent.ConnectedAccount)
 	if err != nil {
 		return err
 	}
-	link := o.destination(ctx, t, "", "youtube", "organic")
+	pageFor, added := o.leadPageOf(ctx, t), o.ytLinksAdded(ctx, a)
+	var published []publishedPage
+	if len(added) > 0 {
+		published = o.publishedPages(ctx, t)
+	}
 	var errs []error
 	for _, j := range jobs {
 		v, ok := videos[j.ExternalID]
 		if !ok {
 			continue // removed from YouTube
 		}
-		if err := o.ytMetadata(ctx, a, tok, t, j, v, link); err != nil {
-			errs = append(errs, err)
+		about := subject(nil, v.Snippet.Title, j.Caption)
+		link := o.destination(ctx, t, pageFor, about, "", "youtube", "organic")
+		if !o.ytWrongLink(ctx, a, tok, t, v, about, added[v.ID], link, published) {
+			if err := o.ytMetadata(ctx, a, tok, t, j, v, link); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		if err := o.ytPlaylist(ctx, a, tok, t, j, v); err != nil {
 			errs = append(errs, err)
@@ -178,10 +188,75 @@ func (o *AutoOptimiser) ytUnitsLeft(ctx context.Context) int {
 	return budget - spent
 }
 
-// ytMetadata adds the action link and tags in one videos.update.
+// ytLinkPoint starts the line of a change that names the link it added.
+const ytLinkPoint = "Added the link people act on: "
+
+// ytLinksAdded are the links the audit put under the channel's videos, by video id.
+func (o *AutoOptimiser) ytLinksAdded(ctx context.Context, a *ent.ConnectedAccount) map[string]string {
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
+			payloadIs("kind", KindYouTubeMeta), payloadIs("status", ChangeApplied)).
+		Order(ent.Desc(auditlog.FieldOccurredAt)).Limit(200).All(ctx)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		c := changeOf(r)
+		id, _ := c.Undo["video_id"].(string)
+		for _, p := range c.Points {
+			if l, ok := strings.CutPrefix(p, ytLinkPoint); ok && id != "" && out[id] == "" {
+				out[id] = l
+			}
+		}
+	}
+	return out
+}
+
+// ytWrongLink takes out a link the audit itself added when that lead page is about something else
+// than the video, and puts the right one in its place when the text has none. Until 28 December
+// 2026 the newest lead page went under every video, so a tech hub video opened a page about a
+// Forever product. It reports whether it changed the video.
+func (o *AutoOptimiser) ytWrongLink(ctx context.Context, a *ent.ConnectedAccount, tok string, t *ent.Tenant, v ytVideo, about, added, link string, published []publishedPage) bool {
+	i := slices.IndexFunc(published, func(p publishedPage) bool { return added != "" && hasLink(added, p.URL) })
+	if i < 0 || fits(t, published[i].about(), about) || hasLink(link, published[i].URL) {
+		return false
+	}
+	var kept []string
+	for _, line := range strings.Split(v.Snippet.Description, "\n") {
+		if !strings.HasSuffix(strings.TrimSpace(line), ": "+added) {
+			kept = append(kept, line)
+		}
+	}
+	desc := strings.TrimRight(strings.Join(kept, "\n"), " \n")
+	key := "yt_wrong_link:" + v.ID
+	if desc == strings.TrimRight(v.Snippet.Description, " \n") || o.settled(ctx, a, key) || o.ytUnitsLeft(ctx) < ytUnitsUpdate {
+		return false
+	}
+	c := Change{Kind: KindYouTubeMeta, Key: key, CampaignName: clip(v.Snippet.Title, 80), Units: ytUnitsUpdate,
+		Title:  "Corrected the link of \"" + clip(firstNonBlank(v.Snippet.Title, v.ID), 60) + "\"",
+		Points: []string{"Taken out, it is about something else: " + added},
+		Links:  []Link{{Label: "Open in YouTube Studio", URL: "https://studio.youtube.com/video/" + v.ID + "/edit"}}}
+	if link != "" && !o.opensOurPage(desc) {
+		desc += "\n\n" + ctaWord(t) + ": " + link
+		c.Points = append(c.Points, ytLinkPoint+link)
+	}
+	if err := o.ytUpdateSnippet(ctx, tok, v, desc, v.Snippet.Tags); err != nil {
+		c.Status, c.Error = ChangeFailed, clip(safeErr(err), 300)
+		o.log(ctx, a, c)
+		return false
+	}
+	c.Status = ChangeApplied
+	c.Undo = map[string]any{"video_id": v.ID, "description": v.Snippet.Description, "tags": v.Snippet.Tags}
+	o.log(ctx, a, c)
+	return true
+}
+
+// ytMetadata adds the action link and tags in one videos.update. A description that already opens
+// one of the business's own MarketFlow pages (the ad's lead page goes out with the post) gets none.
 func (o *AutoOptimiser) ytMetadata(ctx context.Context, a *ent.ConnectedAccount, tok string, t *ent.Tenant, j *ent.PublishJob, v ytVideo, link string) error {
 	key := "yt_meta:" + v.ID
-	needLink := link != "" && !hasLink(v.Snippet.Description, link)
+	needLink := link != "" && !hasLink(v.Snippet.Description, link) && !o.opensOurPage(v.Snippet.Description)
 	needTags := len(v.Snippet.Tags) == 0
 	if !needLink && !needTags {
 		return nil
@@ -198,7 +273,7 @@ func (o *AutoOptimiser) ytMetadata(ctx context.Context, a *ent.ConnectedAccount,
 		Links: []Link{{Label: "Open in YouTube Studio", URL: "https://studio.youtube.com/video/" + v.ID + "/edit"}}}
 	if needLink {
 		desc = strings.TrimRight(desc, " \n") + "\n\n" + ctaWord(t) + ": " + link
-		c.Points = append(c.Points, "Added the link people act on: "+link)
+		c.Points = append(c.Points, ytLinkPoint+link)
 	}
 	if needTags {
 		tags = videoTags(j.Caption, t.Name)

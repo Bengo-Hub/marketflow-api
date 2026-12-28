@@ -58,7 +58,7 @@ func campaignSetup(in campaignSetupIn) []Item {
 	switch {
 	case in.LeadPage == "":
 		out = append(out, item("campaign.lead_page", "Lead page or funnel", false,
-			"No lead page is published yet, so clicks go to the website.", page("/funnels", "Publish a lead page")))
+			"No lead page about what this campaign sells is published yet, so clicks go to the website.", page("/funnels", "Publish a lead page")))
 	case anySamePage(links, in.LeadPage):
 		out = append(out, item("campaign.lead_page", "Lead page or funnel", true, "Clicks go to "+in.LeadPage+".", nil))
 	case len(links) == 0:
@@ -163,17 +163,25 @@ func (h *Handler) campaignSetupInput(ctx context.Context, ads google.Ads, a *ent
 		LeadAction: googleads.MappingOf(a)["Lead"],
 		Privacy:    creative.TenantPrivacyURL(t), Cfg: LoadConfig(ctx, h.DB, t.ID)}
 	if h.Auto != nil {
-		in.LeadPage = h.Auto.leadPage(ctx, t)
 		if creative.BookingOpen(t) && creative.BookingSitelinkOn(ctx, h.DB, t) && h.Auto.Portal != "" {
 			in.BookingURL = strings.TrimRight(h.Auto.Portal, "/") + "/book/" + t.Slug
 		}
 	}
+	var names []string
 	if l, err := ads.CampaignLinks(ctx, a.ExternalID, camp); err == nil {
+		names = append(names, l.Name)
 		for _, g := range l.Groups {
 			in.GroupURLs = append(in.GroupURLs, g.FinalURLs...)
+			names = append(names, g.Name)
 		}
 		for _, x := range l.Assets {
 			in.AssetURLs = append(in.AssetURLs, x.FinalURLs...)
+		}
+	}
+	if h.Auto != nil {
+		// A campaign that already opens one of the business's own pages is right as it is.
+		if in.LeadPage = h.Auto.ownPage(in.GroupURLs); in.LeadPage == "" {
+			in.LeadPage = h.Auto.leadPageOf(ctx, t)(subject(in.GroupURLs, names...))
 		}
 	}
 	if s, err := ads.CampaignSetupAssets(ctx, a.ExternalID, camp); err == nil {

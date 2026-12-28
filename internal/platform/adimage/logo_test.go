@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,36 @@ func TestFitLogoKeepsTheWholeLogo(t *testing.T) {
 		if width := right - left + 1; left <= 0 || right >= b.Dx()-1 || width < 780 {
 			t.Errorf("ratio %.0f: the logo spans %d to %d of %d, want all of it with a margin", ratio, left, right, b.Dx())
 		}
+	}
+}
+
+// A see-through logo is also laid on the colours it reads on; one with its own background is not.
+func TestLogoVersions(t *testing.T) {
+	names := func(m image.Image, brand string) string {
+		list, err := LogoVersions(m, 1, 128, 128, brand)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, v := range list {
+			out = append(out, v.Name)
+		}
+		return strings.Join(out, "|")
+	}
+	mid := wordmark(400, 200, color.NRGBA{R: 140, G: 140, B: 140, A: 255})
+	if got := names(mid, "#ffffff"); got != "Your logo, shown whole|With more space around it|On a dark background" {
+		t.Errorf("a mid grey see-through logo: %s", got)
+	}
+	light := wordmark(400, 200, color.NRGBA{R: 250, G: 250, B: 250, A: 255})
+	if got := names(light, "#1f7a4d"); got != "Your logo, shown whole|With more space around it|On your brand colour" {
+		t.Errorf("a light see-through logo: %s", got)
+	}
+	boxed := image.NewNRGBA(image.Rect(0, 0, 400, 200))
+	for i := range boxed.Pix {
+		boxed.Pix[i] = 255
+	}
+	if got := names(boxed, "#1f7a4d"); got != "Your logo, shown whole|With more space around it" {
+		t.Errorf("a logo with its own background: %s", got)
 	}
 }
 

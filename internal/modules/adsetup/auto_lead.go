@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
@@ -21,7 +22,8 @@ import (
 // Lead-ready Google campaigns (owner, 2026-11-30, from "Codevertex Software Campaign": 122 clicks,
 // no lead, tracking set up correctly). Four free changes, each logged with Undo, for every tenant:
 //  1. the asset groups' final URL moves from the website's home page to a MarketFlow lead page (the
-//     tenant's ads.lead_page_url, else its newest published lead page), and Google's final URL
+//     tenant's ads.lead_page_url, else a Forever distributor's own page, else its newest published
+//     lead page about what the campaign sells), and Google's final URL
 //     expansion is turned off so clicks reach that page. Applied on its own once a campaign has had
 //     ads.auto_optimise.lead_page_min_clicks clicks (default 100) in 30 days with no conversion;
 //     before that it waits for the owner's approval;
@@ -110,9 +112,9 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 			note(err)
 		}
 	}
-	page := strings.TrimSpace(opt.LeadPageURL)
-	if page == "" {
-		page = o.leadPage(ctx, t)
+	pageFor := o.leadPageOf(ctx, t)
+	if named := strings.TrimSpace(opt.LeadPageURL); named != "" {
+		pageFor = func(string) string { return named }
 	}
 	minClicks := int64(100)
 	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, o.H.DB, a.TenantID, KeyLeadPageClicks))); err == nil && n >= 0 {
@@ -132,7 +134,7 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 			g.CampaignName = res.Name
 		}
 		ready := opt.Approved || (res.Clicks >= minClicks && res.Conversions == 0)
-		if page != "" {
+		if page := pageFor(groupSubject(g, urls[g.ID])); page != "" {
 			note(o.leadPageFor(ctx, ads, a, g, urls[g.ID], page, ready, opt.Approved && opt.LeadPageURL != ""))
 		}
 		if !formDone[g.CampaignID] {
@@ -146,15 +148,32 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 	return nil
 }
 
-// leadPage is where a tenant's ad clicks go: its own setting, else the newest published lead page.
-func (o *AutoOptimiser) leadPage(ctx context.Context, t *ent.Tenant) string {
-	if u := strings.TrimSpace(svcconfig.Value(ctx, o.H.DB, t.ID, KeyLeadPageURL)); httpsURL(u) {
-		return u
+// leadPageOf tells where the clicks of a campaign about something go: the tenant's own setting,
+// else its one page for everything (LeadPage), else its newest published lead page about the same
+// thing, "" when it has none. The pages are read once, on the first question that needs them.
+func (o *AutoOptimiser) leadPageOf(ctx context.Context, t *ent.Tenant) func(about string) string {
+	one := strings.TrimSpace(svcconfig.Value(ctx, o.H.DB, t.ID, KeyLeadPageURL))
+	if !httpsURL(one) {
+		one = ""
+		if o.LeadPage != nil {
+			one = o.LeadPage(ctx, t)
+		}
 	}
-	if o.LeadPage != nil {
-		return o.LeadPage(ctx, t)
+	if one != "" {
+		return func(string) string { return one }
 	}
-	return ""
+	pages := sync.OnceValue(func() []publishedPage { return o.publishedPages(ctx, t) })
+	return func(about string) string {
+		if strings.TrimSpace(about) == "" {
+			return ""
+		}
+		for _, p := range pages() {
+			if fits(t, p.about(), about) {
+				return p.URL
+			}
+		}
+		return ""
+	}
 }
 
 // homePage reports a URL that is a site's home page (no path beyond "/").
@@ -363,6 +382,11 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	if err != nil {
 		c.Status, c.Error = ChangeFailed, safeErr(err)
 		o.log(ctx, a, c)
+		if leadFormTermsRefusal(c.Error) {
+			// Only the owner can accept Google's terms (guide shows the steps). It is no fault of the
+			// account, so its other fixes keep their daily run; the form is tried again each day.
+			return nil
+		}
 		return err
 	}
 	c.Status, c.Undo = ChangeApplied, map[string]any{"campaign_assets": []string{link}}

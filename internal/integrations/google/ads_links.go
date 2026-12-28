@@ -10,6 +10,7 @@ import (
 // campaign's final URL suffix. It answers where an ad's link sits when an asset group made in
 // Google Ads shows none.
 type CampaignLinks struct {
+	Name           string       `json:"-"`
 	FinalURLSuffix string       `json:"final_url_suffix"`
 	Groups         []GroupLinks `json:"groups"`
 	Assets         []AssetLinks `json:"assets"`
@@ -37,12 +38,12 @@ func (a Ads) CampaignLinks(ctx context.Context, customerID, campaignID string) (
 	if !digitsOnly.MatchString(campaignID) {
 		return out, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.final_url_suffix FROM campaign WHERE campaign.id = "+campaignID)
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.name, campaign.final_url_suffix FROM campaign WHERE campaign.id = "+campaignID)
 	if err != nil {
 		return out, err
 	}
 	for _, r := range rows {
-		out.FinalURLSuffix = text(obj(r, "campaign"), "finalUrlSuffix")
+		out.Name, out.FinalURLSuffix = text(obj(r, "campaign"), "name"), text(obj(r, "campaign"), "finalUrlSuffix")
 	}
 	rows, err = a.search(ctx, customerID, "SELECT campaign.id, asset_group.id, asset_group.name, asset_group.final_urls FROM asset_group "+
 		"WHERE campaign.id = "+campaignID+" AND asset_group.status != 'REMOVED' LIMIT 50")

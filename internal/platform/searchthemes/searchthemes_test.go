@@ -93,6 +93,33 @@ func TestSeedsLeadWithTheName(t *testing.T) {
 	}
 }
 
+// A business with several lines: what is about the children's classes is not about the till system.
+func TestAbout(t *testing.T) {
+	const kids = "Digitika Kids & Teens coding and robotics holiday classes with safe AI marketflow example /f/digitika-kids-teens-6-10-a9dd6b"
+	const pos = "Codevertex Software Campaign: POS system for shops and restaurants"
+	for _, c := range []struct {
+		phrase, text string
+		want         bool
+	}{
+		{"Digitika Kids & Teens 6-10", kids, true},
+		{"Holiday class", kids, true},
+		{"POS System", kids, false},
+		{"Forever C9 Combo", kids, false},
+		{"AI Fundamentals", kids, false},
+		{"POS System", pos, true},
+		{"Codevertex POS", pos, true},
+		{"Digitika Kids & Teens", pos, false},
+		{"Codevertex", pos, false}, // the seller's name alone says nothing
+		{"Our services", pos, false},
+		{"Shoe boxes and glass", "A glass shoe box", true},
+		{"Birthday parties", "a party on your birthday", true},
+	} {
+		if got := About(c.phrase, c.text, "Codevertex Africa"); got != c.want {
+			t.Errorf("About(%q, %q) = %v", c.phrase, c.text, got)
+		}
+	}
+}
+
 func TestSafe(t *testing.T) {
 	for theme, ok := range map[string]bool{"school erp kenya": true, "free trial software": false, "guaranteed results": false,
 		"crypto wallet": false, "a&b plumbing": true, "bad_theme": false} {

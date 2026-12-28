@@ -30,7 +30,9 @@ func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
 		YouTubeToken: ytTokens.AccessToken,
 		Claim:        sharedcache.ClaimOnce, Logger: h.Logger.Named("auto-optimiser"), WebhookBase: DefaultWebhookBase, Portal: portal,
 		LeadPage: func(ctx context.Context, t *ent.Tenant) string {
-			return actionlink.NewestFunnel(ctx, h.DB, t, portal)
+			// A Forever distributor's own page is their lead page (owner, 2026-11-29), as it is for
+			// their posts and boosts (creative.PostKit). Anyone else has a lead page per subject.
+			return actionlink.ProfileURL(portal, t)
 		}}
 }
 
