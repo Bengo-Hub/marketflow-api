@@ -49,6 +49,10 @@ const ownNameWords = 3
 var callWords = wordSet(`hello hi hey habari hujambo jambo mambo niaje sasa morning afternoon evening
 	talk talking speak speaking chat connect contact reach kuongea`)
 
+// mentionWords come before the name of somebody spoken about, not called: "can we talk about Jane",
+// "good morning from Jane".
+var mentionWords = wordSet(`about from`)
+
 // maxWords is how much of a long message is read for a name.
 const maxWords = 60
 
@@ -126,8 +130,8 @@ func calledName(text string, all []candidate) (sure *candidate, maybe []candidat
 	typed := typedWords(text)
 	start, calls := 0, false
 	for start < len(typed) && fillers[typed[start]] {
-		if typed[start] == "about" || typed[start] == "from" {
-			return nil, nil // "can we talk about Jane", "good morning from Jane"
+		if mentionWords[typed[start]] {
+			return nil, nil
 		}
 		calls = calls || callWords[typed[start]]
 		start++
@@ -146,7 +150,8 @@ func calledName(text string, all []candidate) (sure *candidate, maybe []candidat
 func bareName(text string, all []candidate) []candidate {
 	typed := typedWords(text)
 	said, own := without(without(typed, fillers), generic), ownWords(typed)
-	if len(said) == 0 || slices.ContainsFunc(said, func(w string) bool { return own[w] }) {
+	if len(said) == 0 || slices.ContainsFunc(said, func(w string) bool { return own[w] }) ||
+		slices.ContainsFunc(typed, func(w string) bool { return mentionWords[w] }) {
 		return nil
 	}
 	var out []candidate
