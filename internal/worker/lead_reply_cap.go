@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -25,25 +26,38 @@ const metaWAReplies = "wa_reply_count"
 // convincedStatuses are the lead statuses past persuading: the cap's closing line is not added.
 var convincedStatuses = map[string]bool{"qualified": true, "converted": true, "won": true, "customer": true}
 
-// assistantReplies counts the assistant's earlier WhatsApp answers to the lead.
-func assistantReplies(ctx context.Context, db *ent.Client, l *ent.Lead) int {
-	n, err := db.Activity.Query().Where(
-		activity.TenantID(l.TenantID), activity.EntityType("lead"), activity.EntityID(l.ID),
-		activity.ActivityType("whatsapp"), activity.Direction("outbound"), activity.ExternalRefHasPrefix("wa-out-"),
-	).Count(ctx)
+// timeline is where a person's messages are kept: on their lead, or on the contact of a customer
+// who is no lead.
+type timeline struct {
+	TenantID uuid.UUID
+	Entity   string // "lead" or "contact"
+	ID       uuid.UUID
+}
+
+func leadTimeline(l *ent.Lead) timeline {
+	return timeline{TenantID: l.TenantID, Entity: "lead", ID: l.ID}
+}
+
+// sent are the business's messages to the person, on any channel.
+func (c timeline) sent(db *ent.Client) *ent.ActivityQuery {
+	return db.Activity.Query().Where(activity.TenantID(c.TenantID), activity.EntityType(c.Entity),
+		activity.EntityID(c.ID), activity.Direction("outbound"))
+}
+
+// assistantReplies counts the assistant's earlier WhatsApp answers since a time (zero for all).
+func assistantReplies(ctx context.Context, db *ent.Client, c timeline, since time.Time) int {
+	n, err := c.sent(db).Where(activity.ActivityType("whatsapp"), activity.ExternalRefHasPrefix("wa-out-"),
+		activity.PerformedAtGTE(since)).Count(ctx)
 	if err != nil {
 		return 0
 	}
 	return n
 }
 
-// lastSentToLead is the business's latest WhatsApp message to the lead (the follow-up the lead is
+// lastSentTo is the business's latest WhatsApp message to the person (the follow-up they are
 // answering), so the assistant reads the reply against it.
-func lastSentToLead(ctx context.Context, db *ent.Client, l *ent.Lead) string {
-	a, err := db.Activity.Query().Where(
-		activity.TenantID(l.TenantID), activity.EntityType("lead"), activity.EntityID(l.ID),
-		activity.ActivityType("whatsapp"), activity.Direction("outbound"),
-	).Order(ent.Desc(activity.FieldPerformedAt)).First(ctx)
+func lastSentTo(ctx context.Context, db *ent.Client, c timeline) string {
+	a, err := c.sent(db).Where(activity.ActivityType("whatsapp")).Order(ent.Desc(activity.FieldPerformedAt)).First(ctx)
 	if err != nil || a.Body == nil {
 		return ""
 	}

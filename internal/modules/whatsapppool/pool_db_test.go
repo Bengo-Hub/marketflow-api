@@ -72,24 +72,37 @@ func TestResolveOffersOnlyForeverBusinessesThatKnowThePhone(t *testing.T) {
 		}}
 	}
 
-	got, err := Resolve(ctx, dir(), "254"+suffix, "hello", "")
+	ask := func(text, reply, current string) (Answer, error) {
+		return Resolve(ctx, dir(), Question{Phone: "254" + suffix, Text: text, ReplyID: reply, Current: current})
+	}
+	got, err := ask("hello", "", "")
 	if err != nil || got.TenantID != nil || got.Named || len(got.Matches) != 1 || got.Matches[0].TenantID != mine {
 		t.Fatalf("offer: %+v %v", got, err)
 	}
-	picked := func(what, text, reply string) {
+	picked := func(what, text, reply, current string) {
 		t.Helper()
-		got, err := Resolve(ctx, dir(), "254"+suffix, text, reply)
+		got, err := ask(text, reply, current)
 		if err != nil || got.TenantID == nil || *got.TenantID != other || got.Name != person {
 			t.Fatalf("%s: %+v %v", what, got, err)
 		}
 	}
-	picked("pick", "", PickPrefix+other.String())
-	picked("business name", "stranger "+other.String(), "")
-	picked("owner name", "hi, may I talk to "+person, "")
+	picked("pick", "", PickPrefix+other.String(), "")
+	picked("business name", "stranger "+other.String(), "", "")
+	picked("owner name", "hi, may I talk to "+person, "", "")
+	picked("name before a question", "Hello "+person+", how much is the gel?", "", "")
+	// In a chat with another business: a call moves it, a name alone is asked about, and an
+	// ordinary message, even from a phone the business knows, changes nothing.
+	picked("called in a chat", "Hello "+person, "", mine.String())
+	if got, err := ask(person, "", mine.String()); err != nil || got.TenantID != nil || len(got.Matches) != 1 || !got.Named {
+		t.Fatalf("a name alone in a chat: %+v %v", got, err)
+	}
+	if got, err := ask("how much is the gel?", "", mine.String()); err != nil || got.TenantID != nil || len(got.Matches) != 0 {
+		t.Fatalf("an ordinary message in a chat: %+v %v", got, err)
+	}
 
 	// With auth-api down the business's own name still works.
 	down = true
-	got, err = Resolve(ctx, dir(), "254"+suffix, "stranger "+other.String(), "")
+	got, err = ask("stranger "+other.String(), "", "")
 	if err != nil || got.TenantID == nil || *got.TenantID != other {
 		t.Fatalf("auth down: %+v %v", got, err)
 	}

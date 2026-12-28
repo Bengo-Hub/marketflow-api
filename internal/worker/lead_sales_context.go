@@ -94,12 +94,10 @@ func planLink(plan map[string]any) string {
 
 var urlInText = regexp.MustCompile(`https?://[^\s<>"')\]]+`)
 
-// sentLinks are the links the business already sent the lead on any channel (newest 50
+// sentLinks are the links the business already sent the person on any channel (newest 50
 // messages), so the assistant never sends one twice.
-func sentLinks(ctx context.Context, db *ent.Client, l *ent.Lead) []string {
-	acts, err := db.Activity.Query().Where(
-		activity.TenantID(l.TenantID), activity.EntityType("lead"), activity.EntityID(l.ID), activity.Direction("outbound"),
-	).Order(ent.Desc(activity.FieldPerformedAt)).Limit(50).All(ctx)
+func sentLinks(ctx context.Context, db *ent.Client, c timeline) []string {
+	acts, err := c.sent(db).Order(ent.Desc(activity.FieldPerformedAt)).Limit(50).All(ctx)
 	if err != nil {
 		return nil
 	}
@@ -146,7 +144,7 @@ func leadSalesPayload(ctx context.Context, db *ent.Client, l *ent.Lead, channel 
 	out := map[string]any{
 		"lead_name": name, "channel": channel, "source": leadSource(l),
 		"reply_number": reply, "reply_cap": capN, "closing": closing,
-		"sent_links": sentLinks(ctx, db, l),
+		"sent_links": sentLinks(ctx, db, leadTimeline(l)),
 	}
 	if c := leadCampaign(ctx, db, l); c != nil {
 		plan := campaignPlan(c)
@@ -178,7 +176,7 @@ func SetBusinessFacts(f func(ctx context.Context, tenantID uuid.UUID) (marketing
 // its website (nothing is copied: a change in SSO shows in the next closing reply).
 func leadCloseInfo(ctx context.Context, db *ent.Client, l *ent.Lead) closeInfo {
 	ci := tenantCloseInfo(ctx, db, l.TenantID)
-	ci.Sent = sentLinks(ctx, db, l)
+	ci.Sent = sentLinks(ctx, db, leadTimeline(l))
 	ci.OfferLink = planLink(campaignPlan(leadCampaign(ctx, db, l)))
 	return ci
 }

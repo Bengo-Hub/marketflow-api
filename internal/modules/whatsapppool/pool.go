@@ -67,30 +67,57 @@ func offer(list []candidate, named bool) Answer {
 	return out
 }
 
+// Question is a message on the shared number.
+type Question struct {
+	Phone   string `json:"phone"`
+	Text    string `json:"text"`
+	ReplyID string `json:"reply_id"`
+	// Current is the business the person is in a chat with, empty for none. The answer then names
+	// another business only when the person calls for one, and is empty when the chat goes on.
+	Current string `json:"current"`
+}
+
 // Resolve reads the person's pick, or the name or FBO ID in their message; without one it offers
 // the businesses that already hold this phone number.
-func Resolve(ctx context.Context, dir *Directory, phone, text, replyID string) (Answer, error) {
+func Resolve(ctx context.Context, dir *Directory, q Question) (Answer, error) {
 	none := Answer{Matches: []Business{}}
 	all, err := dir.all(ctx)
 	if err != nil {
 		return none, err
 	}
-	if picked, ok := strings.CutPrefix(replyID, PickPrefix); ok {
+	text := q.Text
+	if picked, ok := strings.CutPrefix(q.ReplyID, PickPrefix); ok {
 		for _, c := range all {
 			if c.id.String() == picked {
 				return chosen(c), nil
 			}
 		}
 	}
+	current, _ := uuid.Parse(q.Current)
 	for _, id := range idRe.FindAllString(text, -1) {
 		id = digits(id)
 		for _, c := range all {
-			if len(id) >= 9 && c.slug == id {
-				return chosen(c), nil
+			if len(id) < 9 || c.slug != id || c.id == current {
+				continue
 			}
+			if current != uuid.Nil {
+				return offer([]candidate{c}, true), nil // an ID in a chat may only be mentioned
+			}
+			return chosen(c), nil
 		}
 	}
-	sure, maybe := matchNames(text, all)
+	if current != uuid.Nil {
+		sure, maybe := another(text, all, current)
+		if sure != nil {
+			return chosen(*sure), nil
+		}
+		return offer(maybe, true), nil
+	}
+	sure, _ := calledName(text, all)
+	maybe := []candidate(nil)
+	if sure == nil {
+		sure, maybe = matchNames(text, all)
+	}
 	if sure != nil {
 		return chosen(*sure), nil
 	}
@@ -98,7 +125,7 @@ func Resolve(ctx context.Context, dir *Directory, phone, text, replyID string) (
 		return offer(maybe, true), nil
 	}
 
-	p := digits(phone)
+	p := digits(q.Phone)
 	if len(p) < 9 {
 		return none, nil
 	}
@@ -124,16 +151,12 @@ func Resolve(ctx context.Context, dir *Directory, phone, text, replyID string) (
 // Handler serves POST /api/v1/internal/whatsapp/pool-ask (service key).
 func Handler(dir *Directory, log *zap.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Phone   string `json:"phone"`
-			Text    string `json:"text"`
-			ReplyID string `json:"reply_id"`
-		}
+		var req Question
 		if err := httpapi.DecodeJSON(r, &req); err != nil || req.Phone == "" {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_body", "phone is required", nil)
 			return
 		}
-		out, err := Resolve(r.Context(), dir, req.Phone, req.Text, req.ReplyID)
+		out, err := Resolve(r.Context(), dir, req)
 		if err != nil {
 			log.Error("whatsapp pool ask failed", zap.Error(err))
 			httpapi.Error(w, http.StatusInternalServerError, "pool_ask_failed", "could not look the business up", nil)

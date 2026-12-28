@@ -24,7 +24,8 @@ import (
 // timeline, a new lead moves to contacted, and a lead in an active follow-up is answered by the
 // business's assistant under the same rules as replies on the platform number (owner 2026-11-29:
 // Owen Paul wrote on WhatsApp and nothing in MarketFlow moved). A sender who is not a lead is left
-// to the inbox; nothing is created for them here.
+// to the inbox; nothing is created for them here. The shared Forever number is different
+// (whatsapp_shared_chat.go).
 type WhatsAppTenantInboundHandler struct {
 	a *WhatsAppAssistantHandler
 }
@@ -43,6 +44,7 @@ type waTenantInbound struct {
 	TenantID string `json:"tenant_id"`
 	// OutletID is set when the number written to is an outlet's own.
 	OutletID string `json:"outlet_id"`
+	waSharedInbound
 }
 
 func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
@@ -71,7 +73,13 @@ func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream
 		// What this message adds belongs to the outlet whose number it was sent to.
 		work = outletview.Creating(ctx, in.OutletID)
 	}
-	if err := h.process(work, tid, in.waInbound); err != nil {
+	handle := h.process
+	if in.Shared {
+		handle = func(ctx context.Context, tenantID uuid.UUID, msg waInbound) error {
+			return h.a.sharedChat(ctx, tenantID, msg, in.waSharedInbound)
+		}
+	}
+	if err := handle(work, tid, in.waInbound); err != nil {
 		h.a.rdb.Del(context.WithoutCancel(ctx), key)
 		return err
 	}

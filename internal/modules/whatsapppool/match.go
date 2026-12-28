@@ -2,6 +2,7 @@ package whatsapppool
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -38,7 +39,15 @@ var generic = wordSet(`fbo forever living products product business owner distri
 	wellness wellnes beauty shop store coach team mr mrs ms miss dr`)
 
 // ownName finds people naming themselves ("I am Jane", "my name is Jane", "naitwa Jane").
-var ownName = regexp.MustCompile(`\b(?:i am|im|this is|name is|naitwa|mimi ni|langu ni) (\S+)`)
+var ownName = regexp.MustCompile(`\b(?:am|im|this is|its|it is|name is|naitwa|mimi ni|langu ni) `)
+
+// ownNameWords is how many words after that are read as the name, up to the next filler.
+const ownNameWords = 3
+
+// callWords are the fillers that call for a person when a name follows: a greeting, or asking to
+// talk to somebody.
+var callWords = wordSet(`hello hi hey habari hujambo jambo mambo niaje sasa morning afternoon evening
+	talk talking speak speaking chat connect contact reach kuongea`)
 
 // maxWords is how much of a long message is read for a name.
 const maxWords = 60
@@ -67,21 +76,124 @@ func without(list []string, drop map[string]bool) []string {
 	return out
 }
 
+// typedWords are the words of a message, as many as are read for a name.
+func typedWords(text string) []string {
+	w := words(text)
+	return w[:min(len(w), maxWords)]
+}
+
+// ownWords are the words people give as their own name ("I am Jane", "Jane here").
+func ownWords(typed []string) map[string]bool {
+	own, text := map[string]bool{}, strings.Join(typed, " ")
+	for _, at := range ownName.FindAllStringIndex(text, -1) {
+		for i, w := range strings.Fields(text[at[1]:]) {
+			if i == ownNameWords || fillers[w] {
+				break
+			}
+			own[w] = true
+		}
+	}
+	for i, w := range typed {
+		if w == "here" {
+			for _, before := range typed[max(0, i-2):i] {
+				own[before] = true
+			}
+		}
+	}
+	return own
+}
+
+// isWord reports whether w is one of the candidate's name words, one letter wrong allowed. Initials
+// and numbers ("Brian K", "Glow 2") are left out: a customer who types 2 is not calling anybody.
+func (c candidate) isWord(w string) bool {
+	if len([]rune(w)) < 3 || strings.ContainsFunc(w, unicode.IsDigit) {
+		return false
+	}
+	for _, n := range append(append([]string{}, c.people...), c.names...) {
+		for _, k := range without(words(n), generic) {
+			if w == k || oneSlip(w, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// calledName reads a message that opens by calling for somebody ("Hello Jane, how much is the
+// gel?", "I want to talk to Jane Aloe"): sure and maybe are as in matchNames, for the name alone.
+// Both are empty when the message does not open that way or the name is the person's own.
+func calledName(text string, all []candidate) (sure *candidate, maybe []candidate) {
+	typed := typedWords(text)
+	start, calls := 0, false
+	for start < len(typed) && fillers[typed[start]] {
+		if typed[start] == "about" || typed[start] == "from" {
+			return nil, nil // "can we talk about Jane", "good morning from Jane"
+		}
+		calls = calls || callWords[typed[start]]
+		start++
+	}
+	end := start
+	for end < len(typed) && slices.ContainsFunc(all, func(c candidate) bool { return c.isWord(typed[end]) }) {
+		end++
+	}
+	if !calls || end == start || ownWords(typed)[typed[start]] {
+		return nil, nil
+	}
+	return matchNames(strings.Join(typed[start:end], " "), all)
+}
+
+// bareName lists the businesses a message could name when it is nothing but a name ("Jane").
+func bareName(text string, all []candidate) []candidate {
+	typed := typedWords(text)
+	said, own := without(without(typed, fillers), generic), ownWords(typed)
+	if len(said) == 0 || slices.ContainsFunc(said, func(w string) bool { return own[w] }) {
+		return nil
+	}
+	var out []candidate
+	for _, c := range all {
+		if !slices.ContainsFunc(said, func(w string) bool { return !c.isWord(w) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// OnlyGreets reports whether a message to the business known as name says nothing but hello: no
+// word beside a greeting, its name or its FBO ID.
+func OnlyGreets(text, name string) bool {
+	known, c := wordSet(strings.Join(words(name), " ")), candidate{people: []string{name}}
+	for _, w := range without(typedWords(idRe.ReplaceAllString(text, " ")), fillers) {
+		if !known[w] && !c.isWord(w) {
+			return false
+		}
+	}
+	return true
+}
+
+// another reads a message in a chat with current for a call to another business. sure is the one
+// called for; maybe lists the ones to ask about. A chat is only interrupted for a name the person
+// calls or types on its own, never for one inside a sentence, and never when current fits too.
+func another(text string, all []candidate, current uuid.UUID) (sure *candidate, maybe []candidate) {
+	sure, maybe = calledName(text, all)
+	if sure == nil && len(maybe) == 0 {
+		maybe = bareName(text, all)
+	}
+	isCurrent := func(c candidate) bool { return c.id == current }
+	if (sure != nil && isCurrent(*sure)) || slices.ContainsFunc(maybe, isCurrent) {
+		return nil, nil
+	}
+	return sure, maybe
+}
+
 // matchNames reads a typed message for the business it names. sure is the one it names without
 // doubt; otherwise maybe lists the ones it could mean, for the person to choose from.
 func matchNames(text string, all []candidate) (sure *candidate, maybe []candidate) {
-	typed := words(text)
-	if len(typed) > maxWords {
-		typed = typed[:maxWords]
-	}
+	typed := typedWords(text)
 	said := without(without(typed, fillers), generic)
 	if len(said) == 0 {
 		return nil, nil
 	}
-	own := map[string]bool{}
-	for _, m := range ownName.FindAllStringSubmatch(strings.Join(typed, " "), -1) {
-		own[m[1]] = true
-	}
+	own := ownWords(typed)
 
 	var named, possible []candidate
 	most := 0
@@ -121,11 +233,17 @@ func matchNames(text string, all []candidate) (sure *candidate, maybe []candidat
 // compare reports whether said names the person or business called name, and how many of its words
 // were found (one letter wrong in a long word still counts as found). It is named when the message
 // holds the whole name, or holds nothing but words of it. A name people give as their own is
-// only ever a hint.
+// only ever a hint, and only when all of it fits: "my name is Jane Otieno" is not about Paul Otieno.
 func compare(said []string, name string, own map[string]bool) (named bool, hits int) {
 	key := without(words(name), generic)
 	if len(key) == 0 {
 		return false, 0
+	}
+	for w := range own {
+		if !slices.ContainsFunc(key, func(k string) bool { return w == k || oneSlip(w, k) }) {
+			said, own = without(said, own), nil
+			break
+		}
 	}
 	exact := map[string]bool{}
 	theirs := false

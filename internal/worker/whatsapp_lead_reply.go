@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
@@ -131,22 +132,51 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 	if err != nil {
 		return err
 	}
-	threshold, _ := t.Metadata[tenantHandoffKey].(float64)
-	ref := "wa-in-" + in.WaMessageID
-	_ = logWhatsAppActivity(ctx, h.db, l, "inbound", in.Text, ref, nil)
 	// The lead wrote to the business: a lead still at new is now in contact (owner 2026-11-29,
 	// Owen Paul had to be moved by hand). Only new moves; a later status is never stepped back.
 	markLeadContacted(ctx, h.db, l.ID)
-	// Each message the lead sends counts towards their score (the "replies" scoring field).
-	countLeadReply(ctx, h.db, l, h.logger)
+	if logWhatsAppInbound(ctx, h.db, leadTimeline(l), in) {
+		// Each message the lead sends counts towards their score (the "replies" scoring field).
+		countLeadReply(ctx, h.db, l, h.logger)
+	}
 	if !answer {
 		return nil
 	}
+	return h.answerChat(ctx, t, in, waChat{
+		timeline: leadTimeline(l), conversation: l.ID.String(), status: l.Status,
+		sales: func(n, capN int) map[string]any {
+			// The campaign the lead answered, and where this reply sits under the cap.
+			return leadSalesPayload(ctx, h.db, l, "whatsapp", n, capN, n >= capN)
+		},
+		closing: func() closeInfo { return leadCloseInfo(ctx, h.db, l) },
+		handOff: func(reason string) { h.handOff(ctx, t, l, in.Text, reason) },
+	})
+}
+
+// waChat is one WhatsApp chat the assistant answers, with a lead or with a customer.
+type waChat struct {
+	timeline
+	// conversation names the chat to marketflow-ai.
+	conversation string
+	// since is when the assistant's answers start to count under the cap, zero for all of them.
+	since  time.Time
+	status string // the lead's status, "" for a customer
+	// sales is the context sent with answer n of capN.
+	sales func(n, capN int) map[string]any
+	// closing is what the last answer ends with.
+	closing func() closeInfo
+	// handOff stops the assistant in this chat and tells the business why.
+	handOff func(reason string)
+}
+
+// answerChat lets the business's assistant answer one message, up to its reply cap.
+func (h *WhatsAppAssistantHandler) answerChat(ctx context.Context, t *ent.Tenant, in waInbound, c waChat) error {
+	threshold, _ := t.Metadata[tenantHandoffKey].(float64)
 	// The assistant has answered capN times already: the team takes it from here.
-	capN := salesReplyCap(ctx, h.db, l.TenantID)
-	prior := assistantReplies(ctx, h.db, l)
+	capN := salesReplyCap(ctx, h.db, c.TenantID)
+	prior := assistantReplies(ctx, h.db, c.timeline, c.since)
 	if prior >= capN {
-		h.handOff(ctx, t, l, in.Text, fmt.Sprintf("the assistant has answered %d times", capN))
+		c.handOff(fmt.Sprintf("the assistant has answered %d times", capN))
 		return nil
 	}
 	// The business switched the assistant off (Sprint 23 L45): the message stays on the
@@ -161,37 +191,35 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 		return fmt.Errorf("lead reply intent: %w", err)
 	}
 	if intent.Injection >= InjectionBar {
-		h.handOff(ctx, t, l, in.Text, "the message looked like an attempt to instruct the assistant")
+		c.handOff("the message looked like an attempt to instruct the assistant")
 		return nil
 	}
 
-	// The campaign the lead answered, and where this reply sits under the cap (Vera sales brief).
 	n := prior + 1
-	sales := leadSalesPayload(ctx, h.db, l, "whatsapp", n, capN, n >= capN)
-	ans, err := postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, l.ID.String(), in.Text, threshold, lastSentToLead(ctx, h.db, l), sales)
+	ans, err := postLeadReply(ctx, h.http, h.aiURL, h.aiKey, t, c.conversation, in.Text, threshold, lastSentTo(ctx, h.db, c.timeline), c.sales(n, capN))
 	if err != nil {
 		return err
 	}
 	// The last answer ends with the offer page, the booking link and the team's contacts, then
-	// hands off, unless the lead was already handed off for another reason.
-	if !ans.Handoff {
+	// hands off, unless the chat was already handed off for another reason.
+	if !ans.Handoff && n >= capN {
 		var capped bool
-		if ans.Reply, capped = capReply(ans.Reply, n, capN, l.Status, t, leadCloseInfo(ctx, h.db, l)); capped {
+		if ans.Reply, capped = capReply(ans.Reply, n, capN, c.status, t, c.closing()); capped {
 			ans.Handoff, ans.HandoffReason = true, fmt.Sprintf("the assistant answered %d times; the lead was sent the booking link and the team's contacts", capN)
 		}
 	}
 	if ans.Reply != "" && h.notif != nil {
-		if err := h.notif.Send(ctx, l.TenantID.String(), notifications.Message{
+		if err := h.notif.Send(ctx, c.TenantID.String(), notifications.Message{
 			Channel: "whatsapp", Recipient: "+" + strings.TrimPrefix(in.From, "+"), Body: ans.Reply,
-			Metadata:       map[string]string{"source": "marketflow-worker", "kind": "sales_follow_up", "lead_id": l.ID.String()},
+			Metadata:       map[string]string{"source": "marketflow-worker", "kind": "sales_follow_up", c.Entity + "_id": c.ID.String()},
 			IdempotencyKey: "wa-lead-reply-" + in.WaMessageID,
 		}); err != nil {
 			return err
 		}
-		_ = logWhatsAppActivity(ctx, h.db, l, "outbound", ans.Reply, "wa-out-"+in.WaMessageID, ans.ReviewNotes)
+		_ = logWhatsAppActivity(ctx, h.db, c.timeline, "outbound", ans.Reply, "wa-out-"+in.WaMessageID, ans.ReviewNotes)
 	}
 	if ans.Handoff {
-		h.handOff(ctx, t, l, in.Text, ans.HandoffReason)
+		c.handOff(ans.HandoffReason)
 	}
 	return nil
 }
@@ -256,6 +284,12 @@ func (h *WhatsAppAssistantHandler) handOff(ctx context.Context, t *ent.Tenant, l
 		l.Metadata = meta
 		rescoreLead(ctx, h.db, l.TenantID, l.ID, h.logger)
 	}
+	h.emailHandOff(ctx, t, leadDisplayName(l), "/leads/"+l.ID.String(), lastText, reason, "sales-handoff-"+l.ID.String())
+}
+
+// emailHandOff tells the business that name is waiting for a person. page is where the whole chat
+// is in the app; key is what the email is sent once for.
+func (h *WhatsAppAssistantHandler) emailHandOff(ctx context.Context, t *ent.Tenant, name, page, lastText, reason, key string) {
 	if h.notif == nil {
 		return
 	}
@@ -263,30 +297,36 @@ func (h *WhatsAppAssistantHandler) handOff(ctx context.Context, t *ent.Tenant, l
 	if err != nil || len(emails) == 0 {
 		return
 	}
-	name := leadDisplayName(l)
-	link := h.portalURL + "/" + t.Slug + "/leads/" + l.ID.String()
 	body := fmt.Sprintf("%s needs a person to reply (%s).\n\nTheir last message on WhatsApp:\n\"%s\"\n\n"+
-		"The assistant has stopped answering this lead. Reply to them on WhatsApp, and see the whole conversation here: %s",
-		name, reason, strings.TrimSpace(lastText), link)
+		"The assistant has stopped answering them. Reply to them on WhatsApp, and see the whole conversation here: %s",
+		name, reason, strings.TrimSpace(lastText), h.portalURL+"/"+t.Slug+page)
 	for _, email := range emails {
-		if err := h.notif.Send(ctx, l.TenantID.String(), notifications.Message{
+		if err := h.notif.Send(ctx, t.ID.String(), notifications.Message{
 			Channel: "email", Recipient: email, Subject: "Reply to " + name + " yourself", Body: body,
 			Metadata:       map[string]string{"source": "marketflow-worker", "kind": "sales_handoff"},
-			IdempotencyKey: "sales-handoff-" + l.ID.String() + "-" + email,
+			IdempotencyKey: key + "-" + email,
 		}); err != nil {
-			h.logger.Warn("hand-off email not sent", zap.String("lead", l.ID.String()), zap.Error(err))
+			h.logger.Warn("hand-off email not sent", zap.String("page", page), zap.Error(err))
 		}
 	}
 }
 
-// logWhatsAppActivity records one WhatsApp message on the lead's timeline. reviewNotes (the
+// logWhatsAppInbound records what the person wrote and reports whether it was new: a message is
+// worked on again after a failure, and its first try is already on the timeline.
+func logWhatsAppInbound(ctx context.Context, db *ent.Client, c timeline, in waInbound) bool {
+	ref := "wa-in-" + in.WaMessageID
+	if seen, err := db.Activity.Query().Where(activity.ExternalRef(ref), activity.TenantID(c.TenantID)).Exist(ctx); err == nil && seen {
+		return false
+	}
+	return logWhatsAppActivity(ctx, db, c, "inbound", in.Text, ref, nil) == nil
+}
+
+// logWhatsAppActivity records one WhatsApp message on the person's timeline. reviewNotes (the
 // assistant's marketing-law notes on its own reply, advice for the owner) go in the activity's
 // metadata under "review_notes", so the timeline can show them beside the message.
-func logWhatsAppActivity(ctx context.Context, db *ent.Client, l *ent.Lead, direction, text, ref string, reviewNotes []string) error {
-	if len(text) > 4000 {
-		text = text[:4000]
-	}
-	create := db.Activity.Create().SetTenantID(l.TenantID).SetEntityType("lead").SetEntityID(l.ID).
+func logWhatsAppActivity(ctx context.Context, db *ent.Client, c timeline, direction, text, ref string, reviewNotes []string) error {
+	text = clip(text, 4000)
+	create := db.Activity.Create().SetTenantID(c.TenantID).SetEntityType(c.Entity).SetEntityID(c.ID).
 		SetActivityType("whatsapp").SetDirection(direction).SetBody(text).SetSource("agent").
 		SetExternalRef(ref).SetPerformedAt(time.Now().UTC())
 	if len(reviewNotes) > 0 {
