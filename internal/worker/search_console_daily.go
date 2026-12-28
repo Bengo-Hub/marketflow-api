@@ -112,7 +112,7 @@ func (j *SearchConsoleDaily) property(ctx context.Context, tokens *google.Tokens
 	sc := google.SearchConsole{Base: j.base, HTTP: j.hc, AccessToken: access}
 	platform := coversHost(a.ExternalID, hostOf(j.portalURL))
 	if platform {
-		if err := sc.SubmitSitemap(ctx, a.ExternalID, j.portalURL+"/sitemap.xml"); err != nil {
+		if err := sc.SubmitSitemap(ctx, a.ExternalID, sitemapFor(a.ExternalID, j.portalURL)); err != nil {
 			j.logger.Warn("platform sitemap not submitted", zap.String("site", a.ExternalID), zap.Error(err))
 		}
 	}
@@ -307,6 +307,16 @@ func coversHost(property, host string) bool {
 		return host == d || strings.HasSuffix(host, "."+d)
 	}
 	return hostOf(property) == host
+}
+
+// sitemapFor is the sitemap a property on the portal's host may submit. Google refuses one outside the
+// property's own folder, so a business that verified only its public page (/p/{slug}/) submits that
+// page's sitemap.
+func sitemapFor(property, portalURL string) string {
+	if folder := strings.TrimRight(property, "/"); strings.HasPrefix(folder, portalURL+"/p/") {
+		return folder + "/sitemap.xml"
+	}
+	return portalURL + "/sitemap.xml"
 }
 
 func hostOf(raw string) string {

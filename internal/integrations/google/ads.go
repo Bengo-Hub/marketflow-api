@@ -254,7 +254,7 @@ func (a Ads) search(ctx context.Context, customerID, query string) ([]map[string
 	var out struct {
 		Results []map[string]any `json:"results"`
 	}
-	err := a.do(ctx, http.MethodPost, "/customers/"+CustomerDigits(customerID)+"/googleAds:search", map[string]any{"query": query}, &out)
+	err := a.do(ctx, http.MethodPost, "/customers/"+CustomerDigits(customerID)+"/googleAds:search", map[string]any{"query": withFilterFields(query)}, &out)
 	return out.Results, err
 }
 

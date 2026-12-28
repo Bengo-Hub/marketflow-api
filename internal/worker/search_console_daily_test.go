@@ -32,6 +32,19 @@ func TestCoversHost(t *testing.T) {
 	}
 }
 
+func TestSitemapStaysInsideTheProperty(t *testing.T) {
+	portal := "https://marketflow.codevertexafrica.com"
+	for property, want := range map[string]string{
+		"sc-domain:codevertexafrica.com": portal + "/sitemap.xml",
+		portal + "/":                     portal + "/sitemap.xml",
+		portal + "/p/254200047656/":      portal + "/p/254200047656/sitemap.xml",
+	} {
+		if got := sitemapFor(property, portal); got != want {
+			t.Errorf("%s submits %s, want %s", property, got, want)
+		}
+	}
+}
+
 // The platform's domain also holds its owner's website: those pages are kept for the owner, the
 // portal and the other apps are not.
 func TestOwnSiteRows(t *testing.T) {

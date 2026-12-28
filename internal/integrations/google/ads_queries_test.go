@@ -2,85 +2,71 @@ package google
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Google refuses a query that filters on another resource's field without selecting it
-// (EXPECTED_REFERENCED_FIELD_IN_SELECT_CLAUSE). Until 2026-12-28 twelve queries did, so sitelinks,
-// logos, lead pages and audience signals of a campaign were never read. This reads every query
-// written in this package; a value put in while it runs shows as "?".
-func TestQueriesSelectWhatTheyFilterOn(t *testing.T) {
-	files, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	field := regexp.MustCompile(`\b([a-z_]+)\.[a-z_.]+`)
-	seen := 0
-	for _, f := range files {
-		if !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
-			continue
-		}
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, f.Name(), nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		inner := map[ast.Expr]bool{}
-		ast.Inspect(file, func(n ast.Node) bool {
-			e, ok := n.(ast.Expr)
-			if !ok || inner[e] {
-				return true
-			}
-			q := literalText(e, inner)
-			if !strings.HasPrefix(q, "SELECT ") || !strings.Contains(q, " FROM ") || !strings.Contains(q, " WHERE ") {
-				return true
-			}
-			seen++
-			fields, rest, _ := strings.Cut(strings.TrimPrefix(q, "SELECT "), " FROM ")
-			from, where, _ := strings.Cut(rest, " WHERE ")
-			from = strings.TrimSpace(from)
-			// Quoted values can hold dots of their own (a page address).
-			where = regexp.MustCompile(`'[^']*'`).ReplaceAllString(where, "''")
-			for _, m := range field.FindAllStringSubmatch(where, -1) {
-				if m[1] == from || m[1] == "segments" || strings.Contains(" "+strings.ReplaceAll(fields, ",", " ")+" ", " "+m[0]+" ") {
-					continue
-				}
-				t.Errorf("%s: filters on %s without selecting it:\n%s", fset.Position(e.Pos()), m[0], q)
-			}
+// selects reports whether the query's SELECT names the field.
+func selects(q, field string) bool {
+	fields, _, _ := strings.Cut(strings.TrimPrefix(q, "SELECT "), " FROM ")
+	for _, f := range strings.Split(fields, ",") {
+		if strings.TrimSpace(f) == field {
 			return true
-		})
+		}
 	}
-	if seen < 20 {
-		t.Errorf("only %d queries found, so the check no longer reads them", seen)
+	return false
+}
+
+func TestWithFilterFields(t *testing.T) {
+	for q, want := range map[string]string{
+		// Another resource's field is added once, and the resource's own is not needed.
+		"SELECT campaign.id, asset.id FROM campaign_asset WHERE campaign.status = 'ENABLED' AND campaign_asset.status != 'REMOVED' AND campaign.status != 'PAUSED' LIMIT 5": "SELECT campaign.id, asset.id, campaign.status FROM campaign_asset WHERE campaign.status = 'ENABLED' AND campaign_asset.status != 'REMOVED' AND campaign.status != 'PAUSED' LIMIT 5",
+		// A page address in a value is not a field, a selected segment would split the rows.
+		"SELECT campaign.id FROM campaign WHERE campaign.name = 'shop.example.com \\'WHERE asset.id\\'' AND segments.date DURING LAST_30_DAYS AND metrics.clicks > 0": "",
+		"SELECT customer.id FROM customer LIMIT 1": "",
+	} {
+		if want == "" {
+			want = q
+		}
+		if got := withFilterFields(q); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
 	}
 }
 
-// literalText joins a string expression ("a" + b + "c" is "a?c") and marks its parts as read.
-func literalText(e ast.Expr, inner map[ast.Expr]bool) string {
-	switch x := e.(type) {
-	case *ast.BasicLit:
-		if s, err := strconv.Unquote(x.Value); err == nil && x.Kind == token.STRING {
-			return s
+// The live refusals of 2026-12-28: the logos and Google's own pictures of every running campaign.
+func TestSentQueriesSelectWhatTheyFilterOn(t *testing.T) {
+	var sent []string
+	a := adsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Query string `json:"query"`
 		}
-	case *ast.BinaryExpr:
-		if x.Op == token.ADD {
-			inner[x.X], inner[x.Y] = true, true
-			return literalText(x.X, inner) + literalText(x.Y, inner)
-		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body.Query)
+		_, _ = io.WriteString(w, `{"results":[{"campaign":{"id":"2"}}]}`)
+	})
+	ctx := context.Background()
+	if _, err := a.CampaignBrands(ctx, "1", ""); err != nil {
+		t.Fatal(err)
 	}
-	return "?"
+	if _, err := a.GeneratedImages(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 3 {
+		t.Fatalf("%d queries sent: %v", len(sent), sent)
+	}
+	if !selects(sent[1], "campaign.status") {
+		t.Errorf("logos: %s", sent[1])
+	}
+	if !selects(sent[2], "campaign.status") || !selects(sent[2], "asset_group.status") {
+		t.Errorf("Google's pictures: %s", sent[2])
+	}
 }
 
 func adsServer(t *testing.T, h http.HandlerFunc) Ads {
