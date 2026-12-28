@@ -2,26 +2,34 @@ package contacts
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math/rand/v2"
 	"testing"
 
 	"github.com/google/uuid"
-
-	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"go.uber.org/zap"
 )
 
 // The dry run counts cross-tenant duplicates and clashes among unlinked contacts and leaves out
 // linked ones (7 December 2026). It writes nothing.
 func TestPersonsReportCountsWithoutWriting(t *testing.T) {
-	svc, client := newContactsTestService(t)
+	_, db := newContactsTestService(t)
 	ctx := context.Background()
 	a, b := uuid.New(), uuid.New()
 	for _, tid := range []uuid.UUID{a, b} {
-		seedTenant(t, client, tid)
-		tid := tid
-		t.Cleanup(func() { _, _ = client.Contact.Delete().Where(contact.TenantID(tid)).Exec(context.Background()) })
+		seedTenant(t, db, tid)
 	}
+	// The report reads every tenant, and other packages' tests write to the same database. One
+	// repeatable-read transaction sees only its own rows on top of a fixed picture, and its
+	// rollback leaves nothing behind.
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback() })
+	client := tx.Client()
+	svc := NewService(client, zap.NewNop())
 	before, err := svc.BuildPersonsReport(ctx)
 	if err != nil {
 		t.Fatal(err)
