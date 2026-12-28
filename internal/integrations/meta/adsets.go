@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // What MarketFlow may change on an existing ad set (Marketing API, ad set reference and
@@ -27,6 +28,7 @@ type AdSet struct {
 	Name            string         `json:"name"`
 	CampaignID      string         `json:"campaign_id"`
 	EffectiveStatus string         `json:"effective_status"`
+	EndTime         string         `json:"end_time"`
 	Targeting       map[string]any `json:"targeting"`
 	Campaign        struct {
 		Name                string   `json:"name"`
@@ -45,13 +47,21 @@ func (s AdSet) Special() bool {
 	return false
 }
 
-// ActiveAdSets lists the account's delivering ad sets (at most limit, up to 100).
+// Ended reports an ad set whose end date has passed. Meta still lists it as ACTIVE, and refuses
+// every change to its targeting.
+func (s AdSet) Ended(now time.Time) bool {
+	end, err := time.Parse("2006-01-02T15:04:05-0700", s.EndTime)
+	return err == nil && end.Before(now)
+}
+
+// ActiveAdSets lists the ad sets Meta calls active (at most limit, up to 100), ended ones included
+// (AdSet.Ended).
 func (c *Client) ActiveAdSets(ctx context.Context, token, actID string, limit int) ([]AdSet, error) {
 	if limit < 1 || limit > 100 {
 		limit = 100
 	}
 	q := url.Values{"access_token": {token}, "limit": {strconv.Itoa(limit)}, "effective_status": {`["ACTIVE"]`},
-		"fields": {"id,name,campaign_id,effective_status,targeting,campaign{name,special_ad_categories}"}}
+		"fields": {"id,name,campaign_id,effective_status,end_time,targeting,campaign{name,special_ad_categories}"}}
 	var out struct {
 		Data []AdSet `json:"data"`
 	}
@@ -81,7 +91,14 @@ func (c *Client) UpdateAdSetTargeting(ctx context.Context, token, adSetID string
 	if adSetID == "" || len(targeting) == 0 {
 		return fmt.Errorf("meta ad set update: an ad set and its targeting are required")
 	}
-	tj, err := json.Marshal(targeting)
+	spec := make(map[string]any, len(targeting))
+	for k, v := range targeting {
+		// Meta still returns this retired field on older ad sets and refuses it when it comes back.
+		if k != "targeting_optimization" {
+			spec[k] = v
+		}
+	}
+	tj, err := json.Marshal(spec)
 	if err != nil {
 		return fmt.Errorf("meta ad set update: %w", err)
 	}

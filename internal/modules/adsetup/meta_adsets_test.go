@@ -17,7 +17,7 @@ func metaAdSetsFixture() []map[string]any {
 	return []map[string]any{
 		// Manual placements, a narrow age range and Advantage+ audience off: both fixes apply.
 		{"id": "s1", "name": "Fees KE", "campaign_id": "c1", "effective_status": "ACTIVE", "campaign": map[string]any{"name": "Fees"},
-			"targeting": map[string]any{"geo_locations": map[string]any{"countries": []any{"KE"}}, "age_min": 18, "age_max": 40,
+			"targeting": map[string]any{"geo_locations": map[string]any{"countries": []any{"KE"}}, "age_min": 18, "age_max": 40, "targeting_optimization": "none",
 				"publisher_platforms": []any{"facebook"}, "facebook_positions": []any{"feed"}}},
 		// An age floor of 30 is a hard limit Advantage+ audience would loosen: left alone.
 		{"id": "s2", "name": "Over 30", "campaign_id": "c2", "effective_status": "ACTIVE", "campaign": map[string]any{"name": "Loans"},
@@ -26,6 +26,10 @@ func metaAdSetsFixture() []map[string]any {
 		{"id": "s3", "name": "Rentals", "campaign_id": "c3", "effective_status": "ACTIVE",
 			"campaign":  map[string]any{"name": "Rentals", "special_ad_categories": []any{"HOUSING"}},
 			"targeting": map[string]any{"geo_locations": map[string]any{"countries": []any{"KE"}}, "publisher_platforms": []any{"instagram"}}},
+		// Ended, though Meta still calls it active: it refuses every change, so none is sent.
+		{"id": "s9", "name": "Last year", "campaign_id": "c9", "effective_status": "ACTIVE", "end_time": "2025-09-17T23:59:59+0300",
+			"campaign":  map[string]any{"name": "Last year"},
+			"targeting": map[string]any{"geo_locations": map[string]any{"countries": []any{"KE"}}, "publisher_platforms": []any{"facebook"}}},
 		// Already automatic with Advantage+ audience on: nothing to do.
 		{"id": "s4", "name": "Done", "campaign_id": "c4", "effective_status": "ACTIVE", "campaign": map[string]any{"name": "Done"},
 			"targeting": map[string]any{"geo_locations": map[string]any{"countries": []any{"KE"}}, "targeting_automation": map[string]any{"advantage_audience": 1}}},
@@ -65,7 +69,7 @@ func TestMetaAdSetFixesWithUndo(t *testing.T) {
 		t.Fatalf("writes %v", f.posts)
 	}
 	tg := f.adSet("s1")["targeting"].(map[string]any)
-	if meta.ManualPlacements(tg) || !meta.AdvantageAudienceOn(tg) || tg["age_max"] != nil || meta.AgeMin(tg) != 18 || tg["geo_locations"] == nil {
+	if meta.ManualPlacements(tg) || !meta.AdvantageAudienceOn(tg) || tg["age_max"] != nil || tg["targeting_optimization"] != nil || meta.AgeMin(tg) != 18 || tg["geo_locations"] == nil {
 		t.Fatalf("s1 after the fixes %+v", tg)
 	}
 	got := metaChanges(t, db, ctx, a)

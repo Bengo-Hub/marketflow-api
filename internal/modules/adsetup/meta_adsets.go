@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -50,8 +51,14 @@ func (o *AutoOptimiser) metaAdSets(ctx context.Context, a *ent.ConnectedAccount,
 		budget = n
 	}
 	audience := on(ctx, o.H.DB, a.TenantID, KeyMetaAudience)
+	ended := map[string]bool{}
+	defer func() { o.metaEnded(ctx, a, ended) }()
 	for _, s := range sets {
 		if s.Special() || s.ID == "" || s.Targeting == nil {
+			continue
+		}
+		if s.Ended(o.now()) {
+			ended[metaFixKey(KindMetaPlacements, s.ID)], ended[metaFixKey(KindMetaAudience, s.ID)] = true, true
 			continue
 		}
 		// A fix already made, undone or dismissed on this ad set also covers Meta's suggestion.
@@ -74,6 +81,25 @@ func (o *AutoOptimiser) metaAdSets(ctx context.Context, a *ent.ConnectedAccount,
 		}
 	}
 	return covered, nil
+}
+
+// metaEnded closes the refused fixes of ad sets that have ended (keys are their fix keys): there is
+// nothing left to fix. The first run after 2026-12-28 left ten of them on one account.
+func (o *AutoOptimiser) metaEnded(ctx context.Context, a *ent.ConnectedAccount, keys map[string]bool) {
+	if len(keys) == 0 {
+		return
+	}
+	rows, err := o.H.DB.AuditLog.Query().
+		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("status", ChangeFailed)).
+		Limit(200).All(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range rows {
+		if c := changeOf(r); keys[c.Key] {
+			o.settle(ctx, r, c, ChangeResolved, "The ad set has ended, so there is nothing to change.")
+		}
+	}
 }
 
 // fixTargeting is the spec after the fix and the touched keys' values before it (nil: absent).
