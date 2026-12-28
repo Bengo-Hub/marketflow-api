@@ -67,7 +67,7 @@ type ListInput struct {
 func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Task, error) {
 	priority := in.Priority
 	if priority == "" {
-		priority = "medium"
+		priority = "normal"
 	}
 
 	builder := s.client.Task.Create().
@@ -94,10 +94,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*ent.Task, error)
 	if err != nil {
 		return nil, fmt.Errorf("create task: %w", err)
 	}
-	s.logger.Info("task created",
-		zap.String("id", result.ID.String()),
-		zap.String("title", in.Title),
-	)
+	// No title: it can hold a customer's name or number.
+	s.logger.Info("task created", zap.String("id", result.ID.String()), zap.String("entity_type", in.EntityType))
 	return result, nil
 }
 

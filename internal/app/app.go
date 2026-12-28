@@ -172,7 +172,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	var natsConn *nats.Conn
 	var outboxPub *eventslib.OutboxPoller
 	if cfg.Events.Enabled {
-		natsConn, err = platformevents.Connect(cfg.Events)
+		natsConn, err = platformevents.Connect(cfg.Events, logger.Named("nats"))
 		if err != nil {
 			return nil, fmt.Errorf("connect to NATS: %w", err)
 		}

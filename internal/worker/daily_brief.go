@@ -100,10 +100,10 @@ func (j *DailyBrief) tick(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	sent := 0
-	err := forEachCRMTenant(ctx, j.db, func(tenantID uuid.UUID) {
-		ok, err := j.forTenant(ctx, tenantID)
+	err := forEachCRMTenant(ctx, j.db, func(t *ent.Tenant) {
+		ok, err := j.forTenant(ctx, t.ID)
 		if err != nil {
-			j.logger.Warn("daily brief failed", zap.String("tenant", tenantID.String()), zap.Error(err))
+			j.logger.Warn("daily brief failed", zap.String("tenant", t.ID.String()), zap.Error(err))
 		}
 		if ok {
 			sent++

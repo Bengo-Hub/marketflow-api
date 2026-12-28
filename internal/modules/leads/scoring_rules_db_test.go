@@ -53,6 +53,24 @@ func TestScoringUsesTheTenantsRulesetAndNewFields(t *testing.T) {
 	if scored.Score != 80 {
 		t.Fatalf("a booked Google ad lead with both contact details scores 80, got %d (%v)", scored.Score, scored.AiScoreBreakdown)
 	}
+	// Reaching the qualified mark is announced once, however often the lead is scored again.
+	if _, err := svc.RecalculateScore(ctx, tid, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := outboxTypes(t, client, tid)[LeadQualifiedEvent]; n != 1 {
+		t.Fatalf("%d qualified events, want 1", n)
+	}
+	quiet, err := client.Lead.Create().SetTenantID(tid).SetSource("booking").SetLeadType("customer").SetStatus("new").
+		SetEmail("old@example.com").SetPhone("0712345679").SetUtmMedium(medium).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := svc.RecalculateScoreQuietly(ctx, tid, quiet.ID); err != nil || s.Score != 70 {
+		t.Fatalf("quiet rescore: %+v %v", s, err)
+	}
+	if n := outboxTypes(t, client, tid)[LeadQualifiedEvent]; n != 1 {
+		t.Fatalf("a rescore in bulk announced a lead (%d events)", n)
+	}
 	bare, _ := client.Lead.Create().SetTenantID(tid).SetSource("website_contact").SetLeadType("customer").SetStatus("new").
 		SetEmail("x@example.com").Save(ctx)
 	if s, _ := svc.RecalculateScore(ctx, tid, bare.ID); s == nil || s.Score != 5 {

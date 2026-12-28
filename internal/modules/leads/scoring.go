@@ -8,6 +8,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/leadscoringrule"
+	"github.com/bengobox/marketflow-api/internal/outbox"
 	"github.com/bengobox/marketflow-api/internal/platform/leadscoring"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
@@ -45,9 +46,23 @@ func (s *Service) EffectiveRules(ctx context.Context, tenantID uuid.UUID) ([]lea
 	return leadscoring.Parse(svcconfig.Object(ctx, s.client, tenantID, leadscoring.Key)), !tenantRow, nil
 }
 
-// RecalculateScore recomputes the lead score with the tenant's effective rules (EffectiveRules).
-// The final score is clamped to 0 to 100.
+// QualifiedScore is the score a lead counts as qualified from.
+const QualifiedScore = 70
+
+// RecalculateScore recomputes the lead score with the tenant's effective rules (EffectiveRules),
+// clamped to 0 to 100. A lead that reaches QualifiedScore is announced once (LeadQualifiedTopic),
+// in the same transaction as its new score.
 func (s *Service) RecalculateScore(ctx context.Context, tenantID, leadID uuid.UUID) (*ent.Lead, error) {
+	return s.recalculateScore(ctx, tenantID, leadID, true)
+}
+
+// RecalculateScoreQuietly is RecalculateScore without the qualified event, for rescoring leads in
+// bulk: old leads must not all start a follow-up because the scoring rules changed.
+func (s *Service) RecalculateScoreQuietly(ctx context.Context, tenantID, leadID uuid.UUID) (*ent.Lead, error) {
+	return s.recalculateScore(ctx, tenantID, leadID, false)
+}
+
+func (s *Service) recalculateScore(ctx context.Context, tenantID, leadID uuid.UUID, announce bool) (*ent.Lead, error) {
 	target, err := s.client.Lead.Query().
 		Where(lead.ID(leadID), lead.TenantID(tenantID)).
 		Only(ctx)
@@ -77,10 +92,13 @@ func (s *Service) RecalculateScore(ctx context.Context, tenantID, leadID uuid.UU
 	}
 	score = max(0, min(100, score))
 
-	updated, err := target.Update().
-		SetScore(score).
-		SetAiScoreBreakdown(map[string]any{"rules": breakdown, "inherited": inherited}).
-		Save(ctx)
+	why := map[string]any{"rules": breakdown, "inherited": inherited}
+	var updated *ent.Lead
+	if announce && score >= QualifiedScore && target.Score < QualifiedScore {
+		updated, err = s.saveQualified(ctx, target, score, why)
+	} else {
+		updated, err = target.Update().SetScore(score).SetAiScoreBreakdown(why).Save(ctx)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("save lead score: %w", err)
 	}
@@ -88,6 +106,36 @@ func (s *Service) RecalculateScore(ctx context.Context, tenantID, leadID uuid.UU
 		s.logger.Sugar().Infow("lead score recalculated", "lead_id", leadID, "score", score, "rules_evaluated", len(rules))
 	}
 	return updated, nil
+}
+
+// saveQualified saves a score that crosses QualifiedScore together with its event. Two rescores of
+// one lead can run at the same time (lead.created and a logged activity): the update only matches
+// while the stored score is below the mark, so one of them announces the lead and the other does not.
+func (s *Service) saveQualified(ctx context.Context, target *ent.Lead, score int, why map[string]any) (*ent.Lead, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing once committed
+	crossed, err := tx.Lead.Update().
+		Where(lead.ID(target.ID), lead.TenantID(target.TenantID), lead.ScoreLT(QualifiedScore)).
+		SetScore(score).SetAiScoreBreakdown(why).Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	updated, err := tx.Lead.Get(ctx, target.ID)
+	if err != nil {
+		return nil, err
+	}
+	if crossed == 1 {
+		if err := outbox.Enqueue(ctx, tx.OutboxEvent, leadQualifiedEvent(updated)); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updated.Unwrap(), nil // so later calls on it do not use the finished transaction
 }
 
 // evalConditions checks whether all conditions in a rule's JSON map match the given lead.

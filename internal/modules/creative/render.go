@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/Bengo-Hub/httpware"
 	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -154,6 +155,7 @@ func (r *Renderer) Tick(ctx context.Context) {
 		sem <- struct{}{}
 		go func(v *ent.CreativeVersion) {
 			defer func() { <-sem; done <- struct{}{} }()
+			defer sharedcache.Recover(r.logger, "render", zap.String("version", v.ID.String()))
 			if !r.claim(ctx, v.ID) {
 				return
 			}

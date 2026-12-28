@@ -83,7 +83,7 @@ func TestQualifiedEventFlatPayload(t *testing.T) {
 	svc := custom_agents.NewService(db, zap.NewNop())
 	h := NewAgentEventTriggers(svc, zap.NewNop())[1]
 	lid := uuid.New()
-	// The scorer publishes a flat body, not an outbox envelope.
+	// A flat body is read too, not only an outbox envelope.
 	raw, _ := json.Marshal(map[string]any{"tenant_id": tid.String(), "lead_id": lid.String(), "score": 82})
 	if err := h.Handle(ctx, fakeMsg{data: raw}); err != nil {
 		t.Fatal(err)

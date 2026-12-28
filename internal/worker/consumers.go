@@ -76,6 +76,8 @@ type Registry struct {
 	db       *ent.Client
 	logger   *zap.Logger
 	handlers []Handler
+	// consumers are the running JetStream consumers (consume.go).
+	consumers consumerSet
 	// autopilotLapsed is bound to the autopublish pipeline once it is built (AutopilotLapsed).
 	autopilotLapsed *AutopilotLapsedHook
 	// autopilotPicker is bound to the Studio's picture picker once it is built (AutopilotPicker).
@@ -102,14 +104,7 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 		AuthToken: cfg.Notifications.Token,
 	})
 	activitySvc := activities.NewService(db, logger.Named("activities"))
-	agentHTTP := reqid.Client(15 * time.Second)
-	leadScorer := &LeadScorerAgent{
-		db:         db,
-		apiBaseURL: cfg.API.MarketFlowAPIURL,
-		serviceKey: cfg.API.InternalServiceKey,
-		logger:     logger.Named("agent.lead-scorer"),
-		hc:         agentHTTP,
-	}
+	leadScorer := &LeadScorerAgent{db: db, logger: logger.Named("agent.lead-scorer")}
 	lapsed := &AutopilotLapsedHook{}
 	picker := &AutopilotPicker{}
 	return &Registry{
@@ -147,33 +142,14 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 			// Sprint 10 background AI agents
 			leadScorer,
 			&ActivityLoggedLeadScorerAgent{LeadScorerAgent: leadScorer},
-			&ProactiveFollowUpAgent{
-				db:         db,
-				apiBaseURL: cfg.API.MarketFlowAPIURL,
-				serviceKey: cfg.API.InternalServiceKey,
-				logger:     logger.Named("agent.followup"),
-				hc:         agentHTTP,
-			},
-			&DealStaleDetector{
-				apiBaseURL: cfg.API.MarketFlowAPIURL,
-				serviceKey: cfg.API.InternalServiceKey,
-				logger:     logger.Named("agent.deal-stale"),
-				hc:         agentHTTP,
-			},
-			&NurtureSequenceEnhancer{
-				db:         db,
-				apiBaseURL: cfg.API.MarketFlowAPIURL,
-				serviceKey: cfg.API.InternalServiceKey,
-				logger:     logger.Named("agent.nurture-enhancer"),
-				hc:         agentHTTP,
-			},
+			&LeadQualifiedHandler{db: db, logger: logger.Named("lead-qualified")},
 			&CustomAgentExecutionConsumer{
 				db:         db,
 				aiBaseURL:  cfg.API.MarketFlowAIURL,
-				apiBaseURL: cfg.API.MarketFlowAPIURL,
 				serviceKey: cfg.API.InternalServiceKey,
 				logger:     logger.Named("agent.custom-execution"),
-				hc:         agentHTTP,
+				// Longer than agentCallTimeout: at 15 seconds every longer agent run was cut off.
+				hc: reqid.Client(agentCallTimeout + 10*time.Second),
 				autopilot: NewAutopilotRunner(db, notif, cfg.API.PortalURL, logger).WithForecast(custom_agents.NewCreditForecaster(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey)).
 					WithAutoPublishGate(AutopilotGate(cfg, db)).WithLapsedHook(lapsed).WithAdFunds(AdFunds(db, keys)).
 					WithConvert(fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, nil).Convert).
@@ -209,85 +185,11 @@ func (r *Registry) streamFor(subject string) string {
 	}
 }
 
-// RegisterAll binds each handler to its JetStream consumer on the subject's owning stream.
-func (r *Registry) RegisterAll(ctx context.Context, js jetstream.JetStream) error {
-	for _, h := range r.handlers {
-		cons, err := js.CreateOrUpdateConsumer(ctx, r.streamFor(h.Subject()), jetstream.ConsumerConfig{
-			Durable:       h.Durable(),
-			FilterSubject: h.Subject(),
-			AckPolicy:     jetstream.AckExplicitPolicy,
-			MaxDeliver:    consumerMaxDeliver,
-			// Above the slowest handler's own bounds (an embedding call alone may take 30s), so
-			// a slow success is never redelivered and processed twice.
-			AckWait: consumerAckWait,
-		})
-		if err != nil {
-			return err
-		}
-		hc := h
-		if _, err := cons.Consume(func(msg jetstream.Msg) {
-			if err := hc.Handle(reqid.WithEvent(ctx, msg.Headers(), msg.Data()), msg); err != nil {
-				// Poison messages were already terminated by the handler via
-				// dropPoison — do NOT Nak (would re-settle / redeliver).
-				if errors.Is(err, errPoisonDropped) {
-					return
-				}
-				delivered := uint64(1)
-				if md, merr := msg.Metadata(); merr == nil && md != nil {
-					delivered = md.NumDelivered
-				}
-				if delivered >= consumerMaxDeliver {
-					// Out of retries: say so loudly instead of letting the server drop it quietly.
-					r.logger.Error("handler failed on the last delivery; message dropped",
-						zap.String("subject", msg.Subject()), zap.String("durable", hc.Durable()),
-						zap.Uint64("delivered", delivered), zap.Error(err))
-					if ff, ok := hc.(finalFailureRecorder); ok {
-						ff.OnFinalFailure(ctx, msg)
-					}
-					_ = msg.Term()
-					return
-				}
-				delay := retryDelay(delivered)
-				r.logger.Warn("handler error, retrying later",
-					zap.String("subject", msg.Subject()), zap.Uint64("delivered", delivered),
-					zap.Duration("retry_in", delay), zap.Error(err))
-				_ = msg.NakWithDelay(delay)
-				return
-			}
-			_ = msg.Ack()
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-const (
-	consumerMaxDeliver = 5
-	consumerAckWait    = 2 * time.Minute
-)
-
-// consumerRetryDelays spread a failing message's retries over about 16 minutes. An immediate
-// Nak would spend every delivery within seconds while a downstream (marketflow-ai, Ollama,
-// Meta) is briefly down, and the message would be lost for an outage that heals in a minute.
-var consumerRetryDelays = []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute, 10 * time.Minute}
-
-// retryDelay is the wait before redelivering a message that failed on delivery n (1-based).
-func retryDelay(n uint64) time.Duration {
-	if n == 0 {
-		n = 1
-	}
-	if int(n) > len(consumerRetryDelays) {
-		return consumerRetryDelays[len(consumerRetryDelays)-1]
-	}
-	return consumerRetryDelays[n-1]
-}
-
 // Add registers extra handlers built outside NewRegistry (they need clients the
 // registry does not hold, such as a NATS connection). Call it before RegisterAll.
 func (r *Registry) Add(hs ...Handler) { r.handlers = append(r.handlers, hs...) }
 
-// SetNurtureKick hands the nurture scheduler's Kick to the lead.created handler. Call it before
+// SetNurtureKick hands the nurture scheduler's Kick to the handlers that enrol leads. Call it before
 // RegisterAll, so no consumer goroutine reads the field while it is set.
 func (r *Registry) SetNurtureKick(kick func()) {
 	for _, h := range r.handlers {
@@ -295,6 +197,8 @@ func (r *Registry) SetNurtureKick(kick func()) {
 		case *LeadCreatedHandler:
 			lh.kick = kick
 		case *LeadResubmittedHandler:
+			lh.kick = kick
+		case *LeadQualifiedHandler:
 			lh.kick = kick
 		}
 	}

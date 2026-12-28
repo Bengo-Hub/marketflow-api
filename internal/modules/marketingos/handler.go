@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/go-chi/chi/v5"
@@ -109,6 +110,7 @@ func (h *Handler) PutBrandContext(w http.ResponseWriter, r *http.Request) {
 	// Onboarding: the first brand context sets up the prebuilt team, once and for free. It runs
 	// after the reply so the owner's save is never slowed or failed by it.
 	go func() {
+		defer sharedcache.Recover(h.logger, "first team setup", zap.String("tenant", tid.String()))
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
 		h.svc.SetupTeamIfNew(ctx, tid)

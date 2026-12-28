@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -104,6 +105,7 @@ func (u *UsagePublisher) Report(tenantID, metric string, value float64) {
 		return
 	}
 	go func() {
+		defer sharedcache.Recover(u.logger, "usage report", zap.String("metric", metric))
 		payload, _ := json.Marshal(map[string]any{
 			"metric_type":  metric,
 			"service_name": "marketflow",

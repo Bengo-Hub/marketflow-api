@@ -2,15 +2,12 @@ package worker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -28,23 +25,15 @@ type GraphVersionWatch struct {
 	current   string
 	hc        *http.Client
 	logger    *zap.Logger
-	appToken  func(context.Context) (string, bool)
 	tell      func(ctx context.Context, current, newer string)
 	claim     func(ctx context.Context, key string, ttl time.Duration) bool
 	now       func() time.Time
 }
 
-func NewGraphVersionWatch(db *ent.Client, keys *encryption.KeyProvider, notif *notifications.Client, platformSlug string,
+func NewGraphVersionWatch(db *ent.Client, notif *notifications.Client, platformSlug string,
 	claim func(ctx context.Context, key string, ttl time.Duration) bool, logger *zap.Logger) *GraphVersionWatch {
 	w := &GraphVersionWatch{graphRoot: "https://graph.facebook.com", current: meta.GraphVersion,
 		hc: &http.Client{Timeout: 15 * time.Second}, logger: logger.Named("graph-version-watch"), claim: claim, now: time.Now}
-	w.appToken = func(ctx context.Context) (string, bool) {
-		app, err := loadProviderSettings(ctx, db, keys, "platform", "meta_ads", "oauth")
-		if err != nil || app["app_id"] == "" || app["app_secret"] == "" {
-			return "", false
-		}
-		return app["app_id"] + "|" + app["app_secret"], true
-	}
 	w.tell = func(ctx context.Context, current, newer string) {
 		w.logger.Warn("a newer Meta Graph API version is out", zap.String("pinned", current), zap.String("newer", newer))
 		if notif == nil {
@@ -66,7 +55,7 @@ func NewGraphVersionWatch(db *ent.Client, keys *encryption.KeyProvider, notif *n
 			_ = notif.Send(ctx, t.ID.String(), notifications.Message{Channel: "email", Recipient: e,
 				Subject: "Meta Graph API " + newer + " is out (MarketFlow uses " + current + ")", Body: body,
 				Metadata:       map[string]string{"source": "marketflow-worker", "kind": "graph_version"},
-				IdempotencyKey: "graph-version-" + newer + "-" + e})
+				IdempotencyKey: "graph-release-" + newer + "-" + e})
 		}
 	}
 	return w
@@ -82,18 +71,20 @@ func nextGraphVersion(v string) string {
 	return fmt.Sprintf("v%d.0", n+1)
 }
 
-// check returns the next version when Meta answers for it, "" when MarketFlow is on the newest.
+// graphVersionHeader names the version that answered a Graph request.
+const graphVersionHeader = "facebook-api-version"
+
+// check returns the next version when Meta has released it, "" when MarketFlow is on the newest.
+// Graph answers a version that does not exist yet with an older one (on 2026-12-28 v28.0 and v99.0
+// were both answered as v21.0, and a check of the HTTP status alone said v28.0 was out), so only
+// the version named in the answer counts. The header comes on every answer, errors included, so the
+// question carries no token.
 func (w *GraphVersionWatch) check(ctx context.Context) (string, error) {
 	next := nextGraphVersion(w.current)
 	if next == "" {
 		return "", fmt.Errorf("pinned version %q is not vNN.0", w.current)
 	}
-	tok, ok := w.appToken(ctx)
-	if !ok {
-		return "", errors.New("the platform Meta app is not configured")
-	}
-	u := strings.TrimSuffix(w.graphRoot, "/") + "/" + next + "/app?" + url.Values{"access_token": {tok}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(w.graphRoot, "/")+"/"+next+"/app", nil)
 	if err != nil {
 		return "", err
 	}
@@ -102,7 +93,11 @@ func (w *GraphVersionWatch) check(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
+	answered := resp.Header.Get(graphVersionHeader)
+	if answered == "" {
+		return "", fmt.Errorf("Meta answered %d without naming a version", resp.StatusCode)
+	}
+	if answered == next {
 		return next, nil
 	}
 	return "", nil

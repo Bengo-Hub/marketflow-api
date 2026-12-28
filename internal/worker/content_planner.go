@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
-	"github.com/bengobox/marketflow-api/internal/ent/agentrun"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/todayprompts"
@@ -87,10 +86,7 @@ func (c *CustomAgentExecutionConsumer) runPlanner(ctx context.Context, planner *
 	if err := agentS2SCall(callCtx, c.hc, c.aiBaseURL+"/api/v1/internal/os/content-calendar", c.serviceKey, payload, &out); err != nil {
 		if retryableS2S(err) && ctx.Err() == nil {
 			c.logger.Warn("content planner AI call failed; retrying later", zap.String("run_id", run.ID.String()), zap.Error(err))
-			if _, rerr := c.db.AgentRun.Update().Where(agentrun.ID(run.ID), agentrun.StatusEQ("running")).
-				SetStatus("pending").SetErrorMessage(truncateStr("retrying: "+err.Error(), 1000)).Save(ctx); rerr != nil {
-				c.logger.Error("content planner: release for retry", zap.String("run_id", run.ID.String()), zap.Error(rerr))
-			}
+			c.releaseRun(ctx, run.ID, err)
 			return fmt.Errorf("content planner AI call: %w", err)
 		}
 		c.finishPlanner(ctx, run.ID, "failed", err.Error(), nil)
@@ -125,6 +121,8 @@ func (c *CustomAgentExecutionConsumer) runPlanner(ctx context.Context, planner *
 
 // finishPlanner records a planner run's outcome.
 func (c *CustomAgentExecutionConsumer) finishPlanner(ctx context.Context, runID uuid.UUID, status, errMsg string, trace map[string]any) {
+	ctx, cancel := outcomeContext(ctx)
+	defer cancel()
 	upd := c.db.AgentRun.UpdateOneID(runID).SetStatus(status).SetFinishedAt(time.Now())
 	if errMsg != "" {
 		upd.SetErrorMessage(truncateStr(errMsg, 1000))

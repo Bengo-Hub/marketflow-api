@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"go.uber.org/zap"
 )
 
@@ -65,6 +66,7 @@ func (w *Worker) tick(ctx context.Context) {
 		wg.Add(1)
 		go func(j *Job) {
 			defer func() { <-sem; wg.Done() }()
+			defer sharedcache.Recover(w.Logger, "publish step", zap.String("publish_job", j.ID))
 			if err := w.Runner.Step(ctx, j); err != nil && !errors.Is(err, ErrCancelled) {
 				w.Logger.Error("publish step", zap.String("job", j.ID), zap.String("platform", j.Platform), zap.Error(err))
 			}

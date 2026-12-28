@@ -67,7 +67,7 @@ func TestForEachCRMTenantVisitsOnlyTenantsWithLeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[uuid.UUID]int{}
-	if err := forEachCRMTenant(ctx, db, func(id uuid.UUID) { seen[id]++ }); err != nil {
+	if err := forEachCRMTenant(ctx, db, func(t *ent.Tenant) { seen[t.ID]++ }); err != nil {
 		t.Fatal(err)
 	}
 	if seen[withLeads] != 1 {
@@ -112,9 +112,9 @@ func TestCustomAgentRunRecordsTraceOnceAndRespectsSwitchOff(t *testing.T) {
 		return run.ID
 	}
 	c := &CustomAgentExecutionConsumer{db: db, aiBaseURL: ai.URL, serviceKey: "svc", logger: zap.NewNop(), hc: ai.Client()}
-	msgFor := func(runID uuid.UUID) *syntheticMsg {
+	msgFor := func(runID uuid.UUID) *settledMsg {
 		b, _ := json.Marshal(map[string]any{"run_id": runID.String(), "agent_id": agent.ID.String(), "tenant_id": tid.String(), "payload": map[string]any{"why": "test"}})
-		return &syntheticMsg{data: b}
+		return &settledMsg{data: b}
 	}
 
 	// A manual run works even though the agent is switched off.
@@ -180,9 +180,9 @@ func TestCustomAgentRunRetriesWhenTheAIIsDown(t *testing.T) {
 		return run.ID
 	}
 	c := &CustomAgentExecutionConsumer{db: db, aiBaseURL: ai.URL, serviceKey: "svc", logger: zap.NewNop(), hc: ai.Client()}
-	msgFor := func(runID uuid.UUID) *syntheticMsg {
+	msgFor := func(runID uuid.UUID) *settledMsg {
 		b, _ := json.Marshal(map[string]any{"run_id": runID.String(), "agent_id": agent.ID.String(), "tenant_id": tid.String()})
-		return &syntheticMsg{data: b}
+		return &settledMsg{data: b}
 	}
 
 	run := newRun()

@@ -12,7 +12,29 @@ const (
 	LeadAggregate    = "lead"
 	LeadCreatedEvent = "created"
 	LeadCreatedTopic = LeadAggregate + "." + LeadCreatedEvent
+
+	// LeadQualifiedTopic goes out when a lead's score reaches QualifiedScore. The qualified follow-up
+	// sequences and the custom agents that start on a qualified lead subscribe to it.
+	LeadQualifiedAggregate = "crm"
+	LeadQualifiedEvent     = "lead.qualified"
+	LeadQualifiedTopic     = LeadQualifiedAggregate + "." + LeadQualifiedEvent
 )
+
+// LeadQualifiedPayload is the payload of a crm.lead.qualified event. Like every lead event it holds
+// no personal data. The tenant id is in the payload too, because the agent triggers read it there.
+type LeadQualifiedPayload struct {
+	TenantID string `json:"tenant_id"`
+	LeadID   string `json:"lead_id"`
+	Score    int    `json:"score"`
+}
+
+func leadQualifiedEvent(l *ent.Lead) *eventslib.Event {
+	return eventslib.NewEvent(LeadQualifiedEvent, LeadQualifiedAggregate, l.ID, l.TenantID, map[string]any{
+		"tenant_id": l.TenantID.String(),
+		"lead_id":   l.ID.String(),
+		"score":     l.Score,
+	})
+}
 
 // LeadCreatedPayload is the payload of a lead.created event. Consumers read it with
 // eventslib.DecodeEvent; the lead id is also the envelope's aggregate_id.

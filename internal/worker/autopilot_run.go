@@ -501,6 +501,8 @@ func plannerOffering(a *ent.CustomAgent, run *ent.AgentRun) map[string]any {
 // record stores a run's outcome. A reached ceiling or a short balance is "skipped", not a failure:
 // the agent tries again on its next schedule.
 func (r *AutopilotRunner) record(ctx context.Context, a *ent.CustomAgent, runID uuid.UUID, res AutopilotResult, err error) {
+	ctx, cancel := outcomeContext(ctx)
+	defer cancel()
 	upd := r.db.AgentRun.UpdateOneID(runID).SetFinishedAt(time.Now())
 	switch {
 	case errors.Is(err, errAutopilotNoCredits):

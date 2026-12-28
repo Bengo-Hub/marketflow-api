@@ -104,15 +104,15 @@ func enrolLeadWith(ctx context.Context, db *ent.Client, logger *zap.Logger, kick
 		}
 	}
 
-	enrollment, err := enrolOnce(ctx, db, ev, chosen.ID, key, resubmitted)
+	trigger := leads.LeadCreatedTopic
+	if resubmitted {
+		trigger = leads.LeadResubmittedTopic
+	}
+	enrollment, err := enrolOnce(ctx, db, ev, chosen.ID, key, trigger)
 	if err != nil || enrollment == nil {
 		return false, err
 	}
-	// Bump sequence counter (best-effort; not critical if it fails).
-	_, _ = db.NurtureSequence.UpdateOneID(chosen.ID).AddTotalEnrolled(1).Save(ctx)
-	if kick != nil {
-		kick()
-	}
+	enrolled(ctx, db, kick, chosen.ID)
 	logger.Info("lead auto-enrolled",
 		zap.String("tenant", ev.TenantID.String()), zap.String("lead", ev.LeadID.String()),
 		zap.String("sequence", chosen.ID.String()), zap.String("enrollment", enrollment.ID.String()),
@@ -120,12 +120,59 @@ func enrolLeadWith(ctx context.Context, db *ent.Client, logger *zap.Logger, kick
 	return true, nil
 }
 
+// enrolled counts one enrolment on its sequence (best effort) and has the scheduler look now.
+func enrolled(ctx context.Context, db *ent.Client, kick func(), seqID uuid.UUID) {
+	_, _ = db.NurtureSequence.UpdateOneID(seqID).AddTotalEnrolled(1).Save(ctx)
+	if kick != nil {
+		kick()
+	}
+}
+
+// QualifiedTrigger is the sequence trigger for a lead whose score reached leads.QualifiedScore.
+const QualifiedTrigger = "lead.qualified"
+
+// enrolQualified enrols a qualified lead in the tenant's own matching active sequence, once. It is
+// opt-in: a tenant without such a sequence sends nothing. A lead that has since become a customer or
+// was lost is left alone.
+func enrolQualified(ctx context.Context, db *ent.Client, logger *zap.Logger, kick func(), l *ent.Lead) error {
+	if l.Status == "converted" || l.Status == "lost" {
+		return nil
+	}
+	seqs, err := db.NurtureSequence.Query().Where(
+		nurturesequence.TenantIDEQ(l.TenantID),
+		nurturesequence.ScopeEQ("tenant"),
+		nurturesequence.TriggerEventEQ(QualifiedTrigger),
+		nurturesequence.ActiveEQ(true),
+	).Order(ent.Asc(nurturesequence.FieldCreatedAt), ent.Asc(nurturesequence.FieldID)).All(ctx)
+	if err != nil {
+		return fmt.Errorf("query qualified sequences: %w", err)
+	}
+	ev := leadCreated{TenantID: l.TenantID, LeadID: l.ID, LeadType: l.LeadType, Source: l.Source}
+	if l.FunnelID != nil {
+		ev.FunnelID = *l.FunnelID
+	}
+	key := funnelKey(ev)
+	chosen := pickSequence(seqs, ev.LeadType, key)
+	if chosen == nil {
+		return nil
+	}
+	enrollment, err := enrolOnce(ctx, db, ev, chosen.ID, key, leads.LeadQualifiedTopic)
+	if err != nil || enrollment == nil {
+		return err
+	}
+	enrolled(ctx, db, kick, chosen.ID)
+	logger.Info("qualified lead enrolled", zap.String("tenant", l.TenantID.String()), zap.String("lead", l.ID.String()),
+		zap.String("sequence", chosen.ID.String()), zap.String("enrollment", enrollment.ID.String()))
+	return nil
+}
+
 // enrolOnce checks for an enrolment and makes one inside a transaction that holds an advisory
 // lock on the lead, so the check and the insert cannot interleave. A Meta form that arrived twice
 // (webhook plus the form poll, 2026-12) ran two lead.created handlers about 2 seconds apart, and
 // both passed the check before either insert landed. A lead.resubmitted for the same lead takes
-// the same lock. It answers nil when the lead is already enrolled.
-func enrolOnce(ctx context.Context, db *ent.Client, ev leadCreated, seqID uuid.UUID, key string, resubmitted bool) (enrollment *ent.NurtureEnrollment, err error) {
+// the same lock. It answers nil when the lead is already enrolled. trigger is the event that enrols.
+func enrolOnce(ctx context.Context, db *ent.Client, ev leadCreated, seqID uuid.UUID, key, trigger string) (enrollment *ent.NurtureEnrollment, err error) {
+	resubmitted := trigger == leads.LeadResubmittedTopic
 	tx, err := db.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin enrolment: %w", err)
@@ -157,10 +204,6 @@ func enrolOnce(ctx context.Context, db *ent.Client, ev leadCreated, seqID uuid.U
 		}
 	}
 
-	trigger := leads.LeadCreatedTopic
-	if resubmitted {
-		trigger = leads.LeadResubmittedTopic
-	}
 	enrollment, err = c.NurtureEnrollment.Create().
 		SetTenantID(ev.TenantID).
 		SetSequenceID(seqID).

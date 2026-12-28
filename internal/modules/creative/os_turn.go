@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -136,6 +137,7 @@ func (r *Renderer) notifyOSTurn(ctx context.Context, v *ent.CreativeVersion, eve
 		// The version as it was before this report settled it: a storyboard made again is a new message.
 		Key: fmt.Sprintf("wa-osturn-%s-%s-%d", v.ID, event, v.UpdatedAt.UnixNano())}
 	go func() {
+		defer sharedcache.Recover(r.logger, "tell the requester", zap.String("version", note.VersionID))
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), osTurnNotifyTimeout)
 		defer cancel()
 		r.osTurn.Notify(ctx, note)

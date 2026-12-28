@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	sharedcache "github.com/Bengo-Hub/cache"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/agentrun"
@@ -262,6 +263,7 @@ func (s *Service) agentChanged(ctx context.Context, tenantID, agentID uuid.UUID)
 		return
 	}
 	go func() {
+		defer sharedcache.Recover(s.logger, "agent changed", zap.String("agent", agentID.String()))
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		s.onChanged(ctx, tenantID, agentID)

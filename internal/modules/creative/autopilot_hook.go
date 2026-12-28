@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // Ad autopilot videos in veto-window mode (Sprint 20, owner 2026-11-14). An ad_autopilot agent
@@ -69,6 +71,7 @@ func (r *Renderer) notifyAutopilot(ctx context.Context, v *ent.CreativeVersion, 
 	}
 	tenantID, id := v.TenantID, v.ID
 	go func() {
+		defer sharedcache.Recover(r.logger, "autopilot step", zap.String("version", id.String()), zap.String("event", event))
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), autopilotNotifyTimeout)
 		defer cancel()
 		r.autopilot.Settled(ctx, tenantID, id, event)

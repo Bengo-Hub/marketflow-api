@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -31,6 +32,7 @@ func (h *Handler) prewarm(tenantID uuid.UUID, assetID uuid.UUID, v Video) {
 		return
 	}
 	go func() {
+		defer sharedcache.Recover(h.Logger, "start the 9:16 copy", zap.String("asset", assetID.String()))
 		ctx, cancel := context.WithTimeout(context.Background(), prewarmTimeout)
 		defer cancel()
 		if _, _, err := h.Reframer.Vertical(ctx, tenantID.String(), assetID.String()); err != nil && !errors.Is(err, ErrReframePending) {

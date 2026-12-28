@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -168,6 +169,7 @@ func (o *Overage) AlertLater(tenantID uuid.UUID, key string, limit int, kept str
 		return
 	}
 	go func() {
+		defer sharedcache.Recover(o.Logger, "plan limit alert", zap.String("tenant", tenantID.String()), zap.String("limit", key))
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		o.Alert(ctx, tenantID, key, limit, kept)

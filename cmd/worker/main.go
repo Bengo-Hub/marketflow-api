@@ -18,7 +18,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -70,6 +69,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -142,8 +142,11 @@ func main() {
 	subscriptions.SetDemoPlan(cfg.DemoPlanCode)
 	subscriptions.SetLogger(logger.Named("subscriptions"))
 
+	startedAt := time.Now().UTC()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Every background loop runs here: a panic restarts that loop only, and shutdown waits for them.
+	jobs := sharedcache.NewJobs(ctx, logger.Named("jobs"))
 
 	// Lease client for once-per-period scheduled work (this worker runs in every pod).
 	rdb, rerr := sharedcache.NewRedis(ctx, sharedcache.RedisConfig{
@@ -164,34 +167,29 @@ func main() {
 		logger.Warn("whatsapp templates: using the defaults", zap.Error(terr))
 	}
 
-	// ── DB (optional — enables auto-enrol + scheduler) ────────────────────
+	// The database: one pool, used by Ent and by the raw SQL queries (pgvector, cost report). Without
+	// POSTGRES_URL (a local run) the scheduler and the enrolment stay off.
 	var entClient *ent.Client
+	var rawDB *sql.DB
 	if cfg.Database.URL != "" {
-		db, err := sql.Open("pgx", cfg.Database.URL)
+		rawDB, err = worker.OpenDB(ctx, cfg.Database, logger)
 		if err != nil {
-			log.Fatalf("open postgres: %v", err)
+			log.Fatalf("worker database: %v", err)
 		}
-		defer db.Close()
-		if err := db.PingContext(ctx); err != nil {
-			logger.Warn("postgres ping failed — scheduler + auto-enrol disabled", zap.Error(err))
-		} else {
-			drv := entsql.OpenDB(dialect.Postgres, db)
-			entClient = ent.NewClient(ent.Driver(drv))
-			outletview.Register(entClient)
-			shareddefaults.Watch(ctx, entClient, time.Minute, logger)
-			defer entClient.Close()
-			logger.Info("ent client ready")
-		}
+		entClient = ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, rawDB)))
+		outletview.Register(entClient)
+		shareddefaults.Watch(ctx, entClient, time.Minute, logger)
+		defer entClient.Close() // closes the pool too
+		logger.Info("ent client ready")
 	} else {
-		logger.Warn("POSTGRES_URL unset — scheduler + auto-enrol disabled")
+		logger.Warn("POSTGRES_URL unset: scheduler and enrolment are off")
 	}
 
-	// ── NATS ──────────────────────────────────────────────────────────────
-	nc, err := nats.Connect(cfg.NATS.URL, nats.Name("marketflow-worker"))
+	// NATS
+	nc, err := nats.Connect(cfg.NATS.URL, platformevents.Options("marketflow-worker", logger.Named("nats"))...)
 	if err != nil {
 		log.Fatalf("nats: %v", err)
 	}
-	defer nc.Drain()
 
 	js, err := jetstream.New(nc)
 	if err != nil {
@@ -208,17 +206,6 @@ func main() {
 		log.Fatalf("ensure %s stream: %v", cfg.NATS.Stream, err)
 	}
 
-	var rawDB *sql.DB
-	if entClient != nil {
-		// Re-open a raw *sql.DB for the pgvector upsert path. Uses the same
-		// POSTGRES_URL; connection pool is independent of Ent's.
-		if raw, err := sql.Open("pgx", cfg.Database.URL); err == nil {
-			if err := raw.PingContext(ctx); err == nil {
-				rawDB = raw
-				defer raw.Close()
-			}
-		}
-	}
 	// Provider-secret key: DB-first (platform ServiceConfig), then the same env key the API uses.
 	// This worker runs in the API pod, so MF_SECURITY_ENCRYPTION_KEY is the API's own value.
 	keys := encryption.NewKeyProvider(entClient, os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))
@@ -244,28 +231,30 @@ func main() {
 			tiktok.NewClient(), sharedcache.New(rdb, logger), logger).
 			WithBudget(adcampaigns.BudgetDeps{KESPer: budgetFX.KESPer, Notify: notices.Pending, Reached: notices.Reached, Moved: notices.Moved,
 				AutoOK: func(ctx context.Context, tid uuid.UUID) bool { return budgetGate.Has(ctx, tid, adtier.AutoOptimise) }})
-		go (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run(ctx)
+		jobs.Go("budget-guard", (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run)
 		// The daily presence drift check (growth plan Phase 7): one claim a day, a call budget per
 		// run (presence.drift.max_calls), automatic sync only with the setting and the plan feature.
-		go (&presence.Job{Svc: presence.Wire(presence.Wiring{DB: entClient, Keys: keys,
+		jobs.Go("presence-drift", (&presence.Job{Svc: presence.Wire(presence.Wiring{DB: entClient, Keys: keys,
 			MetaSecret: meta.PlatformSecret(entClient, keys, os.Getenv("MF_META_APP_SECRET")),
 			Cache:      sharedcache.New(rdb, logger), AuthURL: cfg.AuthServiceURL, Syncer: tenant.NewSyncer(entClient, logger),
 			Brand: marketingos.NewService(entClient, nil, logger), Gate: budgetGate, Portal: cfg.API.PortalURL,
 			AIURL: cfg.API.MarketFlowAIURL, Key: cfg.CrossServiceKey}),
-			Claim: sharedcache.ClaimOnce, Logger: logger.Named("presence-drift")}).Run(ctx)
+			Claim: sharedcache.ClaimOnce, Logger: logger.Named("presence-drift")}).Run)
 		// Consent check (owner 2026-12-01): sends the requests an admin started, in batches under
 		// the daily cap (service config contacts.consent_reconfirm), one replica per turn.
-		go (&consentreconfirm.Job{Claim: sharedcache.ClaimOnce, Svc: &consentreconfirm.Service{DB: entClient, Notif: budgetNotif,
+		jobs.Go("consent-reconfirm", (&consentreconfirm.Job{Claim: sharedcache.ClaimOnce, Svc: &consentreconfirm.Service{DB: entClient, Notif: budgetNotif,
 			Links:  consentreconfirm.NewLinks(encryption.KeyFromEnv(os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))),
-			AppURL: cfg.API.PortalURL, Logger: logger.Named("consent-reconfirm")}}).Run(ctx)
+			AppURL: cfg.API.PortalURL, Logger: logger.Named("consent-reconfirm")}}).Run)
 		// Leads from a Google ad click (gclid) without a campaign are matched to it through
 		// click_view, so the campaign page counts them (owner report 2026-12-01).
-		go worker.RunLeadAttribution(ctx, entClient, worker.GoogleClickResolver(budgetSvc), logger)
+		jobs.Go("lead-attribution", func(ctx context.Context) {
+			worker.RunLeadAttribution(ctx, entClient, worker.GoogleClickResolver(budgetSvc), logger)
+		})
 	}
 	// The learning loop (Sprint 20 #78): which hooks, video types and offerings convert, for the
 	// content planner and the team; one replica a period, daily by default.
 	if entClient != nil {
-		go (&worker.LearningLoop{DB: entClient, Claim: sharedcache.ClaimOnce, Logger: logger.Named("learning-loop")}).Run(ctx)
+		jobs.Go("learning-loop", (&worker.LearningLoop{DB: entClient, Claim: sharedcache.ClaimOnce, Logger: logger.Named("learning-loop")}).Run)
 	}
 	// Custom agents that run on events (new lead, lead qualified) or a schedule.
 	var agentSvc *custom_agents.Service
@@ -372,28 +361,29 @@ func main() {
 
 	// ── Scheduler ─────────────────────────────────────────────────────────
 	if entClient != nil {
-		go sched.Run(ctx)
+		jobs.Go("nurture-scheduler", sched.Run)
 		reeng := worker.NewReEngagement(entClient,
 			time.Duration(cfg.Scheduler.ReengagementIntervalHours)*time.Hour,
 			time.Duration(cfg.Scheduler.ReengagementDormantDays)*24*time.Hour,
 			logger,
 		)
-		go reeng.Run(ctx)
+		jobs.Go("re-engagement", reeng.Run)
 
 		// Converted leads join the tenant's "lead.converted" sequence (e.g. Ask for a testimonial).
-		go worker.NewConvertedEnrol(entClient, logger).Run(ctx)
+		jobs.Go("converted-enrol", worker.NewConvertedEnrol(entClient, logger).Run)
 		// Qualified leads whose deal was missed when they were saved.
 		tenant.PlatformCurrency = os.Getenv("MF_MONEY_DEFAULT_CURRENCY")
-		go worker.RunLeadDeals(ctx, entClient, leadDealService(entClient, rdb, cfg.PlatformTenant, logger), logger)
+		leadDeals := leadDealService(entClient, rdb, cfg.PlatformTenant, logger)
+		jobs.Go("lead-deals", func(ctx context.Context) { worker.RunLeadDeals(ctx, entClient, leadDeals, logger) })
 
 		// Lead response (owner, 2026-11-24): every tenant's copy of the default follow-up, the
 		// batched team alerts and the business-hours reminders for leads nobody contacted.
-		go worker.NewLeadResponse(entClient,
+		jobs.Go("lead-response", worker.NewLeadResponse(entClient,
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
-			leadAlerts, cfg.API.PortalURL, logger).Run(ctx)
+			leadAlerts, cfg.API.PortalURL, logger).Run)
 
 		// Chat transcript retention (30 days after last activity by default).
-		go worker.NewChatRetention(entClient, cfg.Scheduler.ChatRetentionDays, logger).Run(ctx)
+		jobs.Go("chat-retention", worker.NewChatRetention(entClient, cfg.Scheduler.ChatRetentionDays, logger).Run)
 
 		// Daily ConnectedAccount token check: records when Meta tokens must be renewed, marks
 		// dead ones expired and emails the tenant's admins to reconnect.
@@ -402,41 +392,41 @@ func main() {
 			APIKey:    cfg.Notifications.APIKey,
 			AuthToken: cfg.Notifications.Token,
 		})
-		go worker.NewConnectedTokenHealth(entClient, keys, tokenNotif, cfg.API.PortalURL, logger).
+		jobs.Go("connected-token-health", worker.NewConnectedTokenHealth(entClient, keys, tokenNotif, cfg.API.PortalURL, logger).
 			// The reconnect notice on WhatsApp too: in the window as text, outside it as the approved
 			// mf_integration_reconnect template, else email only (Sprint 14 and 17).
 			WithWhatsApp(rdb, creative.NewPlatformWhatsApp(entClient, tokenNotif, cfg.PlatformTenant, "marketflow-worker").
 				WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger)).
-			Run(ctx)
+			Run)
 
 		// A summary of every finished Vera widget conversation to the tenant's admins, the
 		// platform copied by notifications-api's CC (owner, 7 December 2026).
-		go worker.NewChatSummaries(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)
+		jobs.Go("chat-summaries", worker.NewChatSummaries(entClient, tokenNotif, cfg.API.PortalURL, logger).Run)
 		// A visitor Vera handed to the team: the business is told within a minute (chat_handoff.go).
-		go worker.NewChatHandoffs(entClient, tokenNotif, logger).Run(ctx)
+		jobs.Go("chat-handoffs", worker.NewChatHandoffs(entClient, tokenNotif, logger).Run)
 
 		// Marketing OS daily brief: 06:30 tenant time, once per tenant per day, to
 		// the tenant's admins. Numbers from marketflow-api, wording from marketflow-ai.
-		go worker.NewDailyBrief(entClient, marketingos.NewService(entClient, nil, logger), tokenNotif,
+		jobs.Go("daily-brief", worker.NewDailyBrief(entClient, marketingos.NewService(entClient, nil, logger), tokenNotif,
 			cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL, logger).
 			// Also on WhatsApp to assistant users: in the window as text, outside it as the
 			// approved mf_daily_brief template, else email only (Sprint 17).
 			WithWhatsApp(rdb, creative.NewPlatformWhatsApp(entClient, tokenNotif, cfg.PlatformTenant, "marketflow-worker").
 				WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger)).
-			Run(ctx)
+			Run)
 
 		// Scheduled custom agents: daily or weekly at the tenant's local time.
-		go worker.NewAgentSchedules(entClient, agentSvc, logger).Run(ctx)
+		jobs.Go("agent-schedules", worker.NewAgentSchedules(entClient, agentSvc, logger).Run)
 
 		// Contact enricher daily sweep: from 02:00 tenant time, contacts never enriched and
 		// profiles older than a week, once per tenant per day.
-		go worker.NewContactEnricherSweep(entClient, logger).Run(ctx)
+		jobs.Go("contact-enricher", worker.NewContactEnricherSweep(entClient, logger).Run)
 
 		// The SSO account's business profile (auth-api owns it; cached reads).
 		ssoProfiles := tenant.NewSyncer(entClient, logger)
 
 		// Testimonials the tenant's website shows, read once a week and stored pending review.
-		go worker.NewWebsiteTestimonialSweep(entClient,
+		jobs.Go("website-testimonials", worker.NewWebsiteTestimonialSweep(entClient,
 			notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
 			cfg.API.PortalURL, logger).
 			WithSSOWebsite(func(ctx context.Context, slug string) string {
@@ -445,7 +435,7 @@ func main() {
 					return ""
 				}
 				return p.Website
-			}).Run(ctx)
+			}).Run)
 
 		// Ad-insights polling cron (Meta campaigns only today). Resolver
 		// pulls the tenant's Meta page token from ProviderSetting at query
@@ -460,21 +450,17 @@ func main() {
 			WithMetaSecret(metaSecret).
 			WithBoosts(boostOps.AdToken, boostOps.Pause).
 			WithOptimiser(boostOps.OptimiserNotice)
-		go insights.Run(ctx)
+		jobs.Go("ad-insights", insights.Run)
 
 		// How Google processed the conversions sent through the Data Manager API (plan item 67).
-		go worker.NewConversionDiagnostics(entClient, keys, logger).Run(ctx)
+		jobs.Go("conversion-diagnostics", worker.NewConversionDiagnostics(entClient, keys, logger).Run)
 		// The daily results of Run ads' Google campaigns, beside Meta's (plan item 69).
-		go worker.NewGoogleAdMetrics(entClient, keys, logger).Run(ctx)
+		jobs.Go("google-ad-metrics", worker.NewGoogleAdMetrics(entClient, keys, logger).Run)
 
-		// CRM background agents: ProactiveFollowUpAgent (hourly) + DealStaleDetector (daily).
-		cronAgents := worker.NewCronAgentRunner(worker.CronAgentRunnerConfig{
-			DB:         entClient,
-			APIBaseURL: cfg.API.MarketFlowAPIURL,
-			ServiceKey: cfg.API.InternalServiceKey,
-			Logger:     logger,
-		})
-		go cronAgents.Run(ctx)
+		// Follow-up tasks for leads and deals nobody has touched for days (crm_followups.go).
+		jobs.Go("crm-follow-ups", worker.NewCRMFollowUps(entClient, logger).Run)
+		// Agent runs that a restart cut off are ended, so none shows as running for good.
+		jobs.Go("agent-run-reaper", worker.NewAgentRunReaper(entClient, logger).Run)
 
 		// SLA breaches are ticketing-api's: it marks them and publishes ticketing.sla.<kind>,
 		// which notifications-api turns into alerts. The old cron here called a ticketing route
@@ -482,8 +468,8 @@ func main() {
 
 		// Meeting prep: every 5 min, emails the organizer a brief 25 to 35 min before
 		// each meeting, with AI talking points when marketflow-ai answers in time.
-		go worker.NewMeetingPrepAgent(entClient, tokenNotif, cfg.API.MarketFlowAIURL,
-			cfg.API.InternalServiceKey, cfg.API.PortalURL, logger.Named("agent.meeting-prep")).Run(ctx)
+		jobs.Go("meeting-prep", worker.NewMeetingPrepAgent(entClient, tokenNotif, cfg.API.MarketFlowAIURL,
+			cfg.API.InternalServiceKey, cfg.API.PortalURL, logger.Named("agent.meeting-prep")).Run)
 
 		// Creative Studio: makes queued posters through marketflow-ai, and deletes
 		// draft files whose time is up (hourly) from the shared object storage.
@@ -584,7 +570,7 @@ func main() {
 			Kit: postKit})
 		// A run that finds the plan lapsed or new terms unaccepted cancels the waiting posts now.
 		reg.AutopilotLapsed().Set(autopilotPipeline.AutoPublishLapsed)
-		go autopilotPipeline.Run(ctx)
+		jobs.Go("autopilot-pipeline", autopilotPipeline.Run)
 
 		// Device uploads used as generation inputs are recycled over the plan's level (input_recycle.go).
 		inputGuard := &library.Guard{DB: entClient, BrandImages: brandimages.Usage,
@@ -595,7 +581,7 @@ func main() {
 		}
 		inputs := creative.NewInputRecycler(entClient, inputGuard,
 			brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithGuard(inputGuard), inputFiles, logger)
-		go creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
+		jobs.Go("creative-renderer", creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
 			WithInputRecycler(inputs).
 			WithBrandImages(renderLinks).WithFacts(placeFacts.BusinessFacts, crawlerReader).WithCardLink(postKit).
 			// The fallback poll settles jobs too, so it sends a WhatsApp turn's messages as well.
@@ -607,20 +593,22 @@ func main() {
 			WithUploads(mediaStore).
 			// A confirmed scene change settled by this poll renders as it does in the API.
 			WithSceneRender(autopilotStudio).
-			WithAutopilot(autopilotPipeline).Run(ctx)
+			WithAutopilot(autopilotPipeline).Run)
 		purger := creative.NewPurger(entClient, mediaStore, logger)
 		faces := brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace)
 		// Posted videos are re-checked hourly so their files go once the ads using them end.
 		// Video shares whose time is up end first (a notice to both businesses), so a shared file is
 		// kept exactly while a share needs it.
 		shareSweep := &videoshare.Service{DB: entClient, Logger: logger.Named("videoshare"), Notify: tokenNotif, AppURL: cfg.API.PortalURL}
-		go purger.WithFaceSweep(faces.SweepFaces).WithAfterUse(afterUse).WithShareSweep(shareSweep.Sweep).Run(ctx)
+		jobs.Go("media-purge", purger.WithFaceSweep(faces.SweepFaces).WithAfterUse(afterUse).WithShareSweep(shareSweep.Sweep).Run)
 		// Archived funnels past their tenant's window are deleted for good; the check interval is
 		// the platform service-config funnels.purge_interval (hourly when unset).
-		go funnels.NewService(entClient, logger).RunPurge(ctx,
-			svcconfig.Duration(ctx, entClient, uuid.Nil, "funnels.purge_interval", time.Hour, 5*time.Minute, 24*time.Hour))
+		jobs.Go("funnel-purge", func(ctx context.Context) {
+			funnels.NewService(entClient, logger).RunPurge(ctx,
+				svcconfig.Duration(ctx, entClient, uuid.Nil, "funnels.purge_interval", time.Hour, 5*time.Minute, 24*time.Hour))
+		})
 		pubRunner := publishing.NewRunner(pubStore, pubStore, pubStore,
-			publishing.NewFacebookReels(meta.GraphURL).WithProof(metaSecret),
+			publishing.NewFacebookReels(meta.GraphURL).WithProof(metaSecret).WithLogger(logger),
 			publishing.NewInstagramReels(meta.GraphURL).WithProof(metaSecret),
 			publishing.NewYouTubeShorts(publishing.YouTubeUploadBase, publishing.YouTubeAPIBase,
 				os.Getenv("MF_PUBLISHING_YOUTUBE_PRIVACY")),
@@ -651,21 +639,25 @@ func main() {
 		if adsLauncher.Gate != nil {
 			adsLauncher.Gate.Exempt = adtier.ExemptTenants(entClient, cfg.PlatformTenant)
 		}
-		go adsLauncher.Run(ctx)
+		jobs.Go("ads-launcher", adsLauncher.Run)
+		// These take the once-per-period claim as an argument.
+		perPeriod := func(run func(context.Context, func(context.Context, string, time.Duration) bool)) func(context.Context) {
+			return func(ctx context.Context) { run(ctx, sharedcache.ClaimPeriod) }
+		}
 		// Backup to the leadgen webhook: live lead boosts' forms are read every 15 minutes (decision 279).
-		go adsmanager.NewLeadPoll(adsLauncher, leads.NewService(entClient, logger)).Run(ctx, sharedcache.ClaimPeriod)
+		jobs.Go("lead-poll", perPeriod(adsmanager.NewLeadPoll(adsLauncher, leads.NewService(entClient, logger)).Run))
 		// Every connected Page gets the leadgen, feed and messages webhooks, boost or not (Phase 8).
-		go worker.NewPageSubscriptions(entClient, keys, adsLauncher.Meta, logger).Run(ctx, sharedcache.ClaimPeriod)
+		jobs.Go("page-subscriptions", perPeriod(worker.NewPageSubscriptions(entClient, keys, adsLauncher.Meta, logger).Run))
 		// YouTube comments on connected channels come into the inbox every 30 minutes (Phase 8).
-		go worker.NewYouTubeComments(entClient, keys, logger).Run(ctx, sharedcache.ClaimPeriod)
+		jobs.Go("youtube-comments", perPeriod(worker.NewYouTubeComments(entClient, keys, logger).Run))
 		// TikTok comments on connected business accounts, every 15 minutes, once TikTok grants the
 		// Accounts API (Phase 8 step 7); with no tiktok_business account it reads nothing.
-		go worker.NewTikTokComments(entClient, keys, logger).Run(ctx, sharedcache.ClaimPeriod)
+		jobs.Go("tiktok-comments", perPeriod(worker.NewTikTokComments(entClient, keys, logger).Run))
 
 		// Ad autopilots (Sprint 20): each agent's week by email, on Mondays.
-		go worker.NewAutopilotWeekly(entClient, tokenNotif, cfg.API.PortalURL, logger).Run(ctx)
+		jobs.Go("autopilot-weekly", worker.NewAutopilotWeekly(entClient, tokenNotif, cfg.API.PortalURL, logger).Run)
 		// Every business's week by email, on Mondays (Sprint 7 #52), unless the owner turned it off.
-		go worker.NewWeeklyReport(entClient, tokenNotif, cfg.API.PortalURL, logger).
+		jobs.Go("weekly-report", worker.NewWeeklyReport(entClient, tokenNotif, cfg.API.PortalURL, logger).
 			// The week on WhatsApp too, to assistant users inside their window (Sprint 17); the
 			// mf_weekly_summary template waits for a source of the week's AI credits.
 			WithWhatsApp(rdb, creative.NewPlatformWhatsApp(entClient, tokenNotif, cfg.PlatformTenant, "marketflow-worker").
@@ -674,11 +666,11 @@ func main() {
 			WithAds(func(ctx context.Context, tenantID uuid.UUID, from, to time.Time) (adsetup.AdsWeek, error) {
 				return adsetup.WeekSummary(ctx, entClient, tenantID, from, to)
 			}).
-			Run(ctx)
+			Run)
 
 		// Competitor ad intel (Sprint 24): each tenant's competitors scanned once a week.
-		go worker.NewCompetitorScan(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
-			WithChangeHook(func(ctx context.Context, tenantID uuid.UUID) { todayprompts.Invalidate(ctx, rdb, tenantID) }).Run(ctx)
+		jobs.Go("competitor-scan", worker.NewCompetitorScan(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
+			WithChangeHook(func(ctx context.Context, tenantID uuid.UUID) { todayprompts.Invalidate(ctx, rdb, tenantID) }).Run)
 		// The auto-optimiser (owner, 2026-11-30): each Google Ads account's free fixes once per
 		// ads.auto_optimise.interval (cross-replica claim, backoff, logged with Undo).
 		autoSetup := &adsetup.Handler{DB: entClient, Keys: keys,
@@ -708,77 +700,75 @@ func main() {
 			WithGuard(&library.Guard{DB: entClient, Ents: library.EntsOf(adSubs), Incr: library.RedisIncr(rdb), BrandImages: brandimages.Usage})
 		autoSetup.Auto = adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL)
 		autoRef.Store(autoSetup) // WhatsApp approvals go through it from now on
-		go autoSetup.Auto.Run(ctx)
+		jobs.Go("ads-auto-optimiser", autoSetup.Auto.Run)
 
 		// Meta Graph API: a weekly check that emails the platform owner when a newer version than
 		// meta.GraphVersion is released (owner, 2026-11-10; the upgrade itself stays a reviewed change).
-		go worker.NewGraphVersionWatch(entClient, keys, tokenNotif, cfg.PlatformTenant, sharedcache.ClaimOnce, logger).Run(ctx)
+		jobs.Go("graph-version-watch", worker.NewGraphVersionWatch(entClient, tokenNotif, cfg.PlatformTenant, sharedcache.ClaimOnce, logger).Run)
 		// Media storage (Sprint 14): per-tenant R2 lifecycle backstop on drafts and temporary
 		// renders (needs MF_MEDIA_R2_ACCOUNT_ID and MF_MEDIA_R2_LIFECYCLE_TOKEN), and a daily alert
 		// through the platform alert path while live bytes are above MF_MEDIA_LIVE_BYTES_ALERT.
 		storageCfg := objectstore.FromEnv()
-		go worker.NewMediaLifecycle(cfg.MediaStorage, storageCfg.PublicBucket, storageCfg.PrivateBucket,
+		jobs.Go("media-lifecycle", worker.NewMediaLifecycle(cfg.MediaStorage, storageCfg.PublicBucket, storageCfg.PrivateBucket,
 			worker.EntMediaUsage{DB: entClient},
 			worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
-			sharedcache.ClaimOnce, logger).Run(ctx)
+			sharedcache.ClaimOnce, logger).Run)
 
 		// AI provider models (owner, 2026-11-11): a daily listing of each provider's models; a new
 		// version in a watched family alerts platform admins on Slack (auth-api) and by email.
-		go worker.NewModelWatch(entClient, keys, rdb, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey,
-			cfg.PlatformTenant, sharedcache.ClaimOnce, logger).Run(ctx)
+		jobs.Go("model-watch", worker.NewModelWatch(entClient, keys, rdb, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey,
+			cfg.PlatformTenant, sharedcache.ClaimOnce, logger).Run)
 
 		// Sprint 15: models the providers retire (platform service_config models.shutdown_dates) are
 		// warned 30 and 7 days ahead, once each, to the platform owner.
-		go worker.NewShutdownWatch(entClient, sharedcache.ClaimOnce,
+		jobs.Go("model-shutdown-watch", worker.NewShutdownWatch(entClient, sharedcache.ClaimOnce,
 			worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
-			logger).Run(ctx)
+			logger).Run)
 
 		// Sprint 15: last month's cost and margin report, once a month, to the platform owner (Slack
 		// and email), flagging what is under the margin floor. Priced at the registry's rate.
-		if rawDB != nil {
-			go worker.NewMonthlyCostReport(
-				admin.NewCostReportHandler(entClient, rawDB, nil, logger).WithPlatformSlug(cfg.PlatformTenant),
-				sharedcache.ClaimOnce,
-				worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
-				logger).Run(ctx)
-		}
+		jobs.Go("monthly-cost-report", worker.NewMonthlyCostReport(
+			admin.NewCostReportHandler(entClient, rawDB, nil, logger).WithPlatformSlug(cfg.PlatformTenant),
+			sharedcache.ClaimOnce,
+			worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger),
+			logger).Run)
 
 		// Search Console (growth plan Phase 6): once a day, the platform sitemap is submitted and
 		// every connected property's search terms land on their tenants.
-		go worker.NewSearchConsoleDaily(entClient, keys, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
+		jobs.Go("search-console", worker.NewSearchConsoleDaily(entClient, keys, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run)
 		// Google reviews (Phase 6): read daily through the tenant's Business Profile connection (the
 		// fallback behind the push), drafted by Vera, 4 and 5 stars sent when the plan and the
 		// tenant allow, 1 to 3 stars a follow-up for a person.
 		seoSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
-		go worker.NewGBPReviewsDaily(entClient, keys, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run(ctx)
+		jobs.Go("gbp-reviews", worker.NewGBPReviewsDaily(entClient, keys, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run)
 		// IndexNow: new or changed /p/ and /f/ pages, once a day per URL (key: seo.indexnow_key).
-		go worker.NewIndexNowDaily(entClient, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run(ctx)
+		jobs.Go("indexnow", worker.NewIndexNowDaily(entClient, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run)
 
 		// Endpoint discovery (Sprint 25, decision 61): each service's OpenAPI spec read once a week;
 		// new marketing-safe read routes wait for the platform owner's approval.
 		if services, err := endpoints.ServicesFromConfig(cfg.EndpointScan.Services); err != nil {
 			logger.Error("endpoint scan disabled: MF_ENDPOINT_SCAN_SERVICES is not valid JSON", zap.Error(err))
 		} else {
-			go endpoints.NewScanner(endpoints.EntStore{DB: entClient}, services, cfg.EndpointScan.Key(cfg.CrossServiceKey), logger).
-				RunWeekly(ctx, sharedcache.ClaimOnce)
+			scanner := endpoints.NewScanner(endpoints.EntStore{DB: entClient}, services, cfg.EndpointScan.Key(cfg.CrossServiceKey), logger)
+			jobs.Go("endpoint-scan", func(ctx context.Context) { scanner.RunWeekly(ctx, sharedcache.ClaimOnce) })
 		}
 
 		// Knowledge base (Sprint 25): embeds waiting entries each minute, and walks each MarketFlow
 		// tenant's catalogue once a day for real prices, deletions and newly active tenants.
-		go worker.NewKBEmbedSweep(entClient, worker.NewEmbeddingHandler(cfg, entClient, rawDB, logger), logger).Run(ctx)
-		go worker.NewKBSourceSweep(entClient, knowledge.NewSync(entClient, rawDB),
+		jobs.Go("kb-embed", worker.NewKBEmbedSweep(entClient, worker.NewEmbeddingHandler(cfg, entClient, rawDB, logger), logger).Run)
+		jobs.Go("kb-source-sync", worker.NewKBSourceSweep(entClient, knowledge.NewSync(entClient, rawDB),
 			creative.NewOfferings(cfg.API.InventoryURL, cfg.API.InternalServiceKey, logger).
 				WithSource(onboarding.WebsiteOfferings(entClient, onboarding.NewWebsiteCatalog(cfg.API.WebsiteURL, nil), cfg.PlatformTenant)),
-			logger).Run(ctx)
+			logger).Run)
 
 		// Social inbox (Sprint 22): tags new comments and DMs with a buyer intent.
 		inboxGraph := inbox.NewGraph(meta.GraphURL).WithProof(metaSecret)
-		go worker.NewInboxTagger(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
+		jobs.Go("inbox-tagger", worker.NewInboxTagger(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
 			WithAutoReply(keys, inboxGraph).
 			// Vera answers Messenger and Instagram DMs and logs leads from them (Phase 8).
 			WithVera(keys, inboxGraph, leads.NewService(entClient, logger),
 				// The plan gate: AI chat agent on the tenant's plan (the platform owner always passes).
-				subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}).ConsumerHasFeature).Run(ctx)
+				subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}).ConsumerHasFeature).Run)
 
 		pubWorker := publishing.NewWorker(pubStore, pubRunner, logger)
 		pubWorker.OnFailed = worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Notify
@@ -792,21 +782,14 @@ func main() {
 			afterUse.CheckJob(ctx, j.ID)
 			pubResult.Check(ctx, j.ID)
 		}
-		go pubWorker.Run(ctx)
+		jobs.Go("publishing", pubWorker.Run)
 	}
 
-	// ── Health endpoint ───────────────────────────────────────────────────
+	// Health endpoint
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":     "ok",
-			"service":    "marketflow-worker",
-			"consumers":  reg.Count(),
-			"scheduler":  entClient != nil,
-			"started_at": time.Now().UTC(),
-		})
-	})
+	mux.HandleFunc("/healthz", worker.HealthHandler(worker.HealthSources{
+		NATS: nc.Status, Consumers: reg.Health, Jobs: jobs.Status, StartedAt: startedAt,
+	}))
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.HTTP.Port),
 		Handler:           mux,
@@ -823,8 +806,21 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 	logger.Info("shutdown signal received")
+
+	// The order matters, and it all fits in the pod's 60 second grace period: no new messages and the
+	// ones in hand finish, then the loops stop, then what they published is sent, then the pool closes.
+	if busy := reg.Drain(35 * time.Second); len(busy) > 0 {
+		logger.Warn("consumers cut off at shutdown; their messages come again", zap.Strings("durables", busy))
+	}
 	cancel()
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if left := jobs.Wait(12 * time.Second); len(left) > 0 {
+		logger.Warn("background jobs cut off at shutdown", zap.Strings("jobs", left))
+	}
+	if err := nc.FlushTimeout(3 * time.Second); err != nil {
+		logger.Warn("NATS flush at shutdown", zap.Error(err))
+	}
+	nc.Close()
+	shutCtx, shutCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer shutCancel()
 	_ = srv.Shutdown(shutCtx)
 }

@@ -144,7 +144,7 @@ func (j *LeadResponse) RescoreOnce(ctx context.Context) (int, error) {
 			return err
 		}
 		for _, id := range ids {
-			if _, err := svc.RecalculateScore(ctx, t.ID, id); err == nil {
+			if _, err := svc.RecalculateScoreQuietly(ctx, t.ID, id); err == nil {
 				n++
 			}
 		}

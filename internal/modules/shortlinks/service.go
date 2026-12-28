@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/shortlink"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
@@ -122,10 +123,12 @@ func (s *Service) Resolve(ctx context.Context, code, tenantSlug string) (string,
 
 	// Increment click count (fire-and-forget, don't block redirect)
 	go func() {
-		_ = link.Update().
-			AddClickCount(1).
-			SetLastClickedAt(time.Now()).
-			Exec(context.Background())
+		defer sharedcache.Recover(s.logger, "count a click", zap.String("link", link.ID.String()))
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := link.Update().AddClickCount(1).SetLastClickedAt(time.Now()).Exec(ctx); err != nil {
+			s.logger.Warn("click not counted", zap.String("link", link.ID.String()), zap.Error(err))
+		}
 	}()
 
 	return link.TargetURL, nil

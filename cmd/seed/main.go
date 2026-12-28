@@ -797,6 +797,11 @@ var runAdsDefaults = []configDefault{
 	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes in the words buyers search (vocabulary, the field writer per offering, Keyword Planner volumes) and takes out ones it added that no longer fit (on or off)."},
 	// Lead scoring rules every tenant inherits until it saves its own (leadscoring.Key, owner
 	// 2026-12-02). A booked call from an ad with both contact details reaches 70, the qualified mark.
+	// Daily follow-up tasks for quiet leads and deals (internal/worker/crm_followups.go).
+	{"crm.follow_ups", "on", "string", "Every morning, make a task for each open deal and open lead nobody has touched for some days (on or off). It goes to the record's owner; nothing is sent to the customer."},
+	{"crm.follow_ups.lead_days", "7", "int", "Days without any activity before an open lead gets a follow-up task (1 to 90)."},
+	{"crm.follow_ups.deal_days", "14", "int", "Days without any activity before an open deal gets a follow-up task (1 to 90)."},
+	{"crm.follow_ups.max_per_day", "10", "int", "Most follow-up tasks a business gets in one day, deals first and then the leads with the highest score (1 to 100)."},
 	{"leads.scoring.rules", `{"rules":[` +
 		`{"name":"Booked a call","conditions":{"field":"source","op":"eq","value":"booking"},"score_delta":35,"sort_order":0},` +
 		`{"name":"Qualified by the team","conditions":{"field":"status","op":"eq","value":"qualified"},"score_delta":20,"sort_order":1},` +

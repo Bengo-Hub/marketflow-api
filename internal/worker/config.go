@@ -71,8 +71,13 @@ type MediaStorageConfig struct {
 	LiveBytesAlert int64 `env:"LIVE_BYTES_ALERT" envDefault:"8589934592"`
 }
 
+// DatabaseConfig is the worker's one connection pool, shared by Ent and the raw SQL queries (same
+// POSTGRES_* env as the API). Every consumer and job draws from it, so it needs more than an API pod.
 type DatabaseConfig struct {
-	URL string `env:"POSTGRES_URL"`
+	URL             string        `env:"POSTGRES_URL"`
+	MaxOpenConns    int           `env:"POSTGRES_MAX_OPEN_CONNS" envDefault:"12"`
+	MaxIdleConns    int           `env:"POSTGRES_MAX_IDLE_CONNS" envDefault:"4"`
+	ConnMaxLifetime time.Duration `env:"POSTGRES_CONN_MAX_LIFETIME" envDefault:"15m"`
 }
 
 type SchedulerConfig struct {

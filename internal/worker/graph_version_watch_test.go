@@ -18,30 +18,34 @@ func TestNextGraphVersion(t *testing.T) {
 	}
 }
 
-// The watch asks Meta for the app at the next version: a 200 means Meta has released it, and the
-// platform owner is told once; anything else means MarketFlow is on the newest version.
+// The watch reads which version answered: the next one means Meta has released it, and the platform
+// owner is told once. A version that does not exist yet is answered by an old one, even with 200.
 func TestGraphVersionWatchFindsANewerVersion(t *testing.T) {
 	released := map[string]bool{"/v28.0/app": true}
-	var gotToken string
+	var query string
+	named := true
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotToken = r.URL.Query().Get("access_token")
+		query = r.URL.RawQuery
 		if released[r.URL.Path] {
-			_, _ = w.Write([]byte(`{"id":"1"}`))
+			w.Header().Set(graphVersionHeader, "v28.0")
+			w.WriteHeader(http.StatusBadRequest) // no token was sent
+			_, _ = w.Write([]byte(`{"error":{"message":"An active access token must be used","code":2500}}`))
 			return
 		}
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":{"message":"Unknown path components","code":2500}}`))
+		if named {
+			w.Header().Set(graphVersionHeader, "v21.0")
+		}
+		_, _ = w.Write([]byte(`{"id":"1"}`))
 	}))
 	defer srv.Close()
 
 	var told []string
 	w := &GraphVersionWatch{graphRoot: srv.URL, current: "v27.0", hc: srv.Client(), logger: zap.NewNop(),
-		appToken: func(context.Context) (string, bool) { return "1|secret", true },
-		tell:     func(_ context.Context, current, newer string) { told = append(told, current+">"+newer) }}
+		tell: func(_ context.Context, current, newer string) { told = append(told, current+">"+newer) }}
 
 	newer, err := w.check(context.Background())
-	if err != nil || newer != "v28.0" || gotToken != "1|secret" {
-		t.Fatalf("newer %q err %v token %q", newer, err, gotToken)
+	if err != nil || newer != "v28.0" || query != "" {
+		t.Fatalf("newer %q err %v query %q", newer, err, query)
 	}
 	w.tick(context.Background())
 	if strings.Join(told, ",") != "v27.0>v28.0" {
@@ -58,8 +62,8 @@ func TestGraphVersionWatchFindsANewerVersion(t *testing.T) {
 		t.Fatalf("nothing to tell, told %v", told)
 	}
 
-	w.appToken = func(context.Context) (string, bool) { return "", false }
+	named = false
 	if _, err := w.check(context.Background()); err == nil {
-		t.Fatal("no Meta app configured must be an error, not a silent pass")
+		t.Fatal("an answer that names no version must be an error, not a silent pass")
 	}
 }

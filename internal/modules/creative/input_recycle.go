@@ -11,6 +11,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -453,6 +454,7 @@ func (r *InputRecycler) recycleLater(tenantID uuid.UUID) {
 		return
 	}
 	go func() {
+		defer sharedcache.Recover(r.logger, "recycle uploads", zap.String("tenant", tenantID.String()))
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		r.Recycle(ctx, tenantID)

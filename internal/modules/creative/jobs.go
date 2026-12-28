@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/Bengo-Hub/httpware"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
@@ -372,6 +373,7 @@ func (r *Renderer) SettleJob(ctx context.Context, id uuid.UUID, job Job) error {
 			// The device uploads this version used are marked used; over the recycle level the
 			// used ones no version still needs are deleted (input_recycle.go).
 			go func(v *ent.CreativeVersion) {
+				defer sharedcache.Recover(r.logger, "mark inputs used", zap.String("version", v.ID.String()))
 				ictx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
 				r.inputs.MarkUsed(ictx, v)
