@@ -175,6 +175,9 @@ type RunPlan struct {
 	// when the business has no head office city, so there is nothing to choose.
 	Area     string `json:"area"`
 	AreaCity string `json:"area_city,omitempty"`
+	// RadiusKm is how far around AreaCity the Meta ad shows (Google takes the county and TikTok its
+	// nearest area, run_area.go); 0 for the whole country.
+	RadiusKm int `json:"radius_km,omitempty"`
 	// Budget is the shared budget check over the platforms switched on: each one's lowest daily
 	// budget, the cap the days need and a recommended daily budget and cap.
 	Budget *adbudget.Result `json:"budget,omitempty"`
@@ -201,6 +204,8 @@ type Choice struct {
 	Platforms []PlatformChoice `json:"platforms,omitempty"`
 	// Area is AreaNear or AreaCountry; "" is near the business's city when it has one (run_area.go).
 	Area string `json:"area,omitempty"`
+	// RadiusKm is the distance around the city for AreaNear, 0 for the default (localRadius).
+	RadiusKm int `json:"radius_km,omitempty"`
 }
 
 func (c Choice) of(p string) PlatformChoice {
@@ -222,6 +227,7 @@ type planCtx struct {
 	local    string // the tenant's currency
 	area     string // AreaNear or AreaCountry
 	city     string // the business's head office city, "" when unknown
+	radiusKm int    // around city, for AreaNear
 	meta     *waBoostPlan
 	google   *googleTarget
 	tiktok   *ent.ConnectedAccount
@@ -302,7 +308,10 @@ func (h *Handler) buildPlan(ctx context.Context, tid, vid uuid.UUID, ch Choice, 
 	amounts := firstNonEmpty(settings.AmountsCurrency, local)
 	city := h.homeCity(ctx, tid)
 	pc := &planCtx{tenant: t, version: v, asset: asset, settings: settings, cur: cur, local: local, brand: brand, area: runArea(ch.Area, city), city: city}
-	plan := &RunPlan{VersionID: vid.String(), Currency: cur, Days: settings.Days, Blockers: []string{}, Notes: notes, Area: pc.area, AreaCity: city}
+	if pc.area == AreaNear {
+		pc.radiusKm = h.localRadius(ctx, ch.RadiusKm)
+	}
+	plan := &RunPlan{VersionID: vid.String(), Currency: cur, Days: settings.Days, Blockers: []string{}, Notes: notes, Area: pc.area, AreaCity: city, RadiusKm: pc.radiusKm}
 	runs := v.Metadata
 	if brand {
 		plan.VersionID = ""
@@ -766,7 +775,7 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 	if pc.area == AreaNear {
 		near = pc.city
 	}
-	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days, near)
+	wp, err := h.waPlan(ctx, tid, pc.version.ID, pp.AccountTotal, pp.Days, near, pc.radiusKm)
 	if err != nil {
 		h.Logger.Warn("meta ad plan", zap.Error(err))
 		pp.Blockers = append(pp.Blockers, metaPlanProblem(err))

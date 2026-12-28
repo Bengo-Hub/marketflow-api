@@ -35,6 +35,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/accounts"
 	"github.com/bengobox/marketflow-api/internal/modules/activities"
 	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/admin"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
@@ -799,8 +800,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// launch and pause; launch credits go through marketflow-ai's charge route.
 	adsHandler := &adsmanager.Handler{DB: entClient, Keys: keyProvider,
 		Meta: meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
-		// The boost review suggests the area around the head office (auth-api outlets).
-		BusinessCity:    marketingOSService.HeadOfficeCity,
+		// Ads start near the business's town: its head office (auth-api outlets), else its profile.
+		BusinessCity:    marketingOSService.BusinessTown,
 		BusinessAddress: marketingOSService.HeadOfficeAddress,
 		// Strict: paid_ads_launch waives the launch charge, so an outage must not grant it.
 		HasFeature: func(ctx context.Context, tenantID, feature string) bool {
@@ -833,6 +834,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// A boost with no headline gets one from the field writer (meta_ad_headline).
 		Writer: &fieldsuggest.Client{URL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey},
 	}
+	// The interests a Meta ad's audience starts from, for the dialog and the optimiser alike.
+	adsHandler.Interests = &adinterests.Finder{DB: entClient, Meta: adsHandler.Meta, Writer: adsHandler.Writer, Logger: logger.Named("ads-interests")}
 	// Run ads (item 64): one plan for Meta, Google Ads and TikTok after a video is approved. Meta
 	// runs through the boost above; Google Ads is created with the platform Google Ads client;
 	// TikTok is guided until run_ads.tiktok_mode is api (Marketing API approved).
@@ -911,7 +914,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)
 	adsSetupHandler.CreateLead = adsetup.LeadCreator(leadService)
 	// Ad optimisations by plan and Google-made pictures into Brand images (plan M2, M3).
-	adsSetupHandler.Gate, adsSetupHandler.Images = adsGate, brandImagesSvc
+	adsSetupHandler.Gate, adsSetupHandler.Images, adsSetupHandler.Interests = adsGate, brandImagesSvc, adsHandler.Interests
 	// Campaign budget changes are approved, dismissed and undone on the optimiser's routes too.
 	adsSetupHandler.Budget = func(ctx context.Context, tenantID, id uuid.UUID, action, by string) (any, error) {
 		return adCampaignsHandler.Service().BudgetAction(ctx, tenantID, id, action, by)
@@ -1709,7 +1712,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			RevokeShare:       videoShareHandler.Revoke,
 		},
 		AdsHandlers: httpapi.AdsHandlers{
-			BoostPreset: adsHandler.BoostPresetFor,
+			BoostPreset: adsHandler.BoostPresetFor, BoostAudience: adsHandler.BoostAudienceFor,
 			AdAccounts:  adsHandler.AdAccounts, SetAdAccount: adsHandler.SetAdAccount,
 			Accounts: adsHandler.Accounts, CreateKES: adsHandler.CreateKESAccount, Quote: adsHandler.Quote, BudgetCheck: adsHandler.BudgetCheck, BoostReview: adsHandler.BoostReview, GeoCities: adsHandler.GeoCities, Boost: adsHandler.Boost,
 			Get: adsHandler.Get, ConfirmPaid: adsHandler.ConfirmPaid, Retry: adsHandler.Retry, Pause: adsHandler.Pause, Resume: adsHandler.Resume, ResumeAd: adsHandler.ResumeAd,

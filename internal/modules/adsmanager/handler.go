@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
@@ -77,7 +78,9 @@ type Handler struct {
 	// Writer is marketflow-ai's field writer: it writes the headline of a boost that has none
 	// (headline.go). nil leaves the brief's title as the fallback.
 	Writer *fieldsuggest.Client
-	Logger *zap.Logger
+	// Interests finds the interests a Meta ad's audience starts from; nil shows none.
+	Interests *adinterests.Finder
+	Logger    *zap.Logger
 }
 
 // DefaultLaunchCredits is the fixed charge for a client without a plan (platform config).
@@ -85,14 +88,16 @@ const DefaultLaunchCredits = 10
 
 // AccountView is one ad account with its health.
 type AccountView struct {
-	ConnectedID string  `json:"connected_account_id"`
-	ID          string  `json:"ad_account_id"`
-	Name        string  `json:"name"`
-	Currency    string  `json:"currency"`
-	Country     string  `json:"country,omitempty"`
-	Active      bool    `json:"active"`
-	Problem     string  `json:"problem,omitempty"`
-	Funding     Funding `json:"funding,omitempty"`
+	ConnectedID string `json:"connected_account_id"`
+	ID          string `json:"ad_account_id"`
+	Name        string `json:"name"`
+	Currency    string `json:"currency"`
+	Country     string `json:"country,omitempty"`
+	Active      bool   `json:"active"`
+	Problem     string `json:"problem,omitempty"`
+	// Reconnect: only connecting Meta again clears Problem (the login ended).
+	Reconnect bool    `json:"reconnect,omitempty"`
+	Funding   Funding `json:"funding,omitempty"`
 	// Owner is portfolio, personal or unknown.
 	Owner string `json:"owner,omitempty"`
 }
@@ -124,13 +129,17 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 		v := AccountView{ConnectedID: a.ID.String(), ID: a.ExternalID, Name: a.DisplayName, Owner: adaccounts.Owner(a)}
 		tok, err := h.token(r.Context(), a)
 		if err != nil {
-			v.Problem = "reconnect this ad account"
+			v.Problem, v.Reconnect = "reconnect this ad account", true
 			out = append(out, v)
 			continue
 		}
 		health, err := h.Meta.AdAccountHealth(r.Context(), tok, a.ExternalID)
 		if err != nil {
+			// A login Meta ended never answers again, so "try again" would send people in circles.
 			v.Problem = "Meta did not answer; try again"
+			if meta.LoginEnded(err) {
+				v.Problem, v.Reconnect = meta.LoginEndedText, true
+			}
 			out = append(out, v)
 			continue
 		}
@@ -296,6 +305,9 @@ func (h *Handler) quote(ctx context.Context, tid uuid.UUID, in QuoteInput) (Quot
 		return Quote{}, nil, "", fmt.Errorf("reconnect this ad account")
 	}
 	health, err := h.Meta.AdAccountHealth(ctx, tok, acc.ExternalID)
+	if meta.LoginEnded(err) {
+		return Quote{}, nil, "", errors.New(meta.LoginEndedText)
+	}
 	if err != nil {
 		return Quote{}, nil, "", fmt.Errorf("Meta did not answer about this ad account; try again")
 	}
@@ -370,6 +382,9 @@ type BoostInput struct {
 	// Dynamic runs a website boost as one Meta dynamic creative ad that mixes the video's hooks
 	// and the extra videos ("Test my hooks and videos"). Plan feature marketflow_dynamic_creative.
 	Dynamic bool `json:"dynamic,omitempty"`
+	// Interests are where the ad's Advantage+ audience starts (GET /ads/boost-audience). Left out
+	// (null), the launch finds them; an empty list means none.
+	Interests []meta.Interest `json:"interests"`
 }
 
 var objectives = map[string]string{"whatsapp": "OUTCOME_ENGAGEMENT", "leads": "OUTCOME_LEADS", "traffic": "OUTCOME_TRAFFIC"}
@@ -449,9 +464,20 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "choose at most 10 places", nil)
 		return
 	}
-	for _, c := range in.Cities {
+	for i, c := range in.Cities {
 		if strings.TrimSpace(c.Key) == "" {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "each place needs its Meta key (from the place search)", nil)
+			return
+		}
+		in.Cities[i].RadiusKm = h.localRadius(ctx, c.RadiusKm)
+	}
+	if len(in.Interests) > meta.MaxInterests {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("choose at most %d interests", meta.MaxInterests), nil)
+		return
+	}
+	for _, x := range in.Interests {
+		if strings.TrimSpace(x.ID) == "" {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_request", "each interest needs its Meta id", nil)
 			return
 		}
 	}
@@ -556,7 +582,7 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 		Budget: q.Budget, BudgetMode: q.BudgetMode, DailyBudget: q.DailyBudget, Days: q.Days,
 		Start: start, End: end, Objective: objective, WhatsAppNumber: in.WhatsAppNumber,
 		Countries: in.Countries, Cities: in.Cities, AgeMin: in.AgeMin, AgeMax: in.AgeMax, AssetID: asset.ID.String(), ExtraAssetIDs: extras, Message: strings.TrimSpace(in.Message),
-		Headline: headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0, Dynamic: in.Dynamic},
+		Headline: headline, Description: h.adDescription(ctx, tid, in.Description), Link: in.Link, Welcome: in.Welcome, PrivacyURL: strings.TrimSpace(in.PrivacyURL), LaunchCharged: q.LaunchCredits > 0, Dynamic: in.Dynamic, Interests: in.Interests},
 		State: State{Stage: StageCampaign}}
 	steps := boostSteps{
 		create: func() error {
@@ -673,7 +699,7 @@ func (h *Handler) withinAgentCeiling(w http.ResponseWriter, r *http.Request, tid
 // @Security bearerAuth
 // @Router /ads/boosts/{id}/paid [post]
 func (h *Handler) ConfirmPaid(w http.ResponseWriter, r *http.Request) {
-	_, c, l, ok := h.load(w, r)
+	_, c, _, ok := h.load(w, r)
 	if !ok {
 		return
 	}
@@ -681,9 +707,7 @@ func (h *Handler) ConfirmPaid(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusConflict, "conflict", "this boost is not waiting for funds", nil)
 		return
 	}
-	l.State.PaidOK = true
-	l.State.NextAt = time.Now().UTC()
-	if err := SaveLaunch(r.Context(), h.DB, c.ID, l, CampaignLaunching); err != nil {
+	if err := markPaid(r.Context(), h.DB, c.ID, time.Now()); err != nil {
 		h.fail(w, err)
 		return
 	}
@@ -748,8 +772,16 @@ func resumable(status, metaCampaignID string) error {
 	return nil
 }
 
+// ContinueLaunch puts a boost that was paused before it went live back to launching: the worker
+// carries on from the step it had reached. Its campaign on Meta alone would run nothing, since the
+// ad set and the ad are still paused there.
+func ContinueLaunch(ctx context.Context, db *ent.Client, id uuid.UUID) error {
+	return db.Campaign.Update().Where(campaign.IDEQ(id), campaign.StatusEQ(CampaignPaused)).SetStatus(CampaignLaunching).Exec(ctx)
+}
+
 // Resume handles POST /api/v1/ads/boosts/{id}/resume: a paused boost that went live is switched
-// back on at Meta, then marked active so the insights job and auto-pause watch it again.
+// back on at Meta, then marked active so the insights job and auto-pause watch it again. One paused
+// before it went live carries on with its launch.
 // @Summary Resume a paused boost
 // @Tags Ads
 // @Param X-Tenant-ID header string true "Tenant UUID"
@@ -765,6 +797,14 @@ func (h *Handler) Resume(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.CanLaunch != nil && !h.CanLaunch(r.Context(), tid) {
 		httpapi.Error(w, http.StatusForbidden, "forbidden", "only the account owner or an admin can resume ads", nil)
+		return
+	}
+	if left := Unfinished(c); c.Status == CampaignPaused && left != nil && !left.Failed {
+		if err := ContinueLaunch(r.Context(), h.DB, c.ID); err != nil {
+			h.fail(w, err)
+			return
+		}
+		h.get(w, r, c.ID)
 		return
 	}
 	if err := resumable(c.Status, l.State.CampaignID); err != nil {
@@ -1002,8 +1042,35 @@ func retryable(status string, st State) error {
 	switch {
 	case status != CampaignFailed || st.Stage != StageFailed:
 		return errNotResumable("only a boost that failed while launching can be tried again")
-	case st.FailedAt == "" || st.FailedAt == StageReview:
-		return errNotResumable("start a new boost instead: this one stopped before it could be resumed, or Meta did not approve it")
+	case st.FailedAt == "":
+		return errNotResumable("start a new boost instead: this one stopped before it could be resumed")
+	case st.FailedAt == StageReview && (st.Review == "DISAPPROVED" || st.Review == "WITH_ISSUES"):
+		// Meta read the ad and said no: the same ad gets the same answer. A review that could not be
+		// read is no such answer and is tried again.
+		return errNotResumable("Meta did not approve this ad: change what it names and start a new boost")
 	}
 	return nil
+}
+
+// LaunchLeft is a boost whose launch is not finished: everything of it on Meta is still paused, and
+// switching its campaign on there would run nothing.
+type LaunchLeft struct {
+	Stage  string // the step it is at, or stopped at
+	Failed bool
+	// CanRetry: Try again (POST /ads/boosts/{id}/retry) carries on from there.
+	CanRetry bool
+	Why      string // the last error, "" when there is none
+}
+
+// Unfinished is what is left of a campaign's launch; nil for one that went live or is no boost.
+func Unfinished(c *ent.Campaign) *LaunchLeft {
+	st := launchOf(c).State
+	if st.Stage == "" || st.Stage == StageLive || c.Status == CampaignPending {
+		return nil
+	}
+	left := &LaunchLeft{Stage: st.Stage, Why: st.Error}
+	if st.Stage == StageFailed {
+		left.Stage, left.Failed, left.CanRetry = st.FailedAt, true, retryable(c.Status, st) == nil
+	}
+	return left
 }

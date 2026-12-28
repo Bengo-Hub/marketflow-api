@@ -14,8 +14,8 @@ import (
 //   - AssetGroupSignal holds a search_theme (up to 50 per asset group, support.google.com/google-ads/
 //     answer/14767319) or an audience; signals are created and removed, never updated, and a theme
 //     reads back approval_status and disapproval_reasons (reference v26 AssetGroupSignal);
-//   - a custom segment (CustomAudience, type AUTO, KEYWORD and URL members) is the CRM signal any
-//     account may use; Customer Match lists need 90 days and USD 50,000 of spend for targeting.
+//   - a custom segment (CustomAudience, type AUTO, KEYWORD and URL members) is the audience signal
+//     any account may use; Customer Match lists need 90 days and USD 50,000 of spend for targeting.
 
 // Asset sources as MarketFlow reports them.
 const (
@@ -239,18 +239,18 @@ func (a Ads) RemoveSignals(ctx context.Context, customerID string, signals []str
 	return a.removeAll(ctx, customerID, "assetGroupSignals", signals)
 }
 
-// CRMSignal is a custom segment made from the business's CRM: what its leads asked about and the
-// deals it won (keywords) and its own website (URL).
-type CRMSignal struct {
+// AudienceSignal is a custom segment made from what the business sells, what its leads asked about
+// and the deals it won (keywords) and its own website (URL).
+type AudienceSignal struct {
 	Name     string
 	Keywords []string
 	URLs     []string
 }
 
-// AddCRMSignal makes a custom segment and an asset-group audience on it, and adds the audience to
-// the group as a signal. It returns the signal (for Undo; the segment and audience stay in the
+// AddAudienceSignal makes a custom segment and an asset-group audience on it, and adds the audience
+// to the group as a signal. It returns the signal (for Undo; the segment and audience stay in the
 // account's library, unused once the signal is removed).
-func (a Ads) AddCRMSignal(ctx context.Context, customerID, groupID string, s CRMSignal) (string, error) {
+func (a Ads) AddAudienceSignal(ctx context.Context, customerID, groupID string, s AudienceSignal) (string, error) {
 	if !digitsOnly.MatchString(groupID) || (len(s.Keywords) == 0 && len(s.URLs) == 0) {
 		return "", fmt.Errorf("google ads: nothing to build an audience signal from")
 	}
@@ -263,7 +263,7 @@ func (a Ads) AddCRMSignal(ctx context.Context, customerID, groupID string, s CRM
 		members = append(members, map[string]any{"memberType": "URL", "url": u})
 	}
 	names, err := a.mutate(ctx, customerID, "customAudiences", []map[string]any{{"create": map[string]any{
-		"name": s.Name, "type": "AUTO", "description": "Made by MarketFlow from the CRM", "members": members}}})
+		"name": s.Name, "type": "AUTO", "description": "Made by MarketFlow", "members": members}}})
 	if err != nil || len(names) == 0 || names[0] == "" {
 		return "", fmt.Errorf("google ads custom segment: %w", errOr(err))
 	}

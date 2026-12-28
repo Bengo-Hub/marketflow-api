@@ -160,7 +160,8 @@ func (g *Guard) finishDeletes(ctx context.Context) {
 	s := g.Svc
 	accs, err := s.db.ConnectedAccount.Query().
 		Where(connectedaccount.StatusNEQ("revoked"), func(q *entsql.Selector) {
-			q.Where(entsql.ExprP(q.C(connectedaccount.FieldMetadata)+"::text LIKE ?", "%"+AskPrefix+"%"))
+			// The prefix is written in: a "?" argument is not turned into Postgres's own form here.
+			q.Where(entsql.ExprP(q.C(connectedaccount.FieldMetadata) + "::text LIKE '%\"" + AskPrefix + "%'"))
 		}).Order(ent.Asc(connectedaccount.FieldID)).Limit(500).All(ctx)
 	if err != nil {
 		g.Logger.Warn("open deletes: accounts", zap.Error(err))

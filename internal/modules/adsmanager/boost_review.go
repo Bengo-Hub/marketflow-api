@@ -80,6 +80,8 @@ func (h *Handler) BoostReview(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "invalid body", nil)
 		return
 	}
+	// The written headline may take the writer's whole wait, past the server's write timeout.
+	httpapi.AllowLongWork(w, h.headlineWait(r.Context())+localCityWait+10*time.Second)
 	httpapi.JSON(w, http.StatusOK, map[string]any{"tips": h.reviewTips(r.Context(), tid, in)})
 }
 
@@ -133,7 +135,36 @@ func (h *Handler) localTip(ctx context.Context, tid uuid.UUID, in ReviewInput) (
 
 // DefaultLocalRadiusKm is the area around the business's city when the platform sets none. 45 km
 // since 2026-12-28: the owner's Kisumu ad for kids and teens courses brought its good leads there.
-const DefaultLocalRadiusKm = 45
+// An owner may choose from MinLocalRadiusKm to MaxLocalRadiusKm (owner, same day).
+const (
+	DefaultLocalRadiusKm = 45
+	MinLocalRadiusKm     = 25
+	MaxLocalRadiusKm     = 65
+)
+
+// localRadius is the radius of an ad near a city: the one chosen, kept within the limits, else the
+// platform's default.
+func (h *Handler) localRadius(ctx context.Context, chosen int) int {
+	if chosen <= 0 {
+		chosen = DefaultLocalRadiusKm
+		if h.DB != nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, h.DB, uuid.Nil, KeyLocalRadiusKm))); err == nil && n > 0 {
+				chosen = n
+			}
+		}
+	}
+	return min(max(chosen, MinLocalRadiusKm), MaxLocalRadiusKm)
+}
+
+// leadsDailyKES is the daily amount a sign-up ad needs for Meta to learn who signs up.
+func (h *Handler) leadsDailyKES(ctx context.Context) int64 {
+	if h.DB != nil {
+		if n, err := strconv.ParseInt(strings.TrimSpace(svcconfig.Value(ctx, h.DB, uuid.Nil, KeyLeadsDailyKES)), 10, 64); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 650
+}
 
 // localCityWait bounds the reads behind localCity, so a slow answer never holds the boost dialog.
 const localCityWait = 6 * time.Second
@@ -159,10 +190,7 @@ func (h *Handler) localCity(ctx context.Context, tid uuid.UUID, city, adAccountC
 		return meta.GeoCity{}, false
 	}
 	c := bestCity(found, city)
-	c.RadiusKm = DefaultLocalRadiusKm
-	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, h.DB, uuid.Nil, KeyLocalRadiusKm))); err == nil && n > 0 {
-		c.RadiusKm = meta.CityRadius(n)
-	}
+	c.RadiusKm = h.localRadius(ctx, 0)
 	return c, true
 }
 
@@ -181,13 +209,7 @@ func (h *Handler) budgetTip(ctx context.Context, in ReviewInput) (Tip, bool) {
 	if in.Objective != "leads" || in.Days <= 0 || in.Budget <= 0 {
 		return Tip{}, false
 	}
-	kes := int64(650)
-	if h.DB == nil {
-		// no settings store (tests): the default amount
-	} else if n, err := strconv.ParseInt(strings.TrimSpace(svcconfig.Value(ctx, h.DB, uuid.Nil, KeyLeadsDailyKES)), 10, 64); err == nil && n > 0 {
-		kes = n
-	}
-	daily, err := h.budgetIn(ctx, kes, strings.ToUpper(in.Currency))
+	daily, err := h.budgetIn(ctx, h.leadsDailyKES(ctx), strings.ToUpper(in.Currency))
 	if err != nil || daily <= 0 {
 		return Tip{}, false
 	}

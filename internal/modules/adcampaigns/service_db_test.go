@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -45,6 +46,17 @@ func (f *fakeSource) SetActive(_ context.Context, _ *ent.ConnectedAccount, _ str
 func (f *fakeSource) End(context.Context, *ent.ConnectedAccount, string) error {
 	f.ended++
 	return nil
+}
+
+// A login Meta ended says what to do; any other refusal keeps its own words.
+func TestReadErrorNamesAnEndedLogin(t *testing.T) {
+	ended := fmt.Errorf("meta campaigns: %w", &meta.GraphError{Code: 190})
+	if got := readError(ended); got != meta.LoginEndedText {
+		t.Fatalf("ended login: %q", got)
+	}
+	if got := readError(errors.New("token expired")); got != "token expired" {
+		t.Fatalf("other error: %q", got)
+	}
 }
 
 // Platform rows merge with the MarketFlow record that launched them (one row, with its leads);

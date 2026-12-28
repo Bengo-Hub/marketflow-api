@@ -127,9 +127,7 @@ func (k *PostKit) readPoster(ctx context.Context, v *ent.CreativeVersion) (poste
 		k.Svc.logger.Warn("poster not read for its movement", zap.String("version_id", v.ID.String()), zap.Int("status", status), zap.Error(err))
 		return posterReading{}, ErrNoMotionIdea
 	}
-	meta := copyMap(v.Metadata)
-	meta[metaMotionIdea] = map[string]any{"motion": r.Motion, "keep": r.Keep}
-	if err := k.Svc.db.CreativeVersion.UpdateOneID(v.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err := addVersionMeta(ctx, k.Svc.db, v.TenantID, v.ID, map[string]any{metaMotionIdea: r}); err != nil {
 		k.Svc.logger.Warn("poster reading not kept", zap.String("version_id", v.ID.String()), zap.Error(err))
 	}
 	return r, nil

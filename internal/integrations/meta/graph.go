@@ -133,6 +133,9 @@ func (c *Client) CreateCampaign(ctx context.Context, accessToken, adAccountID st
 	if err != nil {
 		return nil, err
 	}
+	if _, err := madeID(resp); err != nil {
+		return nil, fmt.Errorf("meta campaign: %w", err)
+	}
 	return decodeCampaign(resp)
 }
 

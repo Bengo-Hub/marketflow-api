@@ -13,9 +13,7 @@ import (
 
 // WithBase returns the client pointed at another host, for tests.
 func (c *Client) WithBase(base string, hc *http.Client) *Client {
-	out := *c
-	out.baseURL, out.httpClient = base, hc
-	return &out
+	return &Client{httpClient: hc, version: c.version, baseURL: base}
 }
 
 // Pixel is a Meta pixel (dataset) on an ad account.
@@ -33,14 +31,11 @@ func (c *Client) Pixels(ctx context.Context, token, actID string) ([]Pixel, erro
 
 // CreatePixel makes the ad account's pixel; Meta refuses when the account already has one.
 func (c *Client) CreatePixel(ctx context.Context, token, actID, name string) (string, error) {
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adspixels",
-		url.Values{"name": {name}, "access_token": {token}}, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adspixels", url.Values{"name": {name}, "access_token": {token}})
+	if err != nil {
 		return "", fmt.Errorf("meta pixel: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // MatchQuality is one event's Event Match Quality score (0 to 10).

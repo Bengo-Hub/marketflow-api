@@ -2351,6 +2351,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/ads/boost-audience": {
+            "get": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Interests a boost's audience starts from",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Version UUID",
+                        "name": "version_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "connected Meta ad account id",
+                        "name": "ad_account_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsmanager.BoostAudience"
+                        }
+                    }
+                }
+            }
+        },
         "/ads/boost-preset": {
             "get": {
                 "security": [
@@ -8254,6 +8301,58 @@ const docTemplate = `{
                     },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/creative/versions/{id}/motion-idea": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Creative"
+                ],
+                "summary": "The movement suggested for a finished poster",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Poster version UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/creative.MotionIdea"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -20069,6 +20168,26 @@ const docTemplate = `{
                 },
                 "problem": {
                     "type": "string"
+                },
+                "reconnect": {
+                    "description": "Reconnect: only connecting Meta again clears Problem (the login ended).",
+                    "type": "boolean"
+                }
+            }
+        },
+        "adsmanager.BoostAudience": {
+            "type": "object",
+            "properties": {
+                "applies": {
+                    "description": "Applies is false when the business or its plan has Advantage+ audience or the interests off;\nthe ad then shows to everybody in its area and age.",
+                    "type": "boolean"
+                },
+                "interests": {
+                    "description": "Interests is null when they could not be found now: a boost sent without the field finds them\nat launch, while an empty list sent back means the owner wants none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meta.Interest"
+                    }
                 }
             }
         },
@@ -20133,6 +20252,13 @@ const docTemplate = `{
                 "headline": {
                     "type": "string"
                 },
+                "interests": {
+                    "description": "Interests are where the ad's Advantage+ audience starts (GET /ads/boost-audience). Left out\n(null), the launch finds them; an empty list means none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meta.Interest"
+                    }
+                },
                 "link": {
                     "type": "string"
                 },
@@ -20178,12 +20304,23 @@ const docTemplate = `{
                 "ad_account_connected_id": {
                     "type": "string"
                 },
+                "age_min": {
+                    "description": "AgeMin is 18 for a sign-up form, which collects personal data.",
+                    "type": "integer"
+                },
                 "budgets": {
                     "description": "Budgets is the default budget per ad account, in that account's own currency; an account whose\nrate cannot be read is missing.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "integer",
                         "format": "int64"
+                    }
+                },
+                "cities": {
+                    "description": "Cities is where the ad shows from the start: the business's own city with a radius. Empty with\na Place means Meta could not be asked or does not know the name, so the owner searches for it;\nempty without one means the whole country.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/meta.GeoCity"
                     }
                 },
                 "days": {
@@ -20202,11 +20339,25 @@ const docTemplate = `{
                 "page_connected_id": {
                     "type": "string"
                 },
+                "place": {
+                    "description": "Place is the business's town as its profile or head office gives it (\"\" when none is known).",
+                    "type": "string"
+                },
                 "privacy_prompt": {
                     "type": "string"
                 },
                 "privacy_url": {
                     "type": "string"
+                },
+                "radius_km": {
+                    "description": "RadiusKm, RadiusMinKm and RadiusMaxKm are the default distance around a place and its limits.",
+                    "type": "integer"
+                },
+                "radius_max_km": {
+                    "type": "integer"
+                },
+                "radius_min_km": {
+                    "type": "integer"
                 }
             }
         },
@@ -20379,6 +20530,10 @@ const docTemplate = `{
                 "account_total": {
                     "type": "integer"
                 },
+                "area": {
+                    "description": "Area is where the ads show, in words (\"Kisumu and 45 km around it\"); \"\" when not known yet.",
+                    "type": "string"
+                },
                 "blockers": {
                     "type": "array",
                     "items": {
@@ -20547,6 +20702,10 @@ const docTemplate = `{
         "adsmanager.RunInput": {
             "type": "object",
             "properties": {
+                "area": {
+                    "description": "Area is AreaNear or AreaCountry; \"\" is near the business's city when it has one (run_area.go).",
+                    "type": "string"
+                },
                 "currency": {
                     "description": "Currency is what the amounts below were typed in (\"\" for the plan's). A plan now in another\ncurrency converts them, so an amount is never relabelled.",
                     "type": "string"
@@ -20570,6 +20729,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/adsmanager.PlatformChoice"
                     }
                 },
+                "radius_km": {
+                    "description": "RadiusKm is the distance around the city for AreaNear, 0 for the default (localRadius).",
+                    "type": "integer"
+                },
                 "total_cap": {
                     "type": "integer"
                 },
@@ -20581,6 +20744,13 @@ const docTemplate = `{
         "adsmanager.RunPlan": {
             "type": "object",
             "properties": {
+                "area": {
+                    "description": "Area is where the ads show (AreaNear or AreaCountry) and AreaCity the city \"near\" means; \"\"\nwhen the business has no head office city, so there is nothing to choose.",
+                    "type": "string"
+                },
+                "area_city": {
+                    "type": "string"
+                },
                 "blockers": {
                     "type": "array",
                     "items": {
@@ -20628,6 +20798,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/adsmanager.PlatformPlan"
                     }
+                },
+                "radius_km": {
+                    "description": "RadiusKm is how far around AreaCity the Meta ad shows (Google takes the county and TikTok its\nnearest area, run_area.go); 0 for the whole country.",
+                    "type": "integer"
                 },
                 "ready": {
                     "type": "boolean"
@@ -22073,6 +22247,21 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "used_mb": {
+                    "type": "integer"
+                }
+            }
+        },
+        "creative.MotionIdea": {
+            "type": "object",
+            "properties": {
+                "keeps_words": {
+                    "description": "KeepsWords says the poster was uploaded with its own words, which stay as printed.",
+                    "type": "boolean"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "seconds": {
                     "type": "integer"
                 }
             }
@@ -28034,6 +28223,17 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "region": {
+                    "type": "string"
+                }
+            }
+        },
+        "meta.Interest": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
                     "type": "string"
                 }
             }

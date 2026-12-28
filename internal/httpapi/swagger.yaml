@@ -710,6 +710,25 @@ definitions:
         type: string
       problem:
         type: string
+      reconnect:
+        description: 'Reconnect: only connecting Meta again clears Problem (the login
+          ended).'
+        type: boolean
+    type: object
+  adsmanager.BoostAudience:
+    properties:
+      applies:
+        description: |-
+          Applies is false when the business or its plan has Advantage+ audience or the interests off;
+          the ad then shows to everybody in its area and age.
+        type: boolean
+      interests:
+        description: |-
+          Interests is null when they could not be found now: a boost sent without the field finds them
+          at launch, while an empty list sent back means the owner wants none.
+        items:
+          $ref: '#/definitions/meta.Interest'
+        type: array
     type: object
   adsmanager.BoostInput:
     properties:
@@ -766,6 +785,13 @@ definitions:
         type: array
       headline:
         type: string
+      interests:
+        description: |-
+          Interests are where the ad's Advantage+ audience starts (GET /ads/boost-audience). Left out
+          (null), the launch finds them; an empty list means none.
+        items:
+          $ref: '#/definitions/meta.Interest'
+        type: array
       link:
         type: string
       message:
@@ -800,6 +826,9 @@ definitions:
     properties:
       ad_account_connected_id:
         type: string
+      age_min:
+        description: AgeMin is 18 for a sign-up form, which collects personal data.
+        type: integer
       budgets:
         additionalProperties:
           format: int64
@@ -808,6 +837,14 @@ definitions:
           Budgets is the default budget per ad account, in that account's own currency; an account whose
           rate cannot be read is missing.
         type: object
+      cities:
+        description: |-
+          Cities is where the ad shows from the start: the business's own city with a radius. Empty with
+          a Place means Meta could not be asked or does not know the name, so the owner searches for it;
+          empty without one means the whole country.
+        items:
+          $ref: '#/definitions/meta.GeoCity'
+        type: array
       days:
         type: integer
       link:
@@ -820,10 +857,22 @@ definitions:
         type: string
       page_connected_id:
         type: string
+      place:
+        description: Place is the business's town as its profile or head office gives
+          it ("" when none is known).
+        type: string
       privacy_prompt:
         type: string
       privacy_url:
         type: string
+      radius_km:
+        description: RadiusKm, RadiusMinKm and RadiusMaxKm are the default distance
+          around a place and its limits.
+        type: integer
+      radius_max_km:
+        type: integer
+      radius_min_km:
+        type: integer
     type: object
   adsmanager.DaysHint:
     properties:
@@ -948,6 +997,10 @@ definitions:
         type: integer
       account_total:
         type: integer
+      area:
+        description: Area is where the ads show, in words ("Kisumu and 45 km around
+          it"); "" when not known yet.
+        type: string
       blockers:
         items:
           type: string
@@ -1081,6 +1134,10 @@ definitions:
     type: object
   adsmanager.RunInput:
     properties:
+      area:
+        description: Area is AreaNear or AreaCountry; "" is near the business's city
+          when it has one (run_area.go).
+        type: string
       currency:
         description: |-
           Currency is what the amounts below were typed in ("" for the plan's). A plan now in another
@@ -1100,6 +1157,10 @@ definitions:
         items:
           $ref: '#/definitions/adsmanager.PlatformChoice'
         type: array
+      radius_km:
+        description: RadiusKm is the distance around the city for AreaNear, 0 for
+          the default (localRadius).
+        type: integer
       total_cap:
         type: integer
       version_id:
@@ -1107,6 +1168,13 @@ definitions:
     type: object
   adsmanager.RunPlan:
     properties:
+      area:
+        description: |-
+          Area is where the ads show (AreaNear or AreaCountry) and AreaCity the city "near" means; ""
+          when the business has no head office city, so there is nothing to choose.
+        type: string
+      area_city:
+        type: string
       blockers:
         items:
           type: string
@@ -1142,6 +1210,11 @@ definitions:
         items:
           $ref: '#/definitions/adsmanager.PlatformPlan'
         type: array
+      radius_km:
+        description: |-
+          RadiusKm is how far around AreaCity the Meta ad shows (Google takes the county and TikTok its
+          nearest area, run_area.go); 0 for the whole country.
+        type: integer
       ready:
         type: boolean
       total:
@@ -2159,6 +2232,17 @@ definitions:
       threshold_pct:
         type: integer
       used_mb:
+        type: integer
+    type: object
+  creative.MotionIdea:
+    properties:
+      keeps_words:
+        description: KeepsWords says the poster was uploaded with its own words, which
+          stay as printed.
+        type: boolean
+      prompt:
+        type: string
+      seconds:
         type: integer
     type: object
   creative.MotionInput:
@@ -6468,6 +6552,13 @@ definitions:
       region:
         type: string
     type: object
+  meta.Interest:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+    type: object
   onboarding.Checklist:
     properties:
       complete:
@@ -9388,6 +9479,36 @@ paths:
       security:
       - bearerAuth: []
       summary: Choose or hide an ad account
+      tags:
+      - Ads
+  /ads/boost-audience:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version UUID
+        in: query
+        name: version_id
+        required: true
+        type: string
+      - description: connected Meta ad account id
+        in: query
+        name: ad_account_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsmanager.BoostAudience'
+      security:
+      - bearerAuth: []
+      summary: Interests a boost's audience starts from
       tags:
       - Ads
   /ads/boost-preset:
@@ -13176,6 +13297,39 @@ paths:
       security:
       - bearerAuth: []
       summary: Make a motion poster (a short clip) of a finished poster
+      tags:
+      - Creative
+  /creative/versions/{id}/motion-idea:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Poster version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/creative.MotionIdea'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: The movement suggested for a finished poster
       tags:
       - Creative
   /creative/versions/{id}/post-preset:

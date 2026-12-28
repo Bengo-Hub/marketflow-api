@@ -136,13 +136,11 @@ func (c *Client) CreateDynamicCreative(ctx context.Context, token, actID string,
 	if dof := featureSpec(in.Features); dof != "" {
 		form.Set("degrees_of_freedom_spec", dof)
 	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adcreatives", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adcreatives", form)
+	if err != nil {
 		return "", fmt.Errorf("meta dynamic creative: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // AssetRow is one asset's lifetime numbers in a dynamic creative ad: the body text or the video,

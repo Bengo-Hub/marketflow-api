@@ -54,6 +54,10 @@ func (f *fakeMetaGraph) server(t *testing.T) *httptest.Server {
 		defer f.mu.Unlock()
 		id := p[strings.LastIndex(p, "/")+1:]
 		switch {
+		case strings.HasSuffix(p, "/search") && r.URL.Query().Get("type") == "adinterest":
+			b, _ := json.Marshal(map[string]any{"data": []map[string]any{{"id": "id-" + r.URL.Query().Get("q"), "name": r.URL.Query().Get("q")}}})
+			_, _ = w.Write(b)
+			return
 		case strings.HasSuffix(p, "/act_9/adsets"):
 			f.query = r.URL.Query()
 			b, _ := json.Marshal(map[string]any{"data": f.adSets})

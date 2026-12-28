@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/serviceconfig"
 	"github.com/bengobox/marketflow-api/internal/flp"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
@@ -830,7 +831,9 @@ var runAdsDefaults = []configDefault{
 	{adsetup.KeyAutoSitelinks, "on", "string", "The auto-optimiser adds sitelinks and callouts to every running Google campaign from the business's own pages and services, on the domain its ads open (on or off)."},
 	{adsetup.KeyWantSitelinks, "6", "int", "Sitelinks the auto-optimiser aims for on each running Google campaign (2 to 20; Google advises 6 or more)."},
 	{adsetup.KeyWantCallouts, "4", "int", "Callouts the auto-optimiser aims for on each running Google campaign (0 to 20)."},
-	{"ads.auto_optimise.crm_signals", "on", "string", "The auto-optimiser adds an audience signal from the CRM (what leads asked about, deals won, services, website) to asset groups without one (on or off)."},
+	{"ads.auto_optimise.crm_signals", "on", "string", "The audience signals the auto-optimiser adds also use the CRM (what leads asked about, deals won) on a plan that includes it (on or off)."},
+	{adsetup.KeyAutoAudience, "on", "string", "The auto-optimiser adds an audience signal to running asset groups without one: people who search for the group's own search themes and the business's services, or browse its website (on or off)."},
+	{adinterests.Key, "on", "string", "Meta ads with Advantage+ audience start from interests that fit the ad's offering, found in Meta's own interest list; Meta goes beyond them when it expects better results (on or off)."},
 	{"ads.meta.advantage_creative", "on", "string", "Meta Advantage+ creative features on new Meta ads (on or off); a plan without the automatic improvements opts out."},
 	{"ads.meta.advantage_audience", "on", "string", "Meta Advantage+ audience on new Meta ad sets (on: ages become suggestions, 18 to 25 minimum, up to 65; off: the ages hold)."},
 	{"ads.meta.dynamic_creative", "off", "string", "Test my hooks and videos (on or off): a website boost of a business with a Meta pixel and the plan feature runs as one Meta dynamic creative ad mixing its hooks and videos, and the winner is read back. Off keeps every boost as it is."},

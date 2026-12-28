@@ -1,6 +1,7 @@
 package adsmanager
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -68,6 +70,9 @@ type storedPlan struct {
 	Days        int    `json:"days,omitempty"`
 	// Dynamic: the owner asked for one dynamic creative ad (Test my hooks and videos).
 	Dynamic bool `json:"dynamic,omitempty"`
+	// Interests are the ones the owner kept in the Boost dialog: null means the launch finds them
+	// (adinterests), an empty list that the owner wants none.
+	Interests []meta.Interest `json:"interests"`
 }
 
 // Worker runs due launches. One pod per period (ClaimPeriod), at most Batch launches a tick.
@@ -81,6 +86,18 @@ type Worker struct {
 	Now    func() time.Time
 	// Gate reads the plan's ad optimisations (adtier); nil allows all.
 	Gate *adtier.Gate
+	// Interests finds the audience's starting interests for a boost that names none; nil sends none.
+	Interests *adinterests.Finder
+	// OnFailed hears of a launch that stopped, so the owner is told; nil tells nobody.
+	OnFailed func(ctx context.Context, f FailedLaunch)
+}
+
+// FailedLaunch is a boost that stopped while launching.
+type FailedLaunch struct {
+	TenantID, CampaignID uuid.UUID
+	Name, Reason         string
+	At                   time.Time
+	CanRetry             bool
 }
 
 // Meta automation switches (tenant row over the platform row, on unless "off").
@@ -154,8 +171,13 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 	}
 	plan, err := w.plan(ctx, c, l.Plan)
 	if err != nil {
-		l.State.Stage, l.State.Error = StageFailed, err.Error()
-		return w.save(ctx, c.ID, l, CampaignFailed)
+		// The step it stopped at is kept, so Try again works once the account is connected again.
+		l.State.FailedAt, l.State.Stage, l.State.Error = cmp.Or(l.State.Stage, StageCampaign), StageFailed, err.Error()
+		if err := w.save(ctx, c.ID, l, CampaignFailed); err != nil {
+			return err
+		}
+		w.failed(ctx, c, l.State)
+		return nil
 	}
 	actID := plan.AdAccountID
 	var seen *FundingSeen
@@ -187,8 +209,28 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 		}
 		return w.save(ctx, c.ID, l, status)
 	}
-	_, err = Step(ctx, w.Meta, plan, l.State, w.Now().UTC(), funded, save)
-	return err
+	before := l.State.Attempts
+	st, err := Step(ctx, w.Meta, plan, l.State, w.Now().UTC(), funded, save)
+	switch {
+	case err != nil:
+		return err
+	case st.Stage == StageFailed:
+		w.failed(ctx, c, st)
+	case st.Error != "" && st.Attempts != before:
+		// Meta's answer to every failed try is kept: a launch that gives up shows only its last one.
+		w.Logger.Warn("launch step to be tried again", zap.String("campaign", c.ID.String()), zap.String("stage", st.Stage),
+			zap.Int("attempts", st.Attempts), zap.String("error", st.Error))
+	}
+	return nil
+}
+
+// failed logs a launch that stopped and tells the owner (OnFailed).
+func (w *Worker) failed(ctx context.Context, c *ent.Campaign, st State) {
+	w.Logger.Warn("launch failed", zap.String("campaign", c.ID.String()), zap.String("stage", st.FailedAt), zap.String("error", st.Error))
+	if w.OnFailed != nil {
+		w.OnFailed(ctx, FailedLaunch{TenantID: c.TenantID, CampaignID: c.ID, Name: c.Name, Reason: st.Error,
+			At: w.Now().UTC(), CanRetry: retryable(CampaignFailed, st) == nil})
+	}
 }
 
 // plan rebuilds the launch plan with fresh tokens and the asset's current URL.
@@ -226,7 +268,13 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 			dyn.hooks = VersionHooks(v)
 		}
 	}
-	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget,
+	interests := sp.Interests
+	if interests == nil && w.Interests != nil && audience != nil && *audience && (c.MetaAdsetID == nil || *c.MetaAdsetID == "") {
+		if v, err := w.DB.CreativeVersion.Get(ctx, asset.VersionID); err == nil && v.TenantID == c.TenantID {
+			interests = w.Interests.For(ctx, v, adTok)
+		}
+	}
+	return Plan{Name: c.Name, AdAccountID: actID, Token: adTok, Currency: sp.Currency, Budget: sp.Budget, Interests: interests,
 		Dynamic: dyn.on, AssetID: sp.AssetID, Hooks: dyn.hooks, PixelID: dyn.pixel, PixelEvent: dyn.event,
 		BudgetMode: sp.BudgetMode, DailyBudget: sp.DailyBudget, Days: sp.Days, Start: sp.Start, End: sp.End, Objective: sp.Objective, PageID: pageID, InstagramID: sp.InstagramID,
 		WhatsAppNumber: sp.WhatsAppNumber, Countries: sp.Countries, Cities: sp.Cities, AgeMin: sp.AgeMin, AgeMax: sp.AgeMax,
@@ -265,10 +313,15 @@ func SaveLaunch(ctx context.Context, db *ent.Client, id uuid.UUID, l stored, sta
 	if err != nil {
 		return err
 	}
+	// The owner's "I have paid" (markPaid) may arrive while the worker is between its read and this
+	// write: once stored it stays.
+	paid := "COALESCE((" + campaign.FieldMetadata + "->'launch'->'state'->>'paid_confirmed')::boolean, false)"
 	value := entsql.ExprFunc(func(bd *entsql.Builder) {
-		bd.WriteString("(COALESCE(" + campaign.FieldMetadata + ", '{}'::jsonb) || ")
+		bd.WriteString("(COALESCE(" + campaign.FieldMetadata + ", '{}'::jsonb) || CASE WHEN " + paid + " THEN jsonb_set(")
 		bd.Arg(string(b))
-		bd.WriteString("::jsonb)")
+		bd.WriteString("::jsonb, '{launch,state,paid_confirmed}', 'true'::jsonb) ELSE ")
+		bd.Arg(string(b))
+		bd.WriteString("::jsonb END)")
 	})
 	u := db.Campaign.Update().
 		// A paused or cancelled boost is never moved back by a worker save.
@@ -286,6 +339,20 @@ func SaveLaunch(ctx context.Context, db *ent.Client, id uuid.UUID, l stored, sta
 	}
 	_, err = u.Save(ctx)
 	return err
+}
+
+// markPaid keeps the owner's "I have paid" on a launching boost and nothing else, so it cannot undo a
+// step the worker is saving at the same moment. A launch waiting for the money is looked at right away.
+func markPaid(ctx context.Context, db *ent.Client, id uuid.UUID, now time.Time) error {
+	state := campaign.FieldMetadata + "->'launch'->'state'"
+	value := entsql.ExprFunc(func(bd *entsql.Builder) {
+		bd.WriteString("jsonb_set(" + campaign.FieldMetadata + ", '{launch,state}', (" + state + ") || jsonb_build_object('paid_confirmed', true) || " +
+			"CASE WHEN " + state + "->>'stage' = '" + StageFunding + "' THEN jsonb_build_object('next_at', ")
+		bd.Arg(now.UTC().Format(time.RFC3339Nano))
+		bd.WriteString("::text) ELSE '{}'::jsonb END)")
+	})
+	return db.Campaign.Update().Where(campaign.IDEQ(id), campaign.StatusEQ(CampaignLaunching)).
+		Modify(func(ub *entsql.UpdateBuilder) { ub.Set(campaign.FieldMetadata, value) }).Exec(ctx)
 }
 
 // extraVariants loads a boost's extra videos; one removed since the boost was made is skipped,

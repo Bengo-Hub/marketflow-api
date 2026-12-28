@@ -3,6 +3,7 @@ package meta
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -122,13 +123,11 @@ func (c *Client) CreateKESAdAccount(ctx context.Context, token, businessID, name
 		"end_advertiser": {firstOr(pageID, "NONE")}, "media_agency": {"NONE"}, "partner": {"NONE"},
 		"access_token": {token},
 	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(businessID)+"/adaccount", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(businessID)+"/adaccount", form)
+	if err != nil {
 		return "", fmt.Errorf("meta create ad account: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // Business is a business portfolio the user can manage.
@@ -169,6 +168,9 @@ type AdSetInput struct {
 	// AdvantageAudience sends targeting_automation.advantage_audience (1 on, 0 off); nil sends
 	// nothing (Meta's own default).
 	AdvantageAudience *bool
+	// Interests are where an Advantage+ audience starts looking (interests.go). They are sent only
+	// with Advantage+ audience on: without it they would close the ad to everybody else.
+	Interests []Interest
 	// DynamicCreative sends is_dynamic_creative=true: the ad set then holds one dynamic creative
 	// ad (dynamic_creative.go). Meta fixes it for the ad set's life.
 	DynamicCreative bool
@@ -208,6 +210,9 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 				targeting["age_min"] = 25
 			}
 			delete(targeting, "age_max")
+			if len(cleanInterests(in.Interests)) > 0 {
+				targeting["flexible_spec"] = interestSpec(in.Interests)
+			}
 		}
 		targeting["targeting_automation"] = map[string]any{"advantage_audience": flag}
 	}
@@ -241,25 +246,21 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 	if in.DynamicCreative {
 		form.Set("is_dynamic_creative", "true")
 	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adsets", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adsets", form)
+	if err != nil {
 		return "", fmt.Errorf("meta ad set: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // UploadAdVideo hands Meta the approved asset's public URL (POST /act_{id}/advideos file_url).
 func (c *Client) UploadAdVideo(ctx context.Context, token, actID, fileURL, title string) (string, error) {
 	form := url.Values{"file_url": {fileURL}, "title": {truncate(title, 250)}, "access_token": {token}}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/advideos", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/advideos", form)
+	if err != nil {
 		return "", fmt.Errorf("meta ad video: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // CreativeInput is a video ad creative.
@@ -351,13 +352,11 @@ func (c *Client) CreateLeadForm(ctx context.Context, pageToken, pageID string, i
 	pj, _ := json.Marshal(map[string]any{"url": in.PrivacyURL, "link_text": "Privacy policy"})
 	form := url.Values{"name": {truncate(in.Name, 200)}, "questions": {string(qj)}, "privacy_policy": {string(pj)},
 		"block_display_for_non_targeted_viewer": {"true"}, "follow_up_action_url": {in.FollowUpURL}, "access_token": {pageToken}}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(pageID)+"/leadgen_forms", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(pageID)+"/leadgen_forms", form)
+	if err != nil {
 		return "", fmt.Errorf("meta lead form: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // CreateAdCreative creates the creative (POST /act_{id}/adcreatives).
@@ -389,26 +388,43 @@ func (c *Client) CreateAdCreative(ctx context.Context, token, actID string, in C
 	if dof := featureSpec(in.Features); dof != "" {
 		form.Set("degrees_of_freedom_spec", dof)
 	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adcreatives", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adcreatives", form)
+	if err != nil {
 		return "", fmt.Errorf("meta ad creative: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
 }
 
 // CreateAd creates a PAUSED ad; Meta reviews it whatever its status.
 func (c *Client) CreateAd(ctx context.Context, token, actID, name, adSetID, creativeID string) (string, error) {
 	cj, _ := json.Marshal(map[string]string{"creative_id": creativeID})
 	form := url.Values{"name": {name}, "adset_id": {adSetID}, "creative": {string(cj)}, "status": {"PAUSED"}, "access_token": {token}}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/ads", form, &out); err != nil {
+	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/ads", form)
+	if err != nil {
 		return "", fmt.Errorf("meta ad: %w", err)
 	}
-	return out.ID, nil
+	return id, nil
+}
+
+// FindAd is the id of the ad with this name in an ad set, "" when it holds none (GET
+// /{ad_set_id}/ads, which leaves out deleted and archived ads).
+func (c *Client) FindAd(ctx context.Context, token, adSetID, name string) (string, error) {
+	q := url.Values{"fields": {"id,name"}, "limit": {"100"}, "access_token": {token}}
+	var out struct {
+		Data []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/"+url.PathEscape(adSetID)+"/ads?"+q.Encode(), &out); err != nil {
+		return "", fmt.Errorf("meta ads of the ad set: %w", err)
+	}
+	for _, a := range out.Data {
+		if strings.TrimSpace(a.Name) == strings.TrimSpace(name) {
+			return a.ID, nil
+		}
+	}
+	return "", nil
 }
 
 // SetStatus sets ACTIVE or PAUSED on a campaign, ad set or ad (POST /{id} status=).
@@ -416,10 +432,12 @@ func (c *Client) SetStatus(ctx context.Context, token, objectID, status string) 
 	if status != "ACTIVE" && status != "PAUSED" {
 		return fmt.Errorf("meta status: %q is not ACTIVE or PAUSED", status)
 	}
-	var out struct {
-		Success bool `json:"success"`
+	var raw json.RawMessage
+	err := c.postJSON(ctx, "/"+url.PathEscape(objectID), url.Values{"status": {status}, "access_token": {token}}, &raw)
+	if err == nil {
+		err = refusedQuietly(raw)
 	}
-	if err := c.postJSON(ctx, "/"+url.PathEscape(objectID), url.Values{"status": {status}, "access_token": {token}}, &out); err != nil {
+	if err != nil {
 		return fmt.Errorf("meta status: %w", err)
 	}
 	return nil
@@ -487,6 +505,32 @@ func (c *Client) postJSON(ctx context.Context, path string, form url.Values, out
 		return graphErr(resp.StatusCode, b)
 	}
 	return json.Unmarshal(b, out)
+}
+
+// create posts a form that makes an object and returns its id. Meta can answer a create with success
+// and no id (a boost's ad, 2026-12-28: the launch then asked for the review of an ad that had no id
+// and gave up without a reason). That is an error here, and it carries Meta's own answer.
+func (c *Client) create(ctx context.Context, path string, form url.Values) (string, error) {
+	var raw json.RawMessage
+	if err := c.postJSON(ctx, path, form, &raw); err != nil {
+		return "", err
+	}
+	return madeID(raw)
+}
+
+// madeID reads the id out of the answer to a create.
+func madeID(raw []byte) (string, error) {
+	var out struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(raw, &out) == nil && out.ID != "" {
+		return out.ID, nil
+	}
+	var ge *GraphError
+	if err := graphErr(http.StatusOK, raw); errors.As(err, &ge) && ge.Code != 0 {
+		return "", ge // an error sent with a success status
+	}
+	return "", fmt.Errorf("Meta gave no id for it and answered: %s", truncate(string(raw), 300)) //nolint:staticcheck // shown to the owner
 }
 
 // GraphError is a Graph API error; Code lets callers react (613 and 80004 are rate limits).

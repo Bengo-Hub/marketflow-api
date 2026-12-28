@@ -817,9 +817,11 @@ type AdsHandlers struct {
 	SetAdAccount http.HandlerFunc
 	// BoostPreset is GET /ads/boost-preset: what the Boost dialog starts with (item 72).
 	BoostPreset http.HandlerFunc
-	Accounts    http.HandlerFunc
-	CreateKES   http.HandlerFunc
-	Quote       http.HandlerFunc
+	// BoostAudience is GET /ads/boost-audience: the interests a Meta ad's audience starts from.
+	BoostAudience http.HandlerFunc
+	Accounts      http.HandlerFunc
+	CreateKES     http.HandlerFunc
+	Quote         http.HandlerFunc
 	// BudgetCheck is POST /ads/budget-check: the shared check of daily budgets, days and total
 	// cap against each selected platform's lowest daily budget (adbudget).
 	BudgetCheck http.HandlerFunc
@@ -1774,6 +1776,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Get("/accounts", deps.AdsHandlers.Accounts)
 					if deps.AdsHandlers.BoostPreset != nil {
 						r.Get("/boost-preset", deps.AdsHandlers.BoostPreset)
+					}
+					if deps.AdsHandlers.BoostAudience != nil {
+						r.Get("/boost-audience", deps.AdsHandlers.BoostAudience)
 					}
 					if deps.AdsHandlers.AdAccounts != nil {
 						r.Get("/ad-accounts", deps.AdsHandlers.AdAccounts)

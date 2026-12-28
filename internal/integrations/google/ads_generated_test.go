@@ -79,8 +79,8 @@ func TestAddSearchThemesPartialFailure(t *testing.T) {
 	}
 }
 
-// The CRM signal is a custom segment, an asset-group audience on it, then the signal.
-func TestAddCRMSignalShapes(t *testing.T) {
+// The audience signal is a custom segment, an asset-group audience on it, then the signal.
+func TestAddAudienceSignalShapes(t *testing.T) {
 	var paths []string
 	ads := fakeAds(t, func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
@@ -111,7 +111,7 @@ func TestAddCRMSignalShapes(t *testing.T) {
 			_, _ = w.Write([]byte(`{"results":[{"resourceName":"customers/1/assetGroupSignals/77~3"}]}`))
 		}
 	})
-	sig, err := ads.AddCRMSignal(context.Background(), "1", "77", CRMSignal{Name: "MarketFlow CRM 77", Keywords: []string{"bookkeeping"}, URLs: []string{"https://shop.test"}})
+	sig, err := ads.AddAudienceSignal(context.Background(), "1", "77", AudienceSignal{Name: "MarketFlow audience 77", Keywords: []string{"bookkeeping"}, URLs: []string{"https://shop.test"}})
 	if err != nil || sig != "customers/1/assetGroupSignals/77~3" || len(paths) != 3 {
 		t.Fatalf("sig %q err %v paths %v", sig, err, paths)
 	}

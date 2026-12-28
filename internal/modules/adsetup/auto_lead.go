@@ -422,13 +422,15 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	link, err := ads.AddLeadForm(ctx, a.ExternalID, g.CampaignID, f)
 	if err != nil {
 		c.Status, c.Error = ChangeFailed, safeErr(err)
-		if byHand && !leadFormTermsRefusal(c.Error) {
+		second := byHand && !leadFormTermsRefusal(c.Error) && strings.Contains(c.Error, "google ads 400") // Google's no, not an outage
+		if second {
 			c.Error = secondFormRefused + c.Error
 		}
 		o.log(ctx, a, c)
-		if leadFormTermsRefusal(c.Error) {
-			// Only the owner can accept Google's terms (guide shows the steps). It is no fault of the
-			// account, so its other fixes keep their daily run; the form is tried again each day.
+		if second || leadFormTermsRefusal(c.Error) {
+			// Only the owner can accept Google's terms or remove the form made by hand (guide shows the
+			// steps). It is no fault of the account, so its other fixes keep their daily run; the form
+			// is tried again each day.
 			return nil
 		}
 		return err

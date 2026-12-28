@@ -25,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
@@ -84,6 +85,8 @@ type Handler struct {
 	Gate *adtier.Gate
 	// Images keeps Google-made pictures in Brand images (auto_assets.go); nil copies none.
 	Images GoogleImageStore
+	// Interests finds the interests of an ad MarketFlow launched (meta_adsets.go); nil adds none.
+	Interests *adinterests.Finder
 	// Budget approves, dismisses or undoes a campaign budget change (kind budget, recorded by
 	// adcampaigns on any platform) and BudgetFail writes its errors; nil leaves them unhandled.
 	Budget     func(ctx context.Context, tenantID, id uuid.UUID, action, by string) (any, error)

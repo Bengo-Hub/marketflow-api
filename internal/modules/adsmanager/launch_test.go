@@ -25,6 +25,12 @@ type fakeGraph struct {
 	// reviewByAd answers the review of a specific ad (extras); default is the review list.
 	reviewByAd map[string]string
 	dynamic    meta.DynamicCreativeInput
+	// adErrs are the answers of the next ad creations, nil for one that works; held are the ads an ad
+	// set already has, by name.
+	adErrs []error
+	held   map[string]string
+	// reviewErrs fails that many review reads.
+	reviewErrs int
 }
 
 // Owner 2026-11-10: a leads boost uses a Meta instant form. One form per boost, made with the
@@ -98,10 +104,26 @@ func (f *fakeGraph) CreateLeadForm(_ context.Context, pageToken, _ string, in me
 }
 func (f *fakeGraph) CreateAd(context.Context, string, string, string, string, string) (string, error) {
 	f.calls = append(f.calls, "ad")
+	if len(f.adErrs) > 0 {
+		err := f.adErrs[0]
+		if f.adErrs = f.adErrs[1:]; err != nil {
+			return "", err
+		}
+	}
 	f.nAd++
 	return seq("ad", f.nAd), nil
 }
+func (f *fakeGraph) FindAd(_ context.Context, _, _, name string) (string, error) {
+	return f.held[name], nil
+}
 func (f *fakeGraph) GetAdReview(_ context.Context, _, adID string) (*meta.AdReview, error) {
+	if adID == "" {
+		return nil, &meta.GraphError{Status: 400, Code: 100, Message: "Unsupported get request"}
+	}
+	if f.reviewErrs > 0 {
+		f.reviewErrs--
+		return nil, &meta.GraphError{Status: 500, Code: 2, Message: "Service temporarily unavailable"}
+	}
 	if s, ok := f.reviewByAd[adID]; ok {
 		return &meta.AdReview{EffectiveStatus: s}, nil
 	}

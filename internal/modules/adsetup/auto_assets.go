@@ -50,10 +50,12 @@ import (
 //     chose automatic (adtier.GoogleImages, ads.google_images.share approve | auto); Google's own
 //     videos are never copied: they live on a Google-owned channel and YouTube's terms forbid
 //     downloading them;
-//   - an audience signal from the CRM per asset group: a custom segment of what leads asked about,
-//     the deals won and the services sold, plus the website (adtier.CRMSignals,
-//     ads.auto_optimise.crm_signals). Customer Match lists are not used: Google allows them for
-//     targeting only after 90 days and USD 50,000 of spend.
+//   - an audience signal per asset group without one: a custom segment of the group's own search
+//     themes and the services sold, plus the website (adtier.AutoOptimise,
+//     ads.auto_optimise.audience_signals), and first of all what leads asked about and the deals won
+//     on a plan with adtier.CRMSignals (ads.auto_optimise.crm_signals). Until 2026-12-28 only the
+//     CRM gave signals, so a new business or a smaller plan had none (owner). Customer Match lists
+//     are not used: Google allows them for targeting only after 90 days and USD 50,000 of spend.
 
 // Change kinds of these steps.
 const (
@@ -65,10 +67,11 @@ const (
 
 // Service config keys.
 const (
-	KeyAutoThemes      = "ads.auto_optimise.search_themes" // on (default) or off
-	KeyAutoVideoUpload = "ads.auto_optimise.video_uploads" // on (default) or off
-	KeyAutoCRMSignals  = "ads.auto_optimise.crm_signals"   // on (default) or off
-	KeyImagesShare     = "ads.google_images.share"         // approve (default) or auto
+	KeyAutoThemes      = "ads.auto_optimise.search_themes"    // on (default) or off
+	KeyAutoVideoUpload = "ads.auto_optimise.video_uploads"    // on (default) or off
+	KeyAutoAudience    = "ads.auto_optimise.audience_signals" // on (default) or off
+	KeyAutoCRMSignals  = "ads.auto_optimise.crm_signals"      // on (default) or off
+	KeyImagesShare     = "ads.google_images.share"            // approve (default) or auto
 )
 
 // Share modes for Google-made images.
@@ -512,17 +515,25 @@ func (o *AutoOptimiser) download(ctx context.Context, u string) ([]byte, error) 
 	return b, nil
 }
 
-// --- CRM signal ---
+// --- audience signal ---
 
-// crmKeywords are what the business's leads asked about in the last year, the deals it won and its
-// services: the words of a custom segment (at most 20, most asked first).
-func (o *AutoOptimiser) crmKeywords(ctx context.Context, tid uuid.UUID, p Profile) []string {
+// signalWord is a text as a member of a custom segment: lower case, one line; "" when it cannot be.
+func signalWord(s string) string {
+	s = strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(s, "_", " ")), " "))
+	if s == "other" || len([]rune(s)) > 80 {
+		return ""
+	}
+	return s
+}
+
+// crmKeywords are what the business's leads asked about in the last year and the deals it won, most
+// asked first.
+func (o *AutoOptimiser) crmKeywords(ctx context.Context, tid uuid.UUID) []string {
 	since := o.now().AddDate(-1, 0, 0)
 	counts := map[string]int{}
 	var order []string
 	bump := func(s string, w int) {
-		s = strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(s, "_", " ")), " "))
-		if s == "" || s == "other" || len([]rune(s)) > 80 {
+		if s = signalWord(s); s == "" {
 			return
 		}
 		if _, ok := counts[s]; !ok {
@@ -541,55 +552,69 @@ func (o *AutoOptimiser) crmKeywords(ctx context.Context, tid uuid.UUID, p Profil
 			bump(s, 2)
 		}
 	}
-	for _, s := range p.Services {
-		bump(s, 1)
-	}
 	sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] > counts[order[j]] })
+	return order
+}
+
+// signalWords are the words of one group's custom segment: the CRM's first, then the group's own
+// search themes, then the services; each once, only what Google takes, at most 20.
+func signalWords(crm, themes, services []string) []string {
 	var out []string
-	for _, s := range order {
-		if themeSafe(s) {
+	seen := map[string]bool{}
+	for _, list := range [][]string{crm, themes, services} {
+		for _, s := range list {
+			if s = signalWord(s); s == "" || seen[s] || !themeSafe(s) || len(out) == 20 {
+				continue
+			}
+			seen[s] = true
 			out = append(out, s)
-		}
-		if len(out) == 20 {
-			break
 		}
 	}
 	return out
 }
 
-// crmSignals adds a CRM audience signal to each running asset group without an audience signal.
-func (o *AutoOptimiser) crmSignals(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, groups []google.AssetGroup, p Profile) error {
+// audienceSignals adds an audience signal to each running asset group without one. withCRM puts
+// what the business's own customers asked about first.
+func (o *AutoOptimiser) audienceSignals(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, groups []google.AssetGroup, p Profile, withCRM bool) error {
 	signals, err := ads.Signals(ctx, a.ExternalID, "")
 	if err != nil {
 		return err
 	}
-	withAudience := map[string]bool{}
+	withAudience, themes := map[string]bool{}, map[string][]string{}
 	for _, s := range signals {
 		if s.Audience != "" {
 			withAudience[s.GroupID] = true
 		}
+		if s.Theme != "" {
+			themes[s.GroupID] = append(themes[s.GroupID], s.Theme)
+		}
 	}
-	var words []string
+	var crm []string
 	read := false
 	for _, g := range groups {
 		key := KindAudience + ":" + g.ID
 		if withAudience[g.ID] || o.settled(ctx, a, key) {
 			continue
 		}
-		if !read {
-			words, read = o.crmKeywords(ctx, a.TenantID, p), true
+		if withCRM && !read {
+			crm, read = o.crmKeywords(ctx, a.TenantID), true
 		}
+		words := signalWords(crm, themes[g.ID], p.Services)
 		if len(words) < 3 {
-			return nil // too little in the CRM yet to describe the business's customers
+			continue // too little known yet to describe who buys
 		}
-		s := google.CRMSignal{Name: clip("MarketFlow CRM signal "+g.ID+" "+o.now().UTC().Format("2006-01-02"), 100), Keywords: words}
+		s := google.AudienceSignal{Name: clip("MarketFlow audience signal "+g.ID+" "+o.now().UTC().Format("2006-01-02"), 100), Keywords: words}
 		if p.Website != "" {
 			s.URLs = []string{p.Website}
 		}
+		title, about := "Added an audience signal to the ad group \"%s\"", "People who search for or browse what this ad group offers:"
+		if len(crm) > 0 {
+			title, about = "Added an audience signal from your CRM to the ad group \"%s\"", "People who search for or browse what your customers asked about:"
+		}
 		c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, AssetGroupID: g.ID, Kind: KindAudience, Key: key,
-			Title:  fmt.Sprintf("Added an audience signal from your CRM to the ad group \"%s\"", g.Name),
-			Points: append([]string{"People who search for or browse what your customers asked about:"}, words...)}
-		sig, err := ads.AddCRMSignal(ctx, a.ExternalID, g.ID, s)
+			Title:  fmt.Sprintf(title, g.Name),
+			Points: append([]string{about}, words...)}
+		sig, err := ads.AddAudienceSignal(ctx, a.ExternalID, g.ID, s)
 		if err != nil {
 			c.Status, c.Error = ChangeFailed, safeErr(err)
 		} else {
@@ -621,8 +646,10 @@ func (o *AutoOptimiser) runAssets(ctx context.Context, ads google.Ads, a *ent.Co
 			errs = append(errs, err)
 		}
 	}
-	if len(groups) > 0 && o.has(ctx, a, adtier.CRMSignals) && on(ctx, db, a.TenantID, KeyAutoCRMSignals) {
-		if err := o.crmSignals(ctx, ads, a, groups, p); err != nil {
+	// After the search themes, so a group's new themes feed its signal in the same run.
+	if len(groups) > 0 && on(ctx, db, a.TenantID, KeyAutoAudience) {
+		withCRM := o.has(ctx, a, adtier.CRMSignals) && on(ctx, db, a.TenantID, KeyAutoCRMSignals)
+		if err := o.audienceSignals(ctx, ads, a, groups, p, withCRM); err != nil {
 			errs = append(errs, err)
 		}
 	}

@@ -348,7 +348,7 @@ func (h *Handler) runMeta(ctx context.Context, r *http.Request, tid uuid.UUID, p
 		res.Status, res.Message = "failed", "the Meta boost could not be prepared"
 		return res
 	}
-	body, err := json.Marshal(pc.meta.Input)
+	body, err := json.Marshal(pc.meta.launchInput(ctx, h))
 	if err != nil {
 		res.Status, res.Message = "failed", "the Meta boost could not be prepared"
 		return res

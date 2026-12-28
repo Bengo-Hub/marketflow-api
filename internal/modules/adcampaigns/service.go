@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -177,7 +178,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 			read, err := s.readAccount(rctx, acc, days, refresh)
 			st := SourceState{Platform: platform, AccountID: acc.ID.String(), AccountName: acc.DisplayName, ReadAt: read.ReadAt}
 			if err != nil {
-				st.Error = err.Error()
+				st.Error = readError(err)
 				s.logger.Warn("campaign read", zap.String("account", acc.ID.String()), zap.Error(err))
 			}
 			cur, _ := acc.Metadata["currency"].(string)
@@ -239,6 +240,7 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 		if c, ok := byExt[r.Platform+":"+r.ExternalID]; ok {
 			id := c.ID
 			r.CampaignID, r.MadeInMF, r.Leads = &id, true, leads[c.ID]+r.Leads
+			markLaunch(r, c)
 			used[c.ID] = true
 		}
 	}
@@ -256,6 +258,7 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 			ExternalID: externalIDOf(c)}
 		r.Currency = c.Currency
 		linkLaunchAccount(&r, c)
+		markLaunch(&r, c)
 		if c.BudgetDaily != nil {
 			r.DailyBudget = *c.BudgetDaily
 		}
@@ -405,13 +408,22 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	from := to.AddDate(0, 0, -(days - 1))
 	dayRows, err := src.Days(ctx, acc, externalID, from, to)
 	if err != nil {
-		d.Source.Error = err.Error()
+		d.Source.Error = readError(err)
 		return d, nil
 	}
 	d.Days = dayRows
 	// What the daily results show that no status names (adhealth, every platform).
 	addFixes(&d.Row, s.resultFixes(ctx, tid, d.Row, dayRows, from, s.readLive(ctx, src, acc, d.Row)))
 	return d, nil
+}
+
+// readError is why an account could not be read, as people see it. A login Meta ended says what to
+// do instead of Meta's own code (owner, 2026-12-28: "400 (code 190)" explained nothing).
+func readError(err error) string {
+	if meta.LoginEnded(err) {
+		return meta.LoginEndedText
+	}
+	return err.Error()
 }
 
 // addFixes adds the fixes the row does not have yet (by code) and keeps blocking ones first.
@@ -436,6 +448,12 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 	if err != nil {
 		return err
 	}
+	records := s.recordsOf(ctx, tid, platform, externalID)
+	if active {
+		if handled, err := s.resumeLaunch(ctx, records); handled {
+			return err
+		}
+	}
 	if err := src.SetActive(ctx, acc, externalID, active); err != nil {
 		return err
 	}
@@ -444,11 +462,11 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 		status = "active"
 		s.dropAsk(ctx, acc, externalID) // running again, so an open delete no longer holds
 	}
-	locals, _ := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.PlatformEQ(platform)).Limit(500).All(ctx)
-	for _, c := range locals {
-		if externalIDOf(c) == externalID {
-			_ = s.db.Campaign.UpdateOneID(c.ID).SetStatus(status).Exec(ctx)
+	for _, c := range records {
+		if left := adsmanager.Unfinished(c); left != nil && left.Failed {
+			continue // it stays failed, so Try again stays possible
 		}
+		_ = s.db.Campaign.UpdateOneID(c.ID).SetStatus(status).Exec(ctx)
 	}
 	if s.cache != nil {
 		keys := []string{}

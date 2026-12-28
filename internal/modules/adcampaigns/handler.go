@@ -299,6 +299,8 @@ func (h *Handler) setActive(w http.ResponseWriter, r *http.Request, active bool)
 	switch {
 	case errors.Is(err, ErrNoAccount):
 		httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
+	case errors.Is(err, ErrLaunchFailed), errors.Is(err, ErrLaunching):
+		httpapi.Error(w, http.StatusConflict, "launch_unfinished", err.Error(), nil)
 	case err != nil:
 		h.logger.Warn("campaign status", zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "the platform did not accept the change: "+err.Error(), nil)

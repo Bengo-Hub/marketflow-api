@@ -5,11 +5,13 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
+	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
@@ -20,7 +22,11 @@ import (
 //   - automatic placements for an ad set that names its own placements;
 //   - Advantage+ audience, when the business keeps it on in Ads setup (the same switch as new
 //     boosts), for an ad set whose age floor is 25 or lower (a higher floor is a hard age limit
-//     that Advantage+ audience would loosen, so it is left alone).
+//     that Advantage+ audience would loosen, so it is left alone);
+//   - interests as the starting point of that audience (owner, 2026-12-28), on an ad MarketFlow
+//     launched in the last metaInterestDays days that names none: found for the ad's own offering
+//     (adinterests). An older ad set has learned who responds, and a new targeting would make it
+//     start over, so it is left alone.
 // Ad sets of a special ad category are never changed. Undo puts back only the keys the fix
 // changed, on the ad set's current spec, so a later change by the owner is kept.
 
@@ -28,7 +34,11 @@ import (
 const (
 	KindMetaPlacements = "meta_auto_placements"
 	KindMetaAudience   = "meta_advantage_audience"
+	KindMetaInterests  = "meta_audience_interests"
 )
+
+// metaInterestDays is how long after its launch an ad set may still get interests.
+const metaInterestDays = 3
 
 // KeyMetaAdSetFixes bounds the ad set updates of one run (platform svcconfig, default 10, 1 to 50).
 const KeyMetaAdSetFixes = "ads.auto_optimise.meta_adset_fixes_per_run"
@@ -58,9 +68,12 @@ func (o *AutoOptimiser) metaAdSets(ctx context.Context, a *ent.ConnectedAccount,
 			continue
 		}
 		if s.Ended(o.now()) {
-			ended[metaFixKey(KindMetaPlacements, s.ID)], ended[metaFixKey(KindMetaAudience, s.ID)] = true, true
+			for _, kind := range []string{KindMetaPlacements, KindMetaAudience, KindMetaInterests} {
+				ended[metaFixKey(kind, s.ID)] = true
+			}
 			continue
 		}
+		wrote := false
 		// A fix already made, undone or dismissed on this ad set also covers Meta's suggestion.
 		for kind := range covered {
 			if o.settled(ctx, a, metaFixKey(kind, s.ID)) {
@@ -71,16 +84,66 @@ func (o *AutoOptimiser) metaAdSets(ctx context.Context, a *ent.ConnectedAccount,
 			covered[KindMetaPlacements][s.ID] = true
 			if budget > 0 && o.metaFix(ctx, a, tok, &s, KindMetaPlacements) {
 				budget--
+				wrote = true
 			}
 		}
 		if audience && !meta.AdvantageAudienceOn(s.Targeting) && meta.AgeMin(s.Targeting) <= 25 {
 			covered[KindMetaAudience][s.ID] = true
 			if budget > 0 && o.metaFix(ctx, a, tok, &s, KindMetaAudience) {
 				budget--
+				wrote = true
 			}
+		}
+		// Meta takes one change of an ad set every 30 seconds, so interests wait for the next run
+		// when this one already changed it.
+		if audience && !wrote && budget > 0 && meta.AdvantageAudienceOn(s.Targeting) && !meta.HasDetailedTargeting(s.Targeting) && o.metaInterests(ctx, a, tok, &s) {
+			budget--
 		}
 	}
 	return covered, nil
+}
+
+// metaInterests gives an ad set MarketFlow launched lately the interests of its own offering. It
+// reports whether a write was sent to Meta.
+func (o *AutoOptimiser) metaInterests(ctx context.Context, a *ent.ConnectedAccount, tok string, s *meta.AdSet) bool {
+	key := metaFixKey(KindMetaInterests, s.ID)
+	if o.H.Interests == nil || o.settled(ctx, a, key) || o.pending(ctx, a, key) {
+		return false
+	}
+	c, err := o.H.DB.Campaign.Query().Where(campaign.TenantIDEQ(a.TenantID), campaign.MetaAdsetIDEQ(s.ID)).First(ctx)
+	if err != nil || c.CreativeVersionID == nil {
+		return false // not MarketFlow's ad, so nothing says what it offers
+	}
+	since := c.CreatedAt
+	if c.StartDate != nil {
+		since = *c.StartDate
+	}
+	if o.now().Sub(since) > metaInterestDays*24*time.Hour || wantsNoInterests(c.Metadata) {
+		return false
+	}
+	v, err := o.H.DB.CreativeVersion.Get(ctx, *c.CreativeVersionID)
+	if err != nil || v.TenantID != a.TenantID {
+		return false
+	}
+	list := o.H.Interests.For(ctx, v, tok)
+	if len(list) == 0 {
+		return false
+	}
+	names := make([]string, 0, len(list))
+	for _, i := range list {
+		names = append(names, i.PlainName())
+	}
+	return o.metaSend(ctx, a, tok, s, KindMetaInterests, meta.WithInterests(s.Targeting, list), map[string]any{"flexible_spec": nil},
+		"Audience interests on \"%s\"", "Meta now starts with people interested in "+strings.Join(names, ", ")+", and goes beyond them when it expects better results for the same budget.")
+}
+
+// wantsNoInterests reports a boost whose owner removed every interest in the Boost dialog (an empty
+// list in the stored plan; a missing one means nobody chose).
+func wantsNoInterests(m map[string]any) bool {
+	launch, _ := m["launch"].(map[string]any)
+	plan, _ := launch["plan"].(map[string]any)
+	list, ok := plan["interests"].([]any)
+	return ok && len(list) == 0
 }
 
 // metaEnded closes the refused fixes of ad sets that have ended (keys are their fix keys): there is
@@ -164,9 +227,15 @@ func (o *AutoOptimiser) metaFix(ctx context.Context, a *ent.ConnectedAccount, to
 		return false // Meta needs locations in every spec; one read without them is not sent back
 	}
 	words := metaFixWords[kind]
-	c := Change{Kind: kind, Key: key, CampaignID: s.CampaignID, CampaignName: s.Campaign.Name,
-		Title:  strings.Replace(words[0], "%s", clip(firstNonBlank(s.Name, s.ID), 80), 1),
-		Points: []string{words[1], "It does not change the budget. Meta may take a few days to learn again after a targeting change."}}
+	return o.metaSend(ctx, a, tok, s, kind, next, before, words[0], words[1])
+}
+
+// metaSend writes an ad set's new targeting and logs it with Undo (before: the touched keys as they
+// were, nil for absent). title carries a %s for the ad set's name.
+func (o *AutoOptimiser) metaSend(ctx context.Context, a *ent.ConnectedAccount, tok string, s *meta.AdSet, kind string, next, before map[string]any, title, point string) bool {
+	c := Change{Kind: kind, Key: metaFixKey(kind, s.ID), CampaignID: s.CampaignID, CampaignName: s.Campaign.Name,
+		Title:  strings.Replace(title, "%s", clip(firstNonBlank(s.Name, s.ID), 80), 1),
+		Points: []string{point, "It does not change the budget. Meta may take a few days to learn again after a targeting change."}}
 	if err := o.H.Meta.UpdateAdSetTargeting(ctx, tok, s.ID, next); err != nil {
 		c.Status, c.Error = ChangeFailed, clip(safeErr(err), 300)
 		o.log(ctx, a, c)
@@ -231,4 +300,6 @@ func (o *AutoOptimiser) ownRetryOne(ctx context.Context, a *ent.ConnectedAccount
 var errMetaRefused = errors.New("Meta did not accept it")
 
 // isMetaFix reports one of MarketFlow's own ad set fixes.
-func isMetaFix(kind string) bool { return kind == KindMetaPlacements || kind == KindMetaAudience }
+func isMetaFix(kind string) bool {
+	return kind == KindMetaPlacements || kind == KindMetaAudience || kind == KindMetaInterests
+}

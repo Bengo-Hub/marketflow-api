@@ -24,6 +24,7 @@ import (
 
 	sharedcache "github.com/Bengo-Hub/cache"
 	ratelimit "github.com/Bengo-Hub/shared-ratelimit"
+	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"log"
 	"net/http"
@@ -44,6 +45,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/adcampaigns"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/admin"
 	"github.com/bengobox/marketflow-api/internal/modules/adsetup"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
@@ -642,6 +644,12 @@ func main() {
 		if adsLauncher.Gate != nil {
 			adsLauncher.Gate.Exempt = adtier.ExemptTenants(entClient, cfg.PlatformTenant)
 		}
+		// The interests a new or running Meta ad's audience starts from (owner, 2026-12-28).
+		adInterests := &adinterests.Finder{DB: entClient, Meta: adsLauncher.Meta, Logger: logger.Named("ads-interests"),
+			Writer: &fieldsuggest.Client{URL: cfg.API.MarketFlowAIURL, Key: cfg.API.InternalServiceKey}}
+		adsLauncher.Interests = adInterests
+		// The owner hears of an ad that could not be set up: on Meta it only looks paused.
+		adsLauncher.OnFailed = worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Launch
 		jobs.Go("ads-launcher", adsLauncher.Run)
 		// These take the once-per-period claim as an argument.
 		perPeriod := func(run func(context.Context, func(context.Context, string, time.Duration) bool)) func(context.Context) {
@@ -692,7 +700,7 @@ func main() {
 			},
 			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, sharedcache.New(rdb, logger)).KESPer,
 			// Google's budget raises approved by WhatsApp pass the same whole-campaign cap rule.
-			RaiseCheck: adcampaigns.RaiseCheckFor(budgetSvc)}
+			RaiseCheck: adcampaigns.RaiseCheckFor(budgetSvc), Interests: adInterests}
 		// Ad optimisations by plan; Google-made pictures go into Brand images within the plan's
 		// kept-file limits (plan M2, M3).
 		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})

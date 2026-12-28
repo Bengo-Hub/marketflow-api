@@ -52,9 +52,13 @@ func TestLeadFormThankYouLinkAndRetry(t *testing.T) {
 	if err := retryable(CampaignFailed, st); err != nil {
 		t.Fatalf("not retryable: %v", err)
 	}
-	if retryable(CampaignFailed, State{Stage: StageFailed}) == nil || retryable(CampaignActive, st) == nil ||
-		retryable(CampaignFailed, State{Stage: StageFailed, FailedAt: StageReview}) == nil {
+	refused := State{Stage: StageFailed, FailedAt: StageReview, AdID: "ad1", Review: "DISAPPROVED"}
+	if retryable(CampaignFailed, State{Stage: StageFailed}) == nil || retryable(CampaignActive, st) == nil || retryable(CampaignFailed, refused) == nil {
 		t.Fatal("a boost that cannot resume was offered Try again")
+	}
+	// A review that could not be read is not a no from Meta.
+	if err := retryable(CampaignFailed, State{Stage: StageFailed, FailedAt: StageReview, Review: "PENDING_REVIEW"}); err != nil {
+		t.Fatalf("an unread review: %v", err)
 	}
 	// The boost GET carries the same answer, read from the stored launch, for the Try again button.
 	stored := func(status string, s State) *ent.Campaign {
@@ -63,7 +67,7 @@ func TestLeadFormThankYouLinkAndRetry(t *testing.T) {
 	if v := view(stored(CampaignFailed, st)); v["retryable"] != true {
 		t.Fatalf("view of a resumable failure: %v", v["retryable"])
 	}
-	if v := view(stored(CampaignFailed, State{Stage: StageFailed, FailedAt: StageReview})); v["retryable"] != false {
+	if v := view(stored(CampaignFailed, refused)); v["retryable"] != false {
 		t.Fatalf("view of a disapproved boost: %v", v["retryable"])
 	}
 	if v := view(&ent.Campaign{Status: CampaignActive}); v["retryable"] != false {

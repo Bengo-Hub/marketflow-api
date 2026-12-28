@@ -2,17 +2,14 @@ package creative
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
-	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 )
@@ -90,16 +87,7 @@ func (u *AfterUse) deleteUploadFiles(ctx context.Context, tenantID, versionID uu
 		}
 		_ = upd.SetPurgedAt(now).Exec(ctx)
 	}
-	patch, _ := json.Marshal(map[string]any{MetaMediaDeletedAt: now.Format(time.RFC3339)})
-	err = u.DB.CreativeVersion.Update().Where(creativeversion.ID(versionID), creativeversion.TenantID(tenantID)).
-		Modify(func(b *entsql.UpdateBuilder) {
-			b.Set(creativeversion.FieldMetadata, entsql.ExprFunc(func(x *entsql.Builder) {
-				x.WriteString("(COALESCE(" + creativeversion.FieldMetadata + ", '{}'::jsonb) || ")
-				x.Arg(string(patch))
-				x.WriteString("::jsonb)")
-			}))
-		}).Exec(ctx)
-	if err != nil {
+	if err := addVersionMeta(ctx, u.DB, tenantID, versionID, map[string]any{MetaMediaDeletedAt: now.Format(time.RFC3339)}); err != nil {
 		u.warn("upload not marked deleted after posting", versionID, err)
 	}
 }

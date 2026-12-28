@@ -20,6 +20,8 @@ type Graph interface {
 	CreateAdCreative(ctx context.Context, token, actID string, in meta.CreativeInput) (string, error)
 	CreateDynamicCreative(ctx context.Context, token, actID string, in meta.DynamicCreativeInput) (string, error)
 	CreateAd(ctx context.Context, token, actID, name, adSetID, creativeID string) (string, error)
+	// FindAd is the id of the ad with this name in an ad set, "" when there is none.
+	FindAd(ctx context.Context, token, adSetID, name string) (string, error)
 	CreateLeadForm(ctx context.Context, pageToken, pageID string, in meta.LeadFormInput) (string, error)
 	GetAdReview(ctx context.Context, token, adID string) (*meta.AdReview, error)
 	SetStatus(ctx context.Context, token, objectID, status string) error
@@ -80,6 +82,8 @@ type Plan struct {
 	// both follow the plan and the business's choice (owner, 2026-12-01, plan M2).
 	CreativeFeatures  []string
 	AdvantageAudience *bool
+	// Interests are where the Advantage+ audience starts looking (adinterests).
+	Interests []meta.Interest
 	// Dynamic runs the boost as one Meta dynamic creative ad (dynamic.go) mixing the main video,
 	// the extras and Hooks (the version's hook variants), optimised for PixelEvent on PixelID. It
 	// applies only when dynamicOn; otherwise the extras run as their own ads as before.
@@ -238,7 +242,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 		case StageAdSet:
 			in := meta.AdSetInput{Name: p.Name, CampaignID: st.CampaignID, LifetimeBudget: budget, Start: p.Start, End: p.End,
-				PageID: p.PageID, Countries: p.Countries, Cities: p.Cities, AgeMin: p.AgeMin, AgeMax: p.AgeMax, AdvantageAudience: p.AdvantageAudience}
+				PageID: p.PageID, Countries: p.Countries, Cities: p.Cities, AgeMin: p.AgeMin, AgeMax: p.AgeMax, AdvantageAudience: p.AdvantageAudience, Interests: p.Interests}
 			if daily > 0 {
 				// Per day: daily_budget instead of lifetime_budget; the end time stays when there is one.
 				in.LifetimeBudget, in.DailyBudget = 0, daily
@@ -353,7 +357,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return st, err
 			}
 		case StageAd:
-			id, err := g.CreateAd(ctx, p.Token, p.AdAccountID, p.Name, st.AdSetID, st.CreativeID)
+			id, err := makeAd(ctx, g, p, p.Name, st.AdSetID, st.CreativeID)
 			if err != nil {
 				return retry(err)
 			}
@@ -408,7 +412,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 					}
 				}
 				if x.AdID == "" {
-					id, err := g.CreateAd(ctx, p.Token, p.AdAccountID, p.Name+" "+strconv.Itoa(i+2), st.AdSetID, x.CreativeID)
+					id, err := makeAd(ctx, g, p, p.Name+" "+strconv.Itoa(i+2), st.AdSetID, x.CreativeID)
 					if err != nil {
 						return retry(err)
 					}
@@ -424,6 +428,14 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			return st, nil
 		case StageReview:
+			if st.AdID == "" {
+				// Meta once answered the ad's creation without an id (2026-12-28), and the review of
+				// "no ad" failed until the launch gave up. The ad is what is missing: back to it.
+				if err := advance(StageAd); err != nil {
+					return st, err
+				}
+				continue
+			}
 			subscribeLeads(ctx, g, p, &st)
 			// The extras first: a rejected extra is dropped, a pending one is waited for.
 			for i := range st.Extras {
@@ -436,6 +448,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 					return retry(err)
 				}
 				x.Review = r.EffectiveStatus
+				// Meta answered: earlier failed reads no longer count towards giving up. A review can
+				// take a day of polls, and five faults spread over it are not five in a row.
+				st.Attempts, st.Error = 0, ""
 				switch r.EffectiveStatus {
 				case "PENDING_REVIEW", "IN_PROCESS", "PENDING_BILLING_INFO", "":
 					st.NextAt = now.Add(ReviewPoll)
@@ -446,7 +461,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			if err != nil {
 				return retry(err)
 			}
-			st.Review = r.EffectiveStatus
+			st.Review, st.Attempts, st.Error = r.EffectiveStatus, 0, ""
 			switch r.EffectiveStatus {
 			case "DISAPPROVED":
 				st.Reasons = r.Reasons()
@@ -471,6 +486,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return retry(err)
 			}
 			if !ok && !st.PaidOK {
+				st.Attempts, st.Error = 0, "" // the account was read: earlier failed reads do not add up
 				if st.FundingSince.IsZero() {
 					st.FundingSince = now
 				}
@@ -503,6 +519,20 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			return st, nil
 		}
 	}
+}
+
+// makeAd makes an ad in the launch's own ad set, or takes the one Meta already holds there under the
+// same name: made by an earlier try whose answer carried no id or never arrived.
+func makeAd(ctx context.Context, g Graph, p Plan, name, adSetID, creativeID string) (string, error) {
+	id, err := g.FindAd(ctx, p.Token, adSetID, name)
+	if err != nil || id != "" {
+		return id, err
+	}
+	id, err = g.CreateAd(ctx, p.Token, p.AdAccountID, name, adSetID, creativeID)
+	if err == nil && id == "" {
+		err = errors.New("meta ad: no id came back")
+	}
+	return id, err
 }
 
 // creativeCTA is the call to action for a boost objective.

@@ -6,12 +6,14 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 )
@@ -30,9 +32,16 @@ type BoostPreset struct {
 	Link          string `json:"link"`
 	PrivacyURL    string `json:"privacy_url"`
 	PrivacyPrompt string `json:"privacy_prompt,omitempty"`
-	// Cities is where the ad shows from the start: the business's own city with a radius. Empty
-	// means the whole country (no head office city, or Meta does not know it).
+	// Cities is where the ad shows from the start: the business's own city with a radius. Empty with
+	// a Place means Meta could not be asked or does not know the name, so the owner searches for it;
+	// empty without one means the whole country.
 	Cities []meta.GeoCity `json:"cities"`
+	// Place is the business's town as its profile or head office gives it ("" when none is known).
+	Place string `json:"place,omitempty"`
+	// RadiusKm, RadiusMinKm and RadiusMaxKm are the default distance around a place and its limits.
+	RadiusKm    int `json:"radius_km"`
+	RadiusMinKm int `json:"radius_min_km"`
+	RadiusMaxKm int `json:"radius_max_km"`
 	// AgeMin is 18 for a sign-up form, which collects personal data.
 	AgeMin int `json:"age_min"`
 }
@@ -85,9 +94,23 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	// The ad text may be written now (creative.AdText waits up to 12 s for the writer), so it is read
+	// next to the rest and the answer may take longer than the server's write timeout.
+	extendDeadline(w, planDeadline)
 	d := h.waBoostDefaults(ctx, tid)
-	p := BoostPreset{Objective: d.Objective, Days: d.Days, Budgets: map[string]int64{}, Message: h.adText(ctx, v), Link: h.boostLink(ctx, v),
-		Cities: []meta.GeoCity{}, AgeMin: adultAge}
+	text := make(chan string, 1)
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				h.Logger.Error("boost preset: ad text failed", zap.Any("panic", rec))
+				text <- postcaption.Words(v.Copy)
+			}
+		}()
+		text <- h.adText(ctx, v)
+	}()
+	p := BoostPreset{Objective: d.Objective, Days: d.Days, Budgets: map[string]int64{}, Link: h.boostLink(ctx, v),
+		Cities: []meta.GeoCity{}, AgeMin: adultAge, Place: h.homeCity(ctx, tid),
+		RadiusKm: h.localRadius(ctx, 0), RadiusMinKm: MinLocalRadiusKm, RadiusMaxKm: MaxLocalRadiusKm}
 	accs, err := h.adUsable(ctx, tid, adaccounts.Meta, d.AdAccountConnID)
 	if err != nil {
 		h.fail(w, err)
@@ -125,10 +148,66 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 	if p.PrivacyURL == "" {
 		p.PrivacyPrompt = privacyPrompt
 	}
-	if c, ok := h.localCity(ctx, tid, h.homeCity(ctx, tid), p.AdAccountConnID, country); ok {
+	if c, ok := h.localCity(ctx, tid, p.Place, p.AdAccountConnID, country); ok {
 		p.Cities = append(p.Cities, c)
 	}
+	p.Message = <-text
 	httpapi.JSON(w, http.StatusOK, p)
+}
+
+// BoostAudience is where a boost's Advantage+ audience starts.
+type BoostAudience struct {
+	// Applies is false when the business or its plan has Advantage+ audience or the interests off;
+	// the ad then shows to everybody in its area and age.
+	Applies bool `json:"applies"`
+	// Interests is null when they could not be found now: a boost sent without the field finds them
+	// at launch, while an empty list sent back means the owner wants none.
+	Interests []meta.Interest `json:"interests"`
+}
+
+// BoostAudienceFor handles GET /api/v1/ads/boost-audience?version_id=&ad_account_id=: the interests
+// the Boost dialog shows. It is its own request because finding them the first time takes seconds.
+// @Summary Interests a boost's audience starts from
+// @Tags Ads
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param version_id query string true "Version UUID"
+// @Param ad_account_id query string true "connected Meta ad account id"
+// @Success 200 {object} BoostAudience
+// @Security bearerAuth
+// @Router /ads/boost-audience [get]
+func (h *Handler) BoostAudienceFor(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	vid, err := uuid.Parse(r.URL.Query().Get("version_id"))
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "version_id is required", nil)
+		return
+	}
+	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	var out BoostAudience
+	if _, audience := metaAutomation(ctx, h.DB, h.Gate, tid); h.Interests == nil || !*audience || !adinterests.On(ctx, h.DB, tid) {
+		httpapi.JSON(w, http.StatusOK, out)
+		return
+	}
+	out.Applies = true
+	acc, err := h.account(ctx, tid, r.URL.Query().Get("ad_account_id"), "meta_ad_account")
+	if err != nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_account", "choose a connected ad account", nil)
+		return
+	}
+	extendDeadline(w, planDeadline)
+	if tok, err := h.token(ctx, acc); err == nil {
+		out.Interests = h.Interests.For(ctx, v, tok)
+	}
+	httpapi.JSON(w, http.StatusOK, out)
 }
 
 // adText is the Boost dialog's ad text: the written primary text, else the ad's own words.

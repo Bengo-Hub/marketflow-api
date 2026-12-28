@@ -43,12 +43,7 @@ func (k *PostKit) AdText(ctx context.Context, v *ent.CreativeVersion) string {
 	if text == "" {
 		return words
 	}
-	meta := map[string]any{}
-	for key, val := range v.Metadata {
-		meta[key] = val
-	}
-	meta[metaAdText] = text
-	if err := k.Svc.db.CreativeVersion.UpdateOneID(v.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err := addVersionMeta(ctx, k.Svc.db, v.TenantID, v.ID, map[string]any{metaAdText: text}); err != nil {
 		k.Svc.logger.Debug("ad text not kept on the version", zap.String("version_id", v.ID.String()), zap.Error(err))
 	}
 	return text
@@ -63,9 +58,11 @@ func (k *PostKit) writeAdText(ctx context.Context, v *ent.CreativeVersion) strin
 	if err != nil {
 		return ""
 	}
+	// A brief without a chosen offering (an uploaded poster) is named by its title.
+	offer := strings.Trim(strings.TrimSpace(str(b.Offering["name"]))+": "+strings.TrimSpace(str(b.Offering["description"])), ": ")
 	form := map[string]string{
 		"ad_name":  b.Title,
-		"offer":    strings.TrimSpace(str(b.Offering["name"]) + ": " + str(b.Offering["description"])),
+		"offer":    firstNonEmpty(offer, b.Title),
 		"goal":     b.Objective,
 		"audience": b.Audience,
 		"cta":      firstNonEmpty(str(v.Copy["cta"]), str(endCard(v.Copy)["cta"])),

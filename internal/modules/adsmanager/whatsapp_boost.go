@@ -70,11 +70,25 @@ func (h *Handler) waBoostDefaults(ctx context.Context, tid uuid.UUID) WABoostDef
 	if _, ok := objectives[d.Objective]; !ok {
 		d.Objective = "leads"
 	}
-	t, err := h.DB.Tenant.Get(ctx, tid)
-	if err != nil {
-		return d
+	own := map[string]any(nil)
+	if t, err := h.DB.Tenant.Get(ctx, tid); err == nil {
+		own = t.Metadata
 	}
-	return mergeWABoost(d, t.Metadata)
+	return learningBudget(mergeWABoost(d, own), own, h.leadsDailyKES(ctx))
+}
+
+// learningBudget raises the default budget of a sign-up boost to what Meta needs to learn who signs
+// up (dailyKES a day). A budget the business saved itself is kept.
+func learningBudget(d WABoostDefaults, own map[string]any, dailyKES int64) WABoostDefaults {
+	if m, ok := own[WhatsAppBoostKey].(map[string]any); ok {
+		if v, ok := m["budget_kes"].(float64); ok && v > 0 {
+			return d
+		}
+	}
+	if d.Objective == "leads" {
+		d.BudgetKES = max(d.BudgetKES, dailyKES*int64(d.Days))
+	}
+	return d
 }
 
 // mergeWABoost lays the tenant's valid whatsapp_boost values over the platform's.
@@ -120,6 +134,7 @@ type waBoostPlan struct {
 	PageName    string
 	Objective   string
 	Area        string // where the ad shows, in words
+	version     *ent.CreativeVersion
 }
 
 var (
@@ -171,9 +186,9 @@ func (h *Handler) budgetIn(ctx context.Context, kes int64, currency string) (int
 
 // waPlan picks the boost for an approved version: the tenant's chosen ad account and Page, else a
 // KES ad account and the first Page by name. budget is in the ad account's currency (what the
-// quote showed); zero means the tenant's default, converted from KES. The ad shows near city
-// (homeCity); "" is the whole country.
-func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, days int, city string) (*waBoostPlan, error) {
+// quote showed); zero means the tenant's default, converted from KES. The ad shows within radiusKm
+// (0: the default) of city (homeCity); "" is the whole country.
+func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, days int, city string, radiusKm int) (*waBoostPlan, error) {
 	v, err := h.DB.CreativeVersion.Query().Where(creativeversion.IDEQ(vid), creativeversion.TenantIDEQ(tid)).Only(ctx)
 	if err != nil {
 		return nil, err
@@ -243,10 +258,26 @@ func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, 
 	// Near the business, as the Boost dialog starts (boost_review.go).
 	area := wholeCountry
 	if c, ok := h.localCity(ctx, tid, city, in.AdAccountConnID, in.Countries[0]); ok {
+		if radiusKm > 0 {
+			c.RadiusKm = h.localRadius(ctx, radiusKm)
+		}
 		in.Cities = []meta.GeoCity{c}
 		area = fmt.Sprintf("%s and %d km around it", c.Name, c.RadiusKm)
 	}
-	return &waBoostPlan{Input: in, AccountName: acc.DisplayName, PageName: page.DisplayName, Objective: in.Objective, Area: area}, nil
+	return &waBoostPlan{Input: in, AccountName: acc.DisplayName, PageName: page.DisplayName, Objective: in.Objective, Area: area, version: v}, nil
+}
+
+// launchInput is the boost as it goes out: with the ad text the Boost dialog would show (adText)
+// instead of the video's bare words. It is written here and not in waPlan, so a quote or a plan
+// never waits for the writer.
+func (p *waBoostPlan) launchInput(ctx context.Context, h *Handler) BoostInput {
+	in := p.Input
+	if p.version != nil {
+		if s := h.adText(ctx, p.version); s != "" {
+			in.Message = s
+		}
+	}
+	return in
 }
 
 // readOSBoost reads the body and checks the user may launch ads, writing the refusal.
@@ -301,7 +332,7 @@ func (h *Handler) OSTurnBoostQuote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid))
+	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid), 0)
 	if err != nil {
 		h.waPlanFailed(w, err)
 		return
@@ -338,13 +369,14 @@ func (h *Handler) osDelegate(w http.ResponseWriter, r *http.Request, next http.H
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "budget and days from the quote are required", nil)
 		return
 	}
-	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid))
+	extendDeadline(w, planDeadline) // the ad text and the headline may be written on the way
+	p, err := h.waPlan(ctx, tid, vid, in.Budget, in.Days, h.homeCity(ctx, tid), 0)
 	if err != nil {
 		h.waPlanFailed(w, err)
 		return
 	}
 	p.Input.OTPID, p.Input.OTPCode = strings.TrimSpace(in.OTPID), strings.TrimSpace(in.OTPCode)
-	body, err := json.Marshal(p.Input)
+	body, err := json.Marshal(p.launchInput(ctx, h))
 	if err != nil {
 		h.fail(w, err)
 		return

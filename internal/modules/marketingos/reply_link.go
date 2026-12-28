@@ -89,6 +89,61 @@ func (s *Service) HeadOfficeCity(ctx context.Context, tenantID uuid.UUID) string
 	return strings.TrimSpace(a.City)
 }
 
+// BusinessTown is the town the business works from, for ads near it: the head office outlet's city
+// (auth-api owns outlets), else the profile's own city, else the town named in its address. "" when
+// none is known. Until 2026-12-28 only the outlet was read, so a business that filled in its
+// MarketFlow profile alone saw no town in the ad forms.
+func (s *Service) BusinessTown(ctx context.Context, tenantID uuid.UUID) string {
+	if c := s.HeadOfficeCity(ctx, tenantID); c != "" {
+		return c
+	}
+	t, err := s.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return ""
+	}
+	if c, _ := t.Metadata["business_city"].(string); strings.TrimSpace(c) != "" {
+		return townName(c)
+	}
+	if c := townOf(s.HeadOfficeAddress(ctx, tenantID)); c != "" {
+		return c
+	}
+	addr, _ := t.Metadata["business_address"].(string)
+	return townOf(addr)
+}
+
+// notATown are the words and countries that end an address without being its town.
+var notATown = map[string]bool{"kenya": true, "uganda": true, "tanzania": true, "rwanda": true, "nigeria": true, "ghana": true, "south africa": true,
+	"east africa": true, "africa": true, "cbd": true, "town": true, "city": true}
+
+// townOf is the town an address ends with: "Reinsurance Plaza, 4th floor, Nairobi CBD" is Nairobi.
+// Parts with a number (a floor, a box, a road number) are never a town, and an address of one part
+// is a street or a building, so it answers "".
+func townOf(address string) string {
+	parts := strings.FieldsFunc(address, func(r rune) bool { return r == ',' || r == '\n' || r == ';' })
+	for i := len(parts) - 1; i > 0; i-- {
+		p := townName(parts[i])
+		if p == "" || notATown[strings.ToLower(p)] || strings.ContainsAny(p, "0123456789") {
+			continue
+		}
+		return p
+	}
+	return ""
+}
+
+// townName drops what people add to a town's name: "Nairobi CBD", "Kisumu City", "Thika Town".
+func townName(s string) string {
+	words := strings.Fields(strings.Trim(strings.TrimSpace(s), ".-"))
+	for len(words) > 1 {
+		switch strings.ToLower(words[len(words)-1]) {
+		case "cbd", "city", "town", "centre", "center", "county", "municipality":
+			words = words[:len(words)-1]
+			continue
+		}
+		break
+	}
+	return strings.Join(words, " ")
+}
+
 // HeadOfficeAddress is the head office's street address and city on one line (auth-api outlets),
 // or "". A boost uses it as the ad's description when the owner gave none.
 func (s *Service) HeadOfficeAddress(ctx context.Context, tenantID uuid.UUID) string {

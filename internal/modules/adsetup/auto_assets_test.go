@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
+	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
@@ -139,7 +140,7 @@ func TestOptimiserPlanGateAndSearchThemes(t *testing.T) {
 	_ = o.runGoogle(ctx, ads, a)
 	var themes string
 	for _, w := range f.writes {
-		if strings.Contains(w, "assetGroupSignals:mutate") {
+		if strings.Contains(w, "assetGroupSignals:mutate") && strings.Contains(w, "searchTheme") {
 			themes = w
 		}
 	}
@@ -152,8 +153,9 @@ func TestOptimiserPlanGateAndSearchThemes(t *testing.T) {
 	if strings.Contains(themes, "student login") {
 		t.Fatalf("a theme about no offering was written: %s", themes)
 	}
+	// Two services and no search theme read back yet say too little about who buys.
 	if strings.Contains(strings.Join(f.writes, "\n"), "customAudiences") {
-		t.Fatal("a CRM signal was added on a plan without it")
+		t.Fatal("an audience signal was made from two words")
 	}
 	rows := db.AuditLog.Query().Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), payloadIs("kind", KindSearchThemes)).AllX(ctx)
 	if len(rows) != 1 || changeOf(rows[0]).Status != ChangeApplied || !changeOf(rows[0]).CanUndo {
@@ -170,6 +172,60 @@ func TestOptimiserPlanGateAndSearchThemes(t *testing.T) {
 	c, err := ApplyAction(ctx, ads, a.ExternalID, changeOf(rows[0]), "undo", nil)
 	if err != nil || c.Status != ChangeUndone || !strings.Contains(f.writes[len(f.writes)-1], `"remove":"customers/1/assetGroupSignals/44~1"`) {
 		t.Fatalf("undo %v %+v %s", err, c, f.writes[len(f.writes)-1])
+	}
+}
+
+// Every plan with the optimiser gets an audience signal made of the group's own search themes, the
+// services and the website (owner, 2026-12-28); what the CRM knows comes first on a plan with it.
+// A group that has a signal, or whose signal was made before, gets no other.
+func TestAudienceSignalOnEveryPlan(t *testing.T) {
+	db := autoDB(t)
+	ctx := context.Background()
+	tid, a := m2Tenant(t, db, ctx)
+	db.Lead.Create().SetTenantID(tid).SetFirstName("L").SetSource("ad").SetInterest("Exam_Reports").ExecX(ctx)
+	t.Cleanup(func() { _, _ = db.Lead.Delete().Where(lead.TenantIDEQ(tid)).Exec(ctx) })
+	f := &fake{reads: autoReads(), write: `{"results":[{"resourceName":"customers/1/made/1"}]}`}
+	f.reads["asset_group_signal"] = `{"results":[` +
+		`{"assetGroup":{"id":"44"},"assetGroupSignal":{"searchTheme":{"text":"school erp"}}},` +
+		`{"assetGroup":{"id":"44"},"assetGroupSignal":{"searchTheme":{"text":"fees management near me"}}},` +
+		`{"assetGroup":{"id":"55"},"assetGroupSignal":{"audience":{"audience":"customers/1/audiences/9"}}}]}`
+	srv := f.server(t)
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, HTTP: srv.Client(), Logger: zap.NewNop()}
+	p := Profile{Website: "https://codevertex.example", Services: []string{"School ERP", "Fees Management"}}
+	groups := []google.AssetGroup{{ID: "44", Name: "Main", CampaignID: "7"}, {ID: "55", Name: "Has one", CampaignID: "7"}}
+
+	if err := o.audienceSignals(ctx, ads, a, groups, p, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.writes) != 3 {
+		t.Fatalf("one segment, one audience and one signal, for group 44 only: %v", f.writes)
+	}
+	for _, want := range []string{"customAudiences:mutate", `"keyword":"school erp"`, `"keyword":"fees management near me"`, `"keyword":"fees management"`, `"url":"https://codevertex.example"`} {
+		if !strings.Contains(f.writes[0], want) {
+			t.Fatalf("segment lacks %s: %s", want, f.writes[0])
+		}
+	}
+	if strings.Contains(f.writes[0], "exam reports") || strings.Count(f.writes[0], `"keyword":"school erp"`) != 1 {
+		t.Fatalf("CRM words without the plan, or a word twice: %s", f.writes[0])
+	}
+	if !strings.Contains(f.writes[2], "assetGroupSignals:mutate") || !strings.Contains(f.writes[2], "assetGroups/44") {
+		t.Fatalf("signal %s", f.writes[2])
+	}
+	rows := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise), payloadIs("kind", KindAudience)).AllX(ctx)
+	if len(rows) != 1 || changeOf(rows[0]).Status != ChangeApplied || !changeOf(rows[0]).CanUndo {
+		t.Fatalf("signal change %+v", rows)
+	}
+	if err := o.audienceSignals(ctx, ads, a, groups, p, true); err != nil || len(f.writes) != 3 {
+		t.Fatalf("a second signal was made: %v %v", err, f.writes)
+	}
+
+	// With the CRM on the plan, what leads asked about comes first.
+	if err := o.audienceSignals(ctx, ads, a, []google.AssetGroup{{ID: "66", Name: "New", CampaignID: "7"}}, p, true); err != nil || len(f.writes) != 6 {
+		t.Fatalf("CRM signal: %v %v", err, f.writes)
+	}
+	if crm, own := strings.Index(f.writes[3], "exam reports"), strings.Index(f.writes[3], "school erp"); crm < 0 || own < crm {
+		t.Fatalf("the CRM's words come first: %s", f.writes[3])
 	}
 }
 
