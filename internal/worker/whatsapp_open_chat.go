@@ -17,16 +17,16 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/whatsapppool"
 )
 
-// Chats on the shared Forever number (owner, 28 December 2026). A business without a number of its
-// own is reached there by name, and most have nobody watching an inbox. So the assistant answers
-// everybody who writes to it, not only leads in a follow-up, up to the same reply cap. Each answer
-// is paid from the business's own WhatsApp credits; without any, notifications-api tells the
-// business that somebody is waiting.
+// Open chats (owner, 28 December 2026): Forever business owners share one WhatsApp number, or link
+// their own, and most have nobody watching an inbox. So the assistant answers everybody who writes
+// to them, not only leads in a follow-up, up to the same reply cap. notifications-api says which
+// chats are open. Each answer is paid from the business's own WhatsApp credits; without any,
+// notifications-api tells the business that somebody is waiting.
 
-// waSharedInbound is what a message on the shared number adds to a tenant's inbound event.
-type waSharedInbound struct {
-	// Shared is true for the shared number; the rest is set only then.
-	Shared bool `json:"shared_number"`
+// waOpenChat is what a message in an open chat adds to a tenant's inbound event.
+type waOpenChat struct {
+	// AnswerAll is true for an open chat; the rest is set only then.
+	AnswerAll bool `json:"answer_all"`
 	// CanReply is false when the business has no WhatsApp credits.
 	CanReply bool `json:"can_reply"`
 	// StaffAnswering is true when somebody at the business replied by hand lately.
@@ -37,14 +37,14 @@ type waSharedInbound struct {
 
 // mayAnswer reports whether the assistant answers. Somebody who only said hello was greeted when
 // they were connected, so an answer waits until they say what they want.
-func (s waSharedInbound) mayAnswer(text string) bool {
+func (s waOpenChat) mayAnswer(text string) bool {
 	return s.CanReply && !s.StaffAnswering && !(s.ConnectedAs != "" && whatsapppool.OnlyGreets(text, s.ConnectedAs))
 }
 
-// sharedChat keeps a message on the shared number with the lead or customer who wrote it, a new
-// lead when the business knows neither, and lets the assistant answer.
-func (h *WhatsAppAssistantHandler) sharedChat(ctx context.Context, tenantID uuid.UUID, in waInbound, shared waSharedInbound) error {
-	answer := shared.mayAnswer(in.Text)
+// openChat keeps a message with the lead or customer who wrote it, a new lead when the business
+// knows neither, and lets the assistant answer.
+func (h *WhatsAppAssistantHandler) openChat(ctx context.Context, tenantID uuid.UUID, in waInbound, chat waOpenChat) error {
+	answer := chat.mayAnswer(in.Text)
 	l, _, err := tenantLead(ctx, h.db, tenantID, in.From, time.Now())
 	if err != nil {
 		return err
@@ -62,7 +62,7 @@ func (h *WhatsAppAssistantHandler) sharedChat(ctx context.Context, tenantID uuid
 			return err
 		}
 	}
-	h.logger.Info("whatsapp message on the shared number", zap.String("tenant", tenantID.String()),
+	h.logger.Info("whatsapp message in an open chat", zap.String("tenant", tenantID.String()),
 		zap.String("lead", l.ID.String()), zap.Bool("answer", answer))
 	return h.answerLead(ctx, in, l, answer && !teamHandlesLead(l))
 }

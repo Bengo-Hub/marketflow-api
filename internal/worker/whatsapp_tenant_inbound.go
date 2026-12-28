@@ -24,8 +24,8 @@ import (
 // timeline, a new lead moves to contacted, and a lead in an active follow-up is answered by the
 // business's assistant under the same rules as replies on the platform number (owner 2026-11-29:
 // Owen Paul wrote on WhatsApp and nothing in MarketFlow moved). A sender who is not a lead is left
-// to the inbox; nothing is created for them here. The shared Forever number is different
-// (whatsapp_shared_chat.go).
+// to the inbox; nothing is created for them here. An open chat is different
+// (whatsapp_open_chat.go).
 type WhatsAppTenantInboundHandler struct {
 	a *WhatsAppAssistantHandler
 }
@@ -44,7 +44,7 @@ type waTenantInbound struct {
 	TenantID string `json:"tenant_id"`
 	// OutletID is set when the number written to is an outlet's own.
 	OutletID string `json:"outlet_id"`
-	waSharedInbound
+	waOpenChat
 }
 
 func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
@@ -61,6 +61,10 @@ func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream
 	}
 	// Once per message: Meta redelivers webhooks. The claim is given back on failure so a retry runs.
 	key := "mf:wa:tmsg:" + in.WaMessageID
+	if in.AnswerAll && !in.CanReply {
+		// It comes again under the same id once the business has credits, and is answered then.
+		key += ":unpaid"
+	}
 	ok, err := h.a.rdb.SetNX(ctx, key, "1", 10*time.Minute).Result()
 	if err != nil {
 		return err
@@ -74,9 +78,9 @@ func (h *WhatsAppTenantInboundHandler) Handle(ctx context.Context, msg jetstream
 		work = outletview.Creating(ctx, in.OutletID)
 	}
 	handle := h.process
-	if in.Shared {
+	if in.AnswerAll {
 		handle = func(ctx context.Context, tenantID uuid.UUID, msg waInbound) error {
-			return h.a.sharedChat(ctx, tenantID, msg, in.waSharedInbound)
+			return h.a.openChat(ctx, tenantID, msg, in.waOpenChat)
 		}
 	}
 	if err := handle(work, tid, in.waInbound); err != nil {

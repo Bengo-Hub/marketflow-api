@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -21,9 +23,9 @@ import (
 	"github.com/bengobox/marketflow-api/internal/notifications"
 )
 
-// sharedChatHarness is a business on the shared number with a fake assistant and a fake
+// openChatHarness is a business whose chats are open, with a fake assistant and a fake
 // notifications-api behind the handler.
-type sharedChatHarness struct {
+type openChatHarness struct {
 	t      *testing.T
 	db     *ent.Client
 	h      *WhatsAppAssistantHandler
@@ -34,9 +36,9 @@ type sharedChatHarness struct {
 	sent   []map[string]any
 }
 
-func newSharedChat(t *testing.T, name string) *sharedChatHarness {
+func newOpenChat(t *testing.T, name string) *openChatHarness {
 	db := openWorkerTestDB(t)
-	c := &sharedChatHarness{t: t, db: db, tenant: seedTenant(t, db, name),
+	c := &openChatHarness{t: t, db: db, tenant: seedTenant(t, db, name),
 		digits: fmt.Sprintf("2547%08d", time.Now().UnixNano()%100000000)}
 	seedTenantAdmin(t, db, c.tenant, "owner@example.com")
 	t.Cleanup(func() {
@@ -71,18 +73,18 @@ func newSharedChat(t *testing.T, name string) *sharedChatHarness {
 }
 
 // write is a message from the person; it returns how many WhatsApp answers went to them for it.
-func (c *sharedChatHarness) write(text string, s waSharedInbound) int {
+func (c *openChatHarness) write(text string, s waOpenChat) int {
 	c.t.Helper()
 	c.n++
 	before := c.answers()
 	in := waInbound{From: c.digits, WaMessageID: fmt.Sprintf("%s-%d", c.tenant, c.n), Text: text, ContactName: "Njeri"}
-	if err := c.h.sharedChat(context.Background(), c.tenant, in, s); err != nil {
+	if err := c.h.openChat(context.Background(), c.tenant, in, s); err != nil {
 		c.t.Fatalf("%q: %v", text, err)
 	}
 	return c.answers() - before
 }
 
-func (c *sharedChatHarness) answers() (n int) {
+func (c *openChatHarness) answers() (n int) {
 	for _, m := range c.sent {
 		if firstTo(m) == "+"+c.digits {
 			n++
@@ -91,7 +93,7 @@ func (c *sharedChatHarness) answers() (n int) {
 	return n
 }
 
-func (c *sharedChatHarness) emails() (n int) {
+func (c *openChatHarness) emails() (n int) {
 	for _, m := range c.sent {
 		if firstTo(m) == "owner@example.com" {
 			n++
@@ -100,12 +102,12 @@ func (c *sharedChatHarness) emails() (n int) {
 	return n
 }
 
-var canReply = waSharedInbound{Shared: true, CanReply: true}
+var canReply = waOpenChat{AnswerAll: true, CanReply: true}
 
 // Somebody the business does not know becomes its lead, and is answered up to the reply cap; then
 // the business is emailed and the assistant stays quiet.
-func TestSharedChatAnswersSomebodyNew(t *testing.T) {
-	c := newSharedChat(t, "sharednew")
+func TestOpenChatAnswersSomebodyNew(t *testing.T) {
+	c := newOpenChat(t, "sharednew")
 	ctx := context.Background()
 
 	hello := canReply
@@ -146,9 +148,9 @@ func TestSharedChatAnswersSomebodyNew(t *testing.T) {
 
 // Without credits, or while somebody at the business is answering, the message is kept and the
 // assistant says nothing.
-func TestSharedChatStaysQuiet(t *testing.T) {
-	c := newSharedChat(t, "sharedquiet")
-	if n := c.write("how much is the gel?", waSharedInbound{Shared: true}); n != 0 {
+func TestOpenChatStaysQuiet(t *testing.T) {
+	c := newOpenChat(t, "sharedquiet")
+	if n := c.write("how much is the gel?", waOpenChat{AnswerAll: true}); n != 0 {
 		t.Fatalf("answered %d times without credits", n)
 	}
 	staff := canReply
@@ -166,8 +168,8 @@ func TestSharedChatStaysQuiet(t *testing.T) {
 
 // A customer is answered too, but is never made a lead: the chat is on their contact, and a
 // hand-off keeps the assistant quiet for a week.
-func TestSharedChatAnswersACustomer(t *testing.T) {
-	c := newSharedChat(t, "sharedcustomer")
+func TestOpenChatAnswersACustomer(t *testing.T) {
+	c := newOpenChat(t, "sharedcustomer")
 	ctx := context.Background()
 	who, err := c.db.Contact.Create().SetTenantID(c.tenant).SetFirstName("Njeri").SetLastName("Ouma").SetPhone("+" + c.digits).
 		SetPhoneSubscriberDigits(lastNine(c.digits)).SetContactType("customer").SetMetadata(map[string]any{"kept": "yes"}).Save(ctx)
@@ -204,18 +206,50 @@ func TestSharedChatAnswersACustomer(t *testing.T) {
 	}
 }
 
+// A message nobody could answer for want of credits comes again, under the same id, once the
+// business has some: it is answered then, once, however often Meta or the bus repeats it.
+func TestOpenChatAnswersOnceCreditsAreBought(t *testing.T) {
+	c := newOpenChat(t, "opencredits")
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	c.h.rdb = rdb
+	h := NewWhatsAppTenantInboundHandler(c.h)
+	receive := func(canReply bool) int {
+		t.Helper()
+		before := c.answers()
+		raw, _ := json.Marshal(map[string]any{"event_type": "whatsapp.tenant_inbound", "payload": map[string]any{
+			"tenant_id": c.tenant.String(), "wa_message_id": c.tenant.String() + "-late", "from": c.digits,
+			"text": "how much is the gel?", "answer_all": true, "can_reply": canReply}})
+		if err := h.Handle(context.Background(), fakeMsg{data: raw}); err != nil {
+			t.Fatal(err)
+		}
+		return c.answers() - before
+	}
+	for i, step := range []struct {
+		canReply bool
+		want     int
+	}{{false, 0}, {false, 0}, {true, 1}, {true, 0}, {false, 0}} {
+		if n := receive(step.canReply); n != step.want {
+			t.Fatalf("delivery %d (credits %v): answered %d times, want %d", i+1, step.canReply, n, step.want)
+		}
+	}
+	if n, _ := c.db.Activity.Query().Where(activity.TenantID(c.tenant), activity.Direction("inbound"), activity.ActivityType("whatsapp")).Count(context.Background()); n != 1 {
+		t.Fatalf("%d copies on the timeline", n)
+	}
+}
+
 // A message that is tried again after a failure is on the timeline once.
-func TestSharedChatRetryKeepsOneCopy(t *testing.T) {
-	c := newSharedChat(t, "sharedretry")
+func TestOpenChatRetryKeepsOneCopy(t *testing.T) {
+	c := newOpenChat(t, "sharedretry")
 	ctx := context.Background()
 	good := c.h.aiURL
 	c.h.aiURL = "http://127.0.0.1:1"
 	in := waInbound{From: c.digits, WaMessageID: c.tenant.String() + "-retry", Text: "how much is the gel?"}
-	if err := c.h.sharedChat(ctx, c.tenant, in, canReply); err == nil {
+	if err := c.h.openChat(ctx, c.tenant, in, canReply); err == nil {
 		t.Fatal("an assistant that cannot be reached must be tried again")
 	}
 	c.h.aiURL = good
-	if err := c.h.sharedChat(ctx, c.tenant, in, canReply); err != nil || c.answers() != 1 {
+	if err := c.h.openChat(ctx, c.tenant, in, canReply); err != nil || c.answers() != 1 {
 		t.Fatalf("retry: %v, %d answers", err, c.answers())
 	}
 	if n, _ := c.db.Activity.Query().Where(activity.TenantID(c.tenant), activity.Direction("inbound"), activity.ActivityType("whatsapp")).Count(ctx); n != 1 {
