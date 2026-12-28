@@ -51,16 +51,46 @@ func looksLikePoster(img brandimages.Image) bool {
 		posterHint.MatchString(strings.Join(img.Tags, " "))
 }
 
-// pictures are the tenant's usable pictures, its own photos first.
+// pictures are the tenant's usable pictures: its own photos, then the scenes of its approved ads,
+// then the shared pictures it inherits.
 func (h *Handler) pictures(ctx context.Context, t *ent.Tenant) []Picture {
 	if h.Links == nil || h.Fetch == nil {
 		return nil
 	}
-	var out []Picture
-	add := func(id, u, source string, w, hgt int) {
-		out = append(out, Picture{ID: id, URL: u, Source: source, Width: w, Height: hgt,
-			load: func(ctx context.Context) (image.Image, error) { return adimage.Fetch(ctx, h.Fetch, u) }})
+	return h.withInherited(ctx, t, h.ownPictures(ctx, t))
+}
+
+func (h *Handler) picture(id, u, source string, w, hgt int) Picture {
+	return Picture{ID: id, URL: u, Source: source, Width: w, Height: hgt,
+		load: func(ctx context.Context) (image.Image, error) { return adimage.Fetch(ctx, h.Fetch, u) }}
+}
+
+// withInherited adds the shared pictures the business inherits (a Forever business: its featured
+// products, the shared pool, the official photos), so a business with few photos of its own still
+// fills every shape Google asks for. One it linked itself is not listed twice, whatever it did
+// with it: a picture the owner keeps out of ads stays out.
+func (h *Handler) withInherited(ctx context.Context, t *ent.Tenant, out []Picture) []Picture {
+	if h.Inherited == nil {
+		return out
 	}
+	listed := map[string]bool{}
+	for _, img := range brandimages.Read(t.Metadata) {
+		listed[img.Key] = true
+	}
+	for _, sf := range h.Inherited(ctx, t) {
+		if listed[sf.URL] || (sf.ContentType != "" && !strings.HasPrefix(sf.ContentType, "image/")) || posterHint.MatchString(sf.Name) {
+			continue
+		}
+		listed[sf.URL] = true
+		out = append(out, h.picture(brandimages.SharedID(sf.URL), sf.URL, "Shared brand pictures", sf.Width, sf.Height))
+	}
+	return out
+}
+
+// ownPictures are the tenant's own usable pictures, its photos first.
+func (h *Handler) ownPictures(ctx context.Context, t *ent.Tenant) []Picture {
+	var out []Picture
+	add := func(id, u, source string, w, hgt int) { out = append(out, h.picture(id, u, source, w, hgt)) }
 	faces := brandimages.FaceImages(t.Metadata)
 	// Google-first mode sends every picture, people in them included, unless the business
 	// switched that off (owner, 2026-12-07).

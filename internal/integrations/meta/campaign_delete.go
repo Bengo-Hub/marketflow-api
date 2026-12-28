@@ -35,15 +35,26 @@ var deleteCheckWait = 700 * time.Millisecond
 type StillThereError struct {
 	Status string // the campaign's status on Meta now
 	Reason error  // Meta's words, nil when it accepted the request and changed nothing
+	// Evidence is what Meta says about the campaign, for the log (deleteEvidence).
+	Evidence string
 }
 
-// Error says what to do when Meta answers "success" and changes nothing, as it did for ten paused
-// campaigns made outside MarketFlow (2026-12-28): only Meta Ads Manager can take those out.
+// Error says so when Meta answers "success" and changes nothing, as it did for ten paused campaigns
+// made outside MarketFlow (2026-12-28).
 func (e *StillThereError) Error() string {
 	if e.Reason == nil {
-		return "Meta answered yes but still shows the campaign as " + strings.ToLower(e.Status) + "; delete it in Meta Ads Manager"
+		return "Meta answered yes but still shows the campaign as " + strings.ToLower(e.Status)
 	}
 	return e.Reason.Error()
+}
+
+// Running says the campaign may still spend.
+func (e *StillThereError) Running() bool {
+	switch strings.ToUpper(e.Status) {
+	case "PAUSED", statusArchived, statusDeleted:
+		return false
+	}
+	return true
 }
 
 func (e *StillThereError) Unwrap() error { return e.Reason }
@@ -66,18 +77,26 @@ func notReadable(err error) bool {
 	return ge.Subcode == 33 || strings.Contains(strings.ToLower(ge.Message), "does not exist")
 }
 
+// secondTry is what a second change of the campaign and its proof take: without that much time left
+// RemoveCampaign answers after the first one, so an owner does not wait half a minute for it.
+var secondTry = 15 * time.Second
+
 // RemoveCampaign deletes a campaign and returns nil only when Meta shows it as deleted. A refused
 // delete is tried once more through the campaign's ad sets, which is how Meta takes out dynamic
-// creative ads. A *StillThereError means Meta answered and the campaign is still there.
+// creative ads, and then (when ctx leaves the time Meta wants between two changes) on the campaign
+// again. A *StillThereError means Meta answered and the campaign is still there.
 func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaignID string) error {
-	first := c.DeleteCampaign(ctx, token, campaignID)
+	if err := c.WaitEdit(ctx, campaignID, secondTry); err != nil {
+		return err
+	}
+	answer, first := c.deleteOnce(ctx, token, campaignID)
 	if first != nil && Transient(first) {
 		return first
 	}
 	status, err := c.settledStatus(ctx, token, adAccountID, campaignID, statusDeleted, first == nil)
 	switch {
 	case err != nil && first == nil:
-		return nil // Meta said success and only the reading back failed
+		return fmt.Errorf("%w: %w", ErrUnproved, err) // not called deleted
 	case err != nil:
 		return first
 	case status == statusDeleted:
@@ -93,9 +112,12 @@ func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaig
 			reason = err // the ad set's own refusal says more than the campaign's
 		}
 	}
-	second := c.setStatus(ctx, token, campaignID, statusDeleted)
-	if second != nil && (reason == nil || notReadable(reason) && !notReadable(second)) {
-		reason = second
+	second := c.WaitEdit(ctx, campaignID, secondTry)
+	if second == nil {
+		second = c.setStatus(ctx, token, campaignID, statusDeleted)
+		if second != nil && !Transient(second) && (reason == nil || notReadable(reason) && !notReadable(second)) {
+			reason = second
+		}
 	}
 	now, err := c.settledStatus(ctx, token, adAccountID, campaignID, statusDeleted, second == nil)
 	if err == nil && now == statusDeleted {
@@ -104,13 +126,16 @@ func (c *Client) RemoveCampaign(ctx context.Context, token, adAccountID, campaig
 	if err == nil {
 		status = now
 	}
-	return &StillThereError{Status: status, Reason: reason}
+	return &StillThereError{Status: status, Reason: reason, Evidence: c.deleteEvidence(ctx, token, adAccountID, campaignID, answer)}
 }
 
 // ArchiveCampaign ends a campaign and keeps its results. It is proved like a delete: Meta's
 // "success" counts only when Meta then shows the campaign as archived. A *StillThereError means it
 // does not.
 func (c *Client) ArchiveCampaign(ctx context.Context, token, adAccountID, campaignID string) error {
+	if err := c.WaitEdit(ctx, campaignID, 4*time.Second); err != nil {
+		return err
+	}
 	err := c.setStatus(ctx, token, campaignID, statusArchived)
 	if err != nil && Transient(err) {
 		return err

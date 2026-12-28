@@ -87,6 +87,9 @@ func TestGuideBusinessProfileIsAManualStep(t *testing.T) {
 	if len(f.Steps) == 0 || len(f.Links) != 1 || f.Links[0].URL != "https://ads.google.com/aw/assetreport/associations?campaignId=7&__e=2018958413" {
 		t.Fatalf("lead form terms: %+v", f)
 	}
+	if !strings.Contains(f.Error, "201-895-8413") || strings.Contains(f.Error, "LEAD_FORM") || !strings.Contains(strings.Join(f.Steps, " "), "press Save") {
+		t.Errorf("lead form terms in plain words: %+v", f)
+	}
 }
 
 func TestLeadPageBusinessProfileAndOneRecordPerKey(t *testing.T) {

@@ -57,10 +57,11 @@ func TestCampaignSetupMissing(t *testing.T) {
 		t.Fatal("an unread logo count is unknown, never missing")
 	}
 
-	// No link on the groups at all (a group made in Google Ads): open the campaign in Google Ads.
+	// No link on the groups at all: the clicks go to the Business Profile, and the improvements hold
+	// the steps (profileStep).
 	in.GroupURLs = nil
-	if it := setupByKey(campaignSetup(in))["campaign.lead_page"]; it.Link == nil || !strings.Contains(it.Link.URL, "ads.google.com/aw/campaigns") ||
-		!strings.Contains(it.Detail, "no link") {
+	if it := setupByKey(campaignSetup(in))["campaign.lead_page"]; it.Link == nil || !strings.HasSuffix(it.Link.URL, "#improvements") ||
+		!strings.Contains(it.Detail, "Business Profile") {
 		t.Fatalf("no link: %+v", it)
 	}
 	// No lead page published: publish one first.

@@ -252,6 +252,53 @@ func (a Ads) HasCampaignLeadForm(ctx context.Context, customerID, campaignID str
 	return len(rows) > 0, err
 }
 
+// CampaignLeadFormWebhooks lists the campaign's lead forms, each by the address it sends its leads
+// to ("" for a form that keeps them in Google Ads).
+func (a Ads) CampaignLeadFormWebhooks(ctx context.Context, customerID, campaignID string) ([]string, error) {
+	if !digitsOnly.MatchString(campaignID) {
+		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
+	}
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign_asset.resource_name, campaign_asset.field_type, campaign_asset.status, asset.id, asset.lead_form_asset.delivery_methods FROM campaign_asset "+
+		"WHERE campaign.id = "+campaignID+" AND campaign_asset.field_type = 'LEAD_FORM' AND campaign_asset.status != 'REMOVED' LIMIT 20")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		asset, _ := r["asset"].(map[string]any)
+		form, _ := asset["leadFormAsset"].(map[string]any)
+		methods, _ := form["deliveryMethods"].([]any)
+		link := ""
+		for _, m := range methods {
+			method, _ := m.(map[string]any)
+			hook, _ := method["webhook"].(map[string]any)
+			if u, _ := hook["advertiserWebhookUrl"].(string); u != "" {
+				link = u
+			}
+		}
+		out = append(out, link)
+	}
+	return out, nil
+}
+
+// LeadFormTermsAccepted reports whether the account accepted Google's lead form terms. They can be
+// accepted in Google Ads only (the field is read-only). An answer without the setting is an error,
+// so the caller does not take "unknown" for "no".
+func (a Ads) LeadFormTermsAccepted(ctx context.Context, customerID string) (bool, error) {
+	rows, err := a.search(ctx, customerID, "SELECT customer.id, customer.customer_agreement_setting.accepted_lead_form_terms FROM customer LIMIT 1")
+	if err != nil {
+		return false, err
+	}
+	if len(rows) > 0 {
+		c, _ := rows[0]["customer"].(map[string]any)
+		if s, ok := c["customerAgreementSetting"].(map[string]any); ok {
+			yes, _ := s["acceptedLeadFormTerms"].(bool)
+			return yes, nil
+		}
+	}
+	return false, fmt.Errorf("google ads did not say whether the lead form terms are accepted")
+}
+
 // AddLeadForm creates a lead form asset (name, email and phone) and links it to the campaign; it
 // returns the campaign asset link, for Undo.
 func (a Ads) AddLeadForm(ctx context.Context, customerID, campaignID string, f LeadForm) (string, error) {

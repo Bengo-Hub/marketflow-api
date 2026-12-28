@@ -55,17 +55,22 @@ func issueKey(c Change) string {
 
 // resolve marks the newest refused or manual record of a key as no longer needed.
 func (o *AutoOptimiser) resolve(ctx context.Context, a *ent.ConnectedAccount, key, why string) {
+	c, row := o.lastChange(ctx, a, key)
+	if row == nil || !retried(c.Status) {
+		return
+	}
+	o.settle(ctx, row, c, ChangeResolved, why)
+}
+
+// lastChange is the newest record of a change on the account; the row is nil when there is none.
+func (o *AutoOptimiser) lastChange(ctx context.Context, a *ent.ConnectedAccount, key string) (Change, *ent.AuditLog) {
 	row, err := o.H.DB.AuditLog.Query().
 		Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID), payloadIs("key", key)).
 		Order(ent.Desc(auditlog.FieldOccurredAt)).First(ctx)
 	if err != nil {
-		return
+		return Change{}, nil
 	}
-	c := changeOf(row)
-	if !retried(c.Status) {
-		return
-	}
-	o.settle(ctx, row, c, ChangeResolved, why)
+	return changeOf(row), row
 }
 
 // settle moves a record to a new status, keeping its last state as an attempt.

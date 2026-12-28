@@ -606,9 +606,12 @@ func (s *Service) Revise(ctx context.Context, tenantID, sourceID uuid.UUID, in R
 	if err != nil {
 		return nil, err
 	}
-	scene, err := finishedScene(src, "revised")
-	if err != nil {
+	if err := finishedPosterOnly(src, "revised"); err != nil {
 		return nil, err
+	}
+	scene := storedScene(src)
+	if scene == "" {
+		return nil, fmt.Errorf("%w: the words of this poster are part of its picture and cannot be changed; make a new version instead", ErrConflict)
 	}
 	copyFields := copyMap(src.Copy)
 	for k, v := range map[string]*string{"headline": in.Headline, "subline": in.Subline, "price": in.Price, "cta": in.CTA} {
@@ -632,22 +635,23 @@ func (s *Service) Revise(ctx context.Context, tenantID, sourceID uuid.UUID, in R
 	return s.insertVersion(ctx, tenantID, src.BriefID, &src.ID, KindPoster, src.Tier, src.Format, copyFields, meta)
 }
 
-// finishedScene returns the stored scene of a finished poster, the base of a
-// text-only revision and of a motion poster; use names the action for the error.
-func finishedScene(src *ent.CreativeVersion, use string) (string, error) {
+// finishedPosterOnly refuses anything but a finished poster; use names the action for the error.
+func finishedPosterOnly(src *ent.CreativeVersion, use string) error {
 	if src.Kind != KindPoster || (src.Status != StatusReady && src.Status != StatusApproved && src.Status != StatusSuperseded) {
-		return "", fmt.Errorf("%w: only a finished poster can be %s", ErrConflict, use)
+		return fmt.Errorf("%w: only a finished poster can be %s", ErrConflict, use)
 	}
+	return nil
+}
+
+// storedScene is a poster's picture without its words, "" when it has none (an uploaded poster).
+func storedScene(src *ent.CreativeVersion) string {
 	scene := str(src.Metadata["scene_url"])
 	for _, a := range src.Edges.Assets {
 		if a.Kind == AssetScene {
 			scene = a.URL
 		}
 	}
-	if scene == "" {
-		return "", fmt.Errorf("%w: this poster has no stored scene; make a new version instead", ErrConflict)
-	}
-	return scene, nil
+	return scene
 }
 
 // Extend keeps a draft waiting for review for 7 days from when it was made,

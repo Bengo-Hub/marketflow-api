@@ -226,4 +226,16 @@ func TestPicturesOfTheTenant(t *testing.T) {
 	if len(got) != len(want) {
 		t.Errorf("offered %v", got)
 	}
+
+	// The shared pictures come after its own; a clip, a poster and one it linked itself do not.
+	linked := &ent.Tenant{ID: tid, Metadata: map[string]any{brandimages.MetadataKey: []any{map[string]any{"id": "l", "key": "https://shared.example/linked.jpg", "kind": "logo"}}}}
+	h.Inherited = func(context.Context, *ent.Tenant) []brandimages.SharedFile {
+		return []brandimages.SharedFile{{URL: "https://shared.example/aloe.jpg", Name: "Aloe Lips", ContentType: "image/jpeg", Width: 1200, Height: 1500},
+			{URL: "https://shared.example/aloe.jpg"}, {URL: "https://shared.example/clip.mp4", ContentType: "video/mp4"},
+			{URL: "https://shared.example/p.jpg", Name: "January poster"}, {URL: "https://shared.example/linked.jpg"}}
+	}
+	all := h.withInherited(ctx, linked, []Picture{{ID: "brand-own"}})
+	if len(all) != 2 || all[0].ID != "brand-own" || all[1].ID != brandimages.SharedID("https://shared.example/aloe.jpg") || all[1].Height != 1500 || all[1].load == nil {
+		t.Errorf("with the shared pictures: %+v", all)
+	}
 }

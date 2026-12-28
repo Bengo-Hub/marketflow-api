@@ -134,6 +134,20 @@ func (o *AutoOptimiser) generalPages(ctx context.Context, t *ent.Tenant) []googl
 	return out
 }
 
+// ownPages are the pages the checklist offers as account-wide links: what the optimiser would add
+// (book a call, products, a question) before the links found on the website. Google wants them on
+// the website's own address, so a business with a website elsewhere gets only that website's.
+func (h *Handler) ownPages(ctx context.Context, t *ent.Tenant, p Profile) []Page {
+	if h.Auto == nil || h.Auto.Portal == "" || (p.Website != "" && hostOf(p.Website) != hostOf(h.Auto.Portal)) {
+		return p.Pages
+	}
+	var out []Page
+	for _, l := range h.Auto.generalPages(ctx, t) {
+		out = append(out, Page{Title: l.Text, URL: l.URL})
+	}
+	return distinctPages(append(out, p.Pages...))
+}
+
 // subjectPages are the lead pages and offering pages about what the campaign sells, then the
 // website's other pages (prices, contact) unless one is about another offering.
 func subjectPages(t *ent.Tenant, p Profile, published []publishedPage, about string) []google.Sitelink {

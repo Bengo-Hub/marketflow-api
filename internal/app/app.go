@@ -894,7 +894,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		Meta:   meta.NewClient("").WithSecret(meta.PlatformSecret(entClient, keyProvider, cfg.Meta.AppSecret)),
 		TikTok: tiktok.NewClient(), Web: publicweb.Client(8*time.Second, 3),
 		Links: brandLinks.Links, Fetch: publicweb.Client(30*time.Second, 3),
-		Facts: marketingOSService.BusinessFacts, Logger: logger.Named("ads-setup"),
+		Inherited: creative.InheritedPictures(entClient, cfg.CrossService.PortalURL),
+		Facts:     marketingOSService.BusinessFacts, Logger: logger.Named("ads-setup"),
 		CanManage: func(ctx context.Context, tenantID uuid.UUID) bool {
 			return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
 		},
@@ -1667,6 +1668,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Revise:            creativeHandler.Revise,
 			Extend:            creativeHandler.Extend,
 			CreateMotion:      creativeHandler.CreateMotion,
+			MotionIdea:        creativeHandler.MotionIdea,
 			CreateVideoAd:     creativeHandler.CreateVideoAd,
 			UpdateScript:      creativeHandler.UpdateScript,
 			RenderVideoAd:     creativeHandler.RenderVideoAd,

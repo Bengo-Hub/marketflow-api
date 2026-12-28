@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"go.uber.org/zap"
 )
@@ -134,8 +136,14 @@ func (o *AutoOptimiser) leadReady(ctx context.Context, ads google.Ads, a *ent.Co
 			g.CampaignName = res.Name
 		}
 		ready := opt.Approved || (res.Clicks >= minClicks && res.Conversions == 0)
-		if page := pageFor(groupSubject(g, urls[g.ID])); page != "" {
-			note(o.leadPageFor(ctx, ads, a, g, urls[g.ID], page, ready, opt.Approved && opt.LeadPageURL != ""))
+		have, read := urls[g.ID]
+		if page := pageFor(groupSubject(g, have)); page != "" {
+			explicit := opt.Approved && opt.LeadPageURL != ""
+			if read && len(have) == 0 && !explicit {
+				o.profileStep(ctx, a, g, page)
+			} else {
+				note(o.leadPageFor(ctx, ads, a, g, have, page, ready, explicit))
+			}
 		}
 		if !formDone[g.CampaignID] {
 			formDone[g.CampaignID] = true
@@ -237,6 +245,19 @@ func (o *AutoOptimiser) leadPageFor(ctx context.Context, ads google.Ads, a *ent.
 	}
 	o.log(ctx, a, c)
 	return o.expansionOff(ctx, ads, a, g.CampaignID, g.CampaignName)
+}
+
+// profileStep tells the owner once that an asset group opens no page of the business: Google leaves
+// the final URL out only when the clicks go to the linked Business Profile, and refuses one there.
+// The item holds the steps and the approval that makes a new group with the lead page.
+func (o *AutoOptimiser) profileStep(ctx context.Context, a *ent.ConnectedAccount, g google.AssetGroup, page string) {
+	key := KindLeadPage + ":" + g.ID
+	if g.CampaignID == "" || o.settled(ctx, a, key) || o.profileGroup(ctx, a, g.ID) {
+		return
+	}
+	o.log(ctx, a, Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, AssetGroupID: g.ID, Kind: KindLeadPage, Key: key, Status: ChangeManual,
+		Title:  "Send the clicks of \"" + g.Name + "\" to your lead page (a step in Google Ads)",
+		Points: []string{"Was: no final URL on the asset group", "Now: " + page}, Steps: businessProfileSteps(page, g.Name)})
 }
 
 // profileGroup reports an asset group Google already refused a final URL for because it sends
@@ -354,11 +375,19 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	if o.settled(ctx, a, key) {
 		return nil
 	}
-	has, err := ads.HasCampaignLeadForm(ctx, a.ExternalID, g.CampaignID)
-	if err != nil {
+	const hookPath = "/api/v1/public/google-lead-form/"
+	has, ours := false, false
+	if hooks, err := ads.CampaignLeadFormWebhooks(ctx, a.ExternalID, g.CampaignID); err == nil {
+		has = len(hooks) > 0
+		ours = slices.ContainsFunc(hooks, func(u string) bool { return strings.HasSuffix(u, hookPath+a.ID.String()) })
+	} else if has, err = ads.HasCampaignLeadForm(ctx, a.ExternalID, g.CampaignID); err != nil {
 		return err
 	}
-	if has {
+	// Google asks for its terms at the end of its own form, so an owner who accepted them leaves a
+	// form there whose leads stay in Google Ads. MarketFlow's own form then still has to go in.
+	last, _ := o.lastChange(ctx, a, key)
+	byHand := has && !ours && o.WebhookBase != "" && last.Status == ChangeFailed
+	if has && !byHand {
 		o.resolve(ctx, a, key, "Google already has a lead form on this campaign")
 		return nil
 	}
@@ -371,16 +400,31 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 		Description: clip("Leave your name and number and "+t.Name+" will call you back.", 200), PrivacyURL: privacy,
 		CTA: "LEARN_MORE", CTADescription: clip("Get a call back", 30), Secret: secret}
 	if o.WebhookBase != "" {
-		f.WebhookURL = strings.TrimRight(o.WebhookBase, "/") + "/api/v1/public/google-lead-form/" + a.ID.String()
+		f.WebhookURL = strings.TrimRight(o.WebhookBase, "/") + hookPath + a.ID.String()
 	}
 	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: key,
 		Title: "Added a Google lead form to \"" + g.CampaignName + "\"", Points: []string{"Asks for name, email and phone", "Leads arrive in MarketFlow"}}
 	if general {
 		c.Points = append(c.Points, "Shows Codevertex's general privacy policy. To use your own, add its link in Settings, Public profile, before your next form.")
 	}
+	if strings.EqualFold(t.BusinessType, tenant.BusinessTypeFLP) {
+		c.Points = append(c.Points, "Google does not allow lead forms on ads about health care. If it turns the form down for that, your lead page keeps collecting leads.")
+	}
+	// Until the owner accepts Google's terms every try is refused, so the daily run only reads
+	// whether they did. Try again always sends the form, in case Google's answer is behind.
+	if !ownerRetry(ctx) {
+		if yes, err := ads.LeadFormTermsAccepted(ctx, a.ExternalID); err == nil && !yes {
+			c.Status, c.Error = ChangeFailed, leadFormTermsCode+": Google's lead form terms are not accepted yet"
+			o.log(ctx, a, c)
+			return nil
+		}
+	}
 	link, err := ads.AddLeadForm(ctx, a.ExternalID, g.CampaignID, f)
 	if err != nil {
 		c.Status, c.Error = ChangeFailed, safeErr(err)
+		if byHand && !leadFormTermsRefusal(c.Error) {
+			c.Error = secondFormRefused + c.Error
+		}
 		o.log(ctx, a, c)
 		if leadFormTermsRefusal(c.Error) {
 			// Only the owner can accept Google's terms (guide shows the steps). It is no fault of the

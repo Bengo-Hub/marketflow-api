@@ -739,6 +739,7 @@ type CreativeHandlers struct {
 	Revise            http.HandlerFunc
 	Extend            http.HandlerFunc
 	CreateMotion      http.HandlerFunc
+	MotionIdea        http.HandlerFunc // POST /creative/versions/{id}/motion-idea: the movement Make it move starts with
 	CreateVideoAd     http.HandlerFunc
 	UpdateScript      http.HandlerFunc
 	RenderVideoAd     http.HandlerFunc
@@ -1034,6 +1035,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 		}
 	}
 	r.Use(httpware.CORS(httpware.StandardCORS(corsOrigins)))
+	r.Use(VisibleErrors) // a platform's reason must reach the page, which a 502 does not
 	// Per-IP abuse limit (marketflow-api had none); after CORS so 429s carry CORS headers.
 	if deps.Limiter != nil {
 		r.Use(deps.Limiter.Middleware(ratelimit.IPKey, 300, time.Minute))
@@ -1712,6 +1714,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Post("/versions/{id}/revise", deps.CreativeHandlers.Revise)
 					r.Post("/versions/{id}/extend", deps.CreativeHandlers.Extend)
 					r.Post("/versions/{id}/motion", deps.CreativeHandlers.CreateMotion)
+					if deps.CreativeHandlers.MotionIdea != nil {
+						r.Post("/versions/{id}/motion-idea", deps.CreativeHandlers.MotionIdea)
+					}
 					r.Put("/versions/{id}/script", deps.CreativeHandlers.UpdateScript)
 					r.Post("/versions/{id}/render", deps.CreativeHandlers.RenderVideoAd)
 					if deps.CreativeHandlers.VideoBudget != nil {

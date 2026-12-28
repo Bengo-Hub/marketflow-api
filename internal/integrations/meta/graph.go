@@ -37,6 +37,8 @@ type Client struct {
 	httpClient *http.Client
 	version    string
 	baseURL    string
+	// edits keeps Meta's pause between two changes of one campaign (edit_gap.go).
+	edits editClock
 }
 
 // NewClient builds a client with sane timeouts. version="" defaults to GraphVersion.
@@ -168,24 +170,31 @@ func (c *Client) UpdateCampaign(ctx context.Context, accessToken, campaignID str
 // DeleteCampaign sends DELETE /{campaign_id} once. No error is not yet proof: RemoveCampaign
 // checks what Meta says about the campaign afterwards.
 func (c *Client) DeleteCampaign(ctx context.Context, accessToken, campaignID string) error {
+	_, err := c.deleteOnce(ctx, accessToken, campaignID)
+	return err
+}
+
+// deleteOnce is DeleteCampaign with a short record of Meta's answer (answerOf).
+func (c *Client) deleteOnce(ctx context.Context, accessToken, campaignID string) (string, error) {
 	if accessToken == "" || campaignID == "" {
-		return fmt.Errorf("meta: access token + campaign id required")
+		return "", fmt.Errorf("meta: access token + campaign id required")
 	}
 	endpoint := fmt.Sprintf("%s/%s/%s?access_token=%s", c.baseURL, c.version, url.PathEscape(campaignID), url.QueryEscape(accessToken))
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	resp, err := c.do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	answer := answerOf(resp.StatusCode, b, resp.Header.Get("X-Fb-Trace-Id"))
 	if resp.StatusCode >= 300 {
-		return graphErr(resp.StatusCode, b)
+		return answer, graphErr(resp.StatusCode, b)
 	}
-	return refusedQuietly(b)
+	return answer, refusedQuietly(b)
 }
 
 // Insights is the aggregate metrics row for a campaign over a date range. Leads and messaging

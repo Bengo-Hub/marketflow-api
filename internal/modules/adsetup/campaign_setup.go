@@ -63,7 +63,8 @@ func campaignSetup(in campaignSetupIn) []Item {
 		out = append(out, item("campaign.lead_page", "Lead page or funnel", true, "Clicks go to "+in.LeadPage+".", nil))
 	case len(links) == 0:
 		out = append(out, item("campaign.lead_page", "Lead page or funnel", false,
-			"Google shows no link on this campaign's ad groups. Set the final URL to "+in.LeadPage+".", in.Cfg.link("google_campaigns", "Open the campaign in Google Ads", in.CustomerID)))
+			"Google shows no link on this campaign's ad groups, so clicks go to your Google Business Profile and not to "+in.LeadPage+". The way to change it is in this campaign's improvements.",
+			&Link{Label: "See the improvements", URL: in.Campaign + "#improvements"}))
 	default:
 		out = append(out, item("campaign.lead_page", "Lead page or funnel", false,
 			"Clicks go to "+links[0]+", not the lead page "+in.LeadPage+". MarketFlow offers the switch in this campaign's improvements.", &Link{Label: "See the improvements", URL: in.Campaign + "#improvements"}))

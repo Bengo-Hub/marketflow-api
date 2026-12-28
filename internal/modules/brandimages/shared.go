@@ -79,11 +79,16 @@ func (s *Service) inheritedViews(ctx context.Context, t *ent.Tenant) []View {
 		if listed[sf.URL] || (sf.ContentType != "" && !strings.HasPrefix(sf.ContentType, "image/")) {
 			continue
 		}
-		sum := sha256.Sum256([]byte(sf.URL))
-		out = append(out, View{ID: "shared-" + hex.EncodeToString(sum[:8]), URL: sf.URL, ContentType: firstType(sf.ContentType),
+		out = append(out, View{ID: SharedID(sf.URL), URL: sf.URL, ContentType: firstType(sf.ContentType),
 			Width: sf.Width, Height: sf.Height, Name: sf.Name, Shared: sf.Source, Inherited: true})
 	}
 	return out
+}
+
+// SharedID names an inherited picture: always the same for the same address.
+func SharedID(link string) string {
+	sum := sha256.Sum256([]byte(link))
+	return "shared-" + hex.EncodeToString(sum[:8])
 }
 
 func firstType(ct string) string {

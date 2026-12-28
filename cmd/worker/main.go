@@ -231,7 +231,10 @@ func main() {
 			tiktok.NewClient(), sharedcache.New(rdb, logger), logger).
 			WithBudget(adcampaigns.BudgetDeps{KESPer: budgetFX.KESPer, Notify: notices.Pending, Reached: notices.Reached, Moved: notices.Moved,
 				AutoOK: func(ctx context.Context, tid uuid.UUID) bool { return budgetGate.Has(ctx, tid, adtier.AutoOptimise) }})
-		jobs.Go("budget-guard", (&adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}).Run)
+		budgetGuard := &adcampaigns.Guard{Svc: budgetSvc, Claim: sharedcache.ClaimOnce, Logger: logger.Named("budget-guard")}
+		jobs.Go("budget-guard", budgetGuard.Run)
+		// Campaign deletes a platform has not done yet are asked again until they are (end_later.go).
+		jobs.Go("ads-finish-deletes", budgetGuard.RunDeletes)
 		// The daily presence drift check (growth plan Phase 7): one claim a day, a call budget per
 		// run (presence.drift.max_calls), automatic sync only with the setting and the plan feature.
 		jobs.Go("presence-drift", (&presence.Job{Svc: presence.Wire(presence.Wiring{DB: entClient, Keys: keys,
@@ -682,6 +685,7 @@ func main() {
 			// logos and no pages from the business's own website.
 			Meta: meta.NewClient("").WithSecret(metaSecret), TikTok: tiktok.NewClient(),
 			Links: renderLinks.Links, Facts: placeFacts.BusinessFacts,
+			Inherited: creative.InheritedPictures(entClient, cfg.API.PortalURL),
 			// A budget raise approved by WhatsApp is held at the Run ads cap in the account's currency.
 			Currency: func(ctx context.Context, tenantID uuid.UUID) string {
 				return tenant.CurrencyOf(ctx, entClient, tenantID, tenant.PlatformCurrency)

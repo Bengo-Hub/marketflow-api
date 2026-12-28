@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
+	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
@@ -66,10 +67,13 @@ type Handler struct {
 	// Web reads the business's own website (public addresses only).
 	Web *http.Client
 	// Links signs the tenant's own brand pictures and Fetch reads pictures; nil offers none.
-	Links  func(tenantID uuid.UUID, keys []string) []string
-	Fetch  *http.Client
-	Facts  func(ctx context.Context, tenantID uuid.UUID) (marketingos.BusinessFacts, error)
-	Logger *zap.Logger
+	Links func(tenantID uuid.UUID, keys []string) []string
+	Fetch *http.Client
+	// Inherited lists the shared pictures the business may use without owning them (a Forever
+	// business: its featured products, the shared pool, the official photos); nil offers none.
+	Inherited brandimages.InheritedLookup
+	Facts     func(ctx context.Context, tenantID uuid.UUID) (marketingos.BusinessFacts, error)
+	Logger    *zap.Logger
 	// CanManage gates the fixes (the approving roles); nil allows nobody.
 	CanManage func(ctx context.Context, tenantID uuid.UUID) bool
 	// Auto runs the free fixes of one account on request (auto.go); nil offers no "check now".
@@ -387,6 +391,7 @@ func (h *Handler) google(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAcc
 		Profile: func(ctx context.Context) Profile {
 			p := loadProfile(ctx, t, h.facts(t.ID), h.Web)
 			p.Videos, p.Pictures = h.videos(ctx, t.ID), h.pictures(ctx, t)
+			p.Pages = h.ownPages(ctx, t, p)
 			return p
 		},
 		Cfg: cfg,

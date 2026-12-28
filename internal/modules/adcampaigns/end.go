@@ -3,6 +3,7 @@ package adcampaigns
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"time"
 
@@ -24,28 +25,39 @@ const (
 )
 
 // refusedError says the platform answered and the campaign is still there, with its own reason.
-type refusedError struct{ why error }
+type refusedError struct {
+	why      error
+	idle     bool   // it is paused there, so it spends nothing
+	evidence string // what the platform says about it, for the log
+}
 
 func (e *refusedError) Error() string { return e.why.Error() }
 func (e *refusedError) Unwrap() error { return e.why }
 
-// KeptError says the platform refused to delete (or end) a campaign and what MarketFlow did
-// instead, so it can spend nothing more: archived it (Meta only) or paused it.
+// KeptError says a campaign is still on its platform after a delete (or end) and what MarketFlow
+// did: paused it, and for a delete kept the wish to ask again (end_later.go).
 type KeptError struct {
 	Platform string
-	Status   string // StatusArchived or StatusPaused
+	Status   string // StatusPaused, or "" when the platform gave no answer about it
 	Reason   string // the platform's own words
+	Asked    bool   // MarketFlow asks the platform again by itself
 }
-
-// StatusArchived is a campaign Meta archived: it cannot run again and leaves the lists.
-const StatusArchived = "archived"
 
 func (e *KeptError) Error() string {
 	name := platformName(e.Platform)
-	if e.Status == StatusArchived {
-		return name + " did not delete this campaign, so MarketFlow archived it there: it cannot run again and it is out of your lists. " + name + " said: " + e.Reason
+	said := name + " said: " + e.Reason
+	switch {
+	case e.Asked && e.Status == StatusPaused:
+		return name + " has not deleted this campaign yet. It is paused, so it spends nothing, and it is off your list. MarketFlow asks again by itself until it is gone. " + said
+	case e.Asked:
+		return name + " has not deleted this campaign yet. MarketFlow asks again by itself until it is gone. If it is running, pause it now. " + said
 	}
-	return "This campaign is still on " + name + ". MarketFlow paused it, so it spends nothing. " + name + " said: " + e.Reason
+	return "This campaign is still on " + name + ". MarketFlow paused it, so it spends nothing. " + said
+}
+
+// pacer is a platform that wants a pause between two changes of one campaign (Meta).
+type pacer interface {
+	Pace(ctx context.Context, acc *ent.ConnectedAccount, externalID string) error
 }
 
 // End stops a running campaign for good on its platform (owners and admins only, routed by the
@@ -54,19 +66,24 @@ func (e *KeptError) Error() string {
 // frees its videos for delete forever (creative adBusyStatuses leaves completed out).
 //
 // The platform goes first and has to prove it: the record is touched only after the campaign is
-// gone there. A platform that refuses gets the next best stop (archive on Meta, else pause) and
-// the caller a *KeptError. Every outcome is written to the audit log with who asked.
+// gone there. A platform that refuses gets the campaign paused, a refused delete is asked again
+// later by the worker, and the caller gets a *KeptError. Every outcome is written to the audit log
+// with who asked.
 func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, externalID, name, by string, purge bool) error {
+	return s.end(ctx, tid, platform, accountID, externalID, name, by, purge, false)
+}
+
+// end is End; again says the worker repeats an open delete.
+func (s *Service) end(ctx context.Context, tid uuid.UUID, platform, accountID, externalID, name, by string, purge, again bool) error {
 	acc, src, err := s.account(ctx, tid, platform, accountID)
 	if err != nil {
 		return err
 	}
-	end := src.End
-	d, canDelete := src.(deleter)
-	if canDelete && purge {
-		end = d.Delete
+	stop := src.End
+	if d, ok := src.(deleter); ok && purge {
+		stop = d.Delete
 	}
-	kept, err := s.endOnPlatform(ctx, tid, acc, src, externalID, end, canDelete && purge)
+	kept, err := s.endOnPlatform(ctx, tid, acc, src, externalID, stop, purge)
 	if err != nil {
 		s.logger.Warn("campaign not ended on its platform", zap.String("platform", platform), zap.String("campaign", externalID), zap.Error(err))
 		return err
@@ -78,14 +95,15 @@ func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	payload := map[string]any{"platform": platform, "account_id": acc.ID.String(), "campaign_id": externalID, "name": name, "by": by}
 	if kept != nil {
 		event = EventDeleteRefused
-		payload["asked_to_delete"], payload["now"], payload["reason"] = purge, kept.Status, kept.Reason
-		s.logger.Warn("platform refused to delete a campaign", zap.String("platform", platform), zap.String("campaign", externalID),
-			zap.String("now", kept.Status), zap.String("reason", kept.Reason))
-	}
-	if kept == nil || kept.Status == StatusArchived {
+		if purge {
+			kept.Asked = s.askLater(ctx, acc, externalID, Ask{Name: name, By: by, Paused: kept.Status == StatusPaused}, kept.Reason, again)
+		}
+		payload["asked_to_delete"], payload["now"], payload["reason"], payload["asked_again"] = purge, kept.Status, kept.Reason, kept.Asked
+	} else {
 		if ended := s.closeRecords(ctx, tid, platform, externalID, by, purge); len(ended) > 0 {
 			payload["marketflow_campaigns"] = ended
 		}
+		s.dropAsk(ctx, acc, externalID)
 	}
 	if err := s.db.AuditLog.Create().SetTenantID(tid).SetScope("tenant").SetEvent(event).SetActor(orMF(by)).
 		SetSubjectType("connected_account").SetSubjectID(acc.ID).SetPayload(payload).Exec(ctx); err != nil {
@@ -98,24 +116,59 @@ func (s *Service) End(ctx context.Context, tid uuid.UUID, platform, accountID, e
 	return nil
 }
 
-// endOnPlatform runs the platform's end. When the platform refuses it, the campaign is still
-// stopped: archived where the platform can (Meta), else paused.
+// endOnPlatform runs the platform's end. A campaign the platform refuses to end is paused. A fault
+// that may pass keeps a delete open and leaves any other end as an error to try again.
 func (s *Service) endOnPlatform(ctx context.Context, tid uuid.UUID, acc *ent.ConnectedAccount, src Source, externalID string,
-	end func(context.Context, *ent.ConnectedAccount, string) error, archive bool) (*KeptError, error) {
-	err := end(ctx, acc, externalID)
+	stop func(context.Context, *ent.ConnectedAccount, string) error, purge bool) (*KeptError, error) {
+	err := stop(ctx, acc, externalID)
+	if err == nil {
+		return nil, nil
+	}
+	kept := &KeptError{Platform: src.Platform(), Status: StatusPaused, Reason: clip(err.Error(), 300)}
 	var no *refusedError
-	if err == nil || !errors.As(err, &no) {
+	if !errors.As(err, &no) {
+		if purge && passing(err) {
+			kept.Status = ""
+			return kept, nil
+		}
 		return nil, err
 	}
-	kept := &KeptError{Platform: src.Platform(), Status: StatusArchived, Reason: clip(no.Error(), 300)}
-	if archive && src.End(ctx, acc, externalID) == nil {
+	s.logger.Warn("platform kept a campaign", zap.String("platform", src.Platform()), zap.String("campaign", externalID),
+		zap.Bool("delete", purge), zap.Bool("idle", no.idle), zap.String("reason", kept.Reason), zap.String("evidence", no.evidence))
+	if no.idle {
 		return kept, nil
 	}
-	if perr := s.SetActive(ctx, tid, src.Platform(), acc.ID.String(), externalID, false); perr != nil {
-		return nil, err // nothing worked: the platform's first answer says why
+	perr := error(nil)
+	if p, ok := src.(pacer); ok {
+		perr = p.Pace(ctx, acc, externalID)
 	}
-	kept.Status = StatusPaused
-	return kept, nil
+	if perr == nil {
+		perr = s.SetActive(ctx, tid, src.Platform(), acc.ID.String(), externalID, false)
+	}
+	switch {
+	case perr == nil:
+		return kept, nil
+	case purge:
+		s.logger.Warn("kept campaign not paused", zap.String("campaign", externalID), zap.Error(perr))
+		kept.Status = ""
+		return kept, nil
+	}
+	return nil, err // nothing worked: the platform's first answer says why
+}
+
+// passing says the same request may work later: no answer, a server fault or a limit.
+func passing(err error) bool {
+	var (
+		ge *meta.GraphError
+		ne net.Error
+	)
+	switch {
+	case errors.Is(err, meta.ErrTooSoon), errors.Is(err, meta.ErrUnproved), errors.Is(err, context.DeadlineExceeded):
+		return true
+	case errors.As(err, &ge):
+		return meta.Transient(err)
+	}
+	return errors.As(err, &ne)
 }
 
 // closeRecords completes MarketFlow's records of a campaign that is gone from its platform, or
@@ -162,7 +215,7 @@ func clip(s string, n int) string {
 func metaRefusal(err error) error {
 	var still *meta.StillThereError
 	if errors.As(err, &still) {
-		return &refusedError{why: err}
+		return &refusedError{why: err, idle: !still.Running(), evidence: still.Evidence}
 	}
 	return err
 }
@@ -171,13 +224,14 @@ func metaRefusal(err error) error {
 // is the state of a removed one. Without an answer the error stays as it is, to be tried again.
 func checkGone(end error, gone string, status func() (string, error)) error {
 	st, err := status()
+	idle := st == "PAUSED" || st == "DISABLE"
 	switch {
 	case err != nil:
 		return end // nil when the platform accepted it and only the check failed
 	case st == gone:
 		return nil
 	case end != nil:
-		return &refusedError{why: end}
+		return &refusedError{why: end, idle: idle}
 	}
-	return &refusedError{why: errors.New("the request was accepted but the campaign is still there as " + strings.ToLower(st))}
+	return &refusedError{why: errors.New("the request was accepted but the campaign is still there as " + strings.ToLower(st)), idle: idle}
 }

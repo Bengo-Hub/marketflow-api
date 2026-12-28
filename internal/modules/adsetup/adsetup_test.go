@@ -383,4 +383,17 @@ func TestConfigAndPages(t *testing.T) {
 	if len(got) != 2 || got[0] != (Page{"Our shop", "https://www.boi.example/shop"}) || got[1].Title != "About&us" {
 		t.Errorf("%+v", got)
 	}
+	// A page MarketFlow serves for the business: the login pages, a hidden email address and
+	// MarketFlow's own pages are not the business's.
+	got = linksIn("https://portal.example/p/shop", `<a href="/shop/dashboard">Workspace</a><a href="/cdn-cgi/l/email-protection">Email</a>
+		<a href="/pricing">Pricing</a><a href="/f/aloe-pack">Aloe pack</a><a href="/book/shop">Book a call</a>`)
+	if len(got) != 2 || got[0].Title != "Aloe pack" || got[1].URL != "https://portal.example/book/shop" {
+		t.Errorf("own page: %+v", got)
+	}
+	// On a website of its own only the inner pages go.
+	got = linksIn("https://shop.example/", `<a href="/admin/">Admin</a><a href="/settings">Settings</a><a href="/pricing">Pricing</a>
+		<a href="/administration-fees">Fees</a>`)
+	if len(got) != 2 || got[0].Title != "Pricing" || got[1].Title != "Fees" {
+		t.Errorf("own website: %+v", got)
+	}
 }

@@ -73,6 +73,12 @@ var (
 	tagRE    = regexp.MustCompile(`(?s)<[^>]*>`)
 	// Pages that make no sense under an ad.
 	skipRE = regexp.MustCompile(`(?i)(login|sign-?in|sign-?up|register|cart|checkout|account|privacy|terms|cookie|\.(pdf|jpe?g|png|zip)$)`)
+	// Pages behind a login and addresses that are no page at all (Cloudflare serves a hidden email
+	// address as a link to /cdn-cgi/l/email-protection), as a whole part of the path.
+	innerRE = regexp.MustCompile(`(?i)(^|/)(cdn-cgi|dashboard|admin|wp-admin|settings|log-?out|sign-?out)(/|$)`)
+	// publicRE are the pages MarketFlow serves for a business. A site that is one of them lies among
+	// MarketFlow's own pages, so only pages of this kind are the business's.
+	publicRE = regexp.MustCompile(`(?i)^/(p|f|book|s)/[^/]+`)
 )
 
 // sitePages reads the home page's own links.
@@ -135,7 +141,10 @@ func linksIn(site, body string) []Page {
 		u.Fragment, u.RawQuery = "", ""
 		title := strings.Join(strings.Fields(html.UnescapeString(tagRE.ReplaceAllString(m[2], " "))), " ")
 		if u.Scheme != "https" || hostOf(u.String()) != hostOf(site) || strings.Trim(u.Path, "/") == "" ||
-			skipRE.MatchString(u.Path) || title == "" || len([]rune(title)) > maxSitelinkText {
+			skipRE.MatchString(u.Path) || innerRE.MatchString(u.Path) || title == "" || len([]rune(title)) > maxSitelinkText {
+			continue
+		}
+		if publicRE.MatchString(base.Path) && !publicRE.MatchString(u.Path) {
 			continue
 		}
 		out = append(out, Page{Title: title, URL: u.String()})

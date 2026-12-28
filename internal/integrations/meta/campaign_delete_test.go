@@ -25,6 +25,9 @@ type deleteGraph struct {
 	silent    bool // a delete answers success and changes nothing
 	// quietArchive: an archive answers success and changes nothing.
 	quietArchive bool
+	quick        string // the error body of a change that comes too soon after the last one
+	lateGone     int    // a silent delete is done after this many deletes
+	last         time.Time
 	calls        []string
 }
 
@@ -32,7 +35,7 @@ const vagueRefusal = `{"error":{"message":"Unsupported delete request. Object wi
 
 func (g *deleteGraph) client(t *testing.T) *Client {
 	t.Helper()
-	deleteCheckWait = time.Millisecond
+	deleteCheckWait, editGap = time.Millisecond, 20*time.Millisecond
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		form, _ := url.ParseQuery(string(b))
@@ -43,7 +46,17 @@ func (g *deleteGraph) client(t *testing.T) *Client {
 			_, _ = io.WriteString(w, body)
 		}
 		ok := func() { _, _ = io.WriteString(w, `{"success":true}`) }
+		if path == "/120" && r.Method != http.MethodGet {
+			soon := time.Since(g.last) < 19*time.Millisecond
+			g.last = time.Now()
+			if soon && g.quick != "" {
+				fail(g.quick)
+				return
+			}
+		}
 		switch {
+		case path == "/120/ads" || path == "/act_1/activities":
+			_, _ = io.WriteString(w, `{"data":[{"event_type":"update_campaign_run_status"}],"paging":{"next":"https://graph.example/next?access_token=tok-secret"}}`)
 		case path == "/act_1/campaigns":
 			if g.listed {
 				_, _ = fmt.Fprintf(w, `{"data":[{"id":"120","status":%q}]}`, g.status)
@@ -71,6 +84,9 @@ func (g *deleteGraph) client(t *testing.T) *Client {
 			}
 			ok()
 		case g.silent:
+			if g.lateGone--; g.lateGone == 0 {
+				g.status, g.listed = "DELETED", false
+			}
 			ok()
 		case g.refuse != "" && !(g.bySets && g.setsGone):
 			fail(g.refuse)
@@ -122,6 +138,49 @@ func TestRemoveCampaignProvesTheDelete(t *testing.T) {
 	if err := g.client(t).RemoveCampaign(ctx, "tok", "1", "120"); !errors.As(err, &still) || still.Reason != nil {
 		t.Fatalf("an accepted delete that did nothing is not a delete: %v", err)
 	}
+	// What Meta says about it is kept for the log, never the access token of its paging links.
+	if e := still.Evidence; !strings.Contains(e, `HTTP 200 {"success":true}`) || !strings.Contains(e, "update_campaign_run_status") || strings.Contains(e, "tok-secret") {
+		t.Fatalf("evidence: %s", e)
+	}
+	if still.Running() || !(&StillThereError{Status: "ACTIVE"}).Running() {
+		t.Fatal("only a paused campaign spends nothing")
+	}
+}
+
+const tooQuick = `{"error":{"message":"Too many changes","code":613,"error_subcode":4841018}}`
+
+// Meta takes one change of a campaign every 30 seconds: with time left the second one waits for it,
+// without it the first answer stands (2026-12-28: a delete 14 s after another was refused).
+func TestRemoveCampaignKeepsMetasPause(t *testing.T) {
+	g := &deleteGraph{status: "PAUSED", listed: true, silent: true, quick: tooQuick, lateGone: 2}
+	if err := g.client(t).RemoveCampaign(context.Background(), "tok", "1", "120"); err != nil || g.status != "DELETED" {
+		t.Fatalf("the second delete waits and works: %v, calls %v", err, g.calls)
+	}
+
+	g = &deleteGraph{status: "PAUSED", listed: true, silent: true, quick: tooQuick}
+	c := g.client(t)
+	editGap = time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var still *StillThereError
+	if err := c.RemoveCampaign(ctx, "tok", "1", "120"); !errors.As(err, &still) || still.Reason != nil {
+		t.Fatalf("no time for a second change: %v", err)
+	}
+	n := 0
+	for _, call := range g.calls {
+		if strings.HasPrefix(call, "DELETE /120") || strings.HasPrefix(call, "POST /120") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("one change only, got %v", g.calls)
+	}
+	if err := c.RemoveCampaign(ctx, "tok", "1", "120"); !errors.Is(err, ErrTooSoon) {
+		t.Fatalf("asked again at once: %v", err)
+	}
+	if err := c.WaitEdit(ctx, "other", time.Second); err != nil {
+		t.Fatalf("the pause is per campaign: %v", err)
+	}
 }
 
 // A fault that may pass is handed back at once: no ad set is touched on the way.
@@ -147,7 +206,7 @@ func TestArchiveCampaign(t *testing.T) {
 	// 2026-12-28: Meta answered success to ten archives and kept every campaign paused.
 	g = &deleteGraph{status: "PAUSED", listed: true, quietArchive: true}
 	err := g.client(t).ArchiveCampaign(context.Background(), "tok", "1", "120")
-	if !errors.As(err, &still) || still.Reason != nil || !strings.Contains(err.Error(), "delete it in Meta Ads Manager") {
+	if !errors.As(err, &still) || still.Reason != nil || !strings.Contains(err.Error(), "still shows the campaign as paused") {
 		t.Fatalf("an accepted archive that did nothing is not an archive: %v", err)
 	}
 }

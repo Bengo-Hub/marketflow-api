@@ -220,6 +220,11 @@ func (s metaSource) End(ctx context.Context, acc *ent.ConnectedAccount, external
 	return metaRefusal(s.client.ArchiveCampaign(ctx, tok, acc.ExternalID, externalID))
 }
 
+// Pace waits until Meta takes another change of the campaign (one every 30 seconds).
+func (s metaSource) Pace(ctx context.Context, _ *ent.ConnectedAccount, externalID string) error {
+	return s.client.WaitEdit(ctx, externalID, 4*time.Second)
+}
+
 // Delete removes the campaign on Meta. One already deleted there (for example in Ads Manager)
 // counts as done, so MarketFlow's record can still be cleared; Meta's status or the account's own
 // list decides that, never the wording of an error (meta.RemoveCampaign).

@@ -2,6 +2,7 @@ package adsetup
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,54 @@ func TestLeadFormTermsDoNotHoldTheAccountBack(t *testing.T) {
 	}
 }
 
+// While Google says the terms are not accepted the daily run sends nothing; the owner's Try again
+// does. A form made by hand to accept them does not stand in for MarketFlow's own.
+func TestLeadFormWaitsForTheTermsAndReplacesAHandMadeForm(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	f := &fake{reads: recheckReads(), write: autoWrite}
+	terms := func(s string) {
+		f.reads["customer"] = `{"results":[{"customer":{"id":"1","customerAgreementSetting":` + s + `}}]}`
+	}
+	terms(`{}`)
+	srv := f.server(t)
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), WebhookBase: "https://api.example"}
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	tn := db.Tenant.GetX(ctx, tid)
+	group := google.AssetGroup{CampaignID: "7", CampaignName: "Software"}
+	run := func(ctx context.Context) Change {
+		t.Helper()
+		if err := o.leadForm(ctx, ads, a, tn, group, ""); err != nil {
+			t.Fatal(err)
+		}
+		return changeOf(db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid)).OnlyX(ctx))
+	}
+	if c := run(ctx); c.Status != ChangeFailed || !leadFormTermsRefusal(c.Error) || len(f.writes) != 0 {
+		t.Fatalf("terms not accepted: %+v, writes %v", c, f.writes)
+	}
+
+	// Accepted by saving a form by hand, and Google refuses a second one: the owner is told to
+	// remove the first.
+	terms(`{"acceptedLeadFormTerms":true}`)
+	hand := `{"results":[{"campaignAsset":{"fieldType":"LEAD_FORM"},"asset":{"id":"9","leadFormAsset":{%s}}}]}`
+	f.reads["campaign_asset"] = fmt.Sprintf(hand, "")
+	f.fail = map[string]string{"googleAds:mutate": `{"error":{"message":"x","details":[{"errors":[{"errorCode":{"resourceCountLimitExceededError":"RESOURCE_LIMIT"}}]}]}}`}
+	c := run(ctx)
+	if c.Status != ChangeFailed || !strings.HasPrefix(c.Error, secondFormRefused) || len(f.writes) != 1 {
+		t.Fatalf("form by hand: %+v, writes %v", c, f.writes)
+	}
+	guide(&c, "9918432533")
+	if strings.Contains(c.Error, secondFormRefused) || !strings.Contains(strings.Join(c.Steps, " "), "remove the lead form you made by hand") {
+		t.Fatalf("steps %+v", c)
+	}
+
+	// MarketFlow's own form is there: done, nothing is sent.
+	f.reads["campaign_asset"] = fmt.Sprintf(hand, `"deliveryMethods":[{"webhook":{"advertiserWebhookUrl":"https://api.example/api/v1/public/google-lead-form/`+a.ID.String()+`"}}]`)
+	if c := run(WithOwnerRetry(ctx)); c.Status != ChangeResolved || len(f.writes) != 1 {
+		t.Fatalf("own form: %+v, writes %v", c, f.writes)
+	}
+}
+
 func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
 	db, a, tid := recheckSetup(t)
 	ctx := context.Background()
@@ -135,6 +184,35 @@ func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
 	guide(&f2, "1")
 	if !strings.Contains(strings.Join(f2.Steps, " "), "press Try again") {
 		t.Fatalf("steps %v", f2.Steps)
+	}
+}
+
+// An asset group with no final URL sends its clicks to the Business Profile: the owner is told once,
+// with the steps and the approval, and nothing is written to Google.
+func TestGroupWithoutAPageIsShownToTheOwnerOnce(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	db.ServiceConfig.Create().SetTenantID(tid).SetConfigKey(KeyLeadPageURL).SetConfigValue("https://app.example/p/shop").ExecX(ctx)
+	f := &fake{reads: recheckReads(), write: autoWrite}
+	srv := f.server(t)
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), WebhookBase: "https://api.example"}
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	tn := db.Tenant.GetX(ctx, tid)
+	for run := 1; run <= 2; run++ {
+		_ = o.leadReady(ctx, ads, a, tn, LeadReadyOptions{})
+	}
+	c := changeOf(db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("kind", KindLeadPage)).OnlyX(ctx))
+	if c.Status != ChangeManual || c.AssetGroupID != "55" || newPage(c) != "https://app.example/p/shop" {
+		t.Fatalf("step: %+v", c)
+	}
+	guide(&c, "1")
+	if c.ApproveLabel != replaceLabel || len(c.Steps) == 0 || !strings.Contains(c.Error, "Business Profile") {
+		t.Fatalf("shown: %+v", c)
+	}
+	for _, w := range f.writes {
+		if strings.Contains(w, "assetGroups:mutate") {
+			t.Fatalf("written: %s", w)
+		}
 	}
 }
 

@@ -172,8 +172,12 @@ func (h *Handler) End(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
 	case errors.As(err, &kept):
 		// The platform refused: the answer says so in its own words, never "deleted".
-		httpapi.JSON(w, http.StatusOK, map[string]any{"status": kept.Status, "kept": true, "paused_instead": kept.Status == StatusPaused,
-			"message": kept.Error(), "reason": kept.Reason})
+		status := kept.Status
+		if kept.Asked {
+			status = StatusDeleting
+		}
+		httpapi.JSON(w, http.StatusOK, map[string]any{"status": status, "kept": true, "asked": kept.Asked,
+			"paused_instead": kept.Status == StatusPaused, "message": kept.Error(), "reason": kept.Reason})
 	case err != nil:
 		h.logger.Warn("campaign end", zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "the platform did not end the campaign: "+safeErr(err), nil)

@@ -63,7 +63,7 @@ func (s *Service) createMotion(ctx context.Context, tenantID, sourceID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	scene, err := finishedScene(src, "animated")
+	scene, whole, err := motionScene(src)
 	if err != nil {
 		return nil, err
 	}
@@ -81,6 +81,12 @@ func (s *Service) createMotion(ctx context.Context, tenantID, sourceID uuid.UUID
 		meta[k] = v
 	}
 	meta["scene_url"], meta["seconds"] = scene, in.Seconds
+	if whole {
+		meta["finished"] = true
+		if r, ok := readingOf(src); ok && len(r.Keep) > 0 {
+			meta["keep"] = r.Keep
+		}
+	}
 	if in.Prompt != "" {
 		meta["motion_prompt"] = in.Prompt
 	}
@@ -118,6 +124,10 @@ type clipCall struct {
 	People string `json:"people,omitempty"`
 	// OfferingFacts is the brief's offering (offering_facts.go), for the words check.
 	OfferingFacts string `json:"offering_facts,omitempty"`
+	// Finished says the scene is a poster with its own words (motion_idea.go): nothing is laid over
+	// it, and Keep are its words, logo and products, which stay as printed.
+	Finished bool `json:"finished,omitempty"`
+	Keep     any  `json:"keep,omitempty"`
 }
 
 // startClip starts a claimed motion poster's job in marketflow-ai.
@@ -139,6 +149,10 @@ func (r *Renderer) startClip(ctx context.Context, v *ent.CreativeVersion) {
 	}
 	call.LogoURL = brandLogo(ctx, r.db, v.TenantID, b)
 	call.LogoPlate = logoPlateFor(ctx, r.db, v.TenantID, b)
+	if whole, _ := meta["finished"].(bool); whole {
+		call.Finished, call.Keep = true, meta["keep"]
+		call.LogoURL, call.Headline, call.Subline, call.Price, call.CTA = "", "", "", "", ""
+	}
 	call.Encode = svcconfig.MediaEncode(ctx, r.db, v.TenantID)
 	r.startJob(ctx, v, meta, "/api/v1/internal/creative/clip", call)
 }

@@ -181,6 +181,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 				s.logger.Warn("campaign read", zap.String("account", acc.ID.String()), zap.Error(err))
 			}
 			cur, _ := acc.Metadata["currency"].(string)
+			asks := asksOf(acc)
 			mu.Lock()
 			defer mu.Unlock()
 			res.Sources = append(res.Sources, st)
@@ -190,6 +191,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 				if r.Currency == "" {
 					r.Currency = cur
 				}
+				markAsked(&r, asks)
 				res.Data = append(res.Data, r)
 			}
 		}(acc, src.Platform())
@@ -440,6 +442,7 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 	status := "paused"
 	if active {
 		status = "active"
+		s.dropAsk(ctx, acc, externalID) // running again, so an open delete no longer holds
 	}
 	locals, _ := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.PlatformEQ(platform)).Limit(500).All(ctx)
 	for _, c := range locals {

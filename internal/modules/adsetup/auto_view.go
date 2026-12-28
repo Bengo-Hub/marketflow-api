@@ -61,9 +61,16 @@ func businessProfileRefusal(msg string) bool {
 	return strings.Contains(msg, "VALUE_MUST_BE_UNSET")
 }
 
+const (
+	// leadFormTermsCode is Google's error until the lead form terms are accepted.
+	leadFormTermsCode = "LEAD_FORM_MISSING_AGREEMENT"
+	// secondFormRefused starts the error of a form Google refused beside one made by hand.
+	secondFormRefused = "a form made by hand is already there: "
+)
+
 // leadFormTermsRefusal is Google's answer until the lead form terms are accepted in Google Ads.
 func leadFormTermsRefusal(msg string) bool {
-	return strings.Contains(msg, "LEAD_FORM_MISSING_AGREEMENT")
+	return strings.Contains(msg, leadFormTermsCode)
 }
 
 // keyPart is the n-th ":" part of a change key ("google_lead_page:6777:https..." part 1 is 6777).
@@ -165,10 +172,19 @@ func guide(c *Change, customerID string) {
 		}
 	case KindLeadForm:
 		if c.Status == ChangeFailed && leadFormTermsRefusal(c.Error) {
+			c.Error = "Google Ads account " + dashed(customerID) + " has not accepted Google's lead form terms yet. Only you can accept them, once for the account. Until then your lead page collects the leads."
 			c.Steps = []string{
-				"Open the campaign's assets in Google Ads.",
-				"Press the plus button, Lead form. Google asks you to accept its lead form terms once for the account: accept them. You can leave the form without saving it.",
-				"After accepting the terms, press Try again on this item.",
+				"Open the campaign's assets in Google Ads with the link below. Check that the account number at the top is " + dashed(customerID) + ".",
+				"Press the plus button, then Lead form, and fill in the form. Short texts will do.",
+				"Google shows its lead form terms at the last step only. Accept them and press Save. A form that is not saved does not count as accepted.",
+				"Come back here and press Try again. MarketFlow then adds its own form, and its leads arrive in MarketFlow.",
+				"Remove the form you made by hand: its leads stay in Google Ads.",
+			}
+		} else if msg, ok := strings.CutPrefix(c.Error, secondFormRefused); ok && c.Status == ChangeFailed {
+			c.Error = "The campaign holds a lead form made by hand, and Google did not take MarketFlow's form beside it (" + msg + "). Leads of the form made by hand stay in Google Ads."
+			c.Steps = []string{
+				"Open the campaign's assets in Google Ads and remove the lead form you made by hand.",
+				"Come back here and press Try again. MarketFlow then adds its own form, and its leads arrive in MarketFlow.",
 			}
 		}
 		if camp != "" {
