@@ -13,23 +13,16 @@ import (
 	"strings"
 	"time"
 
-	entsql "entgo.io/ent/dialect/sql"
-	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/auditlog"
-	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
-	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
-	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
-	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
-	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -42,9 +35,9 @@ import (
 //     the vocabulary, the field writer per offering, Keyword Planner's volumes), checked for what
 //     Google refuses, with the optimiser's own unfitting themes taken out, one change per batch
 //     with Undo (adtier.AutoOptimise, ads.auto_optimise.search_themes);
-//   - up to 15 videos per group: MarketFlow's approved Studio videos in every shape it has,
-//     uploaded unlisted to the owner's own YouTube channel after one Approve, then linked by the
-//     next run (adtier.AssetUploads, ads.auto_optimise.video_uploads);
+//   - videos: MarketFlow's approved Studio videos, sent straight to Google Ads and added to the
+//     asset groups about the same thing (auto_video_upload.go; adtier.AssetUploads,
+//     ads.auto_optimise.video_uploads);
 //   - pictures Google made (asset_group_asset.source AUTOMATICALLY_CREATED) copied into Brand
 //     images, tagged Made by Google, after the owner's Approve or on their own when the tenant
 //     chose automatic (adtier.GoogleImages, ads.google_images.share approve | auto); Google's own
@@ -61,6 +54,7 @@ import (
 const (
 	KindSearchThemes = "google_search_themes"
 	KindAudience     = "google_audience_signal"
+	// KindVideoUpload is the approval asked for before 2026-12-28; only its old records still exist.
 	KindVideoUpload  = "google_video_upload"
 	KindGoogleImages = "google_images_share"
 )
@@ -83,9 +77,6 @@ const (
 // metaGoogleImages is the account metadata key listing the Google image assets already offered or
 // copied (asset id to state), so a picture is offered once.
 const metaGoogleImages = "google_images_seen"
-
-// maxVideos is Google's limit of videos per asset group; a plan without uploads aims for one.
-const maxVideos = 15
 
 // GoogleImageStore keeps Google-made pictures in Brand images (brandimages.Service).
 type GoogleImageStore interface {
@@ -126,76 +117,6 @@ func videoShape(w, h int) string {
 	return "square"
 }
 
-// uploadCandidate is an approved Studio video not on YouTube yet.
-type uploadCandidate struct {
-	AssetID uuid.UUID
-	Shape   string
-	Seconds int
-	Name    string
-}
-
-// uploadCandidates are the tenant's approved Studio videos of 10 seconds or more that were never
-// sent to YouTube, newest first, taken in turn by shape so a batch covers landscape, square and
-// vertical before a second of any shape.
-func (o *AutoOptimiser) uploadCandidates(ctx context.Context, tid uuid.UUID, n int) ([]uploadCandidate, error) {
-	rows, err := o.H.DB.CreativeAsset.Query().
-		Where(creativeasset.TenantIDEQ(tid), creativeasset.PurgedAtIsNil(), creativeasset.KindIn("video", "rendition"),
-			creativeasset.DurationMsGTE(10_000), creativeasset.HasVersionWith(creativeversion.StatusEQ("approved"))).
-		WithVersion().Order(ent.Desc(creativeasset.FieldCreatedAt)).Limit(200).All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	// One video once: a version already on YouTube in any shape is skipped (the fill step links
-	// every published YouTube video already), and one file per version goes in a batch.
-	onYouTube, err := publishing.VersionsOnYouTube(ctx, o.H.DB, tid)
-	if err != nil {
-		return nil, err
-	}
-	byShape := map[string][]uploadCandidate{}
-	var order []string
-	picked := map[uuid.UUID]bool{}
-	for _, r := range rows {
-		if onYouTube[r.VersionID] || picked[r.VersionID] {
-			continue
-		}
-		picked[r.VersionID] = true
-		s := videoShape(r.Width, r.Height)
-		if s == "" {
-			continue
-		}
-		name := "video"
-		if r.Edges.Version != nil {
-			if h, _ := r.Edges.Version.Copy["headline"].(string); strings.TrimSpace(h) != "" {
-				name = strings.TrimSpace(h)
-			}
-		}
-		if _, ok := byShape[s]; !ok {
-			order = append(order, s)
-		}
-		byShape[s] = append(byShape[s], uploadCandidate{AssetID: r.ID, Shape: s, Seconds: r.DurationMs / 1000, Name: clip(name, 60)})
-	}
-	sort.SliceStable(order, func(i, j int) bool { return shapeRank(order[i]) < shapeRank(order[j]) })
-	var out []uploadCandidate
-	for len(out) < n {
-		took := false
-		for _, s := range order {
-			if len(byShape[s]) > 0 && len(out) < n {
-				out, byShape[s], took = append(out, byShape[s][0]), byShape[s][1:], true
-			}
-		}
-		if !took {
-			break
-		}
-	}
-	return out, nil
-}
-
-// shapeRank puts landscape first: Google asks for horizontal videos most.
-func shapeRank(s string) int { return map[string]int{"landscape": 0, "square": 1, "vertical": 2}[s] }
-
 // fingerprint is a short stable id of a list of ids.
 func fingerprint(ids []string) string {
 	sorted := slices.Clone(ids)
@@ -210,124 +131,6 @@ func (o *AutoOptimiser) pendingOfKind(ctx context.Context, a *ent.ConnectedAccou
 	n, err := o.H.DB.AuditLog.Query().Where(auditlog.TenantIDEQ(a.TenantID), auditlog.EventEQ(EventOptimise), auditlog.SubjectIDEQ(a.ID),
 		payloadIs("kind", kind), payloadIs("status", ChangePending)).Count(ctx)
 	return err != nil || n > 0
-}
-
-// youTubeChannel is the tenant's connected YouTube channel, nil without one.
-func (o *AutoOptimiser) youTubeChannel(ctx context.Context, tid uuid.UUID) *ent.ConnectedAccount {
-	yt, err := o.H.DB.ConnectedAccount.Query().Where(connectedaccount.TenantIDEQ(tid), connectedaccount.AccountTypeEQ("youtube_channel"),
-		connectedaccount.StatusEQ("active")).First(ctx)
-	if err != nil {
-		return nil
-	}
-	return yt
-}
-
-// offerUploads lists approved Studio videos for one Approve: they go to the owner's YouTube channel
-// unlisted, so the next run can add them to the asset groups that have room.
-func (o *AutoOptimiser) offerUploads(ctx context.Context, a *ent.ConnectedAccount, groups []google.AssetGroup) error {
-	room := 0
-	var camp google.AssetGroup
-	for _, g := range groups {
-		if r := maxVideos - g.Count["YOUTUBE_VIDEO"]; r > room {
-			room, camp = r, g
-		}
-	}
-	if room <= 0 || o.pendingOfKind(ctx, a, KindVideoUpload) {
-		return nil
-	}
-	yt := o.youTubeChannel(ctx, a.TenantID)
-	if yt == nil {
-		return nil // the setup checklist already asks to connect the channel
-	}
-	// Videos already uploaded and waiting to be linked count against the room.
-	waiting, _ := o.H.DB.PublishJob.Query().Where(publishjob.TenantIDEQ(a.TenantID), publishjob.PlatformEQ("youtube"),
-		publishjob.StatusIn("pending", "uploading", "processing"), func(s *entsql.Selector) {
-			s.Where(sqljson.ValueEQ(publishjob.FieldMetadata, "google_ads", sqljson.Path("purpose")))
-		}).Count(ctx)
-	room -= waiting
-	if room <= 0 {
-		return nil
-	}
-	cands, err := o.uploadCandidates(ctx, a.TenantID, room)
-	if err != nil || len(cands) == 0 {
-		return err
-	}
-	ids := make([]string, 0, len(cands))
-	var points []string
-	var media []Media
-	for _, c := range cands {
-		ids = append(ids, c.AssetID.String())
-		points = append(points, fmt.Sprintf("%s (%s, %d s)", c.Name, c.Shape, c.Seconds))
-		media = append(media, Media{Label: c.Shape + ", " + strconv.Itoa(c.Seconds) + " s"})
-	}
-	n := len(cands)
-	label := fmt.Sprintf("Upload %d videos to my YouTube channel (unlisted)", n)
-	if n == 1 {
-		label = "Upload 1 video to my YouTube channel (unlisted)"
-	}
-	o.log(ctx, a, Change{CampaignID: camp.CampaignID, CampaignName: camp.CampaignName, Kind: KindVideoUpload,
-		Key: KindVideoUpload + ":" + fingerprint(ids), Status: ChangePending, ApproveLabel: label, Media: media,
-		Title:  fmt.Sprintf("%d of your approved videos can go to Google: the ad group holds %d of %d videos", n, maxVideos-room-waiting, maxVideos),
-		Points: append(points, "They go to your YouTube channel as unlisted videos (only people with the link see them), then MarketFlow adds them to your asset groups."),
-		Undo:   map[string]any{"asset_ids": ids, "youtube_account": yt.ID.String()}})
-	return nil
-}
-
-// approveUploads queues the unlisted uploads of an approved batch on the owner's YouTube channel.
-func (o *AutoOptimiser) approveUploads(ctx context.Context, a *ent.ConnectedAccount, c Change) (Change, error) {
-	ytID, err := uuid.Parse(fmt.Sprint(c.Undo["youtube_account"]))
-	if err != nil {
-		return c, errNotNow
-	}
-	yt, err := o.H.DB.ConnectedAccount.Query().Where(connectedaccount.IDEQ(ytID), connectedaccount.TenantIDEQ(a.TenantID),
-		connectedaccount.StatusEQ("active")).Only(ctx)
-	if err != nil {
-		return c, errors.New("connect your YouTube channel again in Settings, Integrations")
-	}
-	now := o.now().UTC()
-	queued := 0
-	for _, s := range strsOf(c.Undo["asset_ids"]) {
-		id, err := uuid.Parse(s)
-		if err != nil {
-			continue
-		}
-		asset, err := o.H.DB.CreativeAsset.Query().Where(creativeasset.IDEQ(id), creativeasset.TenantIDEQ(a.TenantID), creativeasset.PurgedAtIsNil()).
-			WithVersion().Only(ctx)
-		if err != nil {
-			continue
-		}
-		caption := ""
-		if v := asset.Edges.Version; v != nil {
-			h, _ := v.Copy["headline"].(string)
-			sub, _ := v.Copy["subline"].(string)
-			caption = strings.TrimSpace(h + "\n" + sub)
-		}
-		if caption == "" {
-			caption = "Video"
-		}
-		// Approved earlier, then posted from the Studio meanwhile: the channel has it already.
-		if on, err := publishing.OnYouTube(ctx, o.H.DB, a.TenantID, yt.ID, asset.ID); err != nil {
-			return c, err
-		} else if on != nil {
-			continue
-		}
-		_, err = o.H.DB.PublishJob.Create().SetTenantID(a.TenantID).SetAssetID(asset.ID).SetConnectedAccountID(yt.ID).
-			SetPlatform("youtube").SetCaption(caption).SetScheduledAt(now).
-			SetDedupeKey("gads:" + asset.ID.String() + ":" + yt.ID.String()).
-			SetMetadata(map[string]any{"ai_generated": true, "made_for_kids": false, "allow_comments": true,
-				"planned_at": now.Format(time.RFC3339), "purpose": "google_ads",
-				"youtube": map[string]any{"privacy": "unlisted", "keep_shape": true}}).Save(ctx)
-		if err != nil && !ent.IsConstraintError(err) {
-			return c, err
-		}
-		queued++
-	}
-	if queued == 0 {
-		return c, errors.New("none of these videos can be uploaded any more")
-	}
-	c.Status = ChangeApproved
-	c.Points = append(c.Points, fmt.Sprintf("%d uploads started on %s UTC; MarketFlow adds them to the asset groups once YouTube has them", queued, now.Format("2 Jan 2006 15:04")))
-	return c, nil
 }
 
 // --- Google-made images ---
@@ -628,7 +431,7 @@ func (o *AutoOptimiser) audienceSignals(ctx context.Context, ads google.Ads, a *
 // --- the run ---
 
 // runAssets is the M2 steps of one account's run, each behind its plan feature and switch.
-func (o *AutoOptimiser) runAssets(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, groups []google.AssetGroup, p Profile) []error {
+func (o *AutoOptimiser) runAssets(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, t *ent.Tenant, groups []google.AssetGroup, p Profile) []error {
 	db := o.H.DB
 	var errs []error
 	if len(groups) > 0 && on(ctx, db, a.TenantID, KeyAutoThemes) {
@@ -637,7 +440,7 @@ func (o *AutoOptimiser) runAssets(ctx context.Context, ads google.Ads, a *ent.Co
 		}
 	}
 	if len(groups) > 0 && o.has(ctx, a, adtier.AssetUploads) && on(ctx, db, a.TenantID, KeyAutoVideoUpload) {
-		if err := o.offerUploads(ctx, a, groups); err != nil {
+		if err := o.adVideos(ctx, ads, a, t, groups, p); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -659,16 +462,11 @@ func (o *AutoOptimiser) runAssets(ctx context.Context, ads google.Ads, a *ent.Co
 // handles reports a change kind whose Approve, Dismiss or Undo the optimiser runs itself.
 func handles(kind string) bool { return kind == KindVideoUpload || kind == KindGoogleImages }
 
-// Act runs approve, dismiss or undo on a video upload or Google images change.
+// Act runs approve, dismiss or undo on a Google images change, and dismisses an old upload approval.
 func (o *AutoOptimiser) Act(ctx context.Context, a *ent.ConnectedAccount, c Change, action string) (Change, error) {
 	switch {
 	case action == "dismiss" && (c.Status == ChangePending || c.Status == ChangeFailed):
 		c.Status = ChangeDismissed
-	case action == "approve" && c.Status == ChangePending && c.Kind == KindVideoUpload:
-		if !o.has(ctx, a, adtier.AssetUploads) {
-			return c, errPlan(adtier.AssetUploads)
-		}
-		return o.approveUploads(ctx, a, c)
 	case action == "approve" && (c.Status == ChangePending || c.Status == ChangeFailed) && c.Kind == KindGoogleImages:
 		if !o.has(ctx, a, adtier.GoogleImages) {
 			return c, errPlan(adtier.GoogleImages)

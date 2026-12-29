@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -214,8 +215,9 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 		}
 		return w.save(ctx, c.ID, l, status)
 	}
-	before := l.State.Attempts
+	before, stage := l.State.Attempts, l.State.Stage
 	st, err := Step(ctx, w.Meta, plan, l.State, w.Now().UTC(), funded, save)
+	w.noteLock(ctx, l.Plan.AdAccountConnID, stage, st)
 	switch {
 	case err != nil:
 		return err
@@ -227,6 +229,24 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 			zap.Int("attempts", st.Attempts), zap.String("error", st.Error))
 	}
 	return nil
+}
+
+// noteLock keeps what this step showed about Facebook's lock on the ad account: it stopped on it, or
+// Meta made the campaign, which it does not while the lock is on.
+func (w *Worker) noteLock(ctx context.Context, account, stage string, st State) {
+	id, err := uuid.Parse(account)
+	if err != nil {
+		return
+	}
+	switch {
+	case st.Stage == StageFailed && strings.HasPrefix(st.Error, needsOwner):
+		err = metalock.Set(ctx, w.DB, id)
+	case (stage == "" || stage == StageCampaign) && st.CampaignID != "":
+		err = metalock.Clear(ctx, w.DB, id)
+	}
+	if err != nil {
+		w.Logger.Warn("Facebook's lock not kept", zap.String("account", account), zap.Error(err))
+	}
 }
 
 // failed logs a launch that stopped and tells the owner (OnFailed).

@@ -24,9 +24,10 @@ import (
 // ordering held it before). The business signs in with the Google identity that manages its
 // profile and grants business.manage; MarketFlow lists its locations, keeps the one it picks on
 // the tenant's google_business_location ConnectedAccount row (tokens as ciphertext) and sets the
-// tenant's review link in auth-api. It uses its own platform client (gbp.ProviderType), a client
-// of the Cloud project Google approved for the Business Profile APIs, so its grant is separate
-// from Calendar, YouTube, Google Ads and Search Console.
+// tenant's review link in auth-api. Its platform client (gbp.ProviderType) belongs to the Cloud
+// project Google approved for the Business Profile APIs, the one all Google products of MarketFlow
+// run on. Google keeps one grant per person and project, so it is shared with Calendar, YouTube,
+// Google Ads and Search Console (googleStillConnected).
 
 const providerGoogleBusiness = gbp.ProviderType
 
@@ -150,15 +151,14 @@ func (h *Handler) GoogleBusinessCallback(w http.ResponseWriter, r *http.Request)
 		h.failConnect(w, r, what, tenantID, "no_refresh_token", "Google returned no refresh_token")
 		return
 	}
-	// The Business Profile client is its own grant, so a failed connect hands it back at once.
 	if !google.HasScopes(tok.Scopes, []string{ScopeBusinessManage}) {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, what, tenantID, "missing_scope", "granted: "+strings.Join(tok.Scopes, " "))
 		return
 	}
 	accounts, locs, err := h.discover(ctx, tok.Access)
 	if err != nil {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		reason := "account_read_failed"
 		if _, off := gbp.DisabledAPI(err); off {
 			reason = "gbp_api_disabled"
@@ -169,7 +169,7 @@ func (h *Handler) GoogleBusinessCallback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if len(accounts) == 0 || len(locs) == 0 {
-		h.revokeGrant(ctx, tenantID, tok.Refresh)
+		h.dropFailedGrant(ctx, tenantID, tok.Refresh)
 		h.failConnect(w, r, what, tenantID, "no_account", "this Google identity manages no Business Profile location")
 		return
 	}
@@ -546,21 +546,4 @@ func viaOf(row *ent.ConnectedAccount) string {
 		return v
 	}
 	return "marketflow"
-}
-
-// revokeGoogleBusiness hands the Business Profile grant back on a disconnect. The client is its
-// own grant, so no other Google integration depends on it. The review link stays in auth-api, so
-// customers keep the button.
-func (h *Handler) revokeGoogleBusiness(ctx context.Context, tenantID string) {
-	tid, err := uuid.Parse(tenantID)
-	if err != nil || h.keys == nil {
-		return
-	}
-	row, err := gbp.Row(ctx, h.db, tid)
-	if err != nil || row == nil || row.RefreshCiphertext == "" {
-		return
-	}
-	if rt, err := h.keys.Decrypt(ctx, row.RefreshCiphertext); err == nil {
-		h.revokeGrant(ctx, tenantID, rt)
-	}
 }

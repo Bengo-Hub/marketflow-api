@@ -13,6 +13,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 )
@@ -204,9 +205,10 @@ func (h *Handler) revokeGoogleGrants(ctx context.Context, tenantID, accountType 
 const providerGoogleCalendar = "google_calendar"
 
 // googleStillConnected reports whether the tenant keeps another Google integration (Calendar,
-// YouTube or Google Ads) besides the one being disconnected. Calendar, YouTube and Google Ads
-// share MarketFlow's one Google OAuth client, and Google's revoke removes the client's whole grant
-// for that Google account, so revoking while another is connected would silently break it.
+// YouTube, Google Ads, Search Console or Business Profile) besides the one being disconnected. All
+// of them run on MarketFlow's one Google Cloud project, and Google's revoke removes the project's
+// whole grant for that Google account, so revoking while another is connected would silently break
+// it (2026-12-28: disconnecting a Business Profile ended the same person's Google Ads).
 func (h *Handler) googleStillConnected(ctx context.Context, tenantID, leaving string) bool {
 	tid, err := uuid.Parse(tenantID)
 	if err != nil {
@@ -230,6 +232,9 @@ func (h *Handler) googleStillConnected(ctx context.Context, tenantID, leaving st
 	if leaving != providerSearchConsole {
 		types = append(types, AccountSearchConsoleSite)
 	}
+	if leaving != providerGoogleBusiness {
+		types = append(types, gbp.AccountType)
+	}
 	n, err := h.db.ConnectedAccount.Query().Where(connectedaccount.TenantIDEQ(tid),
 		connectedaccount.AccountTypeIn(types...), connectedaccount.StatusNEQ("revoked")).Count(ctx)
 	return err != nil || n > 0
@@ -251,6 +256,9 @@ func (h *Handler) revokeGoogleOnDisconnect(ctx context.Context, tenantID, provid
 		h.revokeGoogleGrants(ctx, tenantID, AccountGoogleAdsCustomer)
 	case providerSearchConsole:
 		h.revokeGoogleGrants(ctx, tenantID, AccountSearchConsoleSite)
+	case providerGoogleBusiness:
+		// The review link stays in auth-api, so customers keep the button.
+		h.revokeGoogleGrants(ctx, tenantID, gbp.AccountType)
 	case providerGoogleCalendar:
 		row, err := h.db.ProviderSetting.Query().Where(
 			providersetting.TenantIDEQ(tenantID), providersetting.ProviderTypeEQ(providerGoogleCalendar),

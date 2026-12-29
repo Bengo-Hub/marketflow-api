@@ -96,6 +96,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "campaign not found", nil)
 		return
 	}
+	var unread *UnreadableError
+	if errors.As(err, &unread) {
+		httpapi.Error(w, http.StatusFailedDependency, "account_unreadable", unread.Reason, nil)
+		return
+	}
 	if err != nil {
 		h.logger.Error("campaign detail", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "read_failed", "could not read the campaign", nil)

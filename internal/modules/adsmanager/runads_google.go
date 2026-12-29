@@ -64,15 +64,14 @@ func (h *Handler) googleCaller(ctx context.Context, a *ent.ConnectedAccount) (go
 	if err != nil {
 		return google.Ads{}, errGoogleOff
 	}
-	tok, err := d.GoogleTokens.AccessToken(ctx, a)
-	if err != nil {
-		return google.Ads{}, err
-	}
 	hc := d.GoogleHTTP
 	if hc == nil {
 		hc = &http.Client{Timeout: 60 * time.Second}
 	}
-	ads := google.AdsFromSettings(hc, extra, tok)
+	ads, err := d.GoogleTokens.Ads(ctx, hc, extra, a)
+	if err != nil {
+		return google.Ads{}, err
+	}
 	// The account was connected directly, so it is called as itself, as in googleads.Handler;
 	// a customer reached through a manager carries login_customer_id on the connection.
 	ads.LoginCustomerID = google.CustomerDigits(str(a.Metadata["login_customer_id"]))

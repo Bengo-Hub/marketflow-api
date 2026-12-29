@@ -825,7 +825,8 @@ var runAdsDefaults = []configDefault{
 		`"erp.codevertexafrica.com":{"terms":["erp software","erp system","hr and payroll software","procurement software","crm software"],"avoid":["books","book","library"],"near_me":false},` +
 		`"pos.codevertexafrica.com":{"terms":["pos system","point of sale system","pos software","restaurant pos system","retail pos system","inventory management software"],"avoid":["books","book","library"],"near_me":false}}`,
 		"json", "Search theme vocabulary per offering, keyed by the offering page's host or its name in lower case, \"*\" for the whole business: terms (used first), avoid (words its themes never carry), near_me, and under \"*\" min_monthly (fewest Keyword Planner monthly searches for an idea)."},
-	{"ads.auto_optimise.video_uploads", "on", "string", "The auto-optimiser offers approved Studio videos for one Approve: uploaded unlisted to the owner's YouTube channel, then added to the asset groups up to 15 (on or off)."},
+	{adsetup.KeyAutoVideoUpload, "on", "string", "The auto-optimiser sends approved Studio videos of 10 seconds or more to Google Ads by itself and adds them to the asset groups about the same thing, up to the video limit (on or off)."},
+	{adsetup.KeyVideosPerRun, "3", "int", "Videos the auto-optimiser sends to Google Ads per account and day (1 to 15)."},
 	{adsetup.KeyAutoLogos, "on", "string", "The auto-optimiser adds the business's logo to running Performance Max campaigns, square and landscape (on or off)."},
 	{adsetup.KeyLogoVersions, "5", "int", "Logos of each shape a Performance Max campaign should have, in the layouts the logo allows (1 to 5, Google's limit)."},
 	{adsetup.KeyAutoSitelinks, "on", "string", "The auto-optimiser adds sitelinks and callouts to every running Google campaign from the business's own pages and services, on the domain its ads open (on or off)."},

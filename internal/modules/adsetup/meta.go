@@ -38,6 +38,24 @@ type metaInput struct {
 	Business     string
 	Now          time.Time
 	Cfg          Config
+	// LockedAt is when Facebook last refused every change to this account (metalock), zero when it
+	// did not.
+	LockedAt time.Time
+}
+
+// lockItem is Facebook's lock, shown only after it was met: reading the account does not tell it.
+func (in metaInput) lockItem() []Item {
+	if in.LockedAt.IsZero() {
+		return nil
+	}
+	return []Item{{Key: "meta.lock", Title: "Facebook asks you to confirm it is you", Status: StatusAction,
+		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused every change to this ad account until its owner confirms who they are. Ads that run keep running; new ads, edits and deletes are refused.",
+		Steps: []string{
+			"Open Ads Manager with the Facebook login that owns this ad account, on the phone or computer you normally use.",
+			"Follow Facebook's message (authenticate your account) to the end.",
+			"Come back and make your ad. This notice goes away after the first change Facebook accepts.",
+		},
+		Link: in.Cfg.link("meta_ads", "Open Ads Manager", in.ActID)}}
 }
 
 // may reports whether the person granted a permission; unknown scopes are left to Meta to judge.
@@ -91,7 +109,7 @@ func metaChecklist(ctx context.Context, in metaInput) []Item {
 			}
 		},
 	)
-	var items []Item
+	items := in.lockItem()
 	if eAcc != nil {
 		items = append(items, unread("meta.account", "Ad account active", "Meta", eAcc, cfg.link("meta_quality", "Open account quality", in.ActID)))
 	} else {

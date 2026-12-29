@@ -50,6 +50,8 @@ type Ads struct {
 	// through one (digits only).
 	LoginCustomerID string
 	AccessToken     string
+	// signIn renews AccessToken when Google refuses it (Tokens.Ads); nil never renews.
+	signIn *signIn
 }
 
 // AdsFromSettings builds a caller from the platform row's extra keys.
@@ -149,11 +151,24 @@ func writeWait(try int) time.Duration {
 
 // do sends one call. Two writes that meet on one object (MarketFlow adds pictures while Google
 // itself still settles the group's texts) are refused with CONCURRENT_MODIFICATION and nothing is
-// changed, so that one refusal, and no other, is tried again after a pause.
+// changed, so that refusal is tried again after a pause. A refused access token (401, nothing was
+// done either) is renewed and the call repeated once. No other refusal is repeated.
 func (a Ads) do(ctx context.Context, method, path string, body any, out any) error {
+	a.AccessToken = a.signIn.current(a.AccessToken)
 	for try := 1; ; try++ {
 		err := a.doOnce(ctx, method, path, body, out)
 		var refused *AdsError
+		if errors.As(err, &refused) && refused.Status == http.StatusUnauthorized && a.signIn != nil {
+			tok, rerr := a.signIn.again(ctx)
+			if ended := asSignInEnded(rerr); errors.Is(ended, ErrSignInEnded) {
+				return ended
+			}
+			if rerr != nil || tok == a.AccessToken {
+				return err
+			}
+			a.AccessToken = tok
+			err = a.doOnce(ctx, method, path, body, out)
+		}
 		if try >= maxWriteTries || !errors.As(err, &refused) || !strings.HasPrefix(refused.Code, "CONCURRENT_MODIFICATION") {
 			return err
 		}
@@ -200,28 +215,33 @@ func (a Ads) doOnce(ctx context.Context, method, path string, body any, out any)
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode >= 300 {
-		var e struct {
-			Error struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		_ = json.Unmarshal(data, &e)
-		msg := e.Error.Message
-		if strings.Contains(string(data), errProjectNotApproved) {
-			msg = ProjectAccessMessage
-		}
-		if msg == "" {
-			msg = strings.TrimSpace(string(data))
-			if len(msg) > 300 {
-				msg = msg[:300]
-			}
-		}
-		return &AdsError{Status: resp.StatusCode, Message: msg, Code: adsErrorCode(data)}
+		return adsRefusal(resp.StatusCode, data)
 	}
 	if out != nil && len(data) > 0 {
 		return json.Unmarshal(data, out)
 	}
 	return nil
+}
+
+// adsRefusal is Google's refusal in one error: its message, or what to do about it, and its code.
+func adsRefusal(status int, data []byte) *AdsError {
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(data, &e)
+	msg := e.Error.Message
+	if strings.Contains(string(data), errProjectNotApproved) {
+		msg = ProjectAccessMessage
+	}
+	if msg == "" {
+		msg = strings.TrimSpace(string(data))
+		if len(msg) > 300 {
+			msg = msg[:300]
+		}
+	}
+	return &AdsError{Status: status, Message: msg, Code: adsErrorCode(data)}
 }
 
 // AccessibleCustomers lists the customer ids the signed-in Google identity can reach directly.

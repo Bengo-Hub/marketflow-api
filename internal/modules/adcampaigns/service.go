@@ -33,6 +33,12 @@ var (
 	ErrNotToggable = errors.New("this campaign cannot be paused or resumed from MarketFlow")
 )
 
+// UnreadableError means the campaign's ad account could not be read, so nobody knows whether the
+// campaign is still there. Its page used to say "campaign not found" (2026-12-28, Google's 401).
+type UnreadableError struct{ Reason string }
+
+func (e *UnreadableError) Error() string { return e.Reason }
+
 // maxParallelReads bounds the platform reads one list makes at once (one small node).
 const maxParallelReads = 4
 
@@ -397,6 +403,9 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 			d.Source = st
 		}
 	}
+	if d.Row.Key == "" && d.Source.Error != "" {
+		return nil, &UnreadableError{Reason: d.Source.Error}
+	}
 	if d.Row.Key == "" {
 		return nil, ErrNoAccount
 	}
@@ -422,6 +431,10 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 func readError(err error) string {
 	if meta.LoginEnded(err) {
 		return meta.LoginEndedText
+	}
+	var ae *google.AdsError
+	if errors.Is(err, google.ErrSignInEnded) || (errors.As(err, &ae) && ae.Status == http.StatusUnauthorized) {
+		return google.ErrSignInEnded.Error()
 	}
 	return err.Error()
 }
@@ -454,7 +467,9 @@ func (s *Service) SetActive(ctx context.Context, tid uuid.UUID, platform, accoun
 			return err
 		}
 	}
-	if err := src.SetActive(ctx, acc, externalID, active); err != nil {
+	err = src.SetActive(ctx, acc, externalID, active)
+	s.noteLock(ctx, acc, err)
+	if err != nil {
 		return err
 	}
 	status := "paused"

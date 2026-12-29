@@ -21,8 +21,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
-	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 func gateWith(features ...string) *adtier.Gate {
@@ -64,6 +64,14 @@ func TestAssetsView(t *testing.T) {
 	}
 	if c := g.Counts["MARKETING_IMAGE"]; c.Google != 1 || c.Limit != 20 {
 		t.Fatalf("images %+v", c)
+	}
+	// Google's picture counts towards "Excellent", its video does not, and what is full is left out.
+	want := []Need{{"YOUTUBE_VIDEO", 2, 3}, {"MARKETING_IMAGE", 1, 4}}
+	if len(g.Missing) != len(excellentNeeds) || g.Missing[0] != want[0] || g.Missing[1] != want[1] {
+		t.Fatalf("missing %+v", g.Missing)
+	}
+	if m := missingFor(map[string]Count{"YOUTUBE_VIDEO": {Ours: 3}, "HEADLINE": {Ours: 15}}); len(m) != len(excellentNeeds)-2 {
+		t.Fatalf("missing with videos and headlines full %+v", m)
 	}
 	if g.SearchThemes.Count != 2 || g.SearchThemes.Limit != 50 || g.AudienceSignals != 1 || g.SearchThemes.Items[1].DisapprovalReasons[0] != "superlative" {
 		t.Fatalf("signals %+v", g)
@@ -226,67 +234,6 @@ func TestAudienceSignalOnEveryPlan(t *testing.T) {
 	}
 	if crm, own := strings.Index(f.writes[3], "exam reports"), strings.Index(f.writes[3], "school erp"); crm < 0 || own < crm {
 		t.Fatalf("the CRM's words come first: %s", f.writes[3])
-	}
-}
-
-// Approved Studio videos are offered once for one Approve; the Approve queues unlisted uploads in
-// their own shape on the owner's channel.
-func TestOptimiserVideoUploadsApprove(t *testing.T) {
-	db := autoDB(t)
-	ctx := context.Background()
-	tid, a := m2Tenant(t, db, ctx)
-	yt := db.ConnectedAccount.Create().SetTenantID(tid).SetAccountType("youtube_channel").SetPlatform("youtube").SetExternalID("UC1").
-		SetStatus("active").SetDisplayName("Channel").SaveX(ctx)
-	brief := db.CreativeBrief.Create().SetTenantID(tid).SetTitle("ERP").SaveX(ctx)
-	for i, wh := range [][2]int{{1920, 1080}, {1080, 1080}, {1080, 1920}} {
-		v := db.CreativeVersion.Create().SetTenantID(tid).SetBriefID(brief.ID).SetVersionNo(i + 1).SetKind("video").SetTier("template").SetFormat("16x9").
-			SetStatus("approved").SetCopy(map[string]any{"headline": "Fees on time"}).SaveX(ctx)
-		db.CreativeAsset.Create().SetTenantID(tid).SetVersionID(v.ID).SetKind("video").SetStorageKey("k" + string(rune('a'+i))).
-			SetURL("https://files.test/v.mp4").SetWidth(wh[0]).SetHeight(wh[1]).SetDurationMs(20000).SetBytes(1000).ExecX(ctx)
-	}
-	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop(), Gate: gateWith(adtier.AutoOptimise, adtier.AssetUploads)}, Logger: zap.NewNop()}
-	groups := []google.AssetGroup{{ID: "44", Name: "Main", CampaignID: "7", Count: map[string]int{"YOUTUBE_VIDEO": 3}}}
-	if err := o.offerUploads(ctx, a, groups); err != nil {
-		t.Fatal(err)
-	}
-	if err := o.offerUploads(ctx, a, groups); err != nil { // one open approval at a time
-		t.Fatal(err)
-	}
-	rows := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("kind", KindVideoUpload)).AllX(ctx)
-	if len(rows) != 1 {
-		t.Fatalf("offers %d", len(rows))
-	}
-	c := changeOf(rows[0])
-	if c.Status != ChangePending || c.ApproveLabel != "Upload 3 videos to my YouTube channel (unlisted)" || len(c.Media) != 3 || c.Media[0].Label[:9] != "landscape" {
-		t.Fatalf("offer %+v", c)
-	}
-	// Without the plan feature the Approve is refused with the plan that adds it.
-	o.H.Gate = gateWith(adtier.AutoOptimise)
-	var pe *PlanError
-	if _, err := o.Act(ctx, a, c, "approve"); !errors.As(err, &pe) || pe.Lock.Plan != "Growth" {
-		t.Fatalf("approve without the plan: %v", err)
-	}
-	o.H.Gate = gateWith(adtier.AutoOptimise, adtier.AssetUploads)
-	c, err := o.Act(ctx, a, c, "approve")
-	if err != nil || c.Status != ChangeApproved {
-		t.Fatalf("approve %v %+v", err, c)
-	}
-	jobs := db.PublishJob.Query().Where(publishjob.TenantIDEQ(tid)).AllX(ctx)
-	if len(jobs) != 3 {
-		t.Fatalf("jobs %d", len(jobs))
-	}
-	for _, j := range jobs {
-		y, _ := j.Metadata["youtube"].(map[string]any)
-		if j.ConnectedAccountID != yt.ID || j.Platform != "youtube" || y["privacy"] != "unlisted" || y["keep_shape"] != true ||
-			j.Metadata["purpose"] != "google_ads" || j.Metadata["made_for_kids"] != false {
-			t.Fatalf("job %+v", j)
-		}
-	}
-	// Uploaded videos are not offered again.
-	rows[0].Update().SetPayload(c.payload()).ExecX(ctx)
-	_ = o.offerUploads(ctx, a, groups)
-	if n := db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("kind", KindVideoUpload)).CountX(ctx); n != 1 {
-		t.Fatalf("offered again: %d", n)
 	}
 }
 

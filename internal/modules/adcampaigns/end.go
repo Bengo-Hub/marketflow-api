@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/campaigns"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 )
 
 // Audit log events of a campaign ended or deleted from MarketFlow. A refused delete has its own
@@ -84,6 +85,9 @@ func (s *Service) end(ctx context.Context, tid uuid.UUID, platform, accountID, e
 		stop = d.Delete
 	}
 	kept, err := s.endOnPlatform(ctx, tid, acc, src, externalID, stop, purge)
+	if kept == nil {
+		s.noteLock(ctx, acc, err)
+	}
 	if err != nil {
 		s.logger.Warn("campaign not ended on its platform", zap.String("platform", platform), zap.String("campaign", externalID), zap.Error(err))
 		return err
@@ -114,6 +118,16 @@ func (s *Service) end(ctx context.Context, tid uuid.UUID, platform, accountID, e
 		return kept
 	}
 	return nil
+}
+
+// noteLock keeps what Meta's answer to a change says about Facebook's lock on the ad account.
+func (s *Service) noteLock(ctx context.Context, acc *ent.ConnectedAccount, answer error) {
+	if acc.AccountType != "meta_ad_account" {
+		return
+	}
+	if err := metalock.Note(ctx, s.db, acc.ID, answer); err != nil {
+		s.logger.Warn("Facebook's lock not kept", zap.String("account", acc.ID.String()), zap.Error(err))
+	}
 }
 
 // endOnPlatform runs the platform's end. A campaign the platform refuses to end is paused. A fault

@@ -25,6 +25,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -96,8 +97,11 @@ type AccountView struct {
 	Active      bool   `json:"active"`
 	Problem     string `json:"problem,omitempty"`
 	// Reconnect: only connecting Meta again clears Problem (the login ended).
-	Reconnect bool    `json:"reconnect,omitempty"`
-	Funding   Funding `json:"funding,omitempty"`
+	Reconnect bool `json:"reconnect,omitempty"`
+	// LockedAt is when Facebook last refused every change until its owner confirms who they are
+	// (metalock). It is a warning: only the next change shows whether they have.
+	LockedAt *time.Time `json:"locked_at,omitempty"`
+	Funding  Funding    `json:"funding,omitempty"`
 	// Owner is portfolio, personal or unknown.
 	Owner string `json:"owner,omitempty"`
 }
@@ -127,6 +131,9 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	out := make([]AccountView, 0, len(rows))
 	for _, a := range rows {
 		v := AccountView{ConnectedID: a.ID.String(), ID: a.ExternalID, Name: a.DisplayName, Owner: adaccounts.Owner(a)}
+		if at, locked := metalock.Since(a, time.Now()); locked {
+			v.LockedAt = &at
+		}
 		tok, err := h.token(r.Context(), a)
 		if err != nil {
 			v.Problem, v.Reconnect = "reconnect this ad account", true
@@ -1010,7 +1017,8 @@ func boostOwnsAd(st State, adID string) bool {
 }
 
 // Retry handles POST /api/v1/ads/boosts/{id}/retry: a failed launch starts again at the step it
-// stopped at, keeping what Meta already made (the campaign, ad set and video are not made twice).
+// stopped at, keeping what Meta already made (the campaign, ad set and video are not made twice). One
+// whose campaign or ad set was archived or deleted on Meta is made again, with the same days and budget.
 // A boost Meta disapproved, or one that never started, is not retried: a new boost is made instead.
 // @Summary Try a failed boost again
 // @Tags Ads
@@ -1030,6 +1038,20 @@ func (h *Handler) Retry(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := retryable(c.Status, l.State); err != nil {
 		httpapi.Error(w, http.StatusConflict, "not_retryable", err.Error(), nil)
+		return
+	}
+	if archivedOnMeta(l.State.Error) {
+		// Meta takes nothing into an archived or deleted ad set, so the same ad is made from the start.
+		saved, err := saveGoal(r.Context(), h.DB, c, restarted(l, l.Plan, time.Now().UTC()), CampaignLaunching)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		if !saved {
+			httpapi.Error(w, http.StatusConflict, "not_retryable", "this boost changed in the meantime: open it again", nil)
+			return
+		}
+		h.get(w, r, c.ID)
 		return
 	}
 	l.State.Stage, l.State.FailedAt, l.State.Error, l.State.Attempts = l.State.FailedAt, "", "", 0

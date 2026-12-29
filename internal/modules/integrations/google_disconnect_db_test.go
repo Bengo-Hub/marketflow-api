@@ -13,6 +13,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
+	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 )
 
@@ -50,6 +51,18 @@ func TestGoogleGrantGoesBackWithTheLastGoogleIntegration(t *testing.T) {
 	db.ConnectedAccount.Create().SetTenantID(tid).SetPlatform(PlatformGoogle).SetAccountType(AccountYouTubeChannel).
 		SetExternalID("UC1").SetDisplayName("Channel").SetStatus("active").SetRefreshCiphertext(ytSealed).ExecX(ctx)
 
+	// The Business Profile is on the same grant (2026-12-28: disconnecting it cut off a business's
+	// Google Ads, YouTube and Search Console).
+	bpSealed, _ := keys.Encrypt(ctx, "business-rt")
+	db.ConnectedAccount.Create().SetTenantID(tid).SetPlatform(PlatformGoogle).SetAccountType(gbp.AccountType).
+		SetExternalID("accounts/1/locations/2").SetDisplayName("Shop").SetStatus("active").SetRefreshCiphertext(bpSealed).ExecX(ctx)
+	if h.revokeGoogleOnDisconnect(ctx, tid.String(), providerGoogleBusiness) || revokes.Load() != 0 {
+		t.Fatalf("grant revoked with the Business Profile while others use it (revokes=%d)", revokes.Load())
+	}
+	if h.dropFailedGrant(ctx, tid.String(), "failed-connect-rt"); revokes.Load() != 0 {
+		t.Fatalf("a failed connect revoked the grant others use (revokes=%d)", revokes.Load())
+	}
+
 	// YouTube goes while Calendar stays: the grant is kept.
 	if h.revokeGoogleOnDisconnect(ctx, tid.String(), providerYouTube) || revokes.Load() != 0 {
 		t.Fatalf("grant revoked while Calendar still uses it (revokes=%d)", revokes.Load())
@@ -57,10 +70,14 @@ func TestGoogleGrantGoesBackWithTheLastGoogleIntegration(t *testing.T) {
 	if _, err := h.revokeAccounts(ctx, tid.String(), providerYouTube); err != nil {
 		t.Fatal(err)
 	}
-	// Calendar is the last one: the grant goes back.
+	// Calendar goes while the Business Profile stays: kept too.
 	db.ProviderSetting.Update().Where(providersetting.TenantIDEQ(tid.String()), providersetting.ProviderTypeEQ(providerGoogleCalendar)).
 		SetIsActive(false).ExecX(ctx)
-	if !h.revokeGoogleOnDisconnect(ctx, tid.String(), providerGoogleCalendar) || revokes.Load() != 1 {
+	if h.revokeGoogleOnDisconnect(ctx, tid.String(), providerGoogleCalendar) || revokes.Load() != 0 {
+		t.Fatalf("grant revoked while the Business Profile still uses it (revokes=%d)", revokes.Load())
+	}
+	// The Business Profile is the last one: the grant goes back.
+	if !h.revokeGoogleOnDisconnect(ctx, tid.String(), providerGoogleBusiness) || revokes.Load() != 1 {
 		t.Fatalf("last Google integration did not revoke (revokes=%d)", revokes.Load())
 	}
 }

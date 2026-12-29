@@ -20278,6 +20278,10 @@ const docTemplate = `{
                 "funding": {
                     "$ref": "#/definitions/adsmanager.Funding"
                 },
+                "locked_at": {
+                    "description": "LockedAt is when Facebook last refused every change until its owner confirms who they are\n(metalock). It is a warning: only the next change shows whether they have.",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },

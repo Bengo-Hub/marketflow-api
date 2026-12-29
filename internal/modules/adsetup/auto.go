@@ -28,6 +28,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -249,6 +250,7 @@ func (o *AutoOptimiser) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		o.tick(ctx)
+		o.followVideos(ctx) // auto_video_upload.go
 		select {
 		case <-ctx.Done():
 			return
@@ -306,6 +308,10 @@ func (o *AutoOptimiser) tick(ctx context.Context) {
 			return
 		}
 		if !on(ctx, db, a.TenantID, KeyAutoOptimise) || o.backingOff(a) {
+			continue
+		}
+		// More changes on an account Facebook has just locked only add to its suspicion.
+		if at, locked := metalock.Since(a, o.now()); locked && o.now().Sub(at) < 24*time.Hour {
 			continue
 		}
 		every := svcconfig.Duration(ctx, db, a.TenantID, KeyAutoInterval, 24*time.Hour, 6*time.Hour, 7*24*time.Hour)
@@ -367,11 +373,10 @@ func (h *Handler) googleAds(ctx context.Context, a *ent.ConnectedAccount) (googl
 	if err != nil {
 		return google.Ads{}, fmt.Errorf("the platform Google Ads client is not configured")
 	}
-	tok, err := h.Tokens.AccessToken(ctx, a)
+	ads, err := h.Tokens.Ads(ctx, h.HTTP, extra, a)
 	if err != nil {
-		return google.Ads{}, fmt.Errorf("google ads token: %w", err)
+		return google.Ads{}, err
 	}
-	ads := google.AdsFromSettings(h.HTTP, extra, tok)
 	ads.LoginCustomerID = googleads.LoginCustomer(a)
 	return ads, nil
 }
@@ -423,6 +428,9 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 			for _, g := range groups {
 				// How many: the platform, then the tenant, then this campaign's own setting.
 				videos, _ := googlevideos.Limit(ctx, db, a.TenantID, a.Metadata, g.CampaignID, uploads)
+				if videoTestGroup(g.Name) {
+					videos = 0 // it shows what Google makes without videos of ours
+				}
 				o.fillGroup(ctx, ads, a, g, p, videos)
 				if len(pics) > 0 {
 					o.fillPictures(ctx, ads, a, g, pics)
@@ -439,7 +447,7 @@ func (o *AutoOptimiser) runGoogle(ctx context.Context, ads google.Ads, a *ent.Co
 				errs = append(errs, err)
 			}
 		}
-		errs = append(errs, o.runAssets(ctx, ads, a, groups, p)...)
+		errs = append(errs, o.runAssets(ctx, ads, a, t, groups, p)...)
 	}
 	if on(ctx, db, a.TenantID, KeyAutoAutomation) {
 		if err := o.automation(ctx, ads, a); err != nil {
@@ -502,10 +510,11 @@ func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccou
 }
 
 // passingFault is a failure that says nothing about the change itself (no answer, two writes that
-// met, a fault on Google's side, lead form terms the owner has yet to accept), so the next run
-// tries it again instead of waiting a week.
+// met, a fault on Google's side, a sign-in Google ended, lead form terms the owner has yet to
+// accept), so the next run tries it again instead of waiting a week.
 func passingFault(e string) bool {
-	for _, s := range []string{"CONCURRENT_MODIFICATION", "no answer", "INTERNAL_ERROR", "TRANSIENT_ERROR", "deadline exceeded", "LEAD_FORM_MISSING_AGREEMENT"} {
+	for _, s := range []string{"CONCURRENT_MODIFICATION", "no answer", "INTERNAL_ERROR", "TRANSIENT_ERROR", "deadline exceeded", "LEAD_FORM_MISSING_AGREEMENT",
+		"google ads 401", google.ErrSignInEnded.Error()} {
 		if strings.Contains(e, s) {
 			return true
 		}

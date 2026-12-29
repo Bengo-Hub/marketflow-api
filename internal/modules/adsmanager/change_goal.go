@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 )
 
 // Changing what a Meta ad is for (owner, 2026-12-28: "allow changing the ad approach like currently it
@@ -135,6 +136,7 @@ func (h *Handler) ChangeGoal(w http.ResponseWriter, r *http.Request) {
 	if l.State.CampaignID != "" {
 		if err := h.Meta.RemoveCampaign(ctx, tok, acc.ExternalID, l.State.CampaignID); err != nil {
 			if meta.NeedsPerson(err) {
+				h.noteLock(ctx, acc.ID, err)
 				httpapi.Error(w, http.StatusConflict, "facebook_needs_you", needsOwner+err.Error(), nil)
 				return
 			}
@@ -197,6 +199,13 @@ func (h *Handler) aimAt(ctx context.Context, tid uuid.UUID, c *ent.Campaign, p *
 		}
 	}
 	return ""
+}
+
+// noteLock keeps what Meta's answer to a change says about Facebook's lock on the ad account.
+func (h *Handler) noteLock(ctx context.Context, account uuid.UUID, answer error) {
+	if err := metalock.Note(ctx, h.DB, account, answer); err != nil {
+		h.Logger.Warn("Facebook's lock not kept", zap.String("account", account.String()), zap.Error(err))
+	}
 }
 
 // restarted is a launch that starts again with plan p: the video a creative was already made with is

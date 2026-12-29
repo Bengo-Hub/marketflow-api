@@ -107,11 +107,10 @@ func (j *GoogleAdMetrics) syncCampaign(ctx context.Context, c *ent.Campaign, ext
 	if err != nil {
 		return err
 	}
-	tok, err := j.tokens.AccessToken(ctx, acc)
+	ads, err := j.tokens.Ads(ctx, j.hc, extra, acc)
 	if err != nil {
 		return err
 	}
-	ads := google.AdsFromSettings(j.hc, extra, tok)
 	login, _ := acc.Metadata["login_customer_id"].(string)
 	ads.LoginCustomerID = google.CustomerDigits(login)
 	if j.base != "" {

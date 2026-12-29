@@ -773,16 +773,14 @@ func (h *Handler) DisconnectTenant(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "disconnect_failed", err.Error(), nil)
 		return
 	}
-	// Google: the grant goes back only with the tenant's last Google integration (Calendar, YouTube
-	// and Google Ads share one Google grant); google_access_removed tells the page which happened.
-	googleRemoved := false
+	// Google: the grant goes back only with the tenant's last Google integration (all of them share
+	// one Google grant); google_access_removed tells the page which happened.
+	isGoogle, googleRemoved := false, false
 	switch provider {
-	case providerYouTube, providerGoogleAds, providerGoogleCalendar, providerSearchConsole:
-		googleRemoved = h.revokeGoogleOnDisconnect(r.Context(), tenantID, provider)
+	case providerYouTube, providerGoogleAds, providerGoogleCalendar, providerSearchConsole, providerGoogleBusiness:
+		isGoogle, googleRemoved = true, h.revokeGoogleOnDisconnect(r.Context(), tenantID, provider)
 	case providerTikTok:
 		h.revokeTikTokGrants(r.Context(), tenantID)
-	case providerGoogleBusiness:
-		h.revokeGoogleBusiness(r.Context(), tenantID)
 	}
 	revoked, err := h.revokeAccounts(r.Context(), tenantID, provider)
 	if err != nil {
@@ -796,7 +794,7 @@ func (h *Handler) DisconnectTenant(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"provider": provider, "settings": n, "accounts_revoked": revoked})
 	}
 	out := map[string]any{"disconnected": provider, "rows": n, "accounts_revoked": revoked}
-	if provider == providerYouTube || provider == providerGoogleAds || provider == providerGoogleCalendar || provider == providerSearchConsole {
+	if isGoogle {
 		out["google_access_removed"] = googleRemoved
 	}
 	httpapi.JSON(w, http.StatusOK, out)

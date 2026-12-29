@@ -2,6 +2,7 @@ package adsetup
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -18,7 +19,8 @@ import (
 
 // Sitelinks and callouts on every running Google campaign, made in MarketFlow or not (owner,
 // 2026-12-28). The links are the business's own pages: its booking page, its Forever page, its
-// published lead pages, the pages of its offerings and of its website. Only pages on the domain
+// published lead pages, the pages of its offerings and of its website; a Forever distributor's page
+// opens on one product with ?product=, which gives each product its own link. Only pages on the domain
 // the campaign's ads already open are used (Google refuses the others), never the page the ads
 // open, and a text is never cut to fit. A lead page, an offering and a service must be about what
 // the campaign sells (auto_subject.go), and a lead page shows the headline its visitors read, never
@@ -49,13 +51,15 @@ func (o *AutoOptimiser) sitelinks(ctx context.Context, ads google.Ads, a *ent.Co
 	wantCallouts := svcconfig.Int(ctx, o.H.DB, t.ID, KeyWantCallouts, 4, 0, 20)
 	for _, c := range camps {
 		out := o.takenOut(ctx, a, c.ID)
-		about := subject(c.FinalURLs, c.Name)
+		about, texts := subject(c.FinalURLs, c.Name), []string{c.Name}
 		for _, g := range groups {
 			if g.CampaignID == c.ID {
 				about += " " + groupSubject(g, nil)
+				texts = slices.AppendSeq(texts, maps.Keys(g.Texts))
 			}
 		}
-		pages := append(append([]google.Sitelink{}, general...), subjectPages(t, p, published, about)...)
+		named, others := productPages(actionlink.ProfileURL(o.Portal, t), t.Name, p.Offers, texts)
+		pages := slices.Concat(general, named, subjectPages(t, p, published, about), others)
 		if add := pickSitelinks(c, pages, out, wantLinks-len(c.Sitelinks)); len(add) > 0 {
 			var points []string
 			for _, l := range add {
@@ -134,6 +138,29 @@ func (o *AutoOptimiser) generalPages(ctx context.Context, t *ent.Tenant) []googl
 	return out
 }
 
+// productPages are a distributor's page opened on one product each: first the products the texts
+// name, the most often named first, then the rest of the range. None without a profile page.
+func productPages(profile, business string, offers []ProfileOffer, texts []string) (named, others []google.Sitelink) {
+	if profile == "" {
+		return nil, nil
+	}
+	shown := slices.DeleteFunc(slices.Clone(offers), func(f ProfileOffer) bool { return f.Hidden })
+	link := func(f ProfileOffer) google.Sitelink {
+		return google.Sitelink{Text: f.Name, URL: profile + "?product=" + url.QueryEscape(firstNonEmptyS(f.Code, f.Name)),
+			Line1: "See what it is and how to order", Line2: "Order or ask us a question"}
+	}
+	first := namedOffers(business, shown, texts)
+	for _, f := range first {
+		named = append(named, link(f))
+	}
+	for _, f := range shown {
+		if !slices.Contains(first, f) {
+			others = append(others, link(f))
+		}
+	}
+	return named, others
+}
+
 // ownPages are the pages the checklist offers as account-wide links: what the optimiser would add
 // (book a call, products, a question) before the links found on the website. Google wants them on
 // the website's own address, so a business with a website elsewhere gets only that website's.
@@ -154,7 +181,7 @@ func subjectPages(t *ent.Tenant, p Profile, published []publishedPage, about str
 	var out []google.Sitelink
 	for _, f := range published {
 		if f.Headline != "" && fits(t, f.Headline, about) {
-			out = append(out, google.Sitelink{Text: f.Headline, URL: f.URL})
+			out = append(out, google.Sitelink{Text: f.Headline, URL: f.URL, Line1: "Read what you get", Line2: "Leave your number for a reply"})
 		}
 	}
 	for _, pg := range p.Pages {

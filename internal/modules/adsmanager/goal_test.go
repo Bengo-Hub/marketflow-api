@@ -149,6 +149,37 @@ func TestChangeGoalStartsTheLaunchAgain(t *testing.T) {
 	}
 }
 
+// Herine's boost, 2026-12-28: its ad set was archived on Meta before the ad was made, and every "Try
+// again" met the same refusal. The launch stops at once, and Try again makes the campaign anew.
+func TestRetryAfterMetaArchivedTheAdSet(t *testing.T) {
+	db := runAdsDB(t)
+	tid, vid := runAdsFixture(t, db, nil)
+	ctx := context.Background()
+	h, p := goalHandler(t, db, tid, &goalGraph{})
+	now := time.Now().UTC()
+	p.Currency, p.Budget, p.Days, p.Objective, p.WhatsAppNumber = "KES", 3250, 5, outcomeSales, "254700000001"
+	p.Start, p.End = now.Add(-time.Hour), now.Add(-time.Hour).AddDate(0, 0, 5)
+	refused := &meta.GraphError{Status: 400, Code: 100, Message: "Invalid parameter: Archived Ad Sets may only contain archived or deleted Ads."}
+	st, err := Step(ctx, &fakeGraph{adErrs: []error{refused}}, plan(now), State{Stage: StageAd, CampaignID: "c1", AdSetID: "as1", VideoID: "v1", CreativeID: "cr1", PaidOK: true},
+		now, nil, func(context.Context, State) error { return nil })
+	if err != nil || st.Stage != StageFailed || st.FailedAt != StageAd || st.Attempts != 0 || !strings.Contains(st.Error, "Try again") {
+		t.Fatalf("state %+v, err %v", st, err)
+	}
+	id := db.Campaign.Create().SetTenantID(tid).SetName("Toothgel").SetPlatform("meta").SetStatus(CampaignFailed).SetCreativeVersionID(vid).
+		SetMetaCampaignID("c1").SetMetaAdsetID("as1").SetMetadata(map[string]any{"launch": stored{Plan: p, State: st}}).SaveX(ctx).ID
+	if w := postJSON(h.Retry, tid, nil, id.String()); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	c := db.Campaign.GetX(ctx, id)
+	l := launchOf(c)
+	if c.Status != CampaignLaunching || l.State.Stage != StageCampaign || l.State.CampaignID != "" || l.State.AdSetID != "" || l.State.VideoID != "v1" || !l.State.PaidOK || l.Round != 1 {
+		t.Fatalf("%s %+v round %d", c.Status, l.State, l.Round)
+	}
+	if l.Plan.Budget != 3250 || l.Plan.Objective != outcomeSales || !l.Plan.Start.After(now) {
+		t.Fatalf("plan: %+v", l.Plan)
+	}
+}
+
 // An ad MarketFlow did not launch cannot change its goal here.
 func TestChangeGoalNeedsABoost(t *testing.T) {
 	db := runAdsDB(t)

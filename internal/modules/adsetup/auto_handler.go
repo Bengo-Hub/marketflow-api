@@ -391,6 +391,8 @@ func ApplyAction(ctx context.Context, ads google.Ads, customerID string, c Chang
 			err = ads.SetGroupFinalURLs(ctx, customerID, gid, strsOf(c.Undo["urls"]))
 		case KindLeadForm, KindSitelinks, KindCallouts:
 			err = ads.RemoveCampaignAssets(ctx, customerID, strsOf(c.Undo["campaign_assets"]))
+		case KindAdVideo:
+			err = undoVideo(ctx, ads, customerID, c)
 		case KindVideoTest:
 			rn, _ := c.Undo["new_group"].(string)
 			if rn == "" {

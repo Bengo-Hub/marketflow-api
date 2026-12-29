@@ -40,6 +40,9 @@ func videoTestName(name string) string {
 	return strings.TrimSpace(name) + " (no videos of ours, Google video test)"
 }
 
+// videoTestGroup reports a test group by its name.
+func videoTestGroup(name string) bool { return strings.Contains(name, "Google video test") }
+
 // VideoTest handles POST /api/v1/ads-setup/{id}/video-test {campaign_id}: the Google video test on
 // one Performance Max campaign of this connected account. The campaign's first asset group with a
 // video of ours is copied without the videos. Owner or admin only.
@@ -115,7 +118,7 @@ type VideoTestInput struct {
 // videoTestSource is the campaign's first asset group holding a video of ours, which the test copies.
 func videoTestSource(groups []google.AssetGroup, campaignID string) (google.AssetGroup, bool) {
 	for _, g := range groups {
-		if g.CampaignID == campaignID && g.Count["YOUTUBE_VIDEO"] > 0 && !strings.Contains(g.Name, "Google video test") {
+		if g.CampaignID == campaignID && g.Count["YOUTUBE_VIDEO"] > 0 && !videoTestGroup(g.Name) {
 			return g, true
 		}
 	}

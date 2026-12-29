@@ -3,10 +3,13 @@ package adsetup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
@@ -33,6 +36,36 @@ type Count struct {
 	Limit  int `json:"limit"`
 }
 
+// Need is one kind of asset that keeps an asset group from Google's "Excellent".
+type Need struct {
+	Field string `json:"field"`
+	Have  int    `json:"have"`
+	Want  int    `json:"want"`
+}
+
+// excellentNeeds is what Google asks for before it rates a Performance Max asset group "Excellent"
+// (Google Ads help 17091269, read 2026-12-28), in the order the owner reads it. The videos are the
+// business's own, 10 seconds or more, one each in wide, square and tall.
+var excellentNeeds = []Need{{Field: "YOUTUBE_VIDEO", Want: 3}, {Field: "MARKETING_IMAGE", Want: 4}, {Field: "SQUARE_MARKETING_IMAGE", Want: 4},
+	{Field: "PORTRAIT_MARKETING_IMAGE", Want: 2}, {Field: "LOGO", Want: 1}, {Field: "LANDSCAPE_LOGO", Want: 1},
+	{Field: "HEADLINE", Want: 11}, {Field: "LONG_HEADLINE", Want: 2}, {Field: "DESCRIPTION", Want: 4}}
+
+// missingFor lists what a group still needs. Only our own videos count for Google's rating.
+func missingFor(counts map[string]Count) []Need {
+	out := []Need{}
+	for _, n := range excellentNeeds {
+		c := counts[n.Field]
+		n.Have = c.Ours
+		if n.Field != "YOUTUBE_VIDEO" {
+			n.Have += c.Google
+		}
+		if n.Have < n.Want {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // ThemeView is one search theme and Google's review of it.
 type ThemeView struct {
 	Text               string   `json:"text"`
@@ -45,6 +78,8 @@ type GroupAssetsView struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
 	AdStrength      string            `json:"ad_strength"`
+	Status          string            `json:"status"`  // ENABLED or PAUSED
+	Missing         []Need            `json:"missing"` // for Google's "Excellent"
 	Counts          map[string]Count  `json:"counts"`
 	Assets          []google.AssetRow `json:"assets"`
 	SearchThemes    SearchThemesView  `json:"search_themes"`
@@ -64,7 +99,7 @@ func assetsView(groups []google.GroupDetail, signals []google.Signal, brand []go
 	out := make([]GroupAssetsView, 0, len(groups))
 	for _, g := range groups {
 		g.Assets = append(append([]google.AssetRow{}, g.Assets...), brand...)
-		v := GroupAssetsView{ID: g.ID, Name: g.Name, AdStrength: g.AdStrength, Counts: map[string]Count{}, Assets: g.Assets,
+		v := GroupAssetsView{ID: g.ID, Name: g.Name, AdStrength: g.AdStrength, Status: g.Status, Counts: map[string]Count{}, Assets: g.Assets,
 			SearchThemes: SearchThemesView{Limit: google.MaxSearchThemes, Items: []ThemeView{}}}
 		for f, l := range assetLimits {
 			v.Counts[f] = Count{Limit: l}
@@ -81,6 +116,7 @@ func assetsView(groups []google.GroupDetail, signals []google.Signal, brand []go
 			}
 			v.Counts[a.FieldType] = c
 		}
+		v.Missing = missingFor(v.Counts)
 		for _, s := range signals {
 			if s.GroupID != g.ID {
 				continue
@@ -132,32 +168,63 @@ func (h *Handler) GoogleAssets(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
 		return
 	}
-	groups, err := ads.CampaignAssets(ctx, a.ExternalID, camp)
-	if err != nil {
-		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not answer: "+safeErr(err), nil)
+	httpapi.AllowLongWork(w, 55*time.Second)
+	// Everything but the groups is extra: the assets still show without it. The reads run side by
+	// side, because Google takes about a second for each.
+	var (
+		groups                                  []google.GroupDetail
+		signals                                 []google.Signal
+		brands                                  map[string]google.CampaignBrand
+		automation                              []google.CampaignAutomation
+		links                                   google.CampaignLinks
+		extras                                  []google.Extra
+		made                                    []google.AssetRow
+		groupsErr, linksErr, extrasErr, madeErr error
+	)
+	together(
+		func() { groups, groupsErr = ads.CampaignAssets(ctx, a.ExternalID, camp) },
+		func() { signals, _ = ads.Signals(ctx, a.ExternalID, camp) },
+		func() { brands, _ = ads.CampaignBrands(ctx, a.ExternalID, camp) },
+		func() { automation, _ = ads.AutomationSettings(ctx, a.ExternalID) },
+		func() { links, linksErr = ads.CampaignLinks(ctx, a.ExternalID, camp) },
+		func() { extras, extrasErr = ads.CampaignExtras(ctx, a.ExternalID, camp) },
+		func() { made, madeErr = ads.AutomaticAssets(ctx, a.ExternalID) },
+	)
+	if errors.Is(groupsErr, google.ErrSignInEnded) {
+		httpapi.Error(w, http.StatusConflict, "reconnect", groupsErr.Error(), nil)
 		return
 	}
-	signals, _ := ads.Signals(ctx, a.ExternalID, camp) // themes are extra: the assets still show without them
-	var brand []google.AssetRow                        // extra too: without it only logos on the groups are counted
-	if b, err := ads.CampaignBrands(ctx, a.ExternalID, camp); err == nil {
-		brand = b[camp].Assets
+	if groupsErr != nil {
+		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not answer: "+safeErr(groupsErr), nil)
+		return
 	}
-	resp := map[string]any{"campaign_id": camp, "groups": assetsView(groups, signals, brand), "video_note": GoogleVideoNote,
+	resp := map[string]any{"campaign_id": camp, "groups": assetsView(groups, signals, brands[camp].Assets), "video_note": GoogleVideoNote,
+		"read_at":    time.Now().UTC(), // straight from Google, never from a copy
 		"share_mode": ShareMode(ctx, h.DB, tid), "locked": h.Gate.Locked(ctx, tid),
 		// How many of our own YouTube videos each group links, and whose setting it is.
-		"videos": h.campaignVideos(ctx, a, camp)}
-	if all, err := ads.AutomationSettings(ctx, a.ExternalID); err == nil {
-		for _, c := range all {
-			if c.ID == camp {
-				resp["automation"] = c.Settings
-			}
+		"videos":         h.campaignVideos(ctx, a, camp),
+		"want_sitelinks": svcconfig.Int(ctx, h.DB, tid, KeyWantSitelinks, 6, 2, 20)}
+	for _, c := range automation {
+		if c.ID == camp {
+			resp["automation"] = c.Settings
 		}
 	}
 	// Where the campaign keeps its links (read only): a group made in Google Ads may show none.
-	if l, err := ads.CampaignLinks(ctx, a.ExternalID, camp); err == nil {
-		resp["links"] = l
+	if linksErr == nil {
+		resp["links"] = links
 	} else {
-		resp["links_error"] = safeErr(err)
+		resp["links_error"] = safeErr(linksErr)
+	}
+	// Left out when unread, so the page never takes "unknown" for "none".
+	if extrasErr == nil {
+		resp["extras"] = extras
+	} else {
+		h.Logger.Warn("google campaign extras not read", zap.String("campaign", camp), zap.Error(extrasErr))
+	}
+	if madeErr == nil {
+		resp["google_made"] = made
+	} else {
+		h.Logger.Warn("google-made assets not read", zap.String("account", a.ID.String()), zap.Error(madeErr))
 	}
 	httpapi.JSON(w, http.StatusOK, resp)
 }

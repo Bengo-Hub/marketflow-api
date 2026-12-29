@@ -153,18 +153,16 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request, tid uuid.UUID)
 		httpapi.Error(w, http.StatusServiceUnavailable, "oauth_not_configured", "the platform Google Ads client is not configured", nil)
 		return nil, google.Ads{}, false
 	}
-	tok, err := h.Tokens.AccessToken(ctx, a)
+	ads, err := h.Tokens.Ads(ctx, h.HTTP, extra, a)
+	if errors.Is(err, google.ErrSignInEnded) {
+		httpapi.Error(w, http.StatusConflict, "reconnect", err.Error(), nil)
+		return nil, google.Ads{}, false
+	}
 	if err != nil {
-		var te *google.TokenError
-		if errors.As(err, &te) && te.Revoked() {
-			httpapi.Error(w, http.StatusConflict, "reconnect", "Google ended this connection; connect the account again", nil)
-			return nil, google.Ads{}, false
-		}
 		h.Logger.Warn("google ads token", zap.String("account", a.ID.String()), zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "token_failed", "Google did not renew the access; try again shortly", nil)
 		return nil, google.Ads{}, false
 	}
-	ads := google.AdsFromSettings(h.HTTP, extra, tok)
 	ads.LoginCustomerID = "" // the account was connected directly, so it is read as itself
 	if h.Base != "" {
 		ads.Base = h.Base
@@ -173,6 +171,10 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request, tid uuid.UUID)
 }
 
 func (h *Handler) adsFailed(w http.ResponseWriter, err error) {
+	if errors.Is(err, google.ErrSignInEnded) {
+		httpapi.Error(w, http.StatusConflict, "reconnect", err.Error(), nil)
+		return
+	}
 	var ae *google.AdsError
 	if errors.As(err, &ae) && ae.Status < 500 {
 		httpapi.Error(w, http.StatusBadGateway, "google_ads_refused", ae.Message, nil)

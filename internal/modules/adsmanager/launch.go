@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -194,6 +195,12 @@ func refusedField(err error) (string, bool) {
 	return "", false
 }
 
+var goneOnMeta = regexp.MustCompile(`(?i)\b(archived|deleted) (ad ?sets?|campaigns?)\b`)
+
+// archivedOnMeta reports Meta's answer that the campaign or ad set was archived or deleted ("Archived
+// Ad Sets may only contain archived or deleted Ads"). No later try can change that answer.
+func archivedOnMeta(msg string) bool { return goneOnMeta.MatchString(msg) }
+
 // Step moves a launch forward until it has to wait (review, funding, a retry) or ends. It
 // returns only a Saver error; Meta errors are kept on the state.
 func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded FundingCheck, save Saver) (State, error) {
@@ -210,6 +217,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 	retry := func(err error) (State, error) {
 		if meta.NeedsPerson(err) {
 			return fail(needsOwner + err.Error())
+		}
+		if archivedOnMeta(err.Error()) {
+			return fail("Its campaign was archived or deleted on Meta before the ad was finished. Press Try again and MarketFlow makes it again. " + err.Error())
 		}
 		st.Attempts++
 		st.Error = err.Error()

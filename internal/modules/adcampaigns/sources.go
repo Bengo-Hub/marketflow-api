@@ -2,6 +2,7 @@ package adcampaigns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -49,11 +50,13 @@ func (s googleSource) ads(ctx context.Context, acc *ent.ConnectedAccount) (googl
 	if err != nil {
 		return google.Ads{}, fmt.Errorf("the platform Google Ads client is not configured")
 	}
-	tok, err := s.tokens.AccessToken(ctx, acc)
+	a, err := s.tokens.Ads(ctx, s.hc, extra, acc)
+	if errors.Is(err, google.ErrSignInEnded) {
+		return google.Ads{}, err
+	}
 	if err != nil {
 		return google.Ads{}, fmt.Errorf("Google did not renew the access; reconnect Google Ads if this lasts")
 	}
-	a := google.AdsFromSettings(s.hc, extra, tok)
 	a.LoginCustomerID = ""
 	return a, nil
 }

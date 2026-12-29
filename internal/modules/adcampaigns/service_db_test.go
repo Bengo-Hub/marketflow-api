@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
@@ -53,6 +54,9 @@ func TestReadErrorNamesAnEndedLogin(t *testing.T) {
 	ended := fmt.Errorf("meta campaigns: %w", &meta.GraphError{Code: 190})
 	if got := readError(ended); got != meta.LoginEndedText {
 		t.Fatalf("ended login: %q", got)
+	}
+	if got := readError(fmt.Errorf("google: %w", &google.AdsError{Status: 401, Message: "Request had invalid authentication credentials."})); got != google.ErrSignInEnded.Error() {
+		t.Fatalf("Google's ended sign-in: %q", got)
 	}
 	if got := readError(errors.New("token expired")); got != "token expired" {
 		t.Fatalf("other error: %q", got)
@@ -126,6 +130,16 @@ func TestListMergesAndSurvivesAFailingAccount(t *testing.T) {
 	}
 	if !failed {
 		t.Fatalf("the failing account must be reported: %+v", res.Sources)
+	}
+
+	// The page of a campaign on that account gives the reason, never "not found".
+	mAcc := db.ConnectedAccount.Query().Where(connectedaccount.TenantID(tid), connectedaccount.AccountType("meta_ad_account")).OnlyX(ctx)
+	var unread *UnreadableError
+	if _, err := svc.Get(ctx, tid, Meta, mAcc.ID.String(), "9", 30); !errors.As(err, &unread) || unread.Reason != "token expired" {
+		t.Fatalf("unreadable account: %v", err)
+	}
+	if _, err := svc.Get(ctx, tid, Google, gAcc.ID.String(), "999", 30); !errors.Is(err, ErrNoAccount) {
+		t.Fatalf("unknown campaign on a readable account: %v", err)
 	}
 
 	// Pausing keeps MarketFlow's record in step.

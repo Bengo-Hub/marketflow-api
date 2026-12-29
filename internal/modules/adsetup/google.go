@@ -32,7 +32,11 @@ type Profile struct {
 }
 
 // ProfileOffer is one offering as the business describes it.
-type ProfileOffer struct{ Name, Description, URL, ImageURL string }
+type ProfileOffer struct {
+	Name, Description, URL, ImageURL string
+	Code                             string // Forever's item code, "" when it has none
+	Hidden                           bool   // the owner took it off the public page
+}
 
 // Page is a page on the business's website.
 type Page struct{ Title, URL string }

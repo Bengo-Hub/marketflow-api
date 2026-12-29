@@ -33,6 +33,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 )
 
@@ -372,15 +373,13 @@ func (h *Handler) google(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAcc
 	if err != nil {
 		return nil, &errStop{http.StatusServiceUnavailable, "oauth_not_configured", "the platform Google Ads client is not configured"}
 	}
-	tok, err := h.Tokens.AccessToken(ctx, a)
+	ads, err := h.Tokens.Ads(ctx, h.HTTP, extra, a)
+	if errors.Is(err, google.ErrSignInEnded) {
+		return nil, &errStop{http.StatusConflict, "reconnect", err.Error()}
+	}
 	if err != nil {
-		var te *google.TokenError
-		if errors.As(err, &te) && te.Revoked() {
-			return nil, &errStop{http.StatusConflict, "reconnect", "Google ended this connection; connect the account again"}
-		}
 		return nil, fmt.Errorf("google ads token: %w", err)
 	}
-	ads := google.AdsFromSettings(h.HTTP, extra, tok)
 	manager := ads.LoginCustomerID
 	// As in Run ads: called as itself, through a manager only when the connection says so.
 	ads.LoginCustomerID = googleads.LoginCustomer(a)
@@ -483,6 +482,7 @@ func (h *Handler) meta(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAccou
 		StartSending: func(ctx context.Context, pixel string) error {
 			return h.saveSettings(ctx, t.ID, map[string]string{capiPixel: pixel, CAPIAccountKey: a.ExternalID})
 		}}
+	in.LockedAt, _ = metalock.Since(a, in.Now)
 	if row, err := h.DB.ProviderSetting.Query().Where(providersetting.TenantIDEQ(t.ID.String()), providersetting.ProviderTypeEQ(capiType),
 		providersetting.ProviderNameEQ(capiName), providersetting.KeyEQ(capiPixel), providersetting.IsActiveEQ(true)).First(ctx); err == nil {
 		in.SendingTo = strings.TrimSpace(row.Value)
