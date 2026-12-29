@@ -140,7 +140,7 @@ func (e *GraphError) Error() string {
 func (g *Graph) do(req *http.Request, out any) error {
 	resp, err := g.HTTP.Do(req)
 	if err != nil {
-		return err
+		return meta.WithoutAddress(err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

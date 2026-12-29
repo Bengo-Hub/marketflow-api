@@ -564,6 +564,7 @@ func (s *Service) insertVersion(ctx context.Context, tenantID, briefID uuid.UUID
 // insertVersionAs is insertVersion with the first status ("" for the default, queued). A video ad
 // whose script is already written starts at script_ready, so the renderer never claims it.
 func (s *Service) insertVersionAs(ctx context.Context, tenantID, briefID uuid.UUID, parent *uuid.UUID, kind, tier, format, status string, copyFields, meta map[string]any) (*ent.CreativeVersion, error) {
+	meta = s.withPlay(ctx, tenantID, briefID, parent, meta)
 	for attempt := 0; ; attempt++ {
 		next := 1
 		last, err := s.db.CreativeVersion.Query().

@@ -13,6 +13,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -245,7 +246,7 @@ func (s *Service) ReviseVideoAd(ctx context.Context, tenantID, sourceID uuid.UUI
 var revisionSettings = []string{"seconds", "language", "photo_urls", "footage_urls", "video_kind", "voice", "delivery",
 	"voice_gender", "voice_accent", "actor_prompt", "storyboard", "scene_cache", "music_cache", "findings", "restricted_categories",
 	"music_url", "music_licensed_confirmed", "approach", metaBrandImageKeys, metaFootageInfo, metaOwnerScenes, metaAudioMode,
-	metaTactics, metaRemix, metaRemixSource, metaSettingBrief, metaBudgetUSD, metaHookScores}
+	metaTactics, metaRemix, metaRemixSource, metaSettingBrief, metaBudgetUSD, metaHookScores, metaStrategy, learning.PlayKey}
 
 // revisionMeta is a revision's first metadata: the parent's generation settings, unchanged. A
 // parent made before audio modes existed has none and stays narrated (audioModeOf).

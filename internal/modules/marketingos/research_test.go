@@ -51,19 +51,19 @@ func TestMarketResearchShowsTagsButNotOddValues(t *testing.T) {
 }
 
 func TestScanQuotaReader(t *testing.T) {
-	var gotKey, gotTenant string
+	var gotKey, gotTenant, gotCompetitors string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotKey, gotTenant = r.Header.Get("X-API-Key"), r.URL.Query().Get("tenant_id")
+		gotKey, gotTenant, gotCompetitors = r.Header.Get("X-API-Key"), r.URL.Query().Get("tenant_id"), r.URL.Query().Get("competitors")
 		_, _ = w.Write([]byte(`{"month":"2026-11","scan":{"tenant_used":2,"tenant_limit":5,"tenant_left":3},"details":{"tenant_left":1}}`))
 	}))
 	defer srv.Close()
 	tid := uuid.New()
-	q, err := NewScanQuotaReader(srv.URL, "k")(context.Background(), tid)
+	q, err := NewScanQuotaReader(srv.URL, "k")(context.Background(), tid, 4)
 	if err != nil || q.Scan.TenantLeft != 3 || q.Details.TenantLeft != 1 || q.Month != "2026-11" {
 		t.Fatalf("quota read: %+v %v", q, err)
 	}
-	if gotKey != "k" || gotTenant != tid.String() {
-		t.Fatalf("service key and tenant sent: %q %q", gotKey, gotTenant)
+	if gotKey != "k" || gotTenant != tid.String() || gotCompetitors != "4" {
+		t.Fatalf("service key, tenant and list length sent: %q %q %q", gotKey, gotTenant, gotCompetitors)
 	}
 	if NewScanQuotaReader("", "k") != nil {
 		t.Fatal("no marketflow-ai, no reader")

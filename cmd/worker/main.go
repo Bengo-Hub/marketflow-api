@@ -625,11 +625,16 @@ func main() {
 			funnels.NewService(entClient, logger).RunPurge(ctx,
 				svcconfig.Duration(ctx, entClient, uuid.Nil, "funnels.purge_interval", time.Hour, 5*time.Minute, 24*time.Hour))
 		})
+		pubFacebook := publishing.NewFacebookReels(meta.GraphURL).WithProof(metaSecret).WithLogger(logger)
+		pubInstagram := publishing.NewInstagramReels(meta.GraphURL).WithProof(metaSecret)
+		pubYouTube := publishing.NewYouTubeShorts(publishing.YouTubeUploadBase, publishing.YouTubeAPIBase,
+			os.Getenv("MF_PUBLISHING_YOUTUBE_PRIVACY"))
+		// What each post got, read once a day, for the research plays (learning loop).
+		jobs.Go("post-results", func(ctx context.Context) {
+			worker.NewPostResults(entClient, pubStore.Account, logger, pubFacebook, pubInstagram, pubYouTube).Run(ctx, sharedcache.ClaimOnce)
+		})
 		pubRunner := publishing.NewRunner(pubStore, pubStore, pubStore,
-			publishing.NewFacebookReels(meta.GraphURL).WithProof(metaSecret).WithLogger(logger),
-			publishing.NewInstagramReels(meta.GraphURL).WithProof(metaSecret),
-			publishing.NewYouTubeShorts(publishing.YouTubeUploadBase, publishing.YouTubeAPIBase,
-				os.Getenv("MF_PUBLISHING_YOUTUBE_PRIVACY")),
+			pubFacebook, pubInstagram, pubYouTube,
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
 				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient),

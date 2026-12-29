@@ -3,16 +3,19 @@ package marketingos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
 	"github.com/bengobox/marketflow-api/internal/platform/reqid"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -37,7 +40,8 @@ type ResearchCompetitor struct {
 	// Domain is the website searched for the name; DomainSet marks one the owner confirmed.
 	Domain    string `json:"domain,omitempty"`
 	DomainSet bool   `json:"domain_set,omitempty"`
-	// Region is where the ads were found: Kenya's code, or "anywhere" when Kenya had none.
+	// Region is where the ads were looked for: the business's own country, or "anywhere" after
+	// an empty answer there.
 	Region string `json:"region,omitempty"`
 	// Error is why this week's search failed; Pending means it was not searched yet.
 	Error   string `json:"error,omitempty"`
@@ -55,34 +59,8 @@ const transparencyHost = "adstransparency.google.com"
 // marketResearch reads the scan summary the weekly job keeps in the tenant's metadata.
 func marketResearch(meta map[string]any) []ResearchCompetitor {
 	out := []ResearchCompetitor{}
-	raw, ok := meta[CompetitorScanKey]
-	if !ok {
-		return out
-	}
-	var scan struct {
-		Competitors []struct {
-			Query   string `json:"query"`
-			ReadAt  string `json:"read_at"`
-			Domain  string `json:"domain"`
-			Region  string `json:"region"`
-			Error   string `json:"error"`
-			Pending bool   `json:"pending"`
-			Winners []struct {
-				Advertiser   string `json:"advertiser"`
-				Format       string `json:"format"`
-				DaysShown    int    `json:"total_days_shown"`
-				StillRunning bool   `json:"still_running"`
-				DetailsLink  string `json:"details_link"`
-				Tags         any    `json:"tags"`
-			} `json:"winners"`
-		} `json:"competitors"`
-	}
-	b, err := json.Marshal(raw)
-	if err != nil || json.Unmarshal(b, &scan) != nil {
-		return out
-	}
 	owner, _ := meta[CompetitorDomainsKey].(map[string]any)
-	for _, c := range scan.Competitors {
+	for _, c := range ReadScan(meta).Competitors {
 		rc := ResearchCompetitor{Query: c.Query, ReadAt: c.ReadAt, Winners: []ResearchWinner{},
 			Domain: c.Domain, Region: c.Region, Error: c.Error, Pending: c.Pending}
 		for k, v := range owner {
@@ -91,7 +69,7 @@ func marketResearch(meta map[string]any) []ResearchCompetitor {
 			}
 		}
 		for _, w := range c.Winners {
-			rw := ResearchWinner{Advertiser: w.Advertiser, Format: w.Format, DaysShown: w.DaysShown, StillRunning: w.StillRunning, Tags: readWinnerTags(w.Tags)}
+			rw := ResearchWinner{Advertiser: w.Advertiser, Format: w.Format, DaysShown: w.DaysShown, StillRunning: w.StillRunning, Tags: w.Tags}
 			if u, err := url.Parse(w.DetailsLink); err == nil && u.Scheme == "https" && u.Host == transparencyHost {
 				rw.Link = w.DetailsLink
 			}
@@ -99,17 +77,41 @@ func marketResearch(meta map[string]any) []ResearchCompetitor {
 		}
 		out = append(out, rc)
 	}
+	// A name added since the last scan shows as waiting instead of missing.
+	for _, q := range Competitors(meta) {
+		if !slices.ContainsFunc(out, func(c ResearchCompetitor) bool { return strings.EqualFold(c.Query, q) }) {
+			out = append(out, ResearchCompetitor{Query: q, Winners: []ResearchWinner{}, Pending: true})
+		}
+	}
 	return out
 }
 
-// MarketResearch returns what the weekly scan found for this tenant, the scan's summary of its
-// tagged winners, and the onboarding market search, if it ran.
-func (s *Service) MarketResearch(ctx context.Context, tenantID uuid.UUID) ([]ResearchCompetitor, string, *MarketSuggestions, error) {
+// Research is everything the research page shows.
+type Research struct {
+	Competitors []ResearchCompetitor `json:"competitors"`
+	// Summary is the scan's own line about its tagged winners.
+	Summary string `json:"summary"`
+	// Suggestions is the onboarding market search, nil when it never ran.
+	Suggestions *MarketSuggestions `json:"suggestions"`
+	// Plays are what the business can try next and how the tried ones did, best first (plays.go).
+	Plays []Play `json:"plays"`
+	// Quota is what is left of the month's searches, nil when it cannot be read.
+	Quota *ScanQuota `json:"quota"`
+}
+
+// MarketResearch returns what the weekly scan found for this tenant.
+func (s *Service) MarketResearch(ctx context.Context, tenantID uuid.UUID) (Research, error) {
 	t, err := s.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
-		return nil, "", nil, err
+		return Research{}, err
 	}
-	return marketResearch(t.Metadata), marketSignals(EffectiveMeta(t)).Summary, readMarketSuggestions(t.Metadata), nil
+	meta := EffectiveMeta(t)
+	out := Research{Competitors: marketResearch(meta), Summary: marketSignals(meta).Summary,
+		Suggestions: readMarketSuggestions(t.Metadata), Plays: ReadPlays(t.Metadata)}
+	if out.Plays == nil {
+		out.Plays = []Play{}
+	}
+	return out, nil
 }
 
 // ScanQuotaUse is one monthly budget as marketflow-ai counts it.
@@ -128,8 +130,9 @@ type ScanQuota struct {
 	Details ScanQuotaUse `json:"details"`
 }
 
-// ScanQuotaReader reads a tenant's scan budget from marketflow-ai (no search is made).
-type ScanQuotaReader func(ctx context.Context, tenantID uuid.UUID) (*ScanQuota, error)
+// ScanQuotaReader reads a tenant's scan budget from marketflow-ai (no search is made). The budget
+// grows with the number of competitors it follows.
+type ScanQuotaReader func(ctx context.Context, tenantID uuid.UUID, competitors int) (*ScanQuota, error)
 
 // NewScanQuotaReader returns nil when marketflow-ai is not configured.
 func NewScanQuotaReader(aiURL, key string) ScanQuotaReader {
@@ -138,8 +141,8 @@ func NewScanQuotaReader(aiURL, key string) ScanQuotaReader {
 	}
 	hc := reqid.Client(5 * time.Second)
 	base := strings.TrimSuffix(aiURL, "/") + "/api/v1/internal/adintel/quota?tenant_id="
-	return func(ctx context.Context, tenantID uuid.UUID) (*ScanQuota, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+url.QueryEscape(tenantID.String()), nil)
+	return func(ctx context.Context, tenantID uuid.UUID, competitors int) (*ScanQuota, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s%s&competitors=%d", base, tenantID, competitors), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -208,6 +211,52 @@ func (h *Handler) PutCompetitorDomain(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, map[string]any{"name": req.Name, "domain": domain})
 }
 
+// PlaySwitch turns one play on or off.
+type PlaySwitch struct {
+	On *bool `json:"on"`
+}
+
+// PutPlay handles PUT /api/v1/tenant/market-research/plays/{id}: off keeps the writers from using
+// the play until the owner turns it on again, on puts a closed play back on the list.
+// @Summary Turn a research play on or off
+// @Tags MarketingOS
+// @Accept json
+// @Produce json
+// @Param X-Tenant-ID header string true "Tenant UUID"
+// @Param id path string true "Play id, for example question.pain"
+// @Param request body PlaySwitch true "Switch"
+// @Success 200 {object} map[string][]Play
+// @Failure 400 {object} httpapi.ErrorResponse
+// @Failure 404 {object} httpapi.ErrorResponse
+// @Security bearerAuth
+// @Router /tenant/market-research/plays/{id} [put]
+func (h *Handler) PutPlay(w http.ResponseWriter, r *http.Request) {
+	tid, ok := tenantOf(w, r)
+	if !ok {
+		return
+	}
+	var req PlaySwitch
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&req); err != nil || req.On == nil {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "on must be true or false", nil)
+		return
+	}
+	err := SetPlay(r.Context(), h.svc.db, tid, chi.URLParam(r, "id"), *req.On, time.Now())
+	if errors.Is(err, ErrPlayNotFound) {
+		httpapi.Error(w, http.StatusNotFound, "play_not_found", "this play is no longer on the list", nil)
+		return
+	}
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	t, err := h.svc.db.Tenant.Get(r.Context(), tid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, map[string][]Play{"plays": ReadPlays(t.Metadata)})
+}
+
 // cleanDomain turns "https://www.zoho.com/one/" or "zoho.com" into "zoho.com"; "" stays "".
 func cleanDomain(s string) (string, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
@@ -229,7 +278,7 @@ func cleanDomain(s string) (string, error) {
 // @Tags MarketingOS
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} Research
 // @Security bearerAuth
 // @Router /tenant/market-research [get]
 func (h *Handler) GetResearch(w http.ResponseWriter, r *http.Request) {
@@ -237,17 +286,16 @@ func (h *Handler) GetResearch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	competitors, summary, suggestions, err := h.svc.MarketResearch(r.Context(), tid)
+	out, err := h.svc.MarketResearch(r.Context(), tid)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	out := map[string]any{"competitors": competitors, "suggestions": suggestions, "summary": summary, "quota": nil}
 	// Quota left this month is extra: when marketflow-ai cannot be read the page still loads.
 	if h.ScanQuota != nil {
 		qctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-		if q, err := h.ScanQuota(qctx, tid); err == nil {
-			out["quota"] = q
+		if q, err := h.ScanQuota(qctx, tid, len(out.Competitors)); err == nil {
+			out.Quota = q
 		} else {
 			h.logger.Debug("scan quota unavailable", zap.Error(err))
 		}

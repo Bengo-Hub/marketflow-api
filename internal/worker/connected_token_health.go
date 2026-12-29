@@ -441,7 +441,7 @@ func (j *ConnectedTokenHealth) debugToken(ctx context.Context, token, appToken s
 	}
 	resp, err := j.hc.Do(req)
 	if err != nil {
-		return tokenStatus{}, err
+		return tokenStatus{}, meta.WithoutAddress(err) // the address holds the app's secret too
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

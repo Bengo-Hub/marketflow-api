@@ -187,12 +187,7 @@ func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *Conversio
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := h.httpClient().Do(req)
 	if err != nil {
-		// The http error names the whole address, token included: only its cause goes to the log.
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err
-		}
-		return fmt.Errorf("meta capi: %w", err)
+		return fmt.Errorf("meta capi: %w", meta.WithoutAddress(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

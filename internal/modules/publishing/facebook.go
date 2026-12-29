@@ -283,7 +283,7 @@ func (f *FacebookReels) postForm(ctx context.Context, u string, form url.Values,
 func (f *FacebookReels) do(req *http.Request, out any) error {
 	resp, err := f.HTTP.Do(req)
 	if err != nil {
-		return err
+		return meta.WithoutAddress(err) // stored on the post and shown to the owner
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

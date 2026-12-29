@@ -95,6 +95,12 @@ var fixups = []string{
 	// off come back on. The owner's own choices have no set_by and stay. Idempotent.
 	`UPDATE custom_agents SET is_active = true
 		  WHERE NOT is_active AND metadata->>'kind' = 'team_member' AND metadata->>'set_by' = 'team_setup'`,
+	// The provider form saved its prefilled defaults as if they were a choice, so the competitor
+	// research kept 5 searches a business and 3 and 50 ad details after the defaults grew
+	// (2026-12-29). The untouched old values go; a value saved later stays. Idempotent.
+	`DELETE FROM provider_settings
+		  WHERE provider_type = 'adintel' AND provider_name = 'serpapi' AND is_platform AND updated_at < '2026-12-30'
+		    AND (key, value) IN (('tenant_share', '5'), ('details_per_tenant', '3'), ('details_platform_monthly', '50'))`,
 	// At most one customised copy of the default follow-up per tenant, ever.
 	`CREATE UNIQUE INDEX IF NOT EXISTS nurture_sequences_one_default_copy ON nurture_sequences (tenant_id)
 		  WHERE scope = 'tenant' AND (metadata->>'default_follow_up') = 'true'`,

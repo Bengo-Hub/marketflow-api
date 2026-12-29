@@ -814,6 +814,11 @@ definitions:
         description: OTPID and OTPCode confirm a boost at or above the tenant's threshold
           (POST /ads/boosts/otp).
         type: string
+      override_reason:
+        description: |-
+          OverrideReason is why the words are right as they are, after a compliance_review answer that
+          says may_override.
+        type: string
       page_connected_id:
         type: string
       privacy_url:
@@ -1755,6 +1760,11 @@ definitions:
         type: string
       email_subject:
         type: string
+      override_reason:
+        description: |-
+          OverrideReason is why the words are right as they are, after a compliance_review answer that
+          says may_override.
+        type: string
       segment_id:
         type: string
       sms:
@@ -1765,6 +1775,11 @@ definitions:
   campaigns.sendSMSRequest:
     properties:
       message:
+        type: string
+      override_reason:
+        description: |-
+          OverrideReason is why the message is right as it is, after a compliance_review answer that
+          says may_override.
         type: string
       segment_id:
         type: string
@@ -5929,6 +5944,11 @@ definitions:
         type: object
       name:
         type: string
+      override_reason:
+        description: |-
+          OverrideReason is why the page's words are right as they are, after a compliance_review answer
+          that says may_override. Publish takes it too.
+        type: string
       slug:
         type: string
       status:
@@ -6302,10 +6322,28 @@ definitions:
           type: string
         type: array
     type: object
+  marketingos.MarketSuggestions:
+    properties:
+      at:
+        type: string
+      places:
+        items:
+          type: object
+        type: array
+      query:
+        type: string
+      status:
+        description: ready | no_credits
+        type: string
+      themes:
+        items:
+          type: object
+        type: array
+    type: object
   marketingos.MemberFit:
     properties:
       changed:
-        description: Changed is true when this setup switched the member on or off.
+        description: Changed is true when this setup switched the member back on.
         type: boolean
       enabled:
         type: boolean
@@ -6344,6 +6382,71 @@ definitions:
           setup never changes a member the owner set (team_setup.go).
         type: string
     type: object
+  marketingos.Play:
+    properties:
+      angle:
+        type: string
+      better:
+        description: our version
+        type: string
+      by_owner:
+        description: 'ByOwner marks a play the owner turned off: the research never
+          brings it back.'
+        type: boolean
+      closed_at:
+        type: string
+      complaint:
+        type: string
+      created_at:
+        type: string
+      format:
+        type: string
+      gap:
+        description: what buyers miss elsewhere
+        type: string
+      hook:
+        type: string
+      hypothesis:
+        type: string
+      id:
+        description: |-
+          ID is the shape in words ("question.pain.discount", "fix.slow_service"), so the same finding
+          is the same play every week.
+        type: string
+      measure:
+        type: string
+      offer:
+        type: string
+      proof:
+        description: how we know
+        type: string
+      reason:
+        description: why it was won, lost or retired
+        type: string
+      results:
+        description: their numbers in one line
+        type: string
+      score:
+        type: number
+      seen_at:
+        description: when the market last showed it
+        type: string
+      started_at:
+        type: string
+      status:
+        type: string
+      uses:
+        description: approved videos and posters that follow it
+        type: integer
+      works:
+        description: what works in the market
+        type: string
+    type: object
+  marketingos.PlaySwitch:
+    properties:
+      "on":
+        type: boolean
+    type: object
   marketingos.ReferenceAd:
     properties:
       notes:
@@ -6352,6 +6455,97 @@ definitions:
         type: string
       url:
         type: string
+    type: object
+  marketingos.Research:
+    properties:
+      competitors:
+        items:
+          $ref: '#/definitions/marketingos.ResearchCompetitor'
+        type: array
+      plays:
+        description: Plays are what the business can try next and how the tried ones
+          did, best first (plays.go).
+        items:
+          $ref: '#/definitions/marketingos.Play'
+        type: array
+      quota:
+        allOf:
+        - $ref: '#/definitions/marketingos.ScanQuota'
+        description: Quota is what is left of the month's searches, nil when it cannot
+          be read.
+      suggestions:
+        allOf:
+        - $ref: '#/definitions/marketingos.MarketSuggestions'
+        description: Suggestions is the onboarding market search, nil when it never
+          ran.
+      summary:
+        description: Summary is the scan's own line about its tagged winners.
+        type: string
+    type: object
+  marketingos.ResearchCompetitor:
+    properties:
+      domain:
+        description: Domain is the website searched for the name; DomainSet marks
+          one the owner confirmed.
+        type: string
+      domain_set:
+        type: boolean
+      error:
+        description: Error is why this week's search failed; Pending means it was
+          not searched yet.
+        type: string
+      pending:
+        type: boolean
+      query:
+        type: string
+      read_at:
+        type: string
+      region:
+        description: |-
+          Region is where the ads were looked for: the business's own country, or "anywhere" after
+          an empty answer there.
+        type: string
+      winners:
+        items:
+          $ref: '#/definitions/marketingos.ResearchWinner'
+        type: array
+    type: object
+  marketingos.ResearchWinner:
+    properties:
+      advertiser:
+        type: string
+      format:
+        type: string
+      link:
+        type: string
+      still_running:
+        type: boolean
+      tags:
+        $ref: '#/definitions/marketingos.WinnerTags'
+      total_days_shown:
+        type: integer
+    type: object
+  marketingos.ScanQuota:
+    properties:
+      details:
+        $ref: '#/definitions/marketingos.ScanQuotaUse'
+      month:
+        type: string
+      scan:
+        $ref: '#/definitions/marketingos.ScanQuotaUse'
+    type: object
+  marketingos.ScanQuotaUse:
+    properties:
+      platform_limit:
+        type: integer
+      platform_used:
+        type: integer
+      tenant_left:
+        type: integer
+      tenant_limit:
+        type: integer
+      tenant_used:
+        type: integer
     type: object
   marketingos.Settings:
     properties:
@@ -6472,6 +6666,17 @@ definitions:
         type: array
       version:
         type: integer
+    type: object
+  marketingos.WinnerTags:
+    properties:
+      angle:
+        type: string
+      hook_type:
+        type: string
+      offer_type:
+        type: string
+      relevance:
+        type: string
     type: object
   meetings.AddBlockResult:
     properties:
@@ -7234,6 +7439,11 @@ definitions:
         type: array
       made_for_kids:
         type: boolean
+      override_reason:
+        description: |-
+          OverrideReason is why the caption is right as it is, after a compliance_review answer that
+          says may_override.
+        type: string
       scheduled_at:
         description: zero means now
         type: string
@@ -7513,6 +7723,11 @@ definitions:
         type: object
       name:
         type: string
+      override_reason:
+        description: |-
+          OverrideReason is why the messages are right as they are, after a compliance_review answer
+          that says may_override.
+        type: string
       steps:
         items:
           additionalProperties: {}
@@ -7531,6 +7746,8 @@ definitions:
         additionalProperties: {}
         type: object
       name:
+        type: string
+      override_reason:
         type: string
       steps:
         items:
@@ -7634,6 +7851,10 @@ definitions:
           type: integer
         type: array
       offering:
+        type: string
+      play:
+        description: Play is the research play the idea follows (marketingos/plays.go),
+          "" for none.
         type: string
       prompt:
         type: string
@@ -13144,6 +13365,12 @@ paths:
         name: id
         required: true
         type: string
+      - description: '{override_reason}: why the ad is right as it is, after a compliance_review
+          answer with may_override'
+        in: body
+        name: body
+        schema:
+          type: object
       produces:
       - application/json
       responses:
@@ -13153,7 +13380,11 @@ paths:
             additionalProperties: true
             type: object
         "409":
-          description: Conflict
+          description: conflict, or compliance_review with the findings and a rewrite
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "503":
+          description: 'compliance_unavailable: the words could not be read, try again'
           schema:
             $ref: '#/definitions/httpapi.ErrorResponse'
       security:
@@ -19349,8 +19580,7 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/marketingos.Research'
       security:
       - bearerAuth: []
       summary: What the weekly competitor scan found
@@ -19385,6 +19615,51 @@ paths:
       security:
       - bearerAuth: []
       summary: Find complaint themes in the business's market
+      tags:
+      - MarketingOS
+  /tenant/market-research/plays/{id}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Play id, for example question.pain
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Switch
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/marketingos.PlaySwitch'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/marketingos.Play'
+              type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Turn a research play on or off
       tags:
       - MarketingOS
   /tenant/marketing-context:

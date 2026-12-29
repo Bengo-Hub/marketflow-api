@@ -7,6 +7,7 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 )
 
 // Who may set what in a brief's metadata (2026-11-18). The services write system keys that other
@@ -28,8 +29,8 @@ import (
 // Studio poster form (cleaned by cleanPosterSeed), and post_seed, one team post opened in the
 // Studio to picture and schedule (cleaned by cleanPostSeed). Grep marketflow-ui for
 // BriefInput.metadata when adding one. request is the owner's own words from the Studio box
-// (owner_request.go).
-var personBriefMetaKeys = map[string]bool{"plan": true, "poster_seed": true, "post_seed": true, metaRequest: true}
+// (owner_request.go); play is the research play of the idea they picked (play.go).
+var personBriefMetaKeys = map[string]bool{"plan": true, "poster_seed": true, "post_seed": true, metaRequest: true, learning.PlayKey: true}
 
 // systemBriefCaller reports whether the request may set system metadata keys: a service key that
 // acts for no person.
@@ -57,6 +58,13 @@ func personBriefMetadata(meta map[string]any) map[string]any {
 				continue
 			}
 			v = req
+		}
+		if k == learning.PlayKey {
+			id := cleanPlay(v)
+			if id == "" {
+				continue
+			}
+			v = id
 		}
 		if k == "poster_seed" || k == "post_seed" {
 			clean := cleanPosterSeed

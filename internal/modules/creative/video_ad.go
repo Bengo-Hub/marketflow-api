@@ -914,9 +914,17 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 		CreditsCharged int              `json:"credits_charged"`
 		CostUSD        float64          `json:"cost_usd"`
 	}
+	// The strategy travels inside the script but is not part of its words.
+	var plan struct {
+		Script struct {
+			Strategy map[string]any `json:"strategy"`
+		} `json:"script"`
+	}
 	if err == nil {
 		if jerr := json.Unmarshal(data, &reply); jerr != nil || reply.Script == nil || len(reply.Script.Scenes) == 0 {
 			err = errors.New("marketflow-ai sent an unreadable script")
+		} else {
+			_ = json.Unmarshal(data, &plan) // a strategy of another shape is left out
 		}
 	}
 	if err != nil {
@@ -931,6 +939,7 @@ func (r *Renderer) writeScript(ctx context.Context, v *ent.CreativeVersion) {
 	copyFields := copyMap(v.Copy)
 	copyFields["script"] = toMap(reply.Script)
 	meta["script_cost_usd"] = reply.CostUSD
+	keepStrategy(meta, plan.Script.Strategy)
 	if len(reply.SettingBrief) > 0 {
 		// Where the scenes happen, as the Strategist wrote it; the Studio shows it with the plan.
 		meta[metaSettingBrief] = reply.SettingBrief

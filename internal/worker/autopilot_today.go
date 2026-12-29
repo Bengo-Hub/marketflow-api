@@ -35,7 +35,7 @@ func todayIdeas(ctx context.Context, db *ent.Client, tenantID uuid.UUID, now tim
 }
 
 // todayOffering is the agent offering the run's idea is about, with the idea added for the script
-// (today_angle, today_why), or nil. Run n takes the n-th matching video idea, so a second run the
+// (today_angle, today_why, today_play), or nil. Run n takes the n-th matching video idea, so a second run the
 // same day takes the next one.
 func todayOffering(ideas []todayprompts.Prompt, offerings []map[string]any, n int) map[string]any {
 	type match struct {
@@ -58,11 +58,14 @@ func todayOffering(ideas []todayprompts.Prompt, offerings []map[string]any, n in
 		n = 0
 	}
 	m := matches[n%len(matches)]
-	out := make(map[string]any, len(m.o)+2)
+	out := make(map[string]any, len(m.o)+3)
 	for k, v := range m.o {
 		out[k] = v
 	}
 	out["today_angle"] = strings.TrimSpace(m.idea.Prompt)
+	if m.idea.Play != "" {
+		out["today_play"] = m.idea.Play // creative/play.go: the video counts for this play
+	}
 	if w := strings.TrimSpace(m.idea.WhyToday); w != "" {
 		out["today_why"] = w
 	}

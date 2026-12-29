@@ -8019,6 +8019,14 @@
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "{override_reason}: why the ad is right as it is, after a compliance_review answer with may_override",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "type": "object"
+                        }
                     }
                 ],
                 "responses": {
@@ -8030,7 +8038,13 @@
                         }
                     },
                     "409": {
-                        "description": "Conflict",
+                        "description": "conflict, or compliance_review with the findings and a rewrite",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "compliance_unavailable: the words could not be read, try again",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -17601,8 +17615,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/marketingos.Research"
                         }
                     }
                 }
@@ -17650,6 +17663,76 @@
                     },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/tenant/market-research/plays/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MarketingOS"
+                ],
+                "summary": "Turn a research play on or off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Play id, for example question.pain",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Switch",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/marketingos.PlaySwitch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/marketingos.Play"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
                         }
@@ -20401,6 +20484,10 @@
                     "description": "OTPID and OTPCode confirm a boost at or above the tenant's threshold (POST /ads/boosts/otp).",
                     "type": "string"
                 },
+                "override_reason": {
+                    "description": "OverrideReason is why the words are right as they are, after a compliance_review answer that\nsays may_override.",
+                    "type": "string"
+                },
                 "page_connected_id": {
                     "type": "string"
                 },
@@ -21698,6 +21785,10 @@
                 "email_subject": {
                     "type": "string"
                 },
+                "override_reason": {
+                    "description": "OverrideReason is why the words are right as they are, after a compliance_review answer that\nsays may_override.",
+                    "type": "string"
+                },
                 "segment_id": {
                     "type": "string"
                 },
@@ -21713,6 +21804,10 @@
             "type": "object",
             "properties": {
                 "message": {
+                    "type": "string"
+                },
+                "override_reason": {
+                    "description": "OverrideReason is why the message is right as it is, after a compliance_review answer that\nsays may_override.",
                     "type": "string"
                 },
                 "segment_id": {
@@ -27477,6 +27572,10 @@
                 "name": {
                     "type": "string"
                 },
+                "override_reason": {
+                    "description": "OverrideReason is why the page's words are right as they are, after a compliance_review answer\nthat says may_override. Publish takes it too.",
+                    "type": "string"
+                },
                 "slug": {
                     "type": "string"
                 },
@@ -28009,11 +28108,38 @@
                 }
             }
         },
+        "marketingos.MarketSuggestions": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "query": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "ready | no_credits",
+                    "type": "string"
+                },
+                "themes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                }
+            }
+        },
         "marketingos.MemberFit": {
             "type": "object",
             "properties": {
                 "changed": {
-                    "description": "Changed is true when this setup switched the member on or off.",
+                    "description": "Changed is true when this setup switched the member back on.",
                     "type": "boolean"
                 },
                 "enabled": {
@@ -28063,6 +28189,95 @@
                 }
             }
         },
+        "marketingos.Play": {
+            "type": "object",
+            "properties": {
+                "angle": {
+                    "type": "string"
+                },
+                "better": {
+                    "description": "our version",
+                    "type": "string"
+                },
+                "by_owner": {
+                    "description": "ByOwner marks a play the owner turned off: the research never brings it back.",
+                    "type": "boolean"
+                },
+                "closed_at": {
+                    "type": "string"
+                },
+                "complaint": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "gap": {
+                    "description": "what buyers miss elsewhere",
+                    "type": "string"
+                },
+                "hook": {
+                    "type": "string"
+                },
+                "hypothesis": {
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is the shape in words (\"question.pain.discount\", \"fix.slow_service\"), so the same finding\nis the same play every week.",
+                    "type": "string"
+                },
+                "measure": {
+                    "type": "string"
+                },
+                "offer": {
+                    "type": "string"
+                },
+                "proof": {
+                    "description": "how we know",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "why it was won, lost or retired",
+                    "type": "string"
+                },
+                "results": {
+                    "description": "their numbers in one line",
+                    "type": "string"
+                },
+                "score": {
+                    "type": "number"
+                },
+                "seen_at": {
+                    "description": "when the market last showed it",
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "uses": {
+                    "description": "approved videos and posters that follow it",
+                    "type": "integer"
+                },
+                "works": {
+                    "description": "what works in the market",
+                    "type": "string"
+                }
+            }
+        },
+        "marketingos.PlaySwitch": {
+            "type": "object",
+            "properties": {
+                "on": {
+                    "type": "boolean"
+                }
+            }
+        },
         "marketingos.ReferenceAd": {
             "type": "object",
             "properties": {
@@ -28074,6 +28289,136 @@
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "marketingos.Research": {
+            "type": "object",
+            "properties": {
+                "competitors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/marketingos.ResearchCompetitor"
+                    }
+                },
+                "plays": {
+                    "description": "Plays are what the business can try next and how the tried ones did, best first (plays.go).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/marketingos.Play"
+                    }
+                },
+                "quota": {
+                    "description": "Quota is what is left of the month's searches, nil when it cannot be read.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/marketingos.ScanQuota"
+                        }
+                    ]
+                },
+                "suggestions": {
+                    "description": "Suggestions is the onboarding market search, nil when it never ran.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/marketingos.MarketSuggestions"
+                        }
+                    ]
+                },
+                "summary": {
+                    "description": "Summary is the scan's own line about its tagged winners.",
+                    "type": "string"
+                }
+            }
+        },
+        "marketingos.ResearchCompetitor": {
+            "type": "object",
+            "properties": {
+                "domain": {
+                    "description": "Domain is the website searched for the name; DomainSet marks one the owner confirmed.",
+                    "type": "string"
+                },
+                "domain_set": {
+                    "type": "boolean"
+                },
+                "error": {
+                    "description": "Error is why this week's search failed; Pending means it was not searched yet.",
+                    "type": "string"
+                },
+                "pending": {
+                    "type": "boolean"
+                },
+                "query": {
+                    "type": "string"
+                },
+                "read_at": {
+                    "type": "string"
+                },
+                "region": {
+                    "description": "Region is where the ads were looked for: the business's own country, or \"anywhere\" after\nan empty answer there.",
+                    "type": "string"
+                },
+                "winners": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/marketingos.ResearchWinner"
+                    }
+                }
+            }
+        },
+        "marketingos.ResearchWinner": {
+            "type": "object",
+            "properties": {
+                "advertiser": {
+                    "type": "string"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "link": {
+                    "type": "string"
+                },
+                "still_running": {
+                    "type": "boolean"
+                },
+                "tags": {
+                    "$ref": "#/definitions/marketingos.WinnerTags"
+                },
+                "total_days_shown": {
+                    "type": "integer"
+                }
+            }
+        },
+        "marketingos.ScanQuota": {
+            "type": "object",
+            "properties": {
+                "details": {
+                    "$ref": "#/definitions/marketingos.ScanQuotaUse"
+                },
+                "month": {
+                    "type": "string"
+                },
+                "scan": {
+                    "$ref": "#/definitions/marketingos.ScanQuotaUse"
+                }
+            }
+        },
+        "marketingos.ScanQuotaUse": {
+            "type": "object",
+            "properties": {
+                "platform_limit": {
+                    "type": "integer"
+                },
+                "platform_used": {
+                    "type": "integer"
+                },
+                "tenant_left": {
+                    "type": "integer"
+                },
+                "tenant_limit": {
+                    "type": "integer"
+                },
+                "tenant_used": {
+                    "type": "integer"
                 }
             }
         },
@@ -28217,6 +28562,23 @@
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "marketingos.WinnerTags": {
+            "type": "object",
+            "properties": {
+                "angle": {
+                    "type": "string"
+                },
+                "hook_type": {
+                    "type": "string"
+                },
+                "offer_type": {
+                    "type": "string"
+                },
+                "relevance": {
+                    "type": "string"
                 }
             }
         },
@@ -29332,6 +29694,10 @@
                 "made_for_kids": {
                     "type": "boolean"
                 },
+                "override_reason": {
+                    "description": "OverrideReason is why the caption is right as it is, after a compliance_review answer that\nsays may_override.",
+                    "type": "string"
+                },
                 "scheduled_at": {
                     "description": "zero means now",
                     "type": "string"
@@ -29730,6 +30096,10 @@
                 "name": {
                     "type": "string"
                 },
+                "override_reason": {
+                    "description": "OverrideReason is why the messages are right as they are, after a compliance_review answer\nthat says may_override.",
+                    "type": "string"
+                },
                 "steps": {
                     "type": "array",
                     "items": {
@@ -29756,6 +30126,9 @@
                     "additionalProperties": {}
                 },
                 "name": {
+                    "type": "string"
+                },
+                "override_reason": {
                     "type": "string"
                 },
                 "steps": {
@@ -29910,6 +30283,10 @@
                     }
                 },
                 "offering": {
+                    "type": "string"
+                },
+                "play": {
+                    "description": "Play is the research play the idea follows (marketingos/plays.go), \"\" for none.",
                     "type": "string"
                 },
                 "prompt": {

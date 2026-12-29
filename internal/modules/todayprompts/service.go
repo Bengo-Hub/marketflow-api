@@ -49,6 +49,8 @@ type Prompt struct {
 	Audience string `json:"audience,omitempty"`
 	WhyToday string `json:"why_today,omitempty"`
 	Prompt   string `json:"prompt"`
+	// Play is the research play the idea follows (marketingos/plays.go), "" for none.
+	Play string `json:"play,omitempty"`
 	// Story is a story idea's whole Story series form (Format "story"); nil for the others.
 	Story *StoryIdea `json:"story,omitempty"`
 	// Months limits a seed to its season (1-12); empty is any month. Generated ideas have none.

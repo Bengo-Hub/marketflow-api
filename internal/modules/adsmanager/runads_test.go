@@ -465,10 +465,10 @@ func TestCropJPEG(t *testing.T) {
 func TestCompetitorDays(t *testing.T) {
 	meta := map[string]any{"competitor_scan": map[string]any{"competitors": []any{
 		map[string]any{"winners": []any{
-			map[string]any{"still_running": true, "total_days_shown": float64(40)},
-			map[string]any{"still_running": false, "total_days_shown": float64(400)},
-			map[string]any{"still_running": true, "total_days_shown": float64(12)},
-			map[string]any{"still_running": true, "total_days_shown": float64(20)},
+			map[string]any{"format": "video", "still_running": true, "total_days_shown": float64(40)},
+			map[string]any{"format": "image", "still_running": false, "total_days_shown": float64(400)},
+			map[string]any{"format": "text", "still_running": true, "total_days_shown": float64(12)},
+			map[string]any{"format": "video", "still_running": true, "total_days_shown": float64(20)},
 		}}}}}
 	if d := competitorDays(meta); d != 20 {
 		t.Fatalf("median = %d", d)

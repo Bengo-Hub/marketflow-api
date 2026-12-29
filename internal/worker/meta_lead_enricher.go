@@ -115,7 +115,7 @@ func (h *MetaLeadEnricher) fetch(ctx context.Context, leadgenID, token string) (
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, meta.WithoutAddress(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

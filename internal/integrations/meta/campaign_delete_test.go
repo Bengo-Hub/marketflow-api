@@ -25,8 +25,9 @@ type deleteGraph struct {
 	silent    bool // a delete answers success and changes nothing
 	// quietArchive: an archive answers success and changes nothing.
 	quietArchive bool
-	quick        string // the error body of a change that comes too soon after the last one
-	lateGone     int    // a silent delete is done after this many deletes
+	quick        string        // the error body of a change that comes too soon after the last one
+	lateGone     int           // a silent delete is done after this many deletes
+	slow         time.Duration // what Meta takes over a change
 	last         time.Time
 	calls        []string
 }
@@ -48,6 +49,7 @@ func (g *deleteGraph) client(t *testing.T) *Client {
 		ok := func() { _, _ = io.WriteString(w, `{"success":true}`) }
 		if path == "/120" && r.Method != http.MethodGet {
 			soon := time.Since(g.last) < 19*time.Millisecond
+			time.Sleep(g.slow)
 			g.last = time.Now()
 			if soon && g.quick != "" {
 				fail(g.quick)
@@ -155,6 +157,12 @@ func TestRemoveCampaignKeepsMetasPause(t *testing.T) {
 	g := &deleteGraph{status: "PAUSED", listed: true, silent: true, quick: tooQuick, lateGone: 2}
 	if err := g.client(t).RemoveCampaign(context.Background(), "tok", "1", "120"); err != nil || g.status != "DELETED" {
 		t.Fatalf("the second delete waits and works: %v, calls %v", err, g.calls)
+	}
+
+	// Meta counts from the end of a change it takes long over.
+	g = &deleteGraph{status: "PAUSED", listed: true, silent: true, quick: tooQuick, lateGone: 2, slow: 15 * time.Millisecond}
+	if err := g.client(t).RemoveCampaign(context.Background(), "tok", "1", "120"); err != nil || g.status != "DELETED" {
+		t.Fatalf("the pause starts at Meta's answer: %v, calls %v", err, g.calls)
 	}
 
 	g = &deleteGraph{status: "PAUSED", listed: true, silent: true, quick: tooQuick}

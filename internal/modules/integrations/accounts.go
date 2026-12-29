@@ -310,7 +310,7 @@ func graphList[T any](ctx context.Context, path string, q url.Values, maxPages i
 		}
 		resp, err := graphClient.Do(req)
 		if err != nil {
-			return out, err
+			return out, meta.WithoutAddress(err)
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		resp.Body.Close()

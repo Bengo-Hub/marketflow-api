@@ -24,8 +24,8 @@ type MarketSuggestions struct {
 	Query  string          `json:"query"`
 	Status string          `json:"status"` // ready | no_credits
 	At     string          `json:"at"`
-	Themes json.RawMessage `json:"themes,omitempty"`
-	Places json.RawMessage `json:"places,omitempty"`
+	Themes json.RawMessage `json:"themes,omitempty" swaggertype:"array,object"`
+	Places json.RawMessage `json:"places,omitempty" swaggertype:"array,object"`
 }
 
 // marketQuery turns the positioning into a search: its first sentence, up to 120 characters, which

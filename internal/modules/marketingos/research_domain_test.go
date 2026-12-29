@@ -28,9 +28,13 @@ func TestMarketResearchShowsDomainAndErrors(t *testing.T) {
 			map[string]any{"query": "Sage", "pending": true, "winners": []any{}},
 		}},
 		CompetitorDomainsKey: map[string]any{"odoo": "odoo.com"},
+		CompetitorsKey:       []any{"zoho one", "Odoo", "Sage", "Added today"},
 	}
 	got := marketResearch(meta)
-	if len(got) != 3 || got[0].Domain != "zoho.com" || got[0].Region != "anywhere" || got[0].DomainSet {
+	if len(got) != 4 || !got[3].Pending || got[3].Query != "Added today" || got[3].Winners == nil {
+		t.Fatalf("a name added since the scan shows as waiting: %+v", got)
+	}
+	if got[0].Domain != "zoho.com" || got[0].Region != "anywhere" || got[0].DomainSet {
 		t.Fatalf("resolved: %+v", got[0])
 	}
 	if got[1].Error == "" || got[1].Domain != "odoo.com" || !got[1].DomainSet {

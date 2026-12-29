@@ -10,6 +10,8 @@ import (
 	"net/url"
 
 	"go.uber.org/zap"
+
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
 // pageGrantScopes are the permissions whose granular target ids are Facebook Pages.
@@ -81,7 +83,7 @@ func graphGet(ctx context.Context, path string, q url.Values, out any) error {
 	}
 	resp, err := graphClient.Do(req)
 	if err != nil {
-		return err
+		return meta.WithoutAddress(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 )
@@ -59,15 +60,24 @@ func (c *Client) WithSecret(secret SecretSource) *Client {
 	return c
 }
 
-// do sends a request. Go puts the whole address in a failed request's error, and the address
-// carries the access token, so only the reason is passed on (errors reach the logs and the owner).
 func (c *Client) do(req *http.Request) (*http.Response, error) {
 	resp, err := c.httpClient.Do(req)
+	if req.Method != http.MethodGet {
+		c.edits.answered(path.Base(req.URL.Path))
+	}
+	return resp, WithoutAddress(err)
+}
+
+// WithoutAddress is the reason a Graph request failed. Go puts the whole address in a failed
+// request's error, and a Graph address carries the access token, while errors reach the logs, the
+// database and the owner. Every Graph call made with a plain http.Client passes its error through
+// here.
+func WithoutAddress(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
-		return nil, fmt.Errorf("Meta did not answer: %w", ue.Err)
+		return fmt.Errorf("Meta did not answer: %w", ue.Err)
 	}
-	return resp, err
+	return err
 }
 
 // CampaignInput is the minimal shape of a Meta campaign. Objective, special

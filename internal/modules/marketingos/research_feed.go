@@ -25,8 +25,8 @@ import (
 )
 
 // The research feed (plan item 86, steps 3 to 5; owner 2026-11-29): after each weekly competitor
-// scan, the findings refresh the complaint report, the business's "Market research" knowledge
-// entry and its brand context suggestions. New findings are compared with what is kept, first by
+// scan, the findings refresh the complaint report, the plays (plays.go), the business's "Market
+// research" knowledge entry and its brand context suggestions. New findings are compared with what is kept, first by
 // normalised text in code and then for meaning on marketflow-ai's free model class; only what is
 // new is written, so an unchanged week writes nothing. Every model call falls back to the text
 // check alone, and no step can fail or hold up the scan.
@@ -108,6 +108,11 @@ func (f *ResearchFeed) Run(ctx context.Context, tenantID uuid.UUID) {
 	if err := f.refreshComplaints(ctx, tenantID); err != nil {
 		log.Warn("complaint refresh", zap.Error(err))
 	}
+	if err := UpdatePlays(ctx, f.db, tenantID, func(meta map[string]any, plays []Play) ([]Play, error) {
+		return BuildPlays(plays, meta, f.now()), nil
+	}); err != nil {
+		log.Warn("plays", zap.Error(err))
+	}
 	t, err := f.db.Tenant.Get(ctx, tenantID)
 	if err != nil {
 		log.Warn("load tenant", zap.Error(err))
@@ -134,34 +139,15 @@ func (f *ResearchFeed) Run(ctx context.Context, tenantID uuid.UUID) {
 // fixed and holds no counts that move week to week, so an unchanged market gives the same text.
 func ResearchFacts(meta map[string]any) []ResearchFact {
 	var out []ResearchFact
-	var winners []map[string]any
-	if scan, ok := meta[CompetitorScanKey].(map[string]any); ok {
-		list, _ := scan["competitors"].([]any)
-		for _, e := range list {
-			c, _ := e.(map[string]any)
-			ws, _ := c["winners"].([]any)
-			for _, w := range ws {
-				if m, ok := w.(map[string]any); ok {
-					winners = append(winners, m)
-				}
-			}
-		}
-	}
-	if len(winners) > 0 {
+	if winners := ReadScan(meta).Winners(); len(winners) > 0 {
 		formats := map[string]int{}
 		hooks, angles, offers := map[string]int{}, map[string]int{}, map[string]int{}
 		longest, running := 0, false
 		for _, w := range winners {
-			if f := strings.ToLower(strings.TrimSpace(str(w["format"]))); validTag(f) != "" {
-				formats[f]++
-			}
-			if d, _ := w["total_days_shown"].(float64); int(d) > longest {
-				longest = int(d)
-			}
-			if r, _ := w["still_running"].(bool); r {
-				running = true
-			}
-			if t := readWinnerTags(w["tags"]); t != nil {
+			count(formats, w.Format)
+			longest = max(longest, w.DaysShown)
+			running = running || w.StillRunning
+			if t := w.Tags; t != nil {
 				count(hooks, t.HookType)
 				count(angles, t.Angle)
 				count(offers, t.OfferType)

@@ -669,6 +669,8 @@ type MarketingOSHandlers struct {
 	GetResearch http.HandlerFunc
 	// PutCompetitorDomain sets the website the scan searches for a competitor name.
 	PutCompetitorDomain http.HandlerFunc
+	// PutPlay turns one research play on or off.
+	PutPlay http.HandlerFunc
 	// Brand context suggestions from the weekly research: list, approve, dismiss.
 	ListBrandSuggestions http.HandlerFunc
 	// TodayPrompts is "Made for you today": the day's suggested video and poster requests.
@@ -1639,6 +1641,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 				if deps.MarketingOSHandlers.PutCompetitorDomain != nil {
 					r.Put("/tenant/market-research/domain", deps.MarketingOSHandlers.PutCompetitorDomain)
+				}
+				if deps.MarketingOSHandlers.PutPlay != nil {
+					r.Put("/tenant/market-research/plays/{id}", deps.MarketingOSHandlers.PutPlay)
 				}
 				if deps.MarketingOSHandlers.TodayPrompts != nil {
 					r.Get("/tenant/today-prompts", deps.MarketingOSHandlers.TodayPrompts)

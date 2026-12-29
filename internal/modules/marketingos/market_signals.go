@@ -140,6 +140,9 @@ type MarketSignals struct {
 	// OwnWinners are the business's own ads that worked once live, best first (the learning loop,
 	// learning.WinnerLines). marketflow-ai's market block puts them before the competitor shapes.
 	OwnWinners []string `json:"own_winners,omitempty"`
+	// Plays are the things to try next, best first (plays.go). A script or an idea names the one it
+	// follows, so its results come back to the play.
+	Plays []PlaySignal `json:"plays,omitempty"`
 }
 
 // maxSignalCompetitors caps the competitor names sent to the AI.
@@ -147,29 +150,25 @@ const maxSignalCompetitors = 10
 
 // Empty reports whether there is nothing to learn from yet.
 func (m MarketSignals) Empty() bool {
-	return len(m.Patterns) == 0 && len(m.References) == 0 && len(m.Complaints) == 0 && len(m.Competitors) == 0 && len(m.OwnWinners) == 0
+	return len(m.Patterns) == 0 && len(m.References) == 0 && len(m.Complaints) == 0 && len(m.Competitors) == 0 && len(m.OwnWinners) == 0 && len(m.Plays) == 0
 }
 
 // marketSignals builds the capped block from the tenant's metadata.
 func marketSignals(meta map[string]any) MarketSignals {
 	var out MarketSignals
-	if scan, ok := meta[CompetitorScanKey].(map[string]any); ok {
-		if s, _ := scan["summary"].(string); strings.TrimSpace(s) != "" {
-			out.Summary = clipRunes(strings.TrimSpace(s), maxScanSummary)
+	scan := ReadScan(meta)
+	out.Summary = clipRunes(scan.Summary, maxScanSummary)
+	// The best winners across all competitors, not the first ones of the list; ads of the same
+	// shape and age say nothing twice.
+	seen := map[string]bool{}
+	for _, w := range scan.Winners() {
+		p := winnerPattern(w)
+		if seen[p] {
+			continue
 		}
-		list, _ := scan["competitors"].([]any)
-	competitors:
-		for _, e := range list {
-			c, _ := e.(map[string]any)
-			winners, _ := c["winners"].([]any)
-			for _, w := range winners {
-				if len(out.Patterns) >= maxSignalPatterns {
-					break competitors
-				}
-				if p := winnerPattern(w); p != "" {
-					out.Patterns = append(out.Patterns, p)
-				}
-			}
+		seen[p] = true
+		if out.Patterns = append(out.Patterns, p); len(out.Patterns) == maxSignalPatterns {
+			break
 		}
 	}
 	refs := readReferenceAds(meta)
@@ -186,6 +185,7 @@ func marketSignals(meta map[string]any) MarketSignals {
 		out.Summary = "" // a summary only explains winners the writer can see
 	}
 	out.OwnWinners = learning.WinnerLines(meta)
+	out.Plays = playSignals(meta)
 	return out
 }
 
@@ -194,21 +194,12 @@ const maxScanSummary = 400
 
 // winnerPattern describes one winner by shape and its tags, for example "video ad that ran 92
 // days, still running; hook: question; angle: pain; offer: discount; relevance: related".
-func winnerPattern(w any) string {
-	m, _ := w.(map[string]any)
-	if m == nil {
-		return ""
-	}
-	format, _ := m["format"].(string)
-	days, _ := m["total_days_shown"].(float64)
-	if format == "" || days < 1 {
-		return ""
-	}
-	p := fmt.Sprintf("%s ad that ran %d days", strings.ToLower(format), int(days))
-	if running, _ := m["still_running"].(bool); running {
+func winnerPattern(w ScanWinner) string {
+	p := fmt.Sprintf("%s ad that ran %d days", w.Format, w.DaysShown)
+	if w.StillRunning {
 		p += ", still running"
 	}
-	if t := readWinnerTags(m["tags"]); t != nil {
+	if t := w.Tags; t != nil {
 		for _, f := range []struct{ label, v string }{{"hook", t.HookType}, {"angle", t.Angle}, {"offer", t.OfferType}, {"relevance", t.Relevance}} {
 			if f.v != "" {
 				p += "; " + f.label + ": " + strings.ReplaceAll(f.v, "_", " ")
@@ -216,41 +207,6 @@ func winnerPattern(w any) string {
 		}
 	}
 	return p
-}
-
-// WinnerTags are the decide labels marketflow-ai put on a top winner. They come from fixed lists
-// (marketflow-ai adintel/tags.go), so anything that is not a short lowercase label is dropped.
-type WinnerTags struct {
-	HookType  string `json:"hook_type,omitempty"`
-	Angle     string `json:"angle,omitempty"`
-	OfferType string `json:"offer_type,omitempty"`
-	Relevance string `json:"relevance,omitempty"`
-}
-
-func validTag(s string) string {
-	if s == "" || len(s) > 30 {
-		return ""
-	}
-	for _, r := range s {
-		if (r < 'a' || r > 'z') && r != '_' && r != ' ' {
-			return ""
-		}
-	}
-	return s
-}
-
-// readWinnerTags reads a stored winner's tags; nil when it has none.
-func readWinnerTags(raw any) *WinnerTags {
-	m, _ := raw.(map[string]any)
-	if m == nil {
-		return nil
-	}
-	t := WinnerTags{HookType: validTag(str(m["hook_type"])), Angle: validTag(str(m["angle"])),
-		OfferType: validTag(str(m["offer_type"])), Relevance: validTag(str(m["relevance"]))}
-	if t == (WinnerTags{}) {
-		return nil
-	}
-	return &t
 }
 
 // maxScanBrand caps the brand line the scan's relevance question compares against.

@@ -8,9 +8,13 @@ import (
 	"sync"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/admetrics"
+	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -19,7 +23,8 @@ import (
 // The learning loop (Sprint 20 #78): on a bounded schedule, one replica per period works out for
 // each business with recent ad results which hooks, video types and offerings bring leads and
 // sales (learning.Compute, no model call), and stores a few lines the content planner and the
-// team read. Settings are service_config rows, the platform's or a business's own:
+// team read. It then settles the business's research plays from its own ads and posts (plays below).
+// Settings are service_config rows, the platform's or a business's own:
 const (
 	KeyLearning           = "agents.learning"             // "off" stops it (platform or one business)
 	KeyLearningInterval   = "agents.learning.interval"    // default 24h, 6h to 7 days
@@ -134,6 +139,69 @@ func (l *LearningLoop) Tick(ctx context.Context) {
 		}
 		l.one(ctx, r.TenantID, every)
 	}
+	l.plays(ctx)
+}
+
+// playPostAge is how old a post must be before its figures count: most of what a post gets comes in
+// its first days.
+const playPostAge = 3 * 24 * time.Hour
+
+// plays brings every business's research plays up to date with what its own ads and posts did
+// (marketingos.JudgePlays). A business that failed is simply tried again the next day.
+func (l *LearningLoop) plays(ctx context.Context) {
+	var after uuid.UUID
+	for {
+		ids, err := l.DB.Tenant.Query().
+			Where(tenant.IDGT(after), func(s *entsql.Selector) {
+				s.Where(entsql.Or(
+					sqljson.HasKey(tenant.FieldMetadata, sqljson.Path(marketingos.PlaysKey)),
+					sqljson.HasKey(tenant.FieldMetadata, sqljson.Path(marketingos.CompetitorScanKey))))
+			}).
+			Order(ent.Asc(tenant.FieldID)).Limit(scanPage).IDs(ctx)
+		if err != nil {
+			l.Logger.Warn("learning loop: businesses with research", zap.Error(err))
+			return
+		}
+		for _, id := range ids {
+			if ctx.Err() != nil {
+				return
+			}
+			if l.off(ctx, id) {
+				continue
+			}
+			if err := l.playsOf(ctx, id); err != nil {
+				l.Logger.Warn("learning loop: plays", zap.String("tenant", id.String()), zap.Error(err))
+			}
+		}
+		if len(ids) < scanPage {
+			return
+		}
+		after = ids[len(ids)-1]
+	}
+}
+
+func (l *LearningLoop) playsOf(ctx context.Context, tenantID uuid.UUID) error {
+	now := l.clock().UTC()
+	since := now.AddDate(0, 0, -l.setting(ctx, tenantID, KeyLearningWindowDays, 60, 14, 180))
+	ev := marketingos.PlayEvidence{MinResults: l.setting(ctx, tenantID, KeyLearningMinLeads, 3, 1, 100)}
+	var err error
+	if ev.Versions, err = learning.PlayVersions(ctx, l.DB, tenantID, since); err != nil {
+		return err
+	}
+	if len(ev.Versions) > 0 { // nothing follows a play yet: no results to read
+		if ev.Ads, err = learning.AdResults(ctx, l.DB, tenantID, since); err != nil {
+			return err
+		}
+		if ev.Posts, err = learning.PostResults(ctx, l.DB, tenantID, since, now.Add(-playPostAge)); err != nil {
+			return err
+		}
+	}
+	return marketingos.UpdatePlays(ctx, l.DB, tenantID, func(meta map[string]any, plays []marketingos.Play) ([]marketingos.Play, error) {
+		if len(plays) == 0 { // the research was done before there were plays
+			plays = marketingos.BuildPlays(nil, meta, now)
+		}
+		return marketingos.JudgePlays(plays, ev, now), nil
+	})
 }
 
 // one computes and stores one business's results, with the failure backoff.

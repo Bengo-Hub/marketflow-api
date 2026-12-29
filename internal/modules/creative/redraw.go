@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeasset"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/modules/learning"
 )
 
 // Redraw with latest (decisions log 163, 2026-12-03). A poster is made again from the same brief,
@@ -123,7 +124,7 @@ func redrawMotionInput(old *ent.CreativeVersion) MotionInput {
 // and remix, plus where it came from.
 func redrawCarry(old *ent.CreativeVersion) map[string]any {
 	out := map[string]any{"redraw_of": old.ID.String()}
-	for _, k := range []string{metaBrandImageKeys, metaTactics, metaRemix} {
+	for _, k := range []string{metaBrandImageKeys, metaTactics, metaRemix, learning.PlayKey} {
 		if v, ok := old.Metadata[k]; ok && v != nil {
 			out[k] = v
 		}

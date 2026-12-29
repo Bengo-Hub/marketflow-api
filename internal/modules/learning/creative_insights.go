@@ -135,27 +135,38 @@ func VersionInsights(meta map[string]any) map[string]CreativeInsights {
 	return out
 }
 
-// Total adds a version's results across its campaigns (one currency: the first seen).
+// Total adds a version's results across its campaigns.
 func Total(byCampaign map[string]CreativeInsights) CreativeInsights {
-	var ads []AdNumbers
-	var paused bool
-	keys := make([]string, 0, len(byCampaign))
-	for k := range byCampaign {
-		keys = append(keys, k)
+	list := make([]CreativeInsights, 0, len(byCampaign))
+	for _, c := range byCampaign {
+		list = append(list, c)
 	}
-	sort.Strings(keys)
+	return AddUp(list)
+}
+
+// AddUp adds results together in one currency, the one most was spent in, and works out the rates
+// again. Results without a currency count with any.
+func AddUp(list []CreativeInsights) CreativeInsights {
+	spent := map[string]float64{}
 	currency := ""
-	for _, k := range keys {
-		c := byCampaign[k]
-		if currency == "" {
+	for _, c := range list {
+		if c.Currency == "" {
+			continue
+		}
+		spent[c.Currency] += c.Spend
+		if s := spent[c.Currency]; currency == "" || s > spent[currency] || (s == spent[currency] && c.Currency < currency) {
 			currency = c.Currency
 		}
-		if c.Currency != "" && currency != "" && c.Currency != currency {
+	}
+	var ads []AdNumbers
+	paused := false
+	for _, c := range list {
+		if c.Currency != "" && c.Currency != currency {
 			continue
 		}
 		paused = paused || c.Paused
-		ads = append(ads, AdNumbers{AdID: k, Impressions: c.Impressions, Clicks: c.Clicks, Views3s: c.Views3s,
-			ThruPlays: c.ThruPlays, Res: c.Results, Spend: c.Spend, Currency: c.Currency})
+		ads = append(ads, AdNumbers{Impressions: c.Impressions, Clicks: c.Clicks, Views3s: c.Views3s,
+			ThruPlays: c.ThruPlays, Res: c.Results, Spend: c.Spend, Currency: currency})
 	}
 	t := Sum(ads, time.Time{})
 	t.AdIDs, t.Paused = nil, paused
@@ -218,6 +229,19 @@ func WinnerLine(w Winner) string {
 	return strings.Join(parts, ", ")
 }
 
+// Percent writes a rate of 0 to 1 as "31%" or "1.9%".
+func Percent(f float64) string { return pct(f) }
+
+// Money writes an amount with its currency: whole with thousands separators ("KES 1,250"), with
+// cents when small ("USD 0.45").
+func Money(currency string, v float64) string {
+	s := commas(v)
+	if v < 10 && v != float64(int64(v)) {
+		s = fmt.Sprintf("%.2f", v)
+	}
+	return strings.TrimSpace(currency + " " + s)
+}
+
 func pct(f float64) string {
 	s := fmt.Sprintf("%.1f", f*100)
 	return strings.TrimSuffix(s, ".0") + "%"
@@ -226,14 +250,7 @@ func pct(f float64) string {
 // OwnWinners reads the tenant's versions that carry results and returns the winner lines, best
 // first. It reads at most maxMetricRows versions.
 func OwnWinners(ctx context.Context, db *ent.Client, tenantID uuid.UUID, since time.Time) ([]string, error) {
-	versions, err := db.CreativeVersion.Query().
-		Where(creativeversion.TenantID(tenantID), creativeversion.UpdatedAtGTE(since),
-			func(s *entsql.Selector) {
-				s.Where(entsql.P(func(b *entsql.Builder) {
-					b.WriteString(s.C(creativeversion.FieldMetadata) + " -> '" + InsightsKey + "' IS NOT NULL")
-				}))
-			}).
-		Limit(maxMetricRows).All(ctx)
+	versions, err := insightVersions(ctx, db, tenantID, since)
 	if err != nil {
 		return nil, err
 	}

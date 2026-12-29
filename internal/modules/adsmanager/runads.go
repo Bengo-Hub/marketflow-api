@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
@@ -645,20 +646,10 @@ func (h *Handler) storedResults(ctx context.Context, tid uuid.UUID, platform, cu
 // competitorDays is the median run length of the competitor ads still running in the tenant's
 // competitor scan (metadata.competitor_scan), 0 without any.
 func competitorDays(meta map[string]any) int {
-	scan, _ := meta["competitor_scan"].(map[string]any)
-	list, _ := scan["competitors"].([]any)
 	var days []int
-	for _, c := range list {
-		m, _ := c.(map[string]any)
-		winners, _ := m["winners"].([]any)
-		for _, w := range winners {
-			wm, _ := w.(map[string]any)
-			if running, _ := wm["still_running"].(bool); !running {
-				continue
-			}
-			if d, ok := wm["total_days_shown"].(float64); ok && d > 0 {
-				days = append(days, int(d))
-			}
+	for _, w := range marketingos.ReadScan(meta).Winners() {
+		if w.StillRunning {
+			days = append(days, w.DaysShown)
 		}
 	}
 	return runads.MedianDays(days)

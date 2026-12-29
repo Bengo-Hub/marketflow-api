@@ -181,9 +181,7 @@ func (r *Renderer) resolvePlace(ctx context.Context, tenantID uuid.UUID, offerin
 			}
 		}
 	}
-	if scan, ok := t.Metadata[marketingos.CompetitorScanKey].(map[string]any); ok {
-		f.Research = excerpt(str(scan["summary"]), 1000)
-	}
+	f.Research = excerpt(marketingos.ReadScan(t.Metadata).Summary, 1000)
 	if pages {
 		f.Pages = r.readPages(ctx, tenantID, website, str(offering["url"]), facts.SiteText)
 		// Only the script writes settings, so only it reads the landmarks.

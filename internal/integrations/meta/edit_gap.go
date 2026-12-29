@@ -32,6 +32,16 @@ type editClock struct {
 	last map[string]time.Time
 }
 
+// answered counts the pause of a campaign WaitEdit was asked about from Meta's answer: a change
+// Meta takes seconds over would otherwise eat up the spare second, and the next one is refused.
+func (e *editClock) answered(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if t, ok := e.last[id]; ok && time.Now().After(t) {
+		e.last[id] = time.Now()
+	}
+}
+
 // WaitEdit waits until Meta takes another change of the campaign and notes that one is sent. It
 // answers ErrTooSoon at once when ctx leaves less than spare after the wait.
 func (c *Client) WaitEdit(ctx context.Context, id string, spare time.Duration) error {
