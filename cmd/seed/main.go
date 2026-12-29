@@ -807,6 +807,7 @@ var runAdsDefaults = []configDefault{
 	{"crm.follow_ups.lead_days", "7", "int", "Days without any activity before an open lead gets a follow-up task (1 to 90)."},
 	{"crm.follow_ups.deal_days", "14", "int", "Days without any activity before an open deal gets a follow-up task (1 to 90)."},
 	{"crm.follow_ups.max_per_day", "10", "int", "Most follow-up tasks a business gets in one day, deals first and then the leads with the highest score (1 to 100)."},
+	{"crm.follow_ups.messages", "on", "string", "The Sales Rep writes a ready message on each follow-up task, for a person to read, change and send (on or off)."},
 	// A lead who buys becomes a customer (leads.KeyConvertOnSale and KeySaleWindow).
 	{"leads.convert_on_sale", "on", "string", "Marks a lead converted when the same person buys at the till or in the online shop, pays, or their deal is won. Their follow-ups end and the ad accounts hear of the sale (on or off)."},
 	{"leads.convert_on_sale_window", "2160h", "string", "How old a lead may be for a sale to count as its result (24h to 8760h)."},

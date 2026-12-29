@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/ent/task"
 	"github.com/bengobox/marketflow-api/internal/modules/tasks"
+	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -39,15 +40,19 @@ const (
 
 // CRMFollowUps makes a task for each open deal and each open lead that nobody has touched for some
 // days, so none goes cold unseen: deals first, then the leads most likely to buy, a few a day. The
-// task goes to the owner of the record. Nothing is sent to the customer, and a record that has an
-// open task, or got one within those days, is left alone.
+// task goes to the owner of the record, with a message ready to send (crm_followup_message.go).
+// Nothing is sent to the customer, and a record that has an open task, or got one within those
+// days, is left alone.
 type CRMFollowUps struct {
 	db     *ent.Client
 	tasks  *tasks.Service
+	writer *fieldsuggest.Client
 	every  time.Duration
 	claim  claimFn
 	nowFn  func() time.Time
 	logger *zap.Logger
+	// writing is set per tenant and writerDown per tick; the job runs on one goroutine.
+	writing, writerDown bool
 }
 
 // NewCRMFollowUps builds the job, claiming each tenant's day through sharedcache.
@@ -74,6 +79,7 @@ func (j *CRMFollowUps) Run(ctx context.Context) {
 }
 
 func (j *CRMFollowUps) tick(ctx context.Context) error {
+	j.writerDown = false
 	return forEachCRMTenant(ctx, j.db, func(t *ent.Tenant) {
 		n, err := j.forTenant(ctx, t)
 		if err != nil {
@@ -99,6 +105,7 @@ func (j *CRMFollowUps) forTenant(ctx context.Context, t *ent.Tenant) (int, error
 	if strings.EqualFold(svcconfig.Value(ctx, j.db, t.ID, KeyFollowUps), "off") {
 		return 0, nil
 	}
+	j.writing = !j.writerDown && j.writes(ctx, t.ID)
 	room := svcconfig.Int(ctx, j.db, t.ID, KeyFollowUpPerDay, 10, 1, 100)
 	made, err := j.deals(ctx, t.ID, now, svcconfig.Int(ctx, j.db, t.ID, KeyFollowUpDealDays, 14, 1, 90), room)
 	if err != nil || made >= room {
@@ -123,6 +130,7 @@ func (j *CRMFollowUps) deals(ctx context.Context, tenantID uuid.UUID, now time.T
 		if d.Value != nil && *d.Value > 0 {
 			why += fmt.Sprintf(" It is worth %s %.0f.", d.Currency, *d.Value)
 		}
+		why = withMessage(why, j.message(ctx, tenantID, func() map[string]string { return j.dealForm(ctx, d) }))
 		if err := j.make(ctx, tenantID, "deal", d.ID, d.OwnerUserID, "Follow up on the deal "+d.Title, why, "high", now); err != nil {
 			return i, err
 		}
@@ -146,6 +154,7 @@ func (j *CRMFollowUps) leads(ctx context.Context, tenantID uuid.UUID, now time.T
 		if l.Interest != nil && *l.Interest != "" {
 			why += " Asked about: " + strings.ReplaceAll(*l.Interest, "_", " ") + "."
 		}
+		why = withMessage(why, j.message(ctx, tenantID, func() map[string]string { return j.leadForm(ctx, l) }))
 		priority := "normal"
 		if l.Status == "qualified" {
 			priority = "high"

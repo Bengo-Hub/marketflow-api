@@ -476,7 +476,8 @@ func main() {
 		jobs.Go("google-ad-metrics", worker.NewGoogleAdMetrics(entClient, keys, logger).Run)
 
 		// Follow-up tasks for leads and deals nobody has touched for days (crm_followups.go).
-		jobs.Go("crm-follow-ups", worker.NewCRMFollowUps(entClient, logger).Run)
+		jobs.Go("crm-follow-ups", worker.NewCRMFollowUps(entClient, logger).
+			WithWriter(&fieldsuggest.Client{URL: cfg.API.MarketFlowAIURL, Key: cfg.API.InternalServiceKey}).Run)
 		// Agent runs that a restart cut off are ended, so none shows as running for good.
 		jobs.Go("agent-run-reaper", worker.NewAgentRunReaper(entClient, logger).Run)
 
