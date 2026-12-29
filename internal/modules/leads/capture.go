@@ -14,6 +14,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/outbox"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
@@ -102,26 +103,31 @@ func findExisting(ctx context.Context, q *ent.LeadClient, tenantID uuid.UUID, em
 		return nil, nil
 	}
 	found, err := q.Query().
-		Where(lead.TenantID(tenantID), func(s *entsql.Selector) {
-			var ps []*entsql.Predicate
-			if email != "" {
-				ps = append(ps, entsql.P(func(b *entsql.Builder) {
-					b.WriteString("LOWER(TRIM(" + s.C(lead.FieldEmail) + ")) = ").Arg(email)
-				}))
-			}
-			if phone != "" {
-				ps = append(ps, entsql.P(func(b *entsql.Builder) {
-					b.WriteString("RIGHT(REGEXP_REPLACE(" + s.C(lead.FieldPhone) + ", '[^0-9]', '', 'g'), 9) = ").Arg(phone)
-				}))
-			}
-			s.Where(entsql.Or(ps...))
-		}).
+		Where(lead.TenantID(tenantID), samePerson(email, phone)).
 		Order(ent.Asc(lead.FieldCreatedAt), ent.Asc(lead.FieldID)).
 		First(ctx)
 	if ent.IsNotFound(err) {
 		return nil, nil
 	}
 	return found, err
+}
+
+// samePerson matches the leads with this email or phone (matchKeys); one of them must be set.
+func samePerson(email, phone string) predicate.Lead {
+	return func(s *entsql.Selector) {
+		var ps []*entsql.Predicate
+		if email != "" {
+			ps = append(ps, entsql.P(func(b *entsql.Builder) {
+				b.WriteString("LOWER(TRIM(" + s.C(lead.FieldEmail) + ")) = ").Arg(email)
+			}))
+		}
+		if phone != "" {
+			ps = append(ps, entsql.P(func(b *entsql.Builder) {
+				b.WriteString("RIGHT(REGEXP_REPLACE(" + s.C(lead.FieldPhone) + ", '[^0-9]', '', 'g'), 9) = ").Arg(phone)
+			}))
+		}
+		s.Where(entsql.Or(ps...))
+	}
 }
 
 // CaptureResult is what Capture did: a new lead, or a submission recorded on a known one. Lead is

@@ -796,19 +796,22 @@ var runAdsDefaults = []configDefault{
 	// adsmanager store.go and runads_google.go, platform/library). Tenants may set their own rows.
 	{"ads.google_images.share", "approve", "string", "Pictures Google makes for a business's campaigns: approve (the owner taps Approve before they go into Brand images) or auto (copied on their own). Tenants choose in Settings, Ads setup."},
 	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes in the words buyers search (vocabulary, the field writer per offering, Keyword Planner volumes) and takes out ones it added that no longer fit (on or off)."},
-	// Lead scoring rules every tenant inherits until it saves its own (leadscoring.Key, owner
-	// 2026-12-02). A booked call from an ad with both contact details reaches 70, the qualified mark.
 	// The compliance gate (platform/compliance, owner 2026-12-26). New content only: an ad made
 	// before gate_from is approved as before. The keys mirror compliance.KeyGate, KeyFrom and
 	// KeyBlocked (literals keep the seed light).
 	{"compliance.gate", "on", "string", "Reads every ad, caption, boost, bulk message, sequence and lead page before it goes out: banned claims and breaches of the rules stop it, a doubt needs an owner's reason (on or off)."},
-	{"compliance.gate_from", "2026-12-28T21:00:00Z", "string", "Ads made before this time are approved without the check (RFC 3339 time)."},
+	{"compliance.gate_from", "2026-12-29T17:30:00Z", "string", "Ads made before this time are approved without the check (RFC 3339 time)."},
 	{"compliance.blocked_categories", "tobacco", "string", "Restricted categories nobody may advertise, in one comma separated list. The others are allowed with their own rules."},
 	// Daily follow-up tasks for quiet leads and deals (internal/worker/crm_followups.go).
 	{"crm.follow_ups", "on", "string", "Every morning, make a task for each open deal and open lead nobody has touched for some days (on or off). It goes to the record's owner; nothing is sent to the customer."},
 	{"crm.follow_ups.lead_days", "7", "int", "Days without any activity before an open lead gets a follow-up task (1 to 90)."},
 	{"crm.follow_ups.deal_days", "14", "int", "Days without any activity before an open deal gets a follow-up task (1 to 90)."},
 	{"crm.follow_ups.max_per_day", "10", "int", "Most follow-up tasks a business gets in one day, deals first and then the leads with the highest score (1 to 100)."},
+	// A lead who buys becomes a customer (leads.KeyConvertOnSale and KeySaleWindow).
+	{"leads.convert_on_sale", "on", "string", "Marks a lead converted when the same person buys at the till or in the online shop, pays, or their deal is won. Their follow-ups end and the ad accounts hear of the sale (on or off)."},
+	{"leads.convert_on_sale_window", "2160h", "string", "How old a lead may be for a sale to count as its result (24h to 8760h)."},
+	// Lead scoring rules every tenant inherits until it saves its own (leadscoring.Key, owner
+	// 2026-12-02). A booked call from an ad with both contact details reaches 70, the qualified mark.
 	{"leads.scoring.rules", `{"rules":[` +
 		`{"name":"Booked a call","conditions":{"field":"source","op":"eq","value":"booking"},"score_delta":35,"sort_order":0},` +
 		`{"name":"Qualified by the team","conditions":{"field":"status","op":"eq","value":"qualified"},"score_delta":20,"sort_order":1},` +

@@ -13,10 +13,10 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/ent/customfieldvalue"
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
-	"github.com/bengobox/marketflow-api/internal/ent/task"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/pipeline"
 	"github.com/bengobox/marketflow-api/internal/ent/pipelinestage"
+	"github.com/bengobox/marketflow-api/internal/ent/task"
 	"github.com/bengobox/marketflow-api/internal/outbox"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -28,6 +28,15 @@ type Service struct {
 	logger  *zap.Logger
 	sources []PriceSource
 	convert Converter
+	// onWon hears of a deal a person won (WithOnWon); nil outside the api.
+	onWon func(context.Context, *ent.Deal) error
+}
+
+// WithOnWon calls fn after a deal is marked won: its lead becomes a customer (leads.DealWon; the
+// leads package builds on this one, so it cannot be called from here).
+func (s *Service) WithOnWon(fn func(context.Context, *ent.Deal) error) *Service {
+	s.onWon = fn
+	return s
 }
 
 // NewService creates a new deal service.
@@ -387,6 +396,9 @@ func (s *Service) MarkWon(ctx context.Context, tenantID, dealID uuid.UUID) (*ent
 	if err != nil {
 		return nil, err
 	}
+	if existing.Status == "won" {
+		return existing, nil // a second click keeps the day it was won
+	}
 	now := time.Now()
 	result, err := existing.Update().
 		SetStatus("won").
@@ -394,6 +406,11 @@ func (s *Service) MarkWon(ctx context.Context, tenantID, dealID uuid.UUID) (*ent
 		Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("mark deal won: %w", err)
+	}
+	if s.onWon != nil {
+		if err := s.onWon(ctx, result); err != nil {
+			s.logger.Error("lead of a won deal not converted", zap.String("deal", dealID.String()), zap.Error(err))
+		}
 	}
 	return result, nil
 }

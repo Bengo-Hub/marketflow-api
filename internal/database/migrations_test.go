@@ -6,13 +6,17 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	atlasmigrate "ariga.io/atlas/sql/migrate"
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/schema"
-	atlasmigrate "ariga.io/atlas/sql/migrate"
+	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/ent/activity"
+	"github.com/bengobox/marketflow-api/internal/ent/contact"
 )
 
 const testPostgresDSN = "postgres://postgres:postgres@localhost:5432/marketflow?sslmode=disable"
@@ -52,6 +56,48 @@ func TestRunMigrationsIsIdempotent(t *testing.T) {
 	}
 	if len(planned) > 0 {
 		t.Fatalf("a migrated schema still plans %d changes:\n%s", len(planned), strings.Join(planned, "\n"))
+	}
+}
+
+// Purchases from before contacts.RecordPurchase are counted from the timeline, once.
+func TestApplyFixupsCountsPurchases(t *testing.T) {
+	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {
+		t.Skip("SKIP_POSTGRES_TESTS set")
+	}
+	sqlDB, err := sql.Open("pgx", testPostgresDSN)
+	if err != nil || sqlDB.Ping() != nil {
+		t.Skip("local postgres unreachable")
+	}
+	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	ctx := context.Background()
+	tid := uuid.New()
+	db.Tenant.Create().SetID(tid).SetName("Fixups " + tid.String()).SetSlug("fixups-" + tid.String()).ExecX(ctx)
+	t.Cleanup(func() {
+		_, _ = db.Activity.Delete().Where(activity.TenantID(tid)).Exec(ctx)
+		_, _ = db.Contact.Delete().Where(contact.TenantID(tid)).Exec(ctx)
+		_ = db.Tenant.DeleteOneID(tid).Exec(ctx)
+		_ = db.Close()
+	})
+	newest := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	buyer := db.Contact.Create().SetTenantID(tid).SetPhone("0712000201").SaveX(ctx)
+	other := db.Contact.Create().SetTenantID(tid).SetPhone("0712000202").SaveX(ctx)
+	log := func(id uuid.UUID, kind string, at time.Time) {
+		db.Activity.Create().SetTenantID(tid).SetEntityType("contact").SetEntityID(id).SetActivityType(kind).SetPerformedAt(at).ExecX(ctx)
+	}
+	log(buyer.ID, "order", newest)
+	log(buyer.ID, "order", newest.Add(-72*time.Hour))
+	log(other.ID, "note", newest)
+	for range 2 {
+		if err := ApplyFixups(ctx, sqlDB); err != nil {
+			t.Fatal(err)
+		}
+		c := db.Contact.GetX(ctx, buyer.ID)
+		if c.TotalOrders != 2 || c.LastOrderAt == nil || !c.LastOrderAt.Equal(newest) || c.LifecycleStage != "customer" {
+			t.Fatalf("buyer: %d orders, last %v, %s", c.TotalOrders, c.LastOrderAt, c.LifecycleStage)
+		}
+		if c := db.Contact.GetX(ctx, other.ID); c.TotalOrders != 0 || c.LastOrderAt != nil || c.LifecycleStage != "lead" {
+			t.Fatalf("a contact who bought nothing: %d, %v, %s", c.TotalOrders, c.LastOrderAt, c.LifecycleStage)
+		}
 	}
 }
 

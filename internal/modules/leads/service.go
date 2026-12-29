@@ -300,8 +300,11 @@ func (s *Service) Update(ctx context.Context, tenantID, leadID uuid.UUID, in Upd
 	// A lead that came from an ad and is now qualified or converted is reported to the tenant's own
 	// ad accounts, once (owner, 2026-11-25). The save stands even when this cannot be queued.
 	if in.Status != nil && *in.Status != existing.Status && (*in.Status == "qualified" || *in.Status == "converted") {
-		if _, err := adconversions.QualifiedLead(ctx, s.client, result); err != nil {
-			s.logger.Warn("lead conversion not queued", zap.String("lead", result.ID.String()), zap.Error(err))
+		// Once: a delivered event leaves the outbox, so its fixed id no longer stops a second one.
+		if existing.QualifiedAt == nil && existing.ConvertedAt == nil {
+			if _, err := adconversions.QualifiedLead(ctx, s.client, result); err != nil {
+				s.logger.Warn("lead conversion not queued", zap.String("lead", result.ID.String()), zap.Error(err))
+			}
 		}
 		// The save stands here too; the worker makes a missed deal (RepairDeals).
 		if _, err := s.EnsureDeal(ctx, tenantID, result.ID); err != nil {

@@ -10,6 +10,8 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/modules/activities"
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/zap"
@@ -26,6 +28,7 @@ import (
 type OrderingOrderCreatedHandler struct {
 	db     *ent.Client
 	svc    *activities.Service
+	leads  *leads.Service
 	logger *zap.Logger
 }
 
@@ -36,13 +39,12 @@ func (h *OrderingOrderCreatedHandler) Durable() string {
 
 func (h *OrderingOrderCreatedHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
 	var ev struct {
+		saleTotal
 		TenantID     string  `json:"tenant_id"`
 		OrderID      string  `json:"order_id"`
 		OrderNumber  string  `json:"order_number"`
 		CRMContactID *string `json:"crm_contact_id"`
-		Total        float64 `json:"total"`
 		Currency     string  `json:"currency"`
-		Status       string  `json:"status"`
 	}
 	if err := json.Unmarshal(eventBody(msg.Data()), &ev); err != nil {
 		return dropPoison(h.logger, msg, "decode ordering.order.created", err)
@@ -64,7 +66,8 @@ func (h *OrderingOrderCreatedHandler) Handle(ctx context.Context, msg jetstream.
 		return dropPoison(h.logger, msg, "bad crm_contact_id", err)
 	}
 
-	body := fmt.Sprintf("Order %s placed — %s %.2f", ev.OrderNumber, ev.Currency, ev.Total)
+	total := ev.amount()
+	body := fmt.Sprintf("Order %s placed: %s %.2f", ev.OrderNumber, ev.Currency, total)
 	now := time.Now()
 	source := "ordering-backend"
 	logged, err := logActivityOnce(ctx, h.db, h.svc, eventIDOf(msg.Data()), h.Subject(), activities.CreateInput{
@@ -91,9 +94,13 @@ func (h *OrderingOrderCreatedHandler) Handle(ctx context.Context, msg jetstream.
 			zap.String("order_id", ev.OrderID),
 		)
 	}
-	// Queued on a redelivery too: the conversion is keyed by order, and an earlier attempt may
-	// have logged the activity and stopped before queueing it.
-	queueConversion(ctx, h.db, h.logger, tenantID, contactID, "ordering:"+ev.OrderID, ev.Total, ev.Currency, "order")
+	// On a redelivery too: an earlier attempt may have logged the activity and stopped here. The
+	// lead comes first, since the report to the ad accounts goes by the contact's lead.
+	sale := leads.Sale{Ref: "ordering:" + ev.OrderID, Source: leads.SaleOrder, Amount: total, Currency: ev.Currency, At: now, Reported: true}
+	if err := recordSale(ctx, h.db, h.leads, h.logger, tenantID, contactID, sale, logged); err != nil {
+		return err
+	}
+	queueConversion(ctx, h.db, h.logger, tenantID, contactID, sale.Ref, total, ev.Currency, "order")
 	return nil
 }
 
@@ -103,6 +110,7 @@ func (h *OrderingOrderCreatedHandler) Handle(ctx context.Context, msg jetstream.
 type POSSaleFinalizedHandler struct {
 	db     *ent.Client
 	svc    *activities.Service
+	leads  *leads.Service
 	logger *zap.Logger
 }
 
@@ -111,12 +119,13 @@ func (h *POSSaleFinalizedHandler) Durable() string { return "marketflow-worker-c
 
 func (h *POSSaleFinalizedHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
 	var ev struct {
+		saleTotal
 		TenantID     string  `json:"tenant_id"`
 		OrderID      string  `json:"order_id"`
 		OrderNumber  string  `json:"order_number"`
 		CRMContactID *string `json:"crm_contact_id"`
-		Total        float64 `json:"total"`
 		Currency     string  `json:"currency"`
+		SaleDate     string  `json:"sale_date"`
 	}
 	if err := json.Unmarshal(eventBody(msg.Data()), &ev); err != nil {
 		return dropPoison(h.logger, msg, "decode pos.sale.finalized", err)
@@ -138,10 +147,11 @@ func (h *POSSaleFinalizedHandler) Handle(ctx context.Context, msg jetstream.Msg)
 		return dropPoison(h.logger, msg, "bad crm_contact_id", err)
 	}
 
-	body := fmt.Sprintf("POS sale %s — %s %.2f", ev.OrderNumber, ev.Currency, ev.Total)
-	now := time.Now()
+	total := ev.amount()
+	body := fmt.Sprintf("POS sale %s: %s %.2f", ev.OrderNumber, ev.Currency, total)
+	at := saleDay(ev.SaleDate, time.Now())
 	source := "pos-api"
-	_, err = logActivityOnce(ctx, h.db, h.svc, eventIDOf(msg.Data()), h.Subject(), activities.CreateInput{
+	logged, err := logActivityOnce(ctx, h.db, h.svc, eventIDOf(msg.Data()), h.Subject(), activities.CreateInput{
 		TenantID:     tenantID,
 		EntityType:   "contact",
 		EntityID:     contactID,
@@ -150,14 +160,18 @@ func (h *POSSaleFinalizedHandler) Handle(ctx context.Context, msg jetstream.Msg)
 		Body:         &body,
 		Source:       &source,
 		ExternalRef:  &ev.OrderID,
-		PerformedAt:  &now,
+		PerformedAt:  &at,
 	})
 	if err != nil {
 		h.logger.Error("failed to log POS sale activity",
 			zap.String("contact_id", contactID.String()), zap.Error(err))
 		return err
 	}
-	queueConversion(ctx, h.db, h.logger, tenantID, contactID, "pos:"+ev.OrderID, ev.Total, ev.Currency, "order")
+	sale := leads.Sale{Ref: "pos:" + ev.OrderID, Source: leads.SalePOS, Amount: total, Currency: ev.Currency, At: at, Reported: true}
+	if err := recordSale(ctx, h.db, h.leads, h.logger, tenantID, contactID, sale, logged); err != nil {
+		return err
+	}
+	queueConversion(ctx, h.db, h.logger, tenantID, contactID, sale.Ref, total, ev.Currency, "order")
 	return nil
 }
 
@@ -227,10 +241,12 @@ func (h *POSAppointmentCompletedHandler) Handle(ctx context.Context, msg jetstre
 
 // ── Treasury payment consumer ──────────────────────────────────────────────
 
-// TreasuryPaymentSucceededHandler subscribes to treasury.payment.succeeded.
+// TreasuryPaymentSucceededHandler subscribes to treasury.payment.succeeded. A payment for a sale at
+// the till or in the online shop is left out: that sale has its own event, with its own entry.
 type TreasuryPaymentSucceededHandler struct {
 	db     *ent.Client
 	svc    *activities.Service
+	leads  *leads.Service
 	logger *zap.Logger
 }
 
@@ -241,22 +257,23 @@ func (h *TreasuryPaymentSucceededHandler) Durable() string {
 
 func (h *TreasuryPaymentSucceededHandler) Handle(ctx context.Context, msg jetstream.Msg) error {
 	var ev struct {
-		TenantID     string     `json:"tenant_id"`
-		IntentID     string     `json:"intent_id"`
-		Reference    string     `json:"reference_id"`
-		CRMContactID *string    `json:"crm_contact_id"`
-		Amount       flexAmount `json:"amount"`
-		Currency     string     `json:"currency"`
-		Method       string     `json:"payment_method"`
+		TenantID      string     `json:"tenant_id"`
+		IntentID      string     `json:"intent_id"`
+		Reference     string     `json:"reference_id"`
+		CRMContactID  string     `json:"crm_contact_id"`
+		CustomerEmail string     `json:"customer_email"`
+		Amount        flexAmount `json:"amount"`
+		Currency      string     `json:"currency"`
+		Method        string     `json:"payment_method"`
+		SourceService string     `json:"source_service"`
+		Metadata      struct {
+			CustomerPhone any `json:"customer_phone"`
+		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(eventBody(msg.Data()), &ev); err != nil {
 		return dropPoison(h.logger, msg, "decode treasury.payment.succeeded", err)
 	}
-
-	if ev.CRMContactID == nil || *ev.CRMContactID == "" {
-		return nil
-	}
-	if h.db == nil {
+	if h.db == nil || strings.HasPrefix(ev.SourceService, "pos") || strings.HasPrefix(ev.SourceService, "ordering") {
 		return nil
 	}
 
@@ -264,14 +281,31 @@ func (h *TreasuryPaymentSucceededHandler) Handle(ctx context.Context, msg jetstr
 	if err != nil {
 		return dropPoison(h.logger, msg, "bad tenant_id", err)
 	}
-	contactID, err := uuid.Parse(*ev.CRMContactID)
-	if err != nil {
-		return dropPoison(h.logger, msg, "bad crm_contact_id", err)
+	buyer := leads.Buyer{Email: ev.CustomerEmail}
+	buyer.Phone, _ = ev.Metadata.CustomerPhone.(string)
+	if ev.CRMContactID != "" {
+		if buyer.ContactID, err = uuid.Parse(ev.CRMContactID); err != nil {
+			return dropPoison(h.logger, msg, "bad crm_contact_id", err)
+		}
+	} else if known, err := contacts.PersonContacts(ctx, h.db, tenantID, buyer.Email, leads.PhoneKey(buyer.Phone)); err != nil {
+		return fmt.Errorf("payer of a payment: %w", err)
+	} else if len(known) > 0 {
+		buyer.ContactID = known[0].ID
+	}
+	now := time.Now()
+	sale := leads.Sale{Ref: "payment:" + ev.IntentID, Source: leads.SalePayment, Amount: float64(ev.Amount), Currency: ev.Currency, At: now}
+	if h.leads != nil {
+		if _, err := h.leads.ConvertOnSale(ctx, tenantID, buyer, sale); err != nil {
+			return fmt.Errorf("payment %s: %w", ev.IntentID, err)
+		}
+	}
+	contactID := buyer.ContactID
+	if contactID == uuid.Nil {
+		return nil // nobody the CRM knows
 	}
 
 	subject := fmt.Sprintf("Payment %s %.2f via %s", ev.Currency, float64(ev.Amount), ev.Method)
 	body := fmt.Sprintf("Payment intent %s succeeded for reference %s", ev.IntentID, ev.Reference)
-	now := time.Now()
 	source := "treasury-api"
 	outcome := "succeeded"
 	_, err = logActivityOnce(ctx, h.db, h.svc, eventIDOf(msg.Data()), h.Subject(), activities.CreateInput{

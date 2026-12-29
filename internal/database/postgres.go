@@ -80,6 +80,17 @@ var fixups = []string{
 	// 2026-12-04). An edited list is never equal, so it stays. Idempotent.
 	`UPDATE tenants SET metadata = metadata - 'offerings'
 		  WHERE lower(business_type) = 'flp' AND metadata->'offerings' = '[{"cc": "0.103", "name": "Aloe Vera Gel", "image_url": "/images/public-profile/featured-products/aloe-vera-gel.jpg", "description": "Pure stabilized inner leaf gel for digestive wellness and natural hydration.", "flp_item_code": "015"}, {"cc": "0.163", "name": "Arctic Sea", "image_url": "/images/public-profile/featured-products/artic-sea.jpg", "description": "Omega-3 DHA & EPA for heart health, brain function, and joint support.", "flp_item_code": "376"}, {"cc": "0.278", "name": "Forever Kids", "image_url": "/images/public-profile/featured-products/forever-kids.jpg", "description": "Chewable phytonutrient-rich multivitamins designed for growing children.", "flp_item_code": "354"}, {"cc": "0.113", "name": "Avocado Soap", "image_url": "/images/public-profile/featured-products/avocado-soap.jpg", "description": "Moisturizing soap with natural avocado oil and aloe vera for soft, nourished skin.", "flp_item_code": "284"}, {"cc": "0.080", "name": "Bright Toothgel", "image_url": "/images/public-profile/featured-products/tooth-gel.jpg", "description": "Fluoride-free aloe vera toothgel for gentle whitening and lasting freshness.", "flp_item_code": "028"}, {"cc": "0.088", "name": "Forever Deodorant", "image_url": "/images/public-profile/featured-products/deordorant.jpg", "description": "Aluminum-free aloe vera deodorant for all-day freshness without harsh chemicals.", "flp_item_code": "067"}, {"cc": "0.046", "name": "Aloe Lips", "image_url": "/images/public-profile/featured-products/aloe-lips.jpg", "description": "Soothing aloe vera lip balm that moisturizes and protects lips all day long.", "flp_item_code": "022"}]'::jsonb`,
+	// Order count, last order date and customer stage of every buyer on the CRM timeline: nothing
+	// wrote them before contacts.RecordPurchase (2026-12-29), so segments by purchase were empty.
+	// It also counts a purchase whose update failed. Idempotent: a buyer already right is not touched.
+	`UPDATE contacts c SET
+		   last_order_at = GREATEST(c.last_order_at, a.newest),
+		   total_orders = GREATEST(c.total_orders, a.n),
+		   lifecycle_stage = CASE WHEN c.lifecycle_stage IN ('subscriber', 'lead', 'prospect') THEN 'customer' ELSE c.lifecycle_stage END
+		   FROM (SELECT tenant_id, entity_id, max(performed_at) AS newest, count(*) AS n FROM activities
+		          WHERE entity_type = 'contact' AND activity_type = 'order' GROUP BY tenant_id, entity_id) a
+		  WHERE c.tenant_id = a.tenant_id AND c.id = a.entity_id
+		    AND (c.last_order_at IS NULL OR c.last_order_at < a.newest OR c.total_orders < a.n)`,
 	// At most one customised copy of the default follow-up per tenant, ever.
 	`CREATE UNIQUE INDEX IF NOT EXISTS nurture_sequences_one_default_copy ON nurture_sequences (tenant_id)
 		  WHERE scope = 'tenant' AND (metadata->>'default_follow_up') = 'true'`,

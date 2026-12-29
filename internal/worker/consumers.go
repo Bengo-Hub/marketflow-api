@@ -21,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/activities"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
+	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
@@ -104,6 +105,7 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 		AuthToken: cfg.Notifications.Token,
 	})
 	activitySvc := activities.NewService(db, logger.Named("activities"))
+	leadSvc := leads.NewService(db, logger)
 	leadScorer := &LeadScorerAgent{db: db, logger: logger.Named("agent.lead-scorer")}
 	lapsed := &AutopilotLapsedHook{}
 	picker := &AutopilotPicker{}
@@ -133,10 +135,10 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 				rescore:  leadScorer.rescore,
 			},
 			// CRM cross-service event consumers (Phase D)
-			&OrderingOrderCreatedHandler{db: db, svc: activitySvc, logger: logger.Named("crm-ordering")},
-			&POSSaleFinalizedHandler{db: db, svc: activitySvc, logger: logger.Named("crm-pos-sale")},
+			&OrderingOrderCreatedHandler{db: db, svc: activitySvc, leads: leadSvc, logger: logger.Named("crm-ordering")},
+			&POSSaleFinalizedHandler{db: db, svc: activitySvc, leads: leadSvc, logger: logger.Named("crm-pos-sale")},
 			&POSAppointmentCompletedHandler{db: db, svc: activitySvc, logger: logger.Named("crm-pos-appt")},
-			&TreasuryPaymentSucceededHandler{db: db, svc: activitySvc, logger: logger.Named("crm-treasury")},
+			&TreasuryPaymentSucceededHandler{db: db, svc: activitySvc, leads: leadSvc, logger: logger.Named("crm-treasury")},
 			// Timeline entries other services request (ticketing-api: ticket opened and resolved)
 			&CRMActivityRequestedHandler{db: db, svc: activitySvc, logger: logger.Named("crm-activity-requested")},
 			// Sprint 10 background AI agents

@@ -198,7 +198,9 @@ func (s *Service) repairDeals(ctx context.Context, since time.Time, more ...func
 			lead.StatusIn("qualified", "converted"), lead.LeadTypeEQ(customerType), lead.IDGT(after),
 			lead.Or(lead.QualifiedAtGTE(since), lead.ConvertedAtGTE(since)),
 			func(sel *entsql.Selector) {
-				sel.Where(entsql.Not(sqljson.HasKey(sel.C(lead.FieldMetadata), sqljson.Path(metaDealID))))
+				for _, k := range []string{metaDealID, MetaSale} {
+					sel.Where(entsql.Not(sqljson.HasKey(sel.C(lead.FieldMetadata), sqljson.Path(k))))
+				}
 				d := entsql.Table(deal.Table)
 				sel.Where(entsql.NotExists(entsql.Select(d.C(deal.FieldID)).From(d).Where(entsql.ColumnsEQ(d.C(deal.FieldLeadID), sel.C(lead.FieldID)))))
 			})
@@ -226,9 +228,11 @@ func (s *Service) repairDeals(ctx context.Context, since time.Time, more ...func
 	}
 }
 
-// wantsDeal: a qualified or converted customer lead that was never given a deal.
+// wantsDeal: a qualified or converted customer lead that was never given a deal. One that a sale
+// converted has bought already: a new open deal would ask the team to sell it again.
 func wantsDeal(l *ent.Lead) bool {
-	return (l.Status == "qualified" || l.Status == "converted") && l.LeadType == customerType && l.Metadata[metaDealID] == nil
+	return (l.Status == "qualified" || l.Status == "converted") && l.LeadType == customerType &&
+		l.Metadata[metaDealID] == nil && l.Metadata[MetaSale] == nil
 }
 
 // leadContacts are the lead's own contacts first, then those with its email or phone.

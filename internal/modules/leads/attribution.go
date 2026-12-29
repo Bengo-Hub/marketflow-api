@@ -112,8 +112,14 @@ func (s *Service) resolveAdClicks(ctx context.Context, resolve ClickResolver, no
 			// gave_up is only ever written as true; a key test stays true for a lead never tried
 			// (a value test would be NULL there and drop it).
 			entsql.Not(sqljson.HasKey(lead.FieldMetadata, sqljson.Path(MetaClickLookup, "gave_up"))),
+			// Only what is due. Leads still waiting, or past their tenant's window, used to fill
+			// the batch from the oldest end and keep newer ones out.
+			entsql.Or(
+				entsql.Not(sqljson.HasKey(lead.FieldMetadata, sqljson.Path(MetaClickLookup, "next_at"))),
+				sqljson.ValueLTE(lead.FieldMetadata, now.UTC().Format(time.RFC3339), sqljson.Path(MetaClickLookup, "next_at")),
+			),
 		))
-	}).Order(ent.Asc(lead.FieldCreatedAt)).Limit(attributionBatch).All(ctx)
+	}).Order(ent.Desc(lead.FieldCreatedAt)).Limit(attributionBatch).All(ctx)
 	if err != nil {
 		return 0, err
 	}

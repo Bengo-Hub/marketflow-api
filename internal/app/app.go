@@ -447,7 +447,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	auditHandler := audit.NewHandler(entClient, logger)
 
 	// CRM Sprint 9 modules
-	dealService := deals.NewService(entClient, logger)
+	dealService := deals.NewService(entClient, logger).WithOnWon(leadService.DealWon)
 	dealHandler := deals.NewHandler(dealService, logger)
 
 	pipelineService := pipelines.NewService(entClient, logger)
