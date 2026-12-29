@@ -3,12 +3,14 @@ package funnels
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/Bengo-Hub/pagination"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -18,6 +20,9 @@ import (
 type Handler struct {
 	service *Service
 	logger  *zap.Logger
+	// Compliance reads a page's words when it is published, and when a published page changes; nil
+	// checks nothing. The page made for an ad (CreateForAd) carries the ad's own facts.
+	Compliance *compliance.Gate
 }
 
 // NewHandler creates a new funnel handler.
@@ -40,6 +45,9 @@ type createFunnelRequest struct {
 }
 
 type updateFunnelRequest struct {
+	// OverrideReason is why the page's words are right as they are, after a compliance_review answer
+	// that says may_override. Publish takes it too.
+	OverrideReason  string           `json:"override_reason"`
 	Name            *string          `json:"name"`
 	Slug            *string          `json:"slug"`
 	FunnelType      *string          `json:"funnel_type"`
@@ -236,6 +244,10 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.newWordsPass(w, r, tenantID, funnelID, req) {
+		return
+	}
+
 	result, err := h.service.Update(r.Context(), tenantID, funnelID, UpdateInput{
 		Name:            req.Name,
 		Slug:            req.Slug,
@@ -312,6 +324,19 @@ func (h *Handler) Publish(w http.ResponseWriter, r *http.Request) {
 	funnelID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_id", "invalid funnel ID", nil)
+		return
+	}
+
+	// The body is optional: most pages have nothing to explain.
+	var in struct {
+		OverrideReason string `json:"override_reason"`
+	}
+	if err := httpapi.DecodeJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
+		return
+	}
+	published := "published"
+	if !h.newWordsPass(w, r, tenantID, funnelID, updateFunnelRequest{Status: &published, OverrideReason: in.OverrideReason}) {
 		return
 	}
 

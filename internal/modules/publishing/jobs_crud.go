@@ -105,6 +105,9 @@ func (h *Handler) listPage(w http.ResponseWriter, r *http.Request, tid uuid.UUID
 // UpdateInput is the body of PATCH /publishing/jobs/{id}.
 type UpdateInput struct {
 	Caption *string `json:"caption"`
+	// OverrideReason is why the caption is right as it is, after a compliance_review answer that
+	// says may_override.
+	OverrideReason string `json:"override_reason,omitempty"`
 }
 
 // Update handles PATCH /api/v1/publishing/jobs/{id}: a post that has not started yet gets a new
@@ -129,9 +132,46 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "the caption is too long (5000 characters at most)", nil)
 		return
 	}
+	if !h.newCaptionPasses(w, r, caption, in.OverrideReason) {
+		return
+	}
 	h.transition(w, r, []string{StatusPending}, func(u *ent.PublishJobUpdate) *ent.PublishJobUpdate {
 		return u.SetCaption(caption)
 	}, "only a post that has not started can be edited")
+}
+
+// newCaptionPasses passes a scheduled post's changed caption through the compliance gate; false
+// means the answer is written. A post that is gone or has started is left to transition's answer.
+func (h *Handler) newCaptionPasses(w http.ResponseWriter, r *http.Request, caption, reason string) bool {
+	if h.CheckCaption == nil {
+		return true
+	}
+	tid, ok := tenantOf(w, r)
+	if !ok || !h.allowed(w, r, tid) {
+		return false
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return true
+	}
+	row, err := h.Store.DB.PublishJob.Query().
+		Where(publishjob.IDEQ(id), publishjob.TenantIDEQ(tid), publishjob.StatusEQ(StatusPending)).Only(r.Context())
+	if ent.IsNotFound(err) || err == nil && row.Caption == caption {
+		return true
+	}
+	if err != nil {
+		h.fail(w, err)
+		return false
+	}
+	var version uuid.UUID // none when the file's row is gone: the words are read without its facts
+	asset, err := h.Store.DB.CreativeAsset.Get(r.Context(), row.AssetID)
+	if err == nil {
+		version = asset.VersionID
+	} else if !ent.IsNotFound(err) {
+		h.fail(w, err)
+		return false
+	}
+	return h.captionPasses(w, r, tid, version, caption, reason)
 }
 
 // deletable are the states whose record can be removed: anything not in the middle of an upload.

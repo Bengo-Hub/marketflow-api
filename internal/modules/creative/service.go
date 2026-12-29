@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/google/uuid"
@@ -111,6 +112,8 @@ const (
 type Service struct {
 	// library keeps approvals within the plan's kept files; nil checks nothing (WithLibrary).
 	library *library.Guard
+	// gate reads an ad's words before it is approved (compliance_gate.go); nil checks nothing.
+	gate *compliance.Gate
 	// pickAssets is the picker's own pictures and clip for a brief (AssetFinder.Preselected), used by a
 	// video ad made without the picker; nil keeps the old defaults (WithAssetPicker).
 	pickAssets func(ctx context.Context, tenantID, briefID uuid.UUID) (photos, clips []string)
@@ -703,12 +706,7 @@ func (s *Service) GetVersion(ctx context.Context, tenantID, id uuid.UUID) (*ent.
 // Approve keeps a ready version: its files stop expiring, and the brief's other
 // drafts waiting for review are superseded (their files go after a day).
 func (s *Service) Approve(ctx context.Context, tenantID, id uuid.UUID, by *uuid.UUID) (*ent.CreativeVersion, error) {
-	v, err := s.decide(ctx, tenantID, id, StatusApproved, by)
-	if err == nil {
-		// Its inputs are no longer needed for review: used uploads may now be recycled.
-		s.inputs.recycleLater(tenantID)
-	}
-	return v, err
+	return s.ApproveWithReason(ctx, tenantID, id, by, "")
 }
 
 // Discard rejects a ready or failed version; the next hourly purge deletes its files.
@@ -750,16 +748,17 @@ func (s *Service) ApproveFromWhatsApp(ctx context.Context, tenantID, id, by uuid
 	if v.Status == StatusApproved {
 		return v, nil
 	}
-	return s.decideVia(ctx, tenantID, id, StatusApproved, &by, ApprovalWhatsApp)
+	return s.decideVia(ctx, tenantID, id, StatusApproved, &by, ApprovalWhatsApp, "")
 }
 
 func (s *Service) decide(ctx context.Context, tenantID, id uuid.UUID, status string, by *uuid.UUID) (*ent.CreativeVersion, error) {
-	return s.decideVia(ctx, tenantID, id, status, by, "portal")
+	return s.decideVia(ctx, tenantID, id, status, by, "portal", "")
 }
 
 // decideVia moves a version out of review in one transaction: the status change is
-// conditional on the version still being in review, so two clicks agree.
-func (s *Service) decideVia(ctx context.Context, tenantID, id uuid.UUID, status string, by *uuid.UUID, channel approvalChannel) (*ent.CreativeVersion, error) {
+// conditional on the version still being in review, so two clicks agree. reason is why the owner
+// approves an ad the compliance gate has a doubt about.
+func (s *Service) decideVia(ctx context.Context, tenantID, id uuid.UUID, status string, by *uuid.UUID, channel approvalChannel, reason string) (*ent.CreativeVersion, error) {
 	now := s.nowFn()
 	from := []string{StatusReady}
 	if status == StatusRejected {
@@ -785,6 +784,10 @@ func (s *Service) decideVia(ctx context.Context, tenantID, id uuid.UUID, status 
 			if err := s.library.Check(ctx, tenantID, files, bytes, false); err != nil {
 				return nil, err
 			}
+		}
+		// Last, because reading the words takes a moment and the checks above do not.
+		if err := s.checkWords(ctx, v, by, channel, reason); err != nil {
+			return nil, err
 		}
 	}
 	// A pharmacy's medicine ad stays a draft until its PPB approval reference is entered (ppb_approval.go).

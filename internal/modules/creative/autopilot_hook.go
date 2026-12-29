@@ -137,7 +137,7 @@ func (s *Service) ApproveAfterVeto(ctx context.Context, tenantID, id uuid.UUID) 
 	if v.Status == StatusApproved {
 		return v, nil
 	}
-	return s.decideVia(ctx, tenantID, id, StatusApproved, nil, ApprovalVetoWindow)
+	return s.decideVia(ctx, tenantID, id, StatusApproved, nil, ApprovalVetoWindow, "")
 }
 
 // KeepForVeto keeps a draft's files at least until until, so a post scheduled at the end of a veto

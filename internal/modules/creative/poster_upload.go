@@ -187,6 +187,7 @@ func (s *Service) completePosterUpload(ctx context.Context, v *ent.CreativeVersi
 		return nil, err
 	}
 	s.deleteOriginal(ctx, key)
+	s.readUploadLater(ctx, v.TenantID, v.ID)
 	return s.db.CreativeVersion.Get(ctx, v.ID)
 }
 

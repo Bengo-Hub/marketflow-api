@@ -83,6 +83,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/actionlink"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/fxrate"
@@ -512,6 +513,17 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// No AI credits, no paid Studio work (owner, 2026-12-03): every Studio service reads the balance
 	// from marketflow-ai before it queues a render, a script or a storyboard.
 	creditBalance := creative.AICreditBalance(cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey)
+	// One gate reads everything before it goes out in a business's name (owner, 2026-12-26): ads,
+	// captions, boosts, bulk messages, sequences and lead pages. Only the roles that approve ads may
+	// go ahead with a doubt, with their reason in the audit log.
+	complianceGate := compliance.New(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey,
+		sharedcache.New(redisClient, logger), creative.RestrictedCategories, logger)
+	if complianceGate != nil {
+		complianceGate.MayOverride = func(ctx context.Context, tenantID uuid.UUID) bool {
+			return rbacService.CallerHasAnyRole(ctx, tenantID, creative.ApprovalRoles...)
+		}
+	}
+	campaignHandler.Compliance, funnelHandler.Compliance, sequenceHandler.Compliance = complianceGate, complianceGate, complianceGate
 	proposalStudio := creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance)
 	customAgentService.SetProposalActions(custom_agents.ProposalActions{
 		Brief: func(ctx context.Context, tenantID uuid.UUID, by *uuid.UUID, args map[string]any) (uuid.UUID, error) {
@@ -711,7 +723,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	pubStore := &publishing.EntStore{DB: entClient, Keys: keyProvider, CanReframe: canReframe, CanFitPhoto: canFitPhoto}
 	autopilotPipeline = autopublish.New(autopublish.Deps{DB: entClient,
 		Studio: creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).WithFeatureCheck(consumerFeatureGate).WithCreditBalance(creditBalance).WithFiles(creativeFiles(mediaStore)).WithLinkedPictures(brandImagesSvc).
-			WithBrandImagesMin(brandImagesCfg.Min),
+			WithBrandImagesMin(brandImagesCfg.Min).WithCompliance(complianceGate),
 		Quoter: creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).WithBrandImages(brandLinks).
 			WithFacts(marketingOSService.BusinessFacts, crawlerReader),
 		Publish: pubStore,
@@ -734,7 +746,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// Device uploads used as generation inputs are recycled over the plan's level (input_recycle.go).
 	inputRecycler := creative.NewInputRecycler(entClient, libraryGuard, brandImagesSvc, creativeFiles(mediaStore), logger)
 	creativeHandler := creative.NewHandler(creative.NewService(entClient, logger).WithQuota(ratelimit.NewQuota(redisClient)).
-		WithInputRecycler(inputRecycler).
+		WithInputRecycler(inputRecycler).WithCompliance(complianceGate).
 		// A version deleted permanently loses its stored files at once (delete_version.go).
 		WithFiles(creativeFiles(mediaStore)).
 		// Approvals keep files within the plan; Google-made pictures join the Studio on plans that share them (M2, M3).
@@ -818,7 +830,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		AdText:      postKit.AdText,
 		BookingLink: postKit.BookingLink,
 		// A boost with no headline gets one from the field writer (meta_ad_headline).
-		Writer: &fieldsuggest.Client{URL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey},
+		Writer:     &fieldsuggest.Client{URL: cfg.CrossService.AIURL, Key: cfg.CrossService.InternalServiceKey},
+		Compliance: complianceGate, AdFacts: postKit.Svc.AdFacts,
 	}
 	// The interests a Meta ad's audience starts from, for the dialog and the optimiser alike.
 	adsHandler.Interests = &adinterests.Finder{DB: entClient, Meta: adsHandler.Meta, Writer: adsHandler.Writer, Logger: logger.Named("ads-interests")}
@@ -1015,8 +1028,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// Approve and post from WhatsApp (Sprint 17): marketflow-ai redeems the code, this route does
 	// the Studio's approve and organic post with the same checks; never paid ads.
-	waApprover := creative.NewService(entClient, logger).WithFiles(creativeFiles(mediaStore)).WithLibrary(libraryGuard)
+	waApprover := creative.NewService(entClient, logger).WithFiles(creativeFiles(mediaStore)).WithLibrary(libraryGuard).WithCompliance(complianceGate)
+	publishingHandler.CheckCaption = waApprover.CheckCaption
 	publishingHandler.WhatsApp = publishing.WhatsAppPublishDeps{
+		Check: waApprover.CheckApproval,
 		IsApprover: func(ctx context.Context, tenantID, authUserID uuid.UUID) bool {
 			return rbac.AuthUserHasAnyRole(ctx, entClient, tenantID, authUserID, creative.ApprovalRoles)
 		},

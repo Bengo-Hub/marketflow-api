@@ -7,6 +7,7 @@ import (
 
 	"github.com/Bengo-Hub/pagination"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -16,6 +17,14 @@ import (
 type Handler struct {
 	service *Service
 	logger  *zap.Logger
+	// Compliance reads the messages of a sequence that is on, or is being switched on, when it is
+	// saved; nil checks nothing.
+	Compliance *compliance.Gate
+}
+
+// messages are the texts a sequence sends.
+func messages(steps []map[string]any) []compliance.Line {
+	return compliance.Each("message", steps, "subject", "body")
 }
 
 // NewHandler creates a new nurture sequence handler.
@@ -27,6 +36,9 @@ func NewHandler(service *Service, logger *zap.Logger) *Handler {
 }
 
 type createSequenceRequest struct {
+	// OverrideReason is why the messages are right as they are, after a compliance_review answer
+	// that says may_override.
+	OverrideReason string           `json:"override_reason"`
 	Name           string           `json:"name"`
 	TriggerEvent   string           `json:"trigger_event"`
 	LeadTypeFilter *string          `json:"lead_type_filter"`
@@ -36,6 +48,7 @@ type createSequenceRequest struct {
 }
 
 type updateSequenceRequest struct {
+	OverrideReason string           `json:"override_reason"`
 	Name           *string          `json:"name"`
 	TriggerEvent   *string          `json:"trigger_event"`
 	LeadTypeFilter *string          `json:"lead_type_filter"`
@@ -72,6 +85,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	if req.Name == "" || req.TriggerEvent == "" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "name and trigger_event are required", nil)
+		return
+	}
+
+	if on := req.Active == nil || *req.Active; on && !h.Compliance.Allow(w, r, compliance.Check{TenantID: tenantID, Subject: "sequence",
+		Lines: messages(req.Steps), Reason: req.OverrideReason}) {
 		return
 	}
 
@@ -205,6 +223,10 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.newWordsPass(w, r, tenantID, sequenceID, req) {
+		return
+	}
+
 	result, err := h.service.Update(r.Context(), tenantID, sequenceID, UpdateInput{
 		Name:           req.Name,
 		TriggerEvent:   req.TriggerEvent,
@@ -220,6 +242,30 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpapi.JSON(w, http.StatusOK, result)
+}
+
+// newWordsPass passes a saved sequence through the compliance gate when it will be on and either its
+// messages change or it was off before; false means the answer is written.
+func (h *Handler) newWordsPass(w http.ResponseWriter, r *http.Request, tenantID, id uuid.UUID, req updateSequenceRequest) bool {
+	if !h.Compliance.On(r.Context()) || req.Steps == nil && req.Active == nil {
+		return true
+	}
+	before, err := h.service.Get(r.Context(), tenantID, id)
+	if err != nil {
+		return true // the save answers it
+	}
+	steps, on := before.Steps, before.Active
+	if req.Steps != nil {
+		steps = req.Steps
+	}
+	if req.Active != nil {
+		on = *req.Active
+	}
+	lines := messages(steps)
+	if !on || before.Active && compliance.Same(messages(before.Steps), lines) {
+		return true
+	}
+	return h.Compliance.Allow(w, r, compliance.Check{TenantID: tenantID, Subject: "sequence", SubjectID: &id, Lines: lines, Reason: req.OverrideReason})
 }
 
 // Delete handles DELETE /api/v1/sequences/{id}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,11 +33,18 @@ func openTestDB(t *testing.T) *ent.Client {
 	}
 	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
 	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Schema.Create(context.Background(), schema.WithDir(migrate.Dir)); err != nil {
-		t.Fatalf("schema create: %v", err)
+	schemaOnce.Do(func() { schemaErr = db.Schema.Create(context.Background(), schema.WithDir(migrate.Dir)) })
+	if schemaErr != nil {
+		t.Fatalf("schema create: %v", schemaErr)
 	}
 	return db
 }
+
+// The schema is brought up to date once a run, not once a test.
+var (
+	schemaOnce sync.Once
+	schemaErr  error
+)
 
 func seedJob(t *testing.T, db *ent.Client, status string, at time.Time) *ent.PublishJob {
 	t.Helper()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -289,6 +291,9 @@ func userOf(r *http.Request) *uuid.UUID {
 }
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {
+	if compliance.Write(w, err) { // 409 compliance_review or 503 compliance_unavailable
+		return
+	}
 	var le *library.LimitError
 	switch {
 	case errors.As(err, &le):
@@ -546,8 +551,10 @@ func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param id path string true "Version UUID"
+// @Param body body object false "{override_reason}: why the ad is right as it is, after a compliance_review answer with may_override"
 // @Success 200 {object} map[string]interface{}
-// @Failure 409 {object} httpapi.ErrorResponse
+// @Failure 409 {object} httpapi.ErrorResponse "conflict, or compliance_review with the findings and a rewrite"
+// @Failure 503 {object} httpapi.ErrorResponse "compliance_unavailable: the words could not be read, try again"
 // @Security bearerAuth
 // @Router /creative/versions/{id}/approve [post]
 func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
@@ -563,7 +570,16 @@ func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusForbidden, "approval_not_allowed", "only the business owner or an admin can approve an ad", nil)
 		return
 	}
-	v, err := h.svc.Approve(r.Context(), tid, id, userOf(r))
+	// The body is optional: most approvals have nothing to explain.
+	var in struct {
+		OverrideReason string `json:"override_reason"`
+	}
+	if err := httpapi.DecodeJSON(r, &in); err != nil && !errors.Is(err, io.EOF) {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid request body", nil)
+		return
+	}
+	compliance.Request(w)
+	v, err := h.svc.ApproveWithReason(r.Context(), tid, id, userOf(r), in.OverrideReason)
 	if err != nil {
 		h.fail(w, err)
 		return

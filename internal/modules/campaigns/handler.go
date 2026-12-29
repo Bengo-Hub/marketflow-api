@@ -10,6 +10,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -21,6 +22,8 @@ type Handler struct {
 	logger  *zap.Logger
 	// budget is the shared ad budget check; nil skips it.
 	budget BudgetChecker
+	// Compliance reads a bulk message before it is handed to the broadcast engine; nil checks nothing.
+	Compliance *compliance.Gate
 }
 
 // NewHandler creates a new campaign handler.

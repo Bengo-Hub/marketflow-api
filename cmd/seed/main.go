@@ -798,6 +798,12 @@ var runAdsDefaults = []configDefault{
 	{"ads.auto_optimise.search_themes", "on", "string", "The auto-optimiser fills each running Performance Max asset group towards Google's 50 search themes in the words buyers search (vocabulary, the field writer per offering, Keyword Planner volumes) and takes out ones it added that no longer fit (on or off)."},
 	// Lead scoring rules every tenant inherits until it saves its own (leadscoring.Key, owner
 	// 2026-12-02). A booked call from an ad with both contact details reaches 70, the qualified mark.
+	// The compliance gate (platform/compliance, owner 2026-12-26). New content only: an ad made
+	// before gate_from is approved as before. The keys mirror compliance.KeyGate, KeyFrom and
+	// KeyBlocked (literals keep the seed light).
+	{"compliance.gate", "on", "string", "Reads every ad, caption, boost, bulk message, sequence and lead page before it goes out: banned claims and breaches of the rules stop it, a doubt needs an owner's reason (on or off)."},
+	{"compliance.gate_from", "2026-12-28T21:00:00Z", "string", "Ads made before this time are approved without the check (RFC 3339 time)."},
+	{"compliance.blocked_categories", "tobacco", "string", "Restricted categories nobody may advertise, in one comma separated list. The others are allowed with their own rules."},
 	// Daily follow-up tasks for quiet leads and deals (internal/worker/crm_followups.go).
 	{"crm.follow_ups", "on", "string", "Every morning, make a task for each open deal and open lead nobody has touched for some days (on or off). It goes to the record's owner; nothing is sent to the customer."},
 	{"crm.follow_ups.lead_days", "7", "int", "Days without any activity before an open lead gets a follow-up task (1 to 90)."},

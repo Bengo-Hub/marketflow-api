@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -306,6 +307,15 @@ func (p *Pipeline) schedule(ctx context.Context, v *ent.CreativeVersion, st *Sta
 		}
 		at = earliest(platformAt, at)
 	}
+	// Nobody reads this post before it goes out, so any doubt about its words is the owner's.
+	caption := p.postCaption(ctx, v, brief)
+	if why, wait, err := p.wordsAnswer(ctx, v, st, p.Studio.CheckForPosting(ctx, v, caption)); err != nil {
+		return ignoreConflict(err)
+	} else if wait {
+		return nil // the next sweep asks again
+	} else if why != "" {
+		return p.hold(ctx, v, st, brief, agent, why)
+	}
 	// Claim first: the claim moves updated_at, so a second replica stops here.
 	if !p.claim(ctx, v, st, "post_scheduling", agentActor(st.AgentID), nil) {
 		return nil
@@ -317,7 +327,7 @@ func (p *Pipeline) schedule(ctx context.Context, v *ent.CreativeVersion, st *Sta
 	st = readState(v)
 	out, err := p.Publish.ScheduleForVeto(ctx, publishing.VetoRequest{
 		TenantID: v.TenantID, AssetID: asset.ID, VersionID: v.ID, AgentID: agent.ID,
-		AccountIDs: cfg.AccountIDs, Platforms: platforms, PlatformAt: platformAt, Caption: p.postCaption(ctx, v, brief), At: at,
+		AccountIDs: cfg.AccountIDs, Platforms: platforms, PlatformAt: platformAt, Caption: caption, At: at,
 		// The owner's AI label choice (owner 2026-11-14): off leaves out the platforms' AI flag.
 		NoAILabel: !creative.TenantAILabel(ctx, p.DB, v.TenantID),
 	})
@@ -355,6 +365,9 @@ func (p *Pipeline) schedule(ctx context.Context, v *ent.CreativeVersion, st *Sta
 	patch := map[string]any{"state": StateScheduled, "publish_at": at.Format(time.RFC3339), "veto_hours": hours, "job_ids": ids}
 	if len(out.Skipped) > 0 {
 		patch["skipped"] = out.Skipped
+	}
+	if st.Raw[wordsCheckFailedKey] != nil {
+		patch[wordsCheckFailedKey] = nil // the window's end counts from its own first failure
 	}
 	if !p.claim(ctx, v, st, "post_scheduled", agentActor(st.AgentID), patch) {
 		// The jobs exist. A later sweep schedules again and ScheduleForVeto finds this video's own
@@ -453,7 +466,15 @@ func (p *Pipeline) release(ctx context.Context, v *ent.CreativeVersion, st *Stat
 			// window: its waiting posts are cancelled and it waits for the owner.
 			return p.holdScheduled(ctx, v, st, ids, ppbReason(err))
 		}
-		return ignoreConflict(err)
+		why, wait, err := p.wordsAnswer(ctx, v, st, err)
+		if err != nil {
+			return ignoreConflict(err)
+		}
+		if wait { // its posts move on, as while the plan cannot be checked
+			_, err := p.Publish.PostponeForVeto(ctx, v.TenantID, ids, p.now().Add(3*p.Config.PipelineInterval))
+			return err
+		}
+		return p.holdScheduled(ctx, v, st, ids, why)
 	}
 	if v, err = p.DB.CreativeVersion.Get(ctx, v.ID); err != nil {
 		return err
@@ -492,6 +513,34 @@ func planCheckFailedAt(st *State) (time.Time, bool) {
 	s, _ := st.Raw[planCheckFailedKey].(string)
 	t, err := time.Parse(time.RFC3339, s)
 	return t, err == nil
+}
+
+// wordsCheckFailedKey records on metadata.autopilot when the words of a post could first not be
+// read by the compliance gate.
+const wordsCheckFailedKey = "words_check_failed_at"
+
+// wordsAnswer reads the compliance gate's answer for a post nobody watches. why is set when the
+// owner must decide: the gate found something, or for OutageHandover nobody could read the words.
+// wait is true when they could not be read yet. Any other error comes back as it is.
+func (p *Pipeline) wordsAnswer(ctx context.Context, v *ent.CreativeVersion, st *State, err error) (why string, wait bool, _ error) {
+	var ref *compliance.Refusal
+	switch {
+	case err == nil:
+		return "", false, nil
+	case errors.As(err, &ref):
+		return "its words need a look first: " + strings.TrimSuffix(ref.Error(), "."), false, nil
+	case !errors.Is(err, compliance.ErrUnavailable):
+		return "", false, err
+	}
+	s, _ := st.Raw[wordsCheckFailedKey].(string)
+	first, perr := time.Parse(time.RFC3339, s)
+	if perr != nil {
+		return "", true, creative.SetAutopilotState(ctx, p.DB, v, map[string]any{wordsCheckFailedKey: p.now().UTC().Format(time.RFC3339)})
+	}
+	if p.now().Sub(first) >= p.Config.OutageHandover {
+		return fmt.Sprintf("its words could not be checked for %s, so the agent will not post it by itself", humanHours(p.Config.OutageHandover)), false, nil
+	}
+	return "", true, nil
 }
 
 // humanHours writes a duration for the owner's email: "24 hours", "90 minutes".

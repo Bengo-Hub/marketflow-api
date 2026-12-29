@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/publishjob"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 )
 
 // Approve and post from WhatsApp (Sprint 17). The owner taps Approve and post (or types POST
@@ -37,6 +38,9 @@ type WhatsAppPublishDeps struct {
 	// NeedsReview lists why a version must be looked at by a person before it is posted
 	// (creative.FlaggedForReview); empty means nothing was flagged.
 	NeedsReview func(v *ent.CreativeVersion) []string
+	// Check asks whether Approve would get past the compliance gate, before anything is charged for
+	// the post (creative.CheckApproval); nil leaves it to Approve.
+	Check func(ctx context.Context, tenantID, versionID, by uuid.UUID) error
 	// Approve approves a version waiting for review on the user's behalf (channel whatsapp). A
 	// version already approved is left as it is.
 	Approve func(ctx context.Context, tenantID, versionID, by uuid.UUID) error
@@ -131,6 +135,10 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 			"text": PostPlanText(plan), "caption": plan.Caption, "fingerprint": plan.Fingerprint})
 		return
 	}
+	if err := h.wordsPass(w, ctx, tid, vid, uid, plan.version.Status != "approved", plan.Caption); err != nil {
+		h.approveFailed(w, err)
+		return
+	}
 	// An owner's own upload costs AI credits per platform on a plan without it (upload_charge.go).
 	platforms := make([]string, 0, len(plan.targets))
 	for _, t := range plan.targets {
@@ -200,6 +208,24 @@ func (h *Handler) OSTurnPublish(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, http.StatusOK, map[string]any{"posted": posted, "skipped": plan.Skipped})
 }
 
+// wordsPass passes the ad (while it waits for its approval) and the post's caption through the
+// compliance gate. Nobody can give a reason in a chat, so any finding sends the person to the
+// Studio.
+func (h *Handler) wordsPass(w http.ResponseWriter, ctx context.Context, tid, vid, uid uuid.UUID, draft bool, caption string) error {
+	compliance.Request(w)
+	ctx, cancel := compliance.Patience(ctx) // both reads together, so marketflow-ai still gets the answer
+	defer cancel()
+	if draft && h.WhatsApp.Check != nil {
+		if err := h.WhatsApp.Check(ctx, tid, vid, uid); err != nil {
+			return err
+		}
+	}
+	if h.CheckCaption == nil {
+		return nil
+	}
+	return h.CheckCaption(ctx, tid, vid, &uid, caption, "")
+}
+
 // readOSTurn reads an internal WhatsApp route's body and checks the person may post, writing the
 // refusal. The role is checked on every call: it may have been removed since the message was sent.
 func (h *Handler) readOSTurn(w http.ResponseWriter, r *http.Request) (in whatsAppPublishInput, tid, vid, uid uuid.UUID, ok bool) {
@@ -230,6 +256,16 @@ func (h *Handler) readOSTurn(w http.ResponseWriter, r *http.Request) (in whatsAp
 var ErrPPBHold = errors.New("a PPB approval reference is required before this ad is approved")
 
 func (h *Handler) approveFailed(w http.ResponseWriter, err error) {
+	// marketflow-ai answers a needs_review with the reason and the Studio's link.
+	var ref *compliance.Refusal
+	if errors.As(err, &ref) {
+		httpapi.Error(w, http.StatusConflict, "needs_review", ref.Error(), map[string]any{"findings": ref.Findings})
+		return
+	}
+	if errors.Is(err, compliance.ErrUnavailable) {
+		httpapi.Error(w, http.StatusConflict, "needs_review", compliance.ErrUnavailable.Error(), nil)
+		return
+	}
 	if errors.Is(err, ErrPPBHold) {
 		httpapi.Error(w, http.StatusConflict, "needs_review", "a pharmacy medicine ad needs its PPB approval reference entered first", nil)
 		return

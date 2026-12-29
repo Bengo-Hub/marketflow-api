@@ -71,6 +71,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/videoshare"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	platformevents "github.com/bengobox/marketflow-api/internal/platform/events"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
@@ -558,7 +559,10 @@ func main() {
 		// exactly as the Studio's Render button does.
 		autopilotStudio := creative.NewService(entClient, logger).WithFeatureCheck(worker.VideoFeatures(cfg)).
 			WithCreditBalance(creative.AICreditBalance(cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey)).
-			WithBrandImagesMin(brandImagesCfg.Min).WithLinkedPictures(pickerImages).WithAssetPicker(studioPicker.Preselected)
+			WithBrandImagesMin(brandImagesCfg.Min).WithLinkedPictures(pickerImages).WithAssetPicker(studioPicker.Preselected).
+			// A post nobody watches needs clean words: any doubt hands it to the owner.
+			WithCompliance(compliance.New(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey,
+				sharedcache.New(rdb, logger), creative.RestrictedCategories, logger))
 		if mediaStore != nil && mediaStore.Enabled() {
 			autopilotStudio = autopilotStudio.WithFiles(mediaStore)
 		}

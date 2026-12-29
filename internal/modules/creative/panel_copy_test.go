@@ -45,7 +45,9 @@ func TestPanelCopy(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
 	tid := newTenant(t, db)
-	db.Tenant.UpdateOneID(tid).SetName("Glow Shop").SetBusinessType("retail").SetMetadata(map[string]any{"brand_primary_color": "#0a3"}).ExecX(ctx)
+	db.Tenant.Create().SetID(tid).SetName("Glow Shop").SetSlug("glow-" + tid.String()).SetBusinessType("retail").
+		SetMetadata(map[string]any{"brand_primary_color": "#0a3"}).ExecX(ctx)
+	t.Cleanup(func() { _ = db.Tenant.DeleteOneID(tid).Exec(ctx) })
 	b := db.CreativeBrief.Create().SetTenantID(tid).SetTitle("My clip").SetMetadata(map[string]any{"source": SourceUpload}).SaveX(ctx)
 	v := db.CreativeVersion.Create().SetTenantID(tid).SetBriefID(b.ID).SetVersionNo(1).SetKind(KindVideo).SetTier("standard").
 		SetFormat("1080x1920").SetStatus("approved").SetCopy(map[string]any{}).SaveX(ctx)
@@ -119,7 +121,8 @@ func TestPanelCallUsesTheEndCard(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
 	tid := newTenant(t, db)
-	db.Tenant.UpdateOneID(tid).SetName("Glow Shop").SetBusinessType("retail").ExecX(ctx)
+	db.Tenant.Create().SetID(tid).SetName("Glow Shop").SetSlug("glow-" + tid.String()).SetBusinessType("retail").ExecX(ctx)
+	t.Cleanup(func() { _ = db.Tenant.DeleteOneID(tid).Exec(ctx) })
 	b := db.CreativeBrief.Create().SetTenantID(tid).SetTitle("Ad").SetOffering(map[string]any{"name": "Aloe toothgel"}).SaveX(ctx)
 	v := db.CreativeVersion.Create().SetTenantID(tid).SetBriefID(b.ID).SetVersionNo(1).SetKind(KindVideoAd).SetTier("standard").SetFormat("1080x1920").
 		SetStatus("approved").SetCopy(map[string]any{"headline": "Hook", "end_card": map[string]any{"headline": "Fresh every day", "cta": "Order today", "price": "KES 900"}}).SaveX(ctx)

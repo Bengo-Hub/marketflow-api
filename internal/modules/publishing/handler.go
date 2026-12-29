@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing/postingplan"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -60,6 +61,9 @@ type Handler struct {
 	// Preset is Caption with the post's extras (hashtags, YouTube playlist name, teaser series
 	// time); when set the post plan uses it instead of Caption.
 	Preset func(ctx context.Context, tenantID, versionID uuid.UUID) (PlanPreset, error)
+	// CheckCaption passes a new post's caption through the compliance gate (creative.CheckCaption);
+	// reason is why the person goes ahead with a doubt. nil checks nothing.
+	CheckCaption func(ctx context.Context, tenantID, versionID uuid.UUID, by *uuid.UUID, caption, reason string) error
 	// LeadPage makes the ad's lead page when it has none, before any post; nil skips it.
 	LeadPage func(ctx context.Context, tenantID, versionID uuid.UUID)
 	// Kick asks the worker to run now; nil leaves it to its next tick.
@@ -115,6 +119,9 @@ type ScheduleInput struct {
 	TikTokConsent bool `json:"tiktok_consent"`
 	// YouTube is the playlists a YouTube post goes into (picked, or one new one named); optional.
 	YouTube *YouTubeOptions `json:"youtube,omitempty"`
+	// OverrideReason is why the caption is right as it is, after a compliance_review answer that
+	// says may_override.
+	OverrideReason string `json:"override_reason,omitempty"`
 }
 
 // tiktokPrivacyLevels are the privacy_level values TikTok defines.
@@ -325,6 +332,9 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "no valid connected_account_ids", nil)
 		return
 	}
+	if !h.captionPasses(w, r, tid, asset.VersionID, post.Caption, in.OverrideReason) {
+		return
+	}
 	// An owner's own upload costs AI credits per platform on a plan without it (upload_charge.go),
 	// charged once every account has passed its checks and before any post is written.
 	platforms := make([]string, 0, len(targets))
@@ -412,6 +422,21 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 		h.prewarm(owner, asset.ID, video)
 	}
 	httpapi.JSON(w, http.StatusCreated, map[string]any{"data": out})
+}
+
+// captionPasses passes a caption a person wrote or changed through the compliance gate, before
+// anything is charged or written; false means the refusal is already answered (409
+// compliance_review with the findings, 503 compliance_unavailable).
+func (h *Handler) captionPasses(w http.ResponseWriter, r *http.Request, tid, versionID uuid.UUID, caption, reason string) bool {
+	if h.CheckCaption == nil {
+		return true
+	}
+	compliance.Request(w)
+	err := h.CheckCaption(r.Context(), tid, versionID, userOf(r), caption, reason)
+	if err != nil && !compliance.Write(w, err) {
+		h.fail(w, err)
+	}
+	return err == nil
 }
 
 // AccountView is one account the publish dialog can post to.

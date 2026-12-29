@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 )
 
 type sendRecapRequest struct {
@@ -21,6 +22,9 @@ type sendRecapRequest struct {
 	SMS          string   `json:"sms"`
 	EmailSubject string   `json:"email_subject"`
 	EmailBody    string   `json:"email_body"`
+	// OverrideReason is why the words are right as they are, after a compliance_review answer that
+	// says may_override.
+	OverrideReason string `json:"override_reason"`
 }
 
 // SendRecap handles POST /api/v1/{tenantID}/campaigns/{campaignID}/send-recap
@@ -63,6 +67,10 @@ func (h *Handler) SendRecap(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.SegmentID = &segmentID
+	}
+	if !h.Compliance.Allow(w, r, compliance.Check{TenantID: tenantID, Subject: "campaign", SubjectID: &campaignID, Reason: req.OverrideReason,
+		Lines: []compliance.Line{{Key: "sms", Text: req.SMS}, {Key: "email subject", Text: req.EmailSubject}, {Key: "email", Text: req.EmailBody}}}) {
+		return
 	}
 	if claims, ok := authclient.ClaimsFromContext(r.Context()); ok && claims != nil {
 		in.RequestedBy = claims.Email

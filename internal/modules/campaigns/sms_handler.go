@@ -6,6 +6,7 @@ import (
 
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -14,6 +15,9 @@ import (
 type sendSMSRequest struct {
 	SegmentID string `json:"segment_id"`
 	Message   string `json:"message"`
+	// OverrideReason is why the message is right as it is, after a compliance_review answer that
+	// says may_override.
+	OverrideReason string `json:"override_reason"`
 }
 
 // SendSMS handles POST /api/v1/{tenantID}/campaigns/{campaignID}/send-sms
@@ -70,6 +74,10 @@ func (h *Handler) SendSMS(w http.ResponseWriter, r *http.Request) {
 		in.SegmentID = &segmentID
 	}
 
+	if !h.Compliance.Allow(w, r, compliance.Check{TenantID: tenantID, Subject: "campaign", SubjectID: &campaignID,
+		Lines: []compliance.Line{{Key: "message", Text: req.Message}}, Reason: req.OverrideReason}) {
+		return
+	}
 	if claims, ok := authclient.ClaimsFromContext(r.Context()); ok && claims != nil {
 		in.RequestedBy = claims.Email
 	}

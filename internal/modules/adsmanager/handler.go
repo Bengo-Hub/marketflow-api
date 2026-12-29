@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/custom_agents"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
 	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/go-chi/chi/v5"
@@ -81,7 +82,13 @@ type Handler struct {
 	Writer *fieldsuggest.Client
 	// Interests finds the interests a Meta ad's audience starts from; nil shows none.
 	Interests *adinterests.Finder
-	Logger    *zap.Logger
+	// Compliance reads the words a person typed for a boost before it is paid; nil checks nothing.
+	// Run ads needs no check of its own: it runs an approved ad's words.
+	Compliance *compliance.Gate
+	// AdFacts is what an ad sells and the facts its words may rely on (creative.Service.AdFacts), for
+	// Compliance; nil gives none.
+	AdFacts func(ctx context.Context, tenantID, versionID uuid.UUID) (offering, facts string)
+	Logger  *zap.Logger
 }
 
 // DefaultLaunchCredits is the fixed charge for a client without a plan (platform config).
@@ -392,6 +399,9 @@ type BoostInput struct {
 	// Interests are where the ad's Advantage+ audience starts (GET /ads/boost-audience). Left out
 	// (null), the launch finds them; an empty list means none.
 	Interests []meta.Interest `json:"interests"`
+	// OverrideReason is why the words are right as they are, after a compliance_review answer that
+	// says may_override.
+	OverrideReason string `json:"override_reason,omitempty"`
 }
 
 // Boost handles POST /api/v1/ads/boosts: checks everything, charges the launch credits once,
@@ -567,6 +577,15 @@ func (h *Handler) Boost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		extras = append(extras, x.ID.String())
+	}
+	words := compliance.Check{TenantID: tid, Subject: "boost", SubjectID: &asset.VersionID, Reason: in.OverrideReason,
+		Lines: []compliance.Line{{Key: "ad text", Text: in.Message}, {Key: "headline", Text: in.Headline},
+			{Key: "description", Text: in.Description}, {Key: "WhatsApp welcome", Text: in.Welcome}}}
+	if h.AdFacts != nil && h.Compliance != nil {
+		words.Offering, words.Facts = h.AdFacts(ctx, tid, asset.VersionID)
+	}
+	if !h.Compliance.Allow(w, r, words) {
+		return
 	}
 	// Last check before money moves, so a code is only used up by a boost that goes ahead.
 	if !h.boostConfirmed(w, r, tid, in, asset.ID.String(), q) {
