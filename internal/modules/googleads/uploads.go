@@ -48,20 +48,6 @@ const (
 	maxPending = 500
 )
 
-// keptOnReconnect are settings a reconnect must not lose (saveAccounts replaces the metadata).
-var keptOnReconnect = []string{MetaConversionActions, "login_customer_id", metaRequests}
-
-// KeepOnReconnect copies the account's own settings into the metadata a reconnect writes.
-func KeepOnReconnect(old, fresh map[string]any) {
-	for _, k := range keptOnReconnect {
-		if v, ok := old[k]; ok {
-			if _, set := fresh[k]; !set {
-				fresh[k] = v
-			}
-		}
-	}
-}
-
 // Upload statuses.
 const (
 	UploadSent      = "sent"      // Google took it and is still checking it

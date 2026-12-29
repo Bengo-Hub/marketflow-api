@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/marketflowuser"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 )
 
 const testPostgresDSN = "postgres://postgres:postgres@localhost:5432/marketflow?sslmode=disable"
@@ -117,6 +118,13 @@ func TestSaveAndRevokeAccounts(t *testing.T) {
 	if err := h.saveAccounts(ctx, tid.String(), authUser.String(), first); err != nil {
 		t.Fatal(err)
 	}
+	// What MarketFlow keeps on the account since: a limit it holds, the mapping, a fault of the old sign-in.
+	if err := googleads.PatchMetadata(ctx, db, db.ConnectedAccount.Query().Where(connectedaccount.TenantID(tid), connectedaccount.ExternalID("act_9")).OnlyIDX(ctx),
+		map[string]any{"budget_hold:c1": map[string]any{"cap": 20}, "budget_hold:c2": nil, googleads.MetaConversionActions: map[string]any{"Lead": "x/77"},
+			"lead_form_secret": "k", "auto_optimise": map[string]any{"failures": 3}, "conversion_upload": map[string]any{"status": "reconnect"},
+			"business_id": "old", "currency": "USD"}); err != nil {
+		t.Fatal(err)
+	}
 	// Reconnecting updates the same rows (new token, new name), never duplicates them.
 	first[0].DisplayName, first[0].Token = "Shop KE", "tok-2"
 	if err := h.saveAccounts(ctx, tid.String(), "", first); err != nil {
@@ -125,6 +133,19 @@ func TestSaveAndRevokeAccounts(t *testing.T) {
 	rows, err := db.ConnectedAccount.Query().Where(connectedaccount.TenantID(tid)).All(ctx)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows = %d, err %v", len(rows), err)
+	}
+	// The owner's spending limit and the settings outlive the reconnect; the old sign-in's faults do not.
+	md := db.ConnectedAccount.Query().Where(connectedaccount.TenantID(tid), connectedaccount.ExternalID("act_9")).OnlyX(ctx).Metadata
+	if held, _ := md["budget_hold:c1"].(map[string]any); held["cap"] != 20.0 || md["lead_form_secret"] != "k" || md[googleads.MetaConversionActions] == nil {
+		t.Fatalf("a reconnect lost what MarketFlow keeps: %v", md)
+	}
+	for _, k := range signInKeys {
+		if _, there := md[k]; there {
+			t.Errorf("%s outlived the sign-in it describes", k)
+		}
+	}
+	if md["currency"] != "KES" || md[metaConnectedAt] == nil {
+		t.Errorf("what the connect read wins: %v", md)
 	}
 	page, _ := db.ConnectedAccount.Query().Where(connectedaccount.TenantID(tid), connectedaccount.ExternalID("p1")).Only(ctx)
 	if page.TokenCiphertext == "" || page.TokenCiphertext == "tok-2" {

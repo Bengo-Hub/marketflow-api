@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -393,16 +394,15 @@ func humanStatus(s string) string {
 
 // keepIdentity saves the Custom User identity on the connection, so later runs reuse it.
 func (h *Handler) keepIdentity(ctx context.Context, acc *ent.ConnectedAccount, id string) {
-	md := map[string]any{}
-	for k, v := range acc.Metadata {
-		md[k] = v
-	}
-	md["tiktok_identity_id"] = id
-	if err := h.DB.ConnectedAccount.UpdateOneID(acc.ID).SetMetadata(md).Exec(ctx); err != nil {
+	// Only this key is written: a spending limit saved on the account meanwhile stays.
+	if err := googleads.PatchMetadata(ctx, h.DB, acc.ID, map[string]any{"tiktok_identity_id": id}); err != nil {
 		h.Logger.Warn("tiktok identity not kept", zap.Error(err))
 		return
 	}
-	acc.Metadata = md
+	if acc.Metadata == nil {
+		acc.Metadata = map[string]any{}
+	}
+	acc.Metadata["tiktok_identity_id"] = id
 }
 
 // download reads a public file up to max bytes (200 MB when 0).

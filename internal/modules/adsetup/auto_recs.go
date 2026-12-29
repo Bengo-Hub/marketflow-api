@@ -301,7 +301,7 @@ func applyWithUndo(ctx context.Context, ads google.Ads, cid string, r google.Rec
 			if p == nil || r.CampaignID == "" {
 				return nil, nil, errNoUndo
 			}
-			phone := google.NormalisePhone(p.Phone, dialCode(p.Country))
+			phone := google.NormalisePhone(p.Phone, DialCode(p.Country))
 			cc := p.Country
 			if phone == "" || len(cc) != 2 {
 				return nil, nil, errNoUndo
@@ -626,9 +626,9 @@ func (h *Handler) kesPer(ctx context.Context, cur string) (float64, bool) {
 	return r, true
 }
 
-// dialCode is a country's calling code (MarketFlow's countries; Kenya when unknown, as
+// DialCode is a country's calling code (MarketFlow's countries; Kenya when unknown, as
 // tenant.CleanPhone assumes).
-func dialCode(iso2 string) string {
+func DialCode(iso2 string) string {
 	if c := dialCodes[strings.ToUpper(iso2)]; c != "" {
 		return c
 	}

@@ -123,7 +123,7 @@ func (g *Guard) checkHolds(ctx context.Context, every time.Duration, full bool) 
 				break
 			}
 			h := holdOf(acc, ext)
-			if h.empty() || (!h.Near && (!full || g.waiting(h))) {
+			if h.empty() || (!h.Near && (!full || (g.waiting(h) && !g.reconnected(acc, every)))) {
 				continue
 			}
 			checked++
@@ -149,6 +149,14 @@ func holdsOf(acc *ent.ConnectedAccount) []string {
 func (g *Guard) waiting(h Hold) bool {
 	t, err := time.Parse(time.RFC3339, h.NextAt)
 	return err == nil && g.Svc.now().Before(t)
+}
+
+// reconnected reports an account connected again within the last interval: the waits its holds
+// collected were for the old sign-in, and money may have been spent unseen meanwhile.
+func (g *Guard) reconnected(acc *ent.ConnectedAccount, every time.Duration) bool {
+	s, _ := acc.Metadata["connected_at"].(string)
+	t, err := time.Parse(time.RFC3339, s)
+	return err == nil && g.Svc.now().Sub(t) < every
 }
 
 // due says why a held campaign must stop now ("" when it may run).

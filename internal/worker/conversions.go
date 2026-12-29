@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -49,6 +50,8 @@ type ConversionsHandler struct {
 	googleSettings  func(context.Context) (map[string]string, error)
 	// tiktokBase is TikTok's API host; empty for TikTok's own (tests set a fake).
 	tiktokBase string
+	// metaSecret is our Meta app's secret, for events sent with a connection's token (nil: no proof).
+	metaSecret meta.SecretSource
 }
 
 func (*ConversionsHandler) Subject() string { return "conversion.occurred" }
@@ -68,7 +71,9 @@ func (h *ConversionsHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 		return nil
 	}
 
-	// Meta CAPI and Google Ads dispatches are independent — errors on one
+	h.completePhone(ctx, &ev)
+
+	// Meta CAPI and Google Ads dispatches are independent: errors on one
 	// don't block the other. Both are rate-limit + back-off handled by the
 	// provider clients.
 	if err := h.dispatchMetaCAPI(ctx, &ev); err != nil {
@@ -84,6 +89,23 @@ func (h *ConversionsHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 			zap.String("tenant", ev.TenantID), zap.Error(err))
 	}
 	return nil
+}
+
+// completePhone puts the country code on a phone typed without one ("0757…"), from the business's
+// country: Meta and TikTok match only whole numbers. One that cannot be completed stays as typed.
+func (h *ConversionsHandler) completePhone(ctx context.Context, ev *ConversionEvent) {
+	if ev.Phone == "" {
+		return
+	}
+	country := ""
+	if tid, err := uuid.Parse(ev.TenantID); err == nil && h.db != nil {
+		if t, err := h.db.Tenant.Get(ctx, tid); err == nil && t.Country != nil {
+			country = *t.Country
+		}
+	}
+	if p := google.NormalisePhone(ev.Phone, adsetup.DialCode(country)); p != "" {
+		ev.Phone = p
+	}
 }
 
 // ── Meta CAPI ─────────────────────────────────────────────────────────────
@@ -102,11 +124,17 @@ func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *Conversio
 		return nil // tenant hasn't enabled Meta CAPI — not an error
 	}
 	pixelID := settings["pixel_id"]
-	token := settings["access_token"]
+	token, proof := settings["access_token"], ""
 	if token == "" {
 		// The ads setup assistant saves the pixel and the ad account, not a token: the connection's
-		// own token is used, so a reconnect renews it.
+		// own token is used, so a reconnect renews it. Our app issued that one, so Meta wants the
+		// app's proof with it; a token the business pasted belongs to another app and gets none.
 		token = h.metaAccountToken(ctx, ev.TenantID, settings[adsetup.CAPIAccountKey])
+		if h.metaSecret != nil && token != "" {
+			if secret := h.metaSecret(ctx); secret != "" {
+				proof = meta.Proof(token, secret)
+			}
+		}
 	}
 	// A click-to-WhatsApp sale is matched by ctwa_clid on the WhatsApp dataset
 	// (POST /{dataset_id}/events, action_source business_messaging); a website event would not
@@ -147,13 +175,24 @@ func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *Conversio
 	payload := map[string]any{"data": []map[string]any{row}}
 	body, _ := json.Marshal(payload)
 
-	url := fmt.Sprintf("https://graph.facebook.com/%s/%s/events?access_token=%s",
-		apiVer, pixelID, token)
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	q := url.Values{"access_token": {token}}
+	if proof != "" {
+		q.Set("appsecret_proof", proof)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		fmt.Sprintf("https://graph.facebook.com/%s/%s/events?%s", apiVer, pixelID, q.Encode()), bytes.NewReader(body))
+	if err != nil {
+		return errors.New("meta capi: the pixel id or version makes no valid address")
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := h.httpClient().Do(req)
 	if err != nil {
-		return err
+		// The http error names the whole address, token included: only its cause goes to the log.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return fmt.Errorf("meta capi: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

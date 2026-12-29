@@ -107,6 +107,8 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 	leadScorer := &LeadScorerAgent{db: db, logger: logger.Named("agent.lead-scorer")}
 	lapsed := &AutopilotLapsedHook{}
 	picker := &AutopilotPicker{}
+	// Calls with a token our Meta app issued carry appsecret_proof.
+	metaSecret := meta.PlatformSecret(db, keys, os.Getenv("MF_META_APP_SECRET"))
 	return &Registry{
 		cfg:             cfg,
 		db:              db,
@@ -121,12 +123,10 @@ func NewRegistry(cfg *Config, db *ent.Client, rawDB *sql.DB, keys *encryption.Ke
 			&ChatCompletedHandler{db: db, logger: logger.Named("audit")},
 			&LeadCreatedHandler{cfg: cfg, db: db, logger: logger.Named("lead")},
 			&LeadResubmittedHandler{db: db, logger: logger.Named("lead-resubmitted")},
-			&ConversionsHandler{cfg: cfg, db: db, keys: keys, logger: logger.Named("conversions")},
+			&ConversionsHandler{cfg: cfg, db: db, keys: keys, logger: logger.Named("conversions"), metaSecret: metaSecret},
 			&MetaLeadEnricher{
-				db: db,
-				// Lead reads use the Page token our app issued, so they carry appsecret_proof.
-				hc: &http.Client{Timeout: 15 * time.Second,
-					Transport: meta.NewProofTransport(nil, meta.PlatformSecret(db, keys, os.Getenv("MF_META_APP_SECRET")))},
+				db:       db,
+				hc:       &http.Client{Timeout: 15 * time.Second, Transport: meta.NewProofTransport(nil, metaSecret)},
 				tokens:   NewMetaTokenResolver(db, keys, logger),
 				contacts: contacts.NewService(db, logger),
 				logger:   logger.Named("meta-lead-enricher"),

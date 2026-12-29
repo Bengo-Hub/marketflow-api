@@ -140,7 +140,7 @@ func (o *AutoOptimiser) cmMembers(ctx context.Context, t *ent.Tenant) (cmPlan, e
 	}
 	cc := "254"
 	if t.Country != nil {
-		cc = dialCode(*t.Country)
+		cc = DialCode(*t.Country)
 	}
 	var p cmPlan
 	for _, c := range rows {

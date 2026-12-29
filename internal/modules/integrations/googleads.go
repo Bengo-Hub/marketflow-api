@@ -8,10 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
@@ -151,10 +149,6 @@ func (h *Handler) GoogleAdsCallback(w http.ResponseWriter, r *http.Request) {
 		h.failConnect(w, r, "google_ads", tenantID, "no_account", "this Google identity reaches no Google Ads account that runs ads")
 		return
 	}
-	if err := h.keepGoogleAdsSettings(ctx, tenantID, accs); err != nil {
-		h.failConnect(w, r, "google_ads", tenantID, "persist_failed", err.Error())
-		return
-	}
 	if err := h.saveAccounts(ctx, tenantID, userID, accs); err != nil {
 		h.failConnect(w, r, "google_ads", tenantID, "persist_failed", err.Error())
 		return
@@ -165,29 +159,6 @@ func (h *Handler) GoogleAdsCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	target := h.integrationsURL(ctx, tenantID, q)
 	http.Redirect(w, r, target, http.StatusFound)
-}
-
-// keepGoogleAdsSettings carries each account's conversion mapping over a reconnect: saveAccounts
-// replaces the metadata, and losing the mapping would stop the conversions without a word.
-func (h *Handler) keepGoogleAdsSettings(ctx context.Context, tenantID string, accs []account) error {
-	tid, err := uuid.Parse(tenantID)
-	if err != nil {
-		return err
-	}
-	rows, err := h.db.ConnectedAccount.Query().
-		Where(connectedaccount.TenantID(tid), connectedaccount.AccountType(AccountGoogleAdsCustomer),
-			connectedaccount.ExternalIDIn(externalIDsOf(accs, AccountGoogleAdsCustomer)...)).All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		for _, a := range accs {
-			if a.ExternalID == row.ExternalID {
-				googleads.KeepOnReconnect(row.Metadata, a.Metadata)
-			}
-		}
-	}
-	return nil
 }
 
 // googleAdsCustomers lists the accounts the token reaches with their names. The direct list call

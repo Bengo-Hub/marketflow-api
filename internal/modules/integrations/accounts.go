@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
+
+	entsql "entgo.io/ent/dialect/sql"
 
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -64,6 +67,22 @@ type account struct {
 	Refresh     string // a refresh token (Google), stored as ciphertext like the token
 	Scopes      []string
 	Metadata    map[string]any
+}
+
+// signInKeys are the metadata keys that describe the sign-in a reconnect replaces: its faults and
+// waits, what Meta last said about its business, its last refused upload. Everything else on the row
+// is MarketFlow's own and stays: the spending limits and end dates it holds (budget_hold:*), the
+// conversion mapping, the lead form's key, the customer list. Until 2026-12-29 a reconnect replaced
+// the whole column but for three keys, so three businesses lost the total limit they had set on a
+// Google campaign without a word. A new key that must not outlive a sign-in is added here.
+var signInKeys = []string{"auto_optimise", "conversion_upload", "page_webhooks_error", metaExpiryBasis,
+	adaccounts.BusinessID, adaccounts.BusinessName, adaccounts.OwnerChecked}
+
+// keepMetadata is the row's metadata after a reconnect: what is stored, less signInKeys, with what
+// the connect just read over it. It is done in the statement, so a limit saved meanwhile is kept.
+func keepMetadata(b *entsql.Builder) {
+	col := connectedaccount.FieldMetadata
+	b.WriteString("(COALESCE(" + connectedaccount.Table + "." + col + ", '{}'::jsonb) - ARRAY['" + strings.Join(signInKeys, "','") + "']::text[]) || excluded." + col)
 }
 
 // saveAccounts upserts one ConnectedAccount row per asset, in one statement. Tokens are stored
@@ -129,7 +148,10 @@ func (h *Handler) saveAccounts(ctx context.Context, tenantID, authUserID string,
 		UpdateNewValues().
 		// A reconnect brings a new token, so the old expiry no longer applies; the token health
 		// job finds the row due (no expiry) and records the new one on its next run.
-		Update(func(u *ent.ConnectedAccountUpsert) { u.ClearExpiresAt() }).
+		Update(func(u *ent.ConnectedAccountUpsert) {
+			u.ClearExpiresAt()
+			u.Set(connectedaccount.FieldMetadata, entsql.ExprFunc(keepMetadata))
+		}).
 		Exec(ctx)
 	if err != nil {
 		return err

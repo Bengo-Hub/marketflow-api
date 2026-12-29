@@ -198,4 +198,22 @@ func TestGuardPausesAtTheLimitOnce(t *testing.T) {
 	if h.ReachedAt == "" || h.Cap != 100 {
 		t.Fatalf("hold: %+v", h)
 	}
+
+	// A hold waiting after failed reads is left alone, until the account is connected again.
+	f.b.Active, h.Near, h.NextAt = true, false, svc.now().Add(5*time.Hour).UTC().Format(time.RFC3339)
+	keep := func(connectedAt time.Time) {
+		if err := patchMetadata(ctx, db, acc.ID, map[string]any{holdKey("111"): h, "connected_at": connectedAt.UTC().Format(time.RFC3339)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(svc.now().Add(-24 * time.Hour))
+	g.Tick(ctx)
+	if len(f.toggled) != 2 {
+		t.Fatalf("checked while waiting: %v", f.toggled)
+	}
+	keep(svc.now().Add(-time.Minute))
+	g.Tick(ctx)
+	if len(f.toggled) != 3 || f.toggled[2] {
+		t.Fatalf("not checked after the reconnect: %v", f.toggled)
+	}
 }

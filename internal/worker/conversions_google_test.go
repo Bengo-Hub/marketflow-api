@@ -3,7 +3,6 @@ package worker
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -174,12 +173,5 @@ func TestGoogleConversionThroughDataManager(t *testing.T) {
 	}
 	if u := googleads.LastUpload(read(old)); u.Status != googleads.UploadFailed || !strings.Contains(u.Reason, "data_manager") {
 		t.Errorf("allowlist: %+v", u)
-	}
-
-	// A reconnect keeps the mapping and forgets the old outcome.
-	fresh := map[string]any{"currency": "USD"}
-	googleads.KeepOnReconnect(read(full).Metadata, fresh)
-	if b, _ := json.Marshal(fresh); !strings.Contains(string(b), "conversionActions/77") || strings.Contains(string(b), "conversion_upload") || fresh["currency"] != "USD" {
-		t.Errorf("reconnect: %s", b)
 	}
 }
