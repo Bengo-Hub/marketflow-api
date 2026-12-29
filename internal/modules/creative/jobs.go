@@ -78,6 +78,8 @@ type Job struct {
 	} `json:"result,omitempty"`
 	CreditsCharged int    `json:"credits_charged"`
 	Error          string `json:"error,omitempty"`
+	// Attempt counts how often the job was started.
+	Attempt int `json:"attempt,omitempty"`
 	// Refunded is false on a failed job that was lost with its pod: its charge
 	// stands, so it is started again under the same charge key.
 	Refunded bool `json:"refunded"`

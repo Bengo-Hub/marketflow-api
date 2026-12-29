@@ -208,6 +208,12 @@ func main() {
 		log.Fatalf("ensure %s stream: %v", cfg.NATS.Stream, err)
 	}
 
+	// The shared object storage: Studio files, brand pictures and uploads.
+	mediaStore, err := objectstore.New("marketflow", objectstore.FromEnv())
+	if err != nil {
+		logger.Warn("object storage unavailable; creative draft purge off", zap.Error(err))
+	}
+
 	// Provider-secret key: DB-first (platform ServiceConfig), then the same env key the API uses.
 	// This worker runs in the API pod, so MF_SECURITY_ENCRYPTION_KEY is the API's own value.
 	keys := encryption.NewKeyProvider(entClient, os.Getenv("MF_SECURITY_ENCRYPTION_KEY"))
@@ -322,6 +328,12 @@ func main() {
 			_, err := mergeTenants.GetOrSync(ctx, id, slug)
 			return err
 		}, logger), logger))
+		// Opt-outs taken by notifications-api, and the deletion of a whole business: both wait on
+		// their stream while the worker is away.
+		reg.Add(worker.NewUnsubscribeHandler(entClient, logger))
+		reg.Add(worker.NewTenantPurgeHandler(rawDB, mediaStore,
+			worker.NewPlatformAlert(entClient, notifications.New(notifications.Config{BaseURL: cfg.Notifications.URL, APIKey: cfg.Notifications.APIKey, AuthToken: cfg.Notifications.Token}),
+				cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger).Send, logger))
 		// Click-to-WhatsApp attribution (Sprint 18): the ad click id on the lead, once.
 		reg.Add(worker.NewWhatsAppReferralHandler(entClient, logger))
 		// Contact enricher (Sprint 10): a new or changed contact's profile from the business's own
@@ -478,10 +490,6 @@ func main() {
 
 		// Creative Studio: makes queued posters through marketflow-ai, and deletes
 		// draft files whose time is up (hourly) from the shared object storage.
-		mediaStore, err := objectstore.New("marketflow", objectstore.FromEnv())
-		if err != nil {
-			logger.Warn("object storage unavailable; creative draft purge off", zap.Error(err))
-		}
 		// Renders use the tenant's brand images through short-lived signed links.
 		brandImagesCfg, cfgErr := brandimages.ConfigFromEnv(os.Getenv)
 		if cfgErr != nil {
@@ -711,6 +719,8 @@ func main() {
 		autoSetup.Images = brandimages.NewService(entClient, mediaStore, brandImagesCfg, logger).WithFaceEnded(purger.EndFace).
 			WithGuard(&library.Guard{DB: entClient, Ents: library.EntsOf(adSubs), Incr: library.RedisIncr(rdb), BrandImages: brandimages.Usage})
 		autoSetup.Auto = adsetup.NewAutoOptimiser(autoSetup, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, cfg.API.PortalURL)
+		autoSetup.Auto.PanelCopy = creative.NewRenderer(entClient, cfg.API.MarketFlowAIURL, cfg.API.InternalServiceKey, logger).
+			WithBrandImages(renderLinks).WithFacts(placeFacts.BusinessFacts, crawlerReader).WithCardLink(postKit).PanelCopy
 		autoRef.Store(autoSetup) // WhatsApp approvals go through it from now on
 		jobs.Go("ads-auto-optimiser", autoSetup.Auto.Run)
 

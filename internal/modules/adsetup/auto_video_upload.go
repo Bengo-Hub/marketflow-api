@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/publishing"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
@@ -66,6 +66,11 @@ const (
 type adVideo struct {
 	AssetID string `json:"asset_id"`
 	Name    string `json:"name"`
+	// Panel is the format of the copy to make first (auto_video_shapes.go), "" once AssetID is the
+	// file to send. Offer and Photo are what the copy's panel names and shows.
+	Panel string `json:"panel,omitempty"`
+	Offer string `json:"offer,omitempty"`
+	Photo string `json:"photo,omitempty"`
 	// Topics are the video's title and the offerings its words name, to match it with an asset group.
 	Topics  []string  `json:"topics,omitempty"`
 	Upload  string    `json:"upload,omitempty"`   // Google's name for the file
@@ -139,6 +144,7 @@ func (o *AutoOptimiser) adVideos(ctx context.Context, ads google.Ads, a *ent.Con
 		return err
 	}
 	known := map[string]string{} // status by key
+	var have []shapedVideo       // the videos Google has or gets
 	waiting, refused := 0, 0
 	for _, r := range rows {
 		c := changeOf(r)
@@ -146,7 +152,11 @@ func (o *AutoOptimiser) adVideos(ctx context.Context, ads google.Ads, a *ent.Con
 			continue
 		}
 		known[c.Key] = c.Status
-		switch v, ok := adVideoOf(c); {
+		v, ok := adVideoOf(c)
+		if ok && (c.Status == ChangeApproved || c.Status == ChangeApplied) {
+			have = append(have, shapedVideo{adVideo: v, shape: c.Key[strings.LastIndex(c.Key, ":")+1:]})
+		}
+		switch {
 		case c.Status == ChangeApproved:
 			waiting++
 		case c.Status == ChangeFailed && o.now().Sub(c.when()) < 7*24*time.Hour:
@@ -179,16 +189,17 @@ func (o *AutoOptimiser) adVideos(ctx context.Context, ads google.Ads, a *ent.Con
 	if n <= 0 || (refused >= videoRefusals && !ownerRetry(ctx)) {
 		return nil
 	}
-	return o.queueVideos(ctx, a, t, open, p, known, n)
+	return o.queueVideos(ctx, a, t, open, p, known, have, n)
 }
 
 // queueVideos logs up to n approved Studio videos of 10 seconds or more (Google's shortest) as on
 // their way: newest first, taken in turn by shape so wide, square and tall come before a second of
 // any shape. A video already on the business's YouTube channel is left out: fillGroup links it from
-// there.
-func (o *AutoOptimiser) queueVideos(ctx context.Context, a *ent.ConnectedAccount, t *ent.Tenant, open []google.AssetGroup, p Profile, known map[string]string, n int) error {
+// there. A shape the business has no video in is made from one it has (auto_video_shapes.go).
+func (o *AutoOptimiser) queueVideos(ctx context.Context, a *ent.ConnectedAccount, t *ent.Tenant, open []google.AssetGroup, p Profile, known map[string]string, have []shapedVideo, n int) error {
 	db := o.H.DB
-	// Reshaped copies (kind "rendition") are left out: their sides are filled with a blurred picture.
+	// The copies made for posts (kind "rendition") are left out: their sides are filled with a blurred
+	// picture.
 	rows, err := db.CreativeAsset.Query().
 		Where(creativeasset.TenantIDEQ(a.TenantID), creativeasset.PurgedAtIsNil(), creativeasset.KindEQ("video"),
 			creativeasset.DurationMsGTE(10_000), creativeasset.HasVersionWith(creativeversion.StatusEQ("approved"))).
@@ -201,23 +212,14 @@ func (o *AutoOptimiser) queueVideos(ctx context.Context, a *ent.ConnectedAccount
 	if err != nil {
 		return err
 	}
-	type pick struct {
-		key     string
-		version uuid.UUID
-		c       Change
-	}
-	byShape := map[string][]pick{}
-	var order []string
+	byShape := map[string][]videoPick{}
+	var bases []shapedVideo
 	seen := map[string]bool{}
 	now := o.now().UTC()
 	for _, r := range rows {
 		shape, ver := videoShape(r.Width, r.Height), r.Edges.Version
-		if shape == "" || ver == nil || onYouTube[r.VersionID] {
-			continue
-		}
 		key := adVideoKey(r.VersionID, shape)
-		// A record that ended stays as it ended; a refused one goes again when the owner asks.
-		if st, ok := known[key]; seen[key] || (ok && (st != ChangeFailed || !ownerRetry(ctx))) {
+		if shape == "" || ver == nil || seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -229,38 +231,41 @@ func (o *AutoOptimiser) queueVideos(ctx context.Context, a *ent.ConnectedAccount
 		}
 		v := adVideo{AssetID: r.ID.String(), Name: clip(firstNonEmptyS(strings.TrimSpace(head), strings.TrimSpace(title), "Video"), 80), Since: now, NextAt: now}
 		v.Topics = []string{clip(firstNonEmptyS(title, v.Name), 200)}
-		for _, f := range namedOffers(t.Name, p.Offers, []string{title, head, sub}) {
+		named := namedOffers(t.Name, p.Offers, []string{title, head, sub})
+		for _, f := range named {
 			v.Topics = append(v.Topics, f.Name)
 		}
 		// Only for a group that advertises the same thing.
-		var camp google.AssetGroup
-		found, more := false, false
-		for _, g := range open {
-			if v.suits(t, g) {
-				more = more || (found && g.CampaignID != camp.CampaignID)
-				camp, found = g, true
-			}
-		}
-		if !found {
+		camp, ok := v.campaignFor(t, open)
+		if !ok {
 			continue
 		}
-		if more {
-			camp = google.AssetGroup{} // for several campaigns: shown on each
+		base := shapedVideo{adVideo: v, shape: shape, version: r.VersionID, width: r.Width, height: r.Height, seconds: r.DurationMs / 1000}
+		if len(named) == 1 { // a video about several offerings names none of them on its panel
+			base.Offer, base.Photo = named[0].Name, named[0].ImageURL
 		}
-		if _, ok := byShape[shape]; !ok {
-			order = append(order, shape)
+		bases = append(bases, base)
+		if onYouTube[r.VersionID] {
+			have = append(have, base)
+			continue
 		}
-		byShape[shape] = append(byShape[shape], pick{key: key, version: r.VersionID, c: Change{CampaignID: camp.CampaignID, CampaignName: camp.CampaignName,
-			Kind: KindAdVideo, Key: key, Status: ChangeApproved, Undo: v.undo(),
-			Title: "Sending your video \"" + v.Name + "\" to Google Ads",
-			Points: []string{fmt.Sprintf("%s video, %d seconds long", shapeWords[shape], r.DurationMs/1000),
-				"MarketFlow adds it to your ad groups as soon as Google has prepared it.",
-				"Google keeps it as an unlisted video for your ads. It does not appear on your YouTube channel."}}})
+		// A record that ended stays as it ended; a refused one goes again when the owner asks.
+		if st, ok := known[key]; ok && (st != ChangeFailed || !ownerRetry(ctx)) {
+			continue
+		}
+		have = append(have, base)
+		byShape[shape] = append(byShape[shape], videoPick{key: key, version: r.VersionID,
+			c: videoRecord(key, camp, v, fmt.Sprintf("%s video, %d seconds long", shapeWords[shape], r.DurationMs/1000))})
 	}
-	sort.SliceStable(order, func(i, j int) bool { return shapeRank(order[i]) < shapeRank(order[j]) })
+	if o.PanelCopy != nil && on(ctx, db, a.TenantID, KeyAutoVideoShapes) {
+		for shape, picks := range missingShapes(t, open, have, bases, known) {
+			byShape[shape] = append(byShape[shape], picks...)
+		}
+	}
 	for took := true; took && n > 0; {
 		took = false
-		for _, s := range order {
+		for _, vs := range videoShapes {
+			s := vs.shape
 			if len(byShape[s]) == 0 || n == 0 {
 				continue
 			}
@@ -275,9 +280,6 @@ func (o *AutoOptimiser) queueVideos(ctx context.Context, a *ent.ConnectedAccount
 	}
 	return nil
 }
-
-// shapeRank puts wide first: Google asks for horizontal videos most.
-func shapeRank(s string) int { return map[string]int{"landscape": 0, "square": 1, "vertical": 2}[s] }
 
 // closeVideoOffers closes the approvals of the way before: MarketFlow sends the videos itself now.
 func (o *AutoOptimiser) closeVideoOffers(ctx context.Context, a *ent.ConnectedAccount) {
@@ -384,6 +386,20 @@ func (o *AutoOptimiser) stepVideo(ctx context.Context, ads google.Ads, a *ent.Co
 				o.endVideo(ctx, row, c, v, ChangeResolved, "Not sent: no campaign with ad groups is running.")
 			}
 			return nil
+		}
+		if v.Panel != "" {
+			made, err := o.shapeVideo(ctx, a, v)
+			switch {
+			case errors.Is(err, creative.ErrPanelPending) && !over:
+				return nil // the next turn finds it done
+			case errors.Is(err, errVideoGone):
+				o.endVideo(ctx, row, c, v, ChangeResolved, "Not sent: "+err.Error()+".")
+				return nil
+			case err != nil:
+				return later(err, errors.Is(err, creative.ErrPanelRefused))
+			}
+			v.AssetID, v.Panel = made, ""
+			o.keepVideo(ctx, row, c, v)
 		}
 		v.Sends++
 		sctx, cancel := context.WithTimeout(ctx, videoSendTime)

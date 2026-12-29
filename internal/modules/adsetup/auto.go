@@ -23,6 +23,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/fieldsuggest"
@@ -234,8 +235,11 @@ type AutoOptimiser struct {
 	// Google's), for the YouTube audit (youtube_audit.go).
 	YouTubeToken func(ctx context.Context, a *ent.ConnectedAccount) (string, error)
 	YouTubeAPI   string
-	Now          func() time.Time
-	Logger       *zap.Logger
+	// PanelCopy gives a video in another shape with a designed panel (creative.Renderer.PanelCopy),
+	// for the shapes a business has no video in (auto_video_shapes.go); nil makes none.
+	PanelCopy func(ctx context.Context, src *ent.CreativeAsset, format string, about creative.PanelAbout) (*ent.CreativeAsset, error)
+	Now       func() time.Time
+	Logger    *zap.Logger
 }
 
 // accountBudget bounds one account's run, picture cuts and uploads included.
@@ -266,7 +270,8 @@ func (o *AutoOptimiser) missingParts() []string {
 	var out []string
 	for name, there := range map[string]bool{"meta client": o.H.Meta != nil, "tiktok client": o.H.TikTok != nil,
 		"brand picture links": o.H.Links != nil, "picture reader": o.H.Fetch != nil, "business facts": o.H.Facts != nil,
-		"website reader": o.H.Web != nil, "google tokens": o.H.Tokens != nil, "brand images": o.H.Images != nil} {
+		"website reader": o.H.Web != nil, "google tokens": o.H.Tokens != nil, "brand images": o.H.Images != nil,
+		"video shapes": o.PanelCopy != nil} {
 		if !there {
 			out = append(out, name)
 		}

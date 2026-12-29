@@ -826,6 +826,7 @@ var runAdsDefaults = []configDefault{
 		`"pos.codevertexafrica.com":{"terms":["pos system","point of sale system","pos software","restaurant pos system","retail pos system","inventory management software"],"avoid":["books","book","library"],"near_me":false}}`,
 		"json", "Search theme vocabulary per offering, keyed by the offering page's host or its name in lower case, \"*\" for the whole business: terms (used first), avoid (words its themes never carry), near_me, and under \"*\" min_monthly (fewest Keyword Planner monthly searches for an idea)."},
 	{adsetup.KeyAutoVideoUpload, "on", "string", "The auto-optimiser sends approved Studio videos of 10 seconds or more to Google Ads by itself and adds them to the asset groups about the same thing, up to the video limit (on or off)."},
+	{adsetup.KeyAutoVideoShapes, "on", "string", "For each shape (wide, square, tall) an asset group has no video in, the auto-optimiser makes a copy of the newest approved video about the same thing, whole beside a panel in the brand colour, and sends it to Google Ads. Free, no AI credits (on or off)."},
 	{adsetup.KeyVideosPerRun, "3", "int", "Videos the auto-optimiser sends to Google Ads per account and day (1 to 15)."},
 	{adsetup.KeyAutoLogos, "on", "string", "The auto-optimiser adds the business's logo to running Performance Max campaigns, square and landscape (on or off)."},
 	{adsetup.KeyLogoVersions, "5", "int", "Logos of each shape a Performance Max campaign should have, in the layouts the logo allows (1 to 5, Google's limit)."},

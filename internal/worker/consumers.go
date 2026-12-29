@@ -180,6 +180,8 @@ func (r *Registry) streamFor(subject string) string {
 		return "maskani"
 	case strings.HasPrefix(subject, "auth."):
 		return eventslib.AuthStream
+	case strings.HasPrefix(subject, "tenant."):
+		return eventslib.TenantStream
 	default:
 		return r.cfg.NATS.Stream
 	}

@@ -110,7 +110,6 @@ type App struct {
 	outboxPublisher      *eventslib.OutboxPoller
 	tenantConsumer       *platformevents.TenantConsumer
 	subscriptionConsumer *platformevents.SubscriptionConsumer
-	tenantPurgeConsumer  *platformevents.TenantPurgeConsumer
 	providerManager      *providers.Manager
 	rbacService          *rbac.Service
 	usagePublisher       *mfmiddleware.UsagePublisher
@@ -255,7 +254,6 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// ── NATS Tenant Consumer ──────────────────────────────────────────────
 	var tenantConsumer *platformevents.TenantConsumer
 	var subscriptionConsumer *platformevents.SubscriptionConsumer
-	var tenantPurgeConsumer *platformevents.TenantPurgeConsumer
 	if natsConn != nil {
 		tenantConsumer = platformevents.NewTenantConsumer(natsConn, tenantSyncer, logger)
 		if err := tenantConsumer.Start(); err != nil {
@@ -277,20 +275,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		if err := subscriptionConsumer.Start(); err != nil {
 			logger.Warn("app: failed to start subscription consumer", zap.Error(err))
 		}
-
-		// Tenant purge consumer: irreversibly deletes ALL of a tenant's MarketFlow
-		// data on a platform-owner-confirmed dormancy purge (tenant.purge). Uses the
-		// raw *sql.DB for ordered, transactional, FK-safe deletes.
-		// Opt-outs handled by notifications-api (unsubscribe link, STOP reply, quick reply) clear the
-		// contact's consent flag here so MarketFlow's own campaigns honour them too.
-		if err := platformevents.NewUnsubscribeConsumer(entClient, logger).Start(natsConn); err != nil {
-			logger.Warn("app: failed to start unsubscribe consumer", zap.Error(err))
-		}
-
-		tenantPurgeConsumer = platformevents.NewTenantPurgeConsumer(sqlDB, logger)
-		if err := tenantPurgeConsumer.Start(natsConn); err != nil {
-			logger.Warn("app: failed to start tenant purge consumer", zap.Error(err))
-		}
+		// Opt-outs and the deletion of a business are handled by the worker (worker/unsubscribe.go,
+		// worker/tenant_purge.go): neither may be lost while a pod restarts.
 	}
 
 	// ── Platform Provider Admin Handler ────────────────────────────────────
@@ -912,6 +898,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	}
 	// The auto-optimiser (owner, 2026-11-30): free fixes with Undo, approvals for anything else.
 	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)
+	adsSetupHandler.Auto.PanelCopy = creative.NewRenderer(entClient, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, logger).
+		WithBrandImages(brandLinks).WithFacts(marketingOSService.BusinessFacts, crawlerReader).WithCardLink(postKit).PanelCopy
 	adsSetupHandler.CreateLead = adsetup.LeadCreator(leadService)
 	// Ad optimisations by plan and Google-made pictures into Brand images (plan M2, M3).
 	adsSetupHandler.Gate, adsSetupHandler.Images, adsSetupHandler.Interests = adsGate, brandImagesSvc, adsHandler.Interests
@@ -1814,7 +1802,6 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		outboxPublisher:      outboxPub,
 		tenantConsumer:       tenantConsumer,
 		subscriptionConsumer: subscriptionConsumer,
-		tenantPurgeConsumer:  tenantPurgeConsumer,
 		providerManager:      providerMgr,
 		rbacService:          rbacService,
 		usagePublisher:       usagePub,
@@ -1876,10 +1863,6 @@ func (a *App) Shutdown(ctx context.Context) error {
 
 	if a.subscriptionConsumer != nil {
 		a.subscriptionConsumer.Stop()
-	}
-
-	if a.tenantPurgeConsumer != nil {
-		a.tenantPurgeConsumer.Stop()
 	}
 
 	if a.outboxPublisher != nil {

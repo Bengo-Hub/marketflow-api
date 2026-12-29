@@ -102,6 +102,9 @@ const (
 	// AssetAudio is a scene's voice-over; AssetSceneClip a scene's generated clip.
 	AssetAudio     = "audio"
 	AssetSceneClip = "scene_clip"
+	// AssetRendition is a finished picture or video in another shape (publishing.KindRendition,
+	// panel_copy.go); its metadata names the source asset and the shape.
+	AssetRendition = "rendition"
 )
 
 // Service is the Creative Studio data layer.
@@ -274,7 +277,7 @@ func (s *Service) CreateBrief(ctx context.Context, tenantID uuid.UUID, createdBy
 	}
 	meta := copyMap(in.Metadata)
 	if _, ok := meta["brand"]; !ok {
-		if brand := s.tenantBrand(ctx, tenantID); brand != nil {
+		if brand := tenantBrand(ctx, s.db, tenantID); brand != nil {
 			meta["brand"] = brand
 		}
 	}
@@ -291,8 +294,8 @@ func (s *Service) CreateBrief(ctx context.Context, tenantID uuid.UUID, createdBy
 // tenantBrand is the brief's brand block (accent, logo_url, palette) from the tenant's profile:
 // brand_primary_color and logo_url, the keys the profile page saves. The poster, motion and video
 // ad renders read it from the brief. Nil when the profile has neither.
-func (s *Service) tenantBrand(ctx context.Context, tenantID uuid.UUID) map[string]any {
-	t, err := s.db.Tenant.Get(ctx, tenantID)
+func tenantBrand(ctx context.Context, db *ent.Client, tenantID uuid.UUID) map[string]any {
+	t, err := db.Tenant.Get(ctx, tenantID)
 	if err != nil {
 		return nil
 	}
@@ -301,7 +304,7 @@ func (s *Service) tenantBrand(ctx context.Context, tenantID uuid.UUID) map[strin
 		brand["accent"] = c
 		brand["palette"] = []any{c}
 	}
-	if l := brandLogo(ctx, s.db, tenantID, nil); l != "" {
+	if l := brandLogo(ctx, db, tenantID, nil); l != "" {
 		brand["logo_url"] = l
 	}
 	if len(brand) == 0 {
