@@ -8,8 +8,8 @@ import (
 	"go.uber.org/zap"
 )
 
-// The setup switches off only what cannot work, never touches the owner's own choice, says
-// First once, and switches its own change back when the fact arrives.
+// The setup switches nobody off, never touches the owner's own choice, says First once, and brings
+// back a member an older setup switched off.
 func TestSetupTeamOnDB(t *testing.T) {
 	db := openDB(t)
 	ctx := context.Background()
@@ -31,19 +31,20 @@ func TestSetupTeamOnDB(t *testing.T) {
 	if done, err := s.TeamSetupDone(ctx, tid); err != nil || !done {
 		t.Fatalf("first setup recorded: done=%t err=%v", done, err)
 	}
-	if !first.First || fitOf(first.Members, "seo_specialist").Enabled || !fitOf(first.Members, "seo_specialist").Changed {
-		t.Fatalf("first setup switches SEO off: %+v", first)
+	if f := fitOf(first.Members, "seo_specialist"); !first.First || !f.Enabled || f.Changed || len(f.Limits) == 0 {
+		t.Fatalf("the first setup leaves SEO on and says what it waits for: %+v", first)
 	}
 	if r := fitOf(first.Members, "research_analyst"); !r.OwnerSet || r.Enabled {
 		t.Fatalf("the owner's choice is kept and reported: %+v", r)
 	}
-	o := overridesByKey(t, s, tid)
-	if o["seo_specialist"].SetBy != SetByTeamSetup || !o["seo_specialist"].Disabled || o["research_analyst"].SetBy != "" {
-		t.Fatalf("only the setup's own change is marked: %+v", o)
+	if o := overridesByKey(t, s, tid); len(o) != 1 || o["research_analyst"].SetBy != "" {
+		t.Fatalf("the setup changes nobody: %+v", o)
 	}
 
-	// The business gets a website: the review switches SEO back on and is no longer First.
-	s.WithWebPresence(func(context.Context, uuid.UUID) (bool, bool) { return true, true })
+	// A member the setup of before 2026-12-29 switched off comes back on at the next review.
+	if _, err := s.UpsertTeamMember(ctx, tid, MemberOverride{Key: "seo_specialist", Disabled: true, SetBy: SetByTeamSetup}); err != nil {
+		t.Fatal(err)
+	}
 	again, err := s.SetupTeam(ctx, tid)
 	if err != nil {
 		t.Fatal(err)
@@ -86,33 +87,30 @@ func fitOf(fits []MemberFit, key string) MemberFit {
 	return MemberFit{}
 }
 
-// A new business with nothing connected keeps the full team except the members that cannot work
-// at all, each with a reason the owner can act on; the manager and the reviewer are always on.
+// A new business with nothing connected has the whole team on, and each member that has nothing to
+// work with yet says what it waits for.
 func TestFitTeamNewBusiness(t *testing.T) {
 	fits := fitTeam(TeamFacts{WebsiteKnown: true})
 	if len(fits) != len(teamKeys) {
 		t.Fatalf("every default member is reported: %d", len(fits))
 	}
-	for _, k := range []string{"seo_specialist", "sales_rep"} {
-		if f := fitOf(fits, k); f.Enabled || f.Reason == "" {
-			t.Fatalf("%s is off with a reason: %+v", k, f)
+	for _, f := range fits {
+		if !f.Enabled || f.Reason != "" {
+			t.Fatalf("%s stays on: %+v", f.Key, f)
 		}
 	}
-	for _, k := range []string{"manager", "compliance_reviewer", "strategist", "content_creator", "ads_specialist", "leads_manager"} {
-		if !fitOf(fits, k).Enabled {
-			t.Fatalf("%s stays on", k)
+	for _, k := range []string{"seo_specialist", "sales_rep", "ads_specialist", "strategist"} {
+		if len(fitOf(fits, k).Limits) == 0 {
+			t.Fatalf("what the %s waits for is said as a limit", k)
 		}
-	}
-	if len(fitOf(fits, "ads_specialist").Limits) == 0 || len(fitOf(fits, "strategist").Limits) == 0 {
-		t.Fatal("what a member cannot do yet is said as a limit")
 	}
 }
 
-// An unknown website never switches the SEO specialist off, and a business with what each member
-// needs has the whole team on with no limits on the ad specialist.
+// An unknown website is no limit for the SEO specialist, and a business with what each member needs
+// has no limits at all.
 func TestFitTeamComplete(t *testing.T) {
-	if !fitOf(fitTeam(TeamFacts{WebsiteKnown: false}), "seo_specialist").Enabled {
-		t.Fatal("a website that could not be read leaves SEO alone")
+	if len(fitOf(fitTeam(TeamFacts{WebsiteKnown: false}), "seo_specialist").Limits) != 0 {
+		t.Fatal("a website that could not be read says nothing about SEO")
 	}
 	all := TeamFacts{Website: true, WebsiteKnown: true, WhatsApp: true, SocialPages: true, AdAccount: true, PaidAdsPlan: true,
 		LeadCapture: true, Offerings: true, BrandContext: true, Competitors: true}

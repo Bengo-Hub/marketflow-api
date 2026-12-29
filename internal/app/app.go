@@ -1627,6 +1627,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			PutSettings:         marketingOSHandler.PutSettings,
 			InternalContext:     marketingOSHandler.InternalContext,
 			BusinessFacts:       marketingOSHandler.InternalBusinessFacts,
+			Results:             marketingOSHandler.InternalResults,
 			SetupTeam:           marketingOSHandler.SetupTeam,
 			InternalSetupTeam:   marketingOSHandler.InternalSetupTeam,
 			FindComplaints:      marketingOSHandler.FindComplaints,

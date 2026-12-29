@@ -657,6 +657,8 @@ type MarketingOSHandlers struct {
 	InternalContext http.HandlerFunc
 	// BusinessFacts is what the chat may state as true about the business (service key only).
 	BusinessFacts http.HandlerFunc
+	// Results are the business's marketing figures for the team's analyst (service key only).
+	Results http.HandlerFunc
 	// SetupTeam fits the prebuilt team to the business (portal); InternalSetupTeam is the same
 	// for marketflow-ai (service key).
 	SetupTeam         http.HandlerFunc
@@ -2118,6 +2120,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/os/context", deps.MarketingOSHandlers.InternalContext)
 						if deps.MarketingOSHandlers.BusinessFacts != nil {
 							r.Get("/os/business-facts", deps.MarketingOSHandlers.BusinessFacts)
+						}
+						if deps.MarketingOSHandlers.Results != nil {
+							r.Get("/os/results", deps.MarketingOSHandlers.Results)
 						}
 					}
 					if deps.EndpointHandlers.InternalTools != nil {

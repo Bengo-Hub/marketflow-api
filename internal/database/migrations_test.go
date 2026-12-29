@@ -17,6 +17,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/activity"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
+	"github.com/bengobox/marketflow-api/internal/ent/customagent"
 )
 
 const testPostgresDSN = "postgres://postgres:postgres@localhost:5432/marketflow?sslmode=disable"
@@ -97,6 +98,41 @@ func TestApplyFixupsCountsPurchases(t *testing.T) {
 		}
 		if c := db.Contact.GetX(ctx, other.ID); c.TotalOrders != 0 || c.LastOrderAt != nil || c.LifecycleStage != "lead" {
 			t.Fatalf("a contact who bought nothing: %d, %v, %s", c.TotalOrders, c.LastOrderAt, c.LifecycleStage)
+		}
+	}
+}
+
+// A team member the old setup switched off comes back on; one the owner switched off stays off.
+func TestApplyFixupsBringsTheTeamBack(t *testing.T) {
+	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {
+		t.Skip("SKIP_POSTGRES_TESTS set")
+	}
+	sqlDB, err := sql.Open("pgx", testPostgresDSN)
+	if err != nil || sqlDB.Ping() != nil {
+		t.Skip("local postgres unreachable")
+	}
+	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	ctx := context.Background()
+	tid := uuid.New()
+	db.Tenant.Create().SetID(tid).SetName("Team " + tid.String()).SetSlug("team-" + tid.String()).ExecX(ctx)
+	t.Cleanup(func() {
+		_, _ = db.CustomAgent.Delete().Where(customagent.TenantID(tid)).Exec(ctx)
+		_ = db.Tenant.DeleteOneID(tid).Exec(ctx)
+		_ = db.Close()
+	})
+	off := func(key string, meta map[string]any) uuid.UUID {
+		meta["key"] = key
+		return db.CustomAgent.Create().SetTenantID(tid).SetName(key).SetIsActive(false).SetMetadata(meta).SaveX(ctx).ID
+	}
+	bySetup := off("sales_rep", map[string]any{"kind": "team_member", "set_by": "team_setup"})
+	byOwner := off("strategist", map[string]any{"kind": "team_member"})
+	own := off("my agent", map[string]any{"kind": "crm"})
+	if err := ApplyFixups(ctx, sqlDB); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uuid.UUID]bool{bySetup: true, byOwner: false, own: false} {
+		if a := db.CustomAgent.GetX(ctx, id); a.IsActive != want {
+			t.Errorf("%s: on = %t, want %t", a.Name, a.IsActive, want)
 		}
 	}
 }

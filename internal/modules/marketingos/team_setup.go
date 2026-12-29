@@ -19,8 +19,9 @@ import (
 // with no model call: facts are indexed existence checks and read-only S2S reads, and rules turn
 // them into safe changes (owner decision 2026-11-08):
 //
-//   - a member that cannot work for this business yet is switched off, with the reason and what
-//     would switch it back on; when the fact changes, the next review switches it back on;
+//   - the whole team is on; a member that cannot work for this business yet stands by, and the
+//     report says what gets it going (owner, 2026-12-26: nobody is switched off without the owner);
+//   - a member an older setup switched off comes back on;
 //   - a member the owner set by hand is never changed;
 //   - nothing that spends, publishes or connects is touched.
 //
@@ -32,7 +33,7 @@ const (
 	// TeamSetupKey holds the latest setup in Tenant.metadata.
 	TeamSetupKey = "team_setup"
 	// teamSetupVersion is bumped when the rules change, so reviews can tell an old setup.
-	teamSetupVersion = 1
+	teamSetupVersion = 2
 	// profileBudget bounds the auth-api read of the website; a slow answer leaves it unknown.
 	profileBudget = 3 * time.Second
 )
@@ -80,7 +81,7 @@ type MemberFit struct {
 	Reason string `json:"reason,omitempty"`
 	// Limits are what an enabled member cannot do yet and what would allow it.
 	Limits []string `json:"limits,omitempty"`
-	// Changed is true when this setup switched the member on or off.
+	// Changed is true when this setup switched the member back on.
 	Changed bool `json:"changed,omitempty"`
 	// OwnerSet is true when the owner set this member by hand, so the setup left it.
 	OwnerSet bool `json:"owner_set,omitempty"`
@@ -133,11 +134,11 @@ func fitTeam(f TeamFacts) []MemberFit {
 			}
 		case "sales_rep":
 			if !f.WhatsApp && !f.LeadCapture {
-				m.Enabled, m.Reason = false, "has no leads to follow up yet: add a WhatsApp number or publish a lead form to switch it on"
+				m.Limits = append(m.Limits, "waits for leads to follow up: add a WhatsApp number or publish a lead form")
 			}
 		case "seo_specialist":
 			if f.WebsiteKnown && !f.Website {
-				m.Enabled, m.Reason = false, "has no website or online store to improve yet: add one to switch it on"
+				m.Limits = append(m.Limits, "waits for a website or online store to improve: add one and it starts")
 			}
 		}
 		out = append(out, m)
@@ -227,7 +228,7 @@ func (s *Service) SetupTeamIfNew(ctx context.Context, tenantID uuid.UUID) {
 }
 
 // teamFacts runs one indexed existence check per fact; a check that fails counts as absent,
-// which only ever adds a limit or keeps a member off, never spends anything.
+// which only ever adds a limit, never spends anything.
 func (s *Service) teamFacts(ctx context.Context, t *ent.Tenant) TeamFacts {
 	f := TeamFacts{WhatsApp: t.WhatsappNumber != nil && strings.TrimSpace(*t.WhatsappNumber) != ""}
 	types, _ := s.db.ConnectedAccount.Query().

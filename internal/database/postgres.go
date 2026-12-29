@@ -91,6 +91,10 @@ var fixups = []string{
 		          WHERE entity_type = 'contact' AND activity_type = 'order' GROUP BY tenant_id, entity_id) a
 		  WHERE c.tenant_id = a.tenant_id AND c.id = a.entity_id
 		    AND (c.last_order_at IS NULL OR c.last_order_at < a.newest OR c.total_orders < a.n)`,
+	// The team setup no longer switches anyone off (owner, 2026-12-26), so the members it did switch
+	// off come back on. The owner's own choices have no set_by and stay. Idempotent.
+	`UPDATE custom_agents SET is_active = true
+		  WHERE NOT is_active AND metadata->>'kind' = 'team_member' AND metadata->>'set_by' = 'team_setup'`,
 	// At most one customised copy of the default follow-up per tenant, ever.
 	`CREATE UNIQUE INDEX IF NOT EXISTS nurture_sequences_one_default_copy ON nurture_sequences (tenant_id)
 		  WHERE scope = 'tenant' AND (metadata->>'default_follow_up') = 'true'`,
