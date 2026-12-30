@@ -34,9 +34,12 @@ const ResultsKey = "marketing_results"
 type Results struct {
 	Lines []string `json:"lines"`
 	// Winners are the business's own ads that worked, best first, for the writers' market block.
-	Winners    []string  `json:"winners,omitempty"`
-	WindowDays int       `json:"window_days"`
-	ComputedAt time.Time `json:"computed_at"`
+	Winners []string `json:"winners,omitempty"`
+	// BestOfferings are the products whose ads do clearly better than the rest, best first. The
+	// autopilot gives them an extra turn (custom_agents.NextBrief).
+	BestOfferings []string  `json:"best_offerings,omitempty"`
+	WindowDays    int       `json:"window_days"`
+	ComputedAt    time.Time `json:"computed_at"`
 }
 
 // ResultLines reads the stored lines from tenant metadata (nil when none).
@@ -78,14 +81,16 @@ func (g Group) CostPerLead() float64 {
 	return g.Spend / float64(g.Leads)
 }
 
-// Compute reads the window's ad metrics and leads and returns the summary lines. minLeads is the
-// fewest leads a hook, tier or offering needs before it is judged (a guess on two leads misleads).
-func Compute(ctx context.Context, db *ent.Client, tenantID uuid.UUID, windowDays, minLeads int, now time.Time) ([]string, error) {
+// Compute reads the window's ad metrics and leads and returns the summary lines and the best
+// offerings (no Winners). minLeads is the fewest leads a hook, tier or offering needs before it is
+// judged (a guess on two leads misleads).
+func Compute(ctx context.Context, db *ent.Client, tenantID uuid.UUID, windowDays, minLeads int, now time.Time) (Results, error) {
+	res := Results{WindowDays: windowDays, ComputedAt: now.UTC()}
 	since := now.UTC().AddDate(0, 0, -windowDays)
 	camps, err := db.Campaign.Query().Where(campaign.TenantIDEQ(tenantID), campaign.CreativeVersionIDNotNil()).
 		Order(ent.Desc(campaign.FieldUpdatedAt)).Limit(1000).All(ctx)
 	if err != nil || len(camps) == 0 {
-		return nil, err
+		return res, err
 	}
 	campIDs := make([]uuid.UUID, 0, len(camps))
 	versionOf := map[uuid.UUID]uuid.UUID{}
@@ -100,14 +105,14 @@ func Compute(ctx context.Context, db *ent.Client, tenantID uuid.UUID, windowDays
 	metrics, err := db.AdMetrics.Query().Where(admetrics.TenantID(tenantID), admetrics.CampaignIDIn(campIDs...), admetrics.DateGTE(since)).
 		Limit(maxMetricRows).All(ctx)
 	if err != nil || len(metrics) == 0 {
-		return nil, err
+		return res, err
 	}
 	currency := mainCurrency(metrics)
 	sales := map[uuid.UUID]int{}
 	sold, err := db.Lead.Query().Where(lead.TenantID(tenantID), lead.CampaignIDIn(campIDs...), lead.ConvertedAtGTE(since)).
 		Limit(maxMetricRows).All(ctx)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	for _, l := range sold {
 		if l.CampaignID != nil {
@@ -116,7 +121,7 @@ func Compute(ctx context.Context, db *ent.Client, tenantID uuid.UUID, windowDays
 	}
 	versions, err := db.CreativeVersion.Query().Where(creativeversion.TenantID(tenantID), creativeversion.IDIn(versionIDs...)).All(ctx)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	vByID := map[uuid.UUID]*ent.CreativeVersion{}
 	briefIDs := make([]uuid.UUID, 0, len(versions))
@@ -126,7 +131,7 @@ func Compute(ctx context.Context, db *ent.Client, tenantID uuid.UUID, windowDays
 	}
 	briefs, err := db.CreativeBrief.Query().Where(creativebrief.TenantID(tenantID), creativebrief.IDIn(briefIDs...)).All(ctx)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	offeringOf := map[uuid.UUID]string{}
 	for _, b := range briefs {
@@ -174,7 +179,10 @@ func Compute(ctx context.Context, db *ent.Client, tenantID uuid.UUID, windowDays
 		add(tiers, tierOf(v), t.spend, t.leads, sales[cid])
 		add(offerings, offeringOf[v.BriefID], t.spend, t.leads, sales[cid])
 	}
-	return Summarise(values(hooks), values(tiers), values(offerings), currency, minLeads, windowDays), nil
+	products := values(offerings)
+	res.Lines = Summarise(values(hooks), values(tiers), products, currency, minLeads, windowDays)
+	res.BestOfferings = bestOfferings(products, minLeads)
+	return res, nil
 }
 
 // Summarise writes at most five lines: the best hooks, the tiers side by side, the offering that
@@ -238,17 +246,12 @@ func topSeller(list []Group) Group {
 	return best
 }
 
-// Save stores the lines (an empty list clears them) with one atomic metadata merge.
-func Save(ctx context.Context, db *ent.Client, tenantID uuid.UUID, lines []string, windowDays int, now time.Time) error {
-	return SaveWithWinners(ctx, db, tenantID, lines, nil, windowDays, now)
-}
-
-// SaveWithWinners is Save with the business's own winning ads (creative_insights.go).
-func SaveWithWinners(ctx context.Context, db *ent.Client, tenantID uuid.UUID, lines, winners []string, windowDays int, now time.Time) error {
-	if lines == nil {
-		lines = []string{}
+// Save stores the results (no lines clears the old ones) with one atomic metadata merge.
+func Save(ctx context.Context, db *ent.Client, tenantID uuid.UUID, r Results) error {
+	if r.Lines == nil {
+		r.Lines = []string{}
 	}
-	return metastore.SetKeys(ctx, db, tenantID, map[string]any{ResultsKey: Results{Lines: lines, Winners: winners, WindowDays: windowDays, ComputedAt: now.UTC()}})
+	return metastore.SetKeys(ctx, db, tenantID, map[string]any{ResultsKey: r})
 }
 
 // WinnerLines reads the stored own winners from tenant metadata (nil when none).

@@ -277,8 +277,8 @@ func (i Insights) Results() (leads, conversations int64) {
 	return leads, conversations
 }
 
-// GetCampaignInsights fetches today's metrics for a single campaign. Returns
-// the most-recent daily row when Meta has one.
+// GetCampaignInsights fetches today's metrics for a single campaign. Today is the ad account's own
+// day (Date), which can be ahead of UTC. With nothing shown yet the row is empty, without a Date.
 func (c *Client) GetCampaignInsights(ctx context.Context, accessToken, campaignID string) (*Insights, error) {
 	if accessToken == "" || campaignID == "" {
 		return nil, fmt.Errorf("meta: access token + campaign id required")
@@ -309,7 +309,7 @@ func (c *Client) GetCampaignInsights(ctx context.Context, accessToken, campaignI
 		return nil, err
 	}
 	if len(env.Data) == 0 {
-		return &Insights{CampaignID: campaignID, Date: time.Now().UTC().Format("2006-01-02")}, nil
+		return &Insights{CampaignID: campaignID}, nil
 	}
 	return &env.Data[0], nil
 }

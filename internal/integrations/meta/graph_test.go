@@ -90,8 +90,8 @@ func TestGetCampaignInsights(t *testing.T) {
 		t.Errorf("request: %s %v", f.path, f.query)
 	}
 	f.body = `{"data":[]}`
-	if got, err := c.GetCampaignInsights(context.Background(), "tok", "120"); err != nil || got.CampaignID != "120" || got.Impressions != "" {
-		t.Errorf("no row today gives an empty row for the campaign: %+v %v", got, err)
+	if got, err := c.GetCampaignInsights(context.Background(), "tok", "120"); err != nil || got.CampaignID != "120" || got.Impressions != "" || got.Date != "" {
+		t.Errorf("no row today gives an empty row without a day: %+v %v", got, err)
 	}
 	f.status, f.body = 500, "boom"
 	if _, err := c.GetCampaignInsights(context.Background(), "tok", "120"); err == nil {

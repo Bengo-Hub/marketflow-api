@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"math/rand/v2"
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -14,12 +15,33 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	"github.com/bengobox/marketflow-api/internal/ent/nurturesequence"
 	"github.com/bengobox/marketflow-api/internal/ent/predicate"
+	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
 const (
 	reengagementBatch      = 500
 	reengagementMaxBatches = 20 // at most 10,000 enrolments per run
+
+	// The hours of the business's day in which the first messages go out, spread evenly, instead of
+	// all of them at once at whatever hour the daily run happens.
+	KeyReengagementFrom = "crm.reengagement.from_hour" // default 9
+	KeyReengagementTo   = "crm.reengagement.to_hour"   // default 17
 )
+
+// workingMoment is a random moment between the hours from and to in loc: today, or tomorrow when
+// less than an hour of today's is left.
+func workingMoment(now time.Time, loc *time.Location, from, to int) time.Time {
+	l := now.In(loc)
+	start := time.Date(l.Year(), l.Month(), l.Day(), from, 0, 0, 0, loc)
+	end := time.Date(l.Year(), l.Month(), l.Day(), to, 0, 0, 0, loc)
+	if l.After(end.Add(-time.Hour)) {
+		start, end = start.AddDate(0, 0, 1), end.AddDate(0, 0, 1)
+	}
+	if l.After(start) {
+		start = l
+	}
+	return start.Add(rand.N(end.Sub(start))).UTC()
+}
 
 // ReEngagement is a daily cron that finds dormant leads (created and not updated within the
 // configured window) and enrols them into the tenant's active sequence whose trigger_event is
@@ -123,6 +145,24 @@ func (r *ReEngagement) enrolForSequences(ctx context.Context, now time.Time, seq
 		seqIDs = append(seqIDs, s)
 	}
 
+	type hours struct {
+		loc      *time.Location
+		from, to int
+	}
+	days := map[uuid.UUID]hours{}
+	firstMessage := func(tenantID uuid.UUID) time.Time {
+		h, ok := days[tenantID]
+		if !ok {
+			h = hours{loc: tenantLocation(ctx, r.db, tenantID),
+				from: svcconfig.Int(ctx, r.db, tenantID, KeyReengagementFrom, 9, 0, 22),
+				to:   svcconfig.Int(ctx, r.db, tenantID, KeyReengagementTo, 17, 2, 24)}
+			if h.to < h.from+2 {
+				h.from, h.to = 9, 17
+			}
+			days[tenantID] = h
+		}
+		return workingMoment(now, h.loc, h.from, h.to)
+	}
 	cutoff := now.Add(-r.dormant)
 	enrolled := 0
 	perSeq := make(map[uuid.UUID]int)
@@ -151,7 +191,7 @@ func (r *ReEngagement) enrolForSequences(ctx context.Context, now time.Time, seq
 				SetLeadID(ld.ID).
 				SetCurrentStep(0).
 				SetStatus("active").
-				SetNextStepAt(now).
+				SetNextStepAt(firstMessage(ld.TenantID)).
 				SetMetadata(map[string]any{"source": "reengagement_cron"}).
 				Save(ctx); err != nil {
 				r.logger.Warn("re-engagement enrol failed", zap.String("lead", ld.ID.String()), zap.Error(err))

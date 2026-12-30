@@ -663,6 +663,10 @@ type MarketingOSHandlers struct {
 	// for marketflow-ai (service key).
 	SetupTeam         http.HandlerFunc
 	InternalSetupTeam http.HandlerFunc
+	// ListTeamRuns is what the team worked on (owner and admins); InternalKeepTeamRun takes each
+	// finished turn from marketflow-ai (service key only).
+	ListTeamRuns        http.HandlerFunc
+	InternalKeepTeamRun http.HandlerFunc
 	// FindComplaints is the Fix step's search, for the owner to review.
 	FindComplaints http.HandlerFunc
 	// GetResearch reads what the weekly competitor scan found.
@@ -741,6 +745,7 @@ type CreativeHandlers struct {
 	DeleteVersion     http.HandlerFunc // DELETE /creative/versions/{id}: a never-approved version, permanently
 	RestoreVersion    http.HandlerFunc // POST /creative/versions/{id}/restore: a discarded version back
 	Revise            http.HandlerFunc
+	Correct           http.HandlerFunc // POST /creative/versions/{id}/correct: honest wording for what the compliance gate holds back
 	Extend            http.HandlerFunc
 	CreateMotion      http.HandlerFunc
 	MotionIdea        http.HandlerFunc // POST /creative/versions/{id}/motion-idea: the movement Make it move starts with
@@ -1630,6 +1635,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.MarketingOSHandlers.SetupTeam != nil {
 					r.Post("/agents/team/setup", deps.MarketingOSHandlers.SetupTeam)
 				}
+				if deps.MarketingOSHandlers.ListTeamRuns != nil {
+					r.Get("/agents/team/runs", deps.MarketingOSHandlers.ListTeamRuns)
+				}
 				r.Put("/agents/team/{key}", deps.MarketingOSHandlers.PutTeamMember)
 				r.Get("/tenant/os-settings", deps.MarketingOSHandlers.GetSettings)
 				r.Put("/tenant/os-settings", deps.MarketingOSHandlers.PutSettings)
@@ -1725,6 +1733,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 						r.Get("/assets/{id}/file", deps.CreativeHandlers.DownloadFile)
 					}
 					r.Post("/versions/{id}/revise", deps.CreativeHandlers.Revise)
+					if deps.CreativeHandlers.Correct != nil {
+						r.Post("/versions/{id}/correct", deps.CreativeHandlers.Correct)
+					}
 					r.Post("/versions/{id}/extend", deps.CreativeHandlers.Extend)
 					r.Post("/versions/{id}/motion", deps.CreativeHandlers.CreateMotion)
 					if deps.CreativeHandlers.MotionIdea != nil {
@@ -2135,6 +2146,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.MarketingOSHandlers.InternalSetupTeam != nil {
 						r.Post("/os/team/setup", deps.MarketingOSHandlers.InternalSetupTeam)
+					}
+					if deps.MarketingOSHandlers.InternalKeepTeamRun != nil {
+						r.Post("/os/team/runs", deps.MarketingOSHandlers.InternalKeepTeamRun)
 					}
 					// Proposal tools and campaign figures for custom agents (Sprint 20 #83).
 					if deps.CustomAgentHandlers.InternalCreateProposal != nil {

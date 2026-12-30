@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
@@ -30,7 +31,9 @@ import (
 //   - injection probability at or above InjectionBar: "flagged", never answered automatically;
 //   - intent confidence below IntentBar: "untagged", left for the owner;
 //   - otherwise "tagged" with the intent;
-//   - no decision three times running: "untagged" rather than retried forever.
+//   - no decision: asked again after 1, 2, 4... minutes, about two hours in all, then "untagged"
+//     rather than retried forever. Several failures in a row end the run: the AI is down, and the
+//     other items lose none of their tries to it.
 type InboxTagger struct {
 	db     *ent.Client
 	http   *http.Client
@@ -40,6 +43,7 @@ type InboxTagger struct {
 	batch  int
 	logger *zap.Logger
 	claim  func(ctx context.Context, key string, ttl time.Duration) bool
+	now    func() time.Time
 	// reply sends an auto reply; nil turns auto replies off (tests, no Graph client).
 	reply func(ctx context.Context, tid uuid.UUID, a *ent.Activity, text string) error
 	// privateReply sends a comment's one private message; nil sends only public replies.
@@ -77,13 +81,21 @@ const (
 	autoReplyCooloff = 24 * time.Hour
 	InjectionBar     = 0.6
 	IntentBar        = marketingos.DefaultInboxIntentBar
-	maxTagAttempts   = 3
+	maxTagAttempts   = 8
+	maxTagFailures   = 3 // in a row, then the run ends
 	inboxTaggerEvery = 30 * time.Second
+	// tagNextKey is when an item without a decision is asked again (RFC 3339, UTC).
+	tagNextKey = "tag_next_at"
 )
+
+// tagWait is how long an item waits after its nth try without a decision, give or take 15%.
+func tagWait(n int) time.Duration {
+	return time.Duration(float64(time.Minute<<min(max(n-1, 0), 6)) * (0.85 + 0.3*rand.Float64()))
+}
 
 func NewInboxTagger(db *ent.Client, aiURL, aiKey string, logger *zap.Logger) *InboxTagger {
 	return &InboxTagger{db: db, http: reqid.Client(20 * time.Second), aiURL: strings.TrimSuffix(aiURL, "/"), aiKey: aiKey,
-		every: inboxTaggerEvery, batch: 50, logger: logger.Named("inbox-tagger"), claim: sharedcache.ClaimPeriod}
+		every: inboxTaggerEvery, batch: 50, logger: logger.Named("inbox-tagger"), claim: sharedcache.ClaimPeriod, now: time.Now}
 }
 
 func (t *InboxTagger) Run(ctx context.Context) {
@@ -115,11 +127,17 @@ type intentAnswer struct {
 
 // tick tags one batch and returns how many rows it settled.
 func (t *InboxTagger) tick(ctx context.Context) (int, error) {
+	now := t.now().UTC()
 	rows, err := t.db.Activity.Query().
 		// The same literal text as the partial index predicate: with bind parameters Postgres
-		// cannot prove the query implies the index condition and would scan instead.
+		// cannot prove the query implies the index condition and would scan instead. Items waiting
+		// for their next try are left out, so they never fill the batch.
 		Where(func(s *entsql.Selector) {
 			s.Where(entsql.ExprP(inboxPendingPredicate))
+			s.Where(entsql.P(func(b *entsql.Builder) {
+				b.WriteString("COALESCE(" + s.C(activity.FieldMetadata) + "->>'" + tagNextKey + "', '') <= ")
+				b.Arg(now.Format(time.RFC3339))
+			}))
 		}).
 		Order(ent.Asc(activity.FieldPerformedAt)).
 		Limit(t.batch).
@@ -127,7 +145,7 @@ func (t *InboxTagger) tick(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	done := 0
+	done, failed := 0, 0
 	// Each tenant's bars and reply settings, read once per batch.
 	policies := map[uuid.UUID]*marketingos.InboxPolicy{}
 	policyOf := func(tid uuid.UUID) *marketingos.InboxPolicy {
@@ -143,22 +161,30 @@ func (t *InboxTagger) tick(ctx context.Context) (int, error) {
 		return &p
 	}
 	for _, a := range rows {
+		if failed >= maxTagFailures || ctx.Err() != nil {
+			break
+		}
 		if t.senderName != nil {
 			t.senderName(ctx, a)
 		}
 		pol := policyOf(a.TenantID)
-		patch := map[string]any{"tagged_at": time.Now().UTC().Format(time.RFC3339)}
+		patch := map[string]any{"tagged_at": t.now().UTC().Format(time.RFC3339)}
 		platform, _ := a.Metadata["platform"].(string)
 		body := ""
 		if a.Body != nil {
 			body = *a.Body
 		}
 		ans, err := t.ask(ctx, body, platform, a.ActivityType)
+		if err != nil {
+			failed++
+		} else {
+			failed = 0
+		}
 		switch {
 		case err != nil:
-			attempts, _ := a.Metadata["tag_attempts"].(float64)
-			if int(attempts)+1 < maxTagAttempts {
-				patch = map[string]any{"tag_attempts": attempts + 1}
+			before, _ := a.Metadata["tag_attempts"].(float64)
+			if n := int(before) + 1; n < maxTagAttempts {
+				patch = map[string]any{"tag_attempts": n, tagNextKey: t.now().Add(tagWait(n)).UTC().Format(time.RFC3339)}
 			} else {
 				patch["intent_status"] = "untagged"
 				patch["tag_error"] = "no decision available"

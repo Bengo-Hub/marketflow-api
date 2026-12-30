@@ -323,6 +323,8 @@ type Service struct {
 	funnelLink func(ctx context.Context, t *ent.Tenant, portalBase string) string
 	// pageReader is the crawler fallback for business facts (business_facts.go); nil skips it.
 	pageReader PageReader
+	// portal is the address the business's MarketFlow pages live on (business_offer.go).
+	portal string
 	// platformSlug is the platform owner's tenant (PLATFORM_TENANT): the only exempt tenant.
 	platformSlug string
 	// demoPlan is the free plan a demo tenant follows in the AI work (DEMO_PLAN_CODE).

@@ -29,7 +29,7 @@ func (f *words) MediaWords(context.Context, uuid.UUID, string, bool) (compliance
 	return compliance.Words{}, f.err
 }
 
-func (f *fixture) gate(r *words) {
+func (f *fixture) gate(r compliance.Reviewer) {
 	f.p.Studio = creative.NewService(f.db, zap.NewNop()).WithCompliance(&compliance.Gate{AI: r, Logger: zap.NewNop(),
 		MayOverride: func(context.Context, uuid.UUID) bool { return true }})
 }

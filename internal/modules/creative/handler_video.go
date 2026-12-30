@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/compliance"
 	"go.uber.org/zap"
 )
 
@@ -42,6 +43,11 @@ func (h *Handler) MakeStoryboard(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, http.StatusBadRequest, "invalid_body", "invalid json", nil)
 			return
 		}
+	}
+	compliance.Request(w)
+	if err := h.svc.scriptMayStart(r.Context(), tid, id); err != nil {
+		h.fail(w, err)
+		return
 	}
 	v, err := h.svc.MakeStoryboardWith(r.Context(), tid, id, opt)
 	if err != nil {

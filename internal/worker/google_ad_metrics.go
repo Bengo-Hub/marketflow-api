@@ -6,6 +6,7 @@ import (
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	sharedcache "github.com/Bengo-Hub/cache"
@@ -39,7 +40,6 @@ const (
 	googleMetricsBack = 35
 	// googleMetricsAfter is how long after its end a campaign is still read.
 	googleMetricsAfter = 7 * 24 * time.Hour
-	googleMetricsBatch = 200
 )
 
 // NewGoogleAdMetrics builds the job.
@@ -70,30 +70,39 @@ func (j *GoogleAdMetrics) Run(ctx context.Context) {
 
 // sync reads every created Google campaign that can still change.
 func (j *GoogleAdMetrics) sync(ctx context.Context) {
-	rows, err := j.db.Campaign.Query().
-		Where(campaign.PlatformEQ("google"), campaign.ConnectedAccountIDNotNil(),
-			campaign.Or(campaign.EndDateIsNil(), campaign.EndDateGTE(j.now().Add(-googleMetricsAfter))),
-			func(s *entsql.Selector) {
-				s.Where(entsql.P(func(b *entsql.Builder) {
-					b.WriteString(s.C(campaign.FieldMetadata) + "->'google'->>'campaign_resource' <> ''")
-				}))
-			}).
-		Order(ent.Asc(campaign.FieldCreatedAt)).Limit(googleMetricsBatch).All(ctx)
-	if err != nil {
-		j.logger.Warn("google campaigns not read", zap.Error(err))
-		return
-	}
-	if len(rows) == 0 {
-		return
-	}
-	extra, err := j.extra(ctx)
-	if err != nil {
-		return // the platform Google Ads client is not configured
-	}
-	for _, c := range rows {
-		if err := j.syncCampaign(ctx, c, extra); err != nil {
-			j.logger.Warn("google campaign results not stored", zap.String("campaign", c.ID.String()), zap.Error(err))
+	var extra map[string]string
+	var after uuid.UUID
+	for {
+		rows, err := j.db.Campaign.Query().
+			Where(campaign.PlatformEQ("google"), campaign.ConnectedAccountIDNotNil(), campaign.IDGT(after),
+				campaign.Or(campaign.EndDateIsNil(), campaign.EndDateGTE(j.now().Add(-googleMetricsAfter))),
+				func(s *entsql.Selector) {
+					s.Where(entsql.P(func(b *entsql.Builder) {
+						b.WriteString(s.C(campaign.FieldMetadata) + "->'google'->>'campaign_resource' <> ''")
+					}))
+				}).
+			Order(ent.Asc(campaign.FieldID)).Limit(scanPage).All(ctx)
+		if err != nil {
+			j.logger.Warn("google campaigns not read", zap.Error(err))
+			return
 		}
+		if len(rows) > 0 && extra == nil {
+			if extra, err = j.extra(ctx); err != nil {
+				return // the platform Google Ads client is not configured
+			}
+		}
+		for _, c := range rows {
+			if ctx.Err() != nil {
+				return
+			}
+			if err := j.syncCampaign(ctx, c, extra); err != nil {
+				j.logger.Warn("google campaign results not stored", zap.String("campaign", c.ID.String()), zap.Error(err))
+			}
+		}
+		if len(rows) < scanPage {
+			return
+		}
+		after = rows[len(rows)-1].ID
 	}
 }
 

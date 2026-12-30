@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -27,7 +28,50 @@ const (
 	// pictureRows is how many pictures one shape offers, and maxPictures how many one fix sends.
 	pictureRows = 8
 	maxPictures = 10
+	// maxGroupPictures is how many pictures Google takes in one asset group over all shapes
+	// together; one more comes back as RESOURCE_LIMIT and the whole batch is refused.
+	maxGroupPictures = 20
 )
+
+// groupPictures counts a group's pictures over all shapes.
+func groupPictures(count map[string]int) int {
+	n := 0
+	for _, k := range materialKinds {
+		if k.Ratio > 0 {
+			n += count[k.Field]
+		}
+	}
+	return n
+}
+
+// picturePlaces shares the places left in a group between the shapes that have usable pictures. Each
+// place goes to the shape furthest from what Google's "Excellent" asks for, so wide pictures never
+// take the place of the tall one that is missing.
+func picturePlaces(count map[string]int, usable map[string][]Picture) map[string]int {
+	out := map[string]int{}
+	for left := maxGroupPictures - groupPictures(count); left > 0; left-- {
+		next, lowest := "", 0.0
+		for _, n := range excellentNeeds {
+			if got := out[n.Field]; got == min(len(usable[n.Field]), maxPictures) {
+				continue
+			}
+			if share := float64(count[n.Field]+out[n.Field]) / float64(n.Want); next == "" || share < lowest {
+				next, lowest = n.Field, share
+			}
+		}
+		if next == "" {
+			break
+		}
+		out[next]++
+	}
+	return out
+}
+
+// pictureBatch is the change key of a group's next pictures in one shape. It carries how many the
+// group has, so more can follow later.
+func pictureBatch(g google.AssetGroup, k materialKind) string {
+	return KindGroupAssets + ":" + g.ID + ":" + k.Field + ":" + strconv.Itoa(g.Count[k.Field])
+}
 
 // PictureChoice is one picture the owner may tick; the portal shows it cut as Google will get it.
 type PictureChoice struct {
@@ -172,6 +216,9 @@ func pickedPictures(ctx context.Context, v map[string]string, g google.AssetGrou
 	}
 	if len(picks) > maxPictures {
 		return nil, badInput("tick up to %d pictures at a time", maxPictures)
+	}
+	if has := groupPictures(g.Count); len(picks) > 0 && has+len(picks) > maxGroupPictures {
+		return nil, badInput("Google takes up to %d pictures of all shapes together in this ad group, and it has %d", maxGroupPictures, has)
 	}
 	var out []google.GroupAsset
 	for _, x := range picks {

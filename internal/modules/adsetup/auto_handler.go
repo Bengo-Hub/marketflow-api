@@ -106,9 +106,8 @@ func (h *Handler) OptimiseLog(w http.ResponseWriter, r *http.Request) {
 		out = out[:50]
 	}
 	for i := range out {
-		guide(&out[i], customers[out[i].AccountID])
+		h.show(&out[i], customers[out[i].AccountID], tid)
 		out[i].CanUndo = out[i].CanUndo && out[i].Status == ChangeApplied
-		out[i].Undo = nil // resource names stay on the server
 	}
 	resp := map[string]any{"changes": out, "can_manage": h.canManage(r.Context(), tid)}
 	if locked := h.Gate.Locked(r.Context(), tid); len(locked) > 0 {
@@ -241,7 +240,7 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 	}
 	if err != nil {
 		h.Logger.Warn("auto-optimiser action", zap.String("action", action), zap.Error(err))
-		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "The ad platform did not accept it: "+safeErr(err), nil)
+		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "The ad platform did not accept it: "+plainAnswer(safeErr(err)), nil)
 		return
 	}
 	c.Undo = nil
@@ -612,10 +611,11 @@ func (h *Handler) OptimiseRetry(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.Logger.Warn("auto-optimiser retry", zap.Error(err))
 	}
-	if cust := a.ExternalID; a.AccountType == typeGoogle {
-		guide(&c, cust)
+	customer := ""
+	if a.AccountType == typeGoogle {
+		customer = a.ExternalID
 	}
-	c.Undo = nil
+	h.show(&c, customer, tid)
 	httpapi.JSON(w, http.StatusOK, c)
 }
 

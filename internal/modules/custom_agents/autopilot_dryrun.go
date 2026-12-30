@@ -162,7 +162,8 @@ func (s *Service) DryRunAutopilot(ctx context.Context, tenantID, agentID uuid.UU
 	if err != nil {
 		return DryRun{}, err
 	}
-	b, err := NextBrief(a.ID.String(), cfg, offerings, n, time.Now())
+	now := time.Now()
+	b, err := NextBrief(a.ID.String(), cfg, offerings, BestOfferings(ctx, s.client, tenantID, now), n, now)
 	if err != nil {
 		return DryRun{}, err
 	}

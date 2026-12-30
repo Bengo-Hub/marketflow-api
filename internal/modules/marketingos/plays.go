@@ -377,6 +377,14 @@ type PlaySignal struct {
 	Won bool `json:"won,omitempty"`
 }
 
+// words is the play as a writer reads it.
+func (p Play) words() string {
+	if p.Format == "" {
+		return p.Better
+	}
+	return "As a " + p.Format + ". " + p.Better
+}
+
 // playSignals are the plays to work with now: those that already won for this business first, then
 // the running and proposed ones.
 func playSignals(meta map[string]any) []PlaySignal {
@@ -385,10 +393,7 @@ func playSignals(meta map[string]any) []PlaySignal {
 		if !p.Open() || p.Better == "" {
 			continue
 		}
-		text := p.Better
-		if p.Format != "" {
-			text = "As a " + p.Format + ". " + text
-		}
+		text := p.words()
 		if p.Status == PlayWon && p.Results != "" {
 			text += " It worked for this business: " + p.Results
 		}

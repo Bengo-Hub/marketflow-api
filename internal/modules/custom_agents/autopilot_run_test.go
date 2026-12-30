@@ -1,6 +1,7 @@
 package custom_agents
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -15,7 +16,7 @@ func TestNextBriefRotation(t *testing.T) {
 
 	want := []struct{ name, lang string }{{"Blender", "en"}, {"Kettle", "en"}, {"Blender", "sw"}, {"Kettle", "sw"}, {"Blender", "en"}}
 	for n, w := range want {
-		b, err := NextBrief("a1", cfg, offers, n, now)
+		b, err := NextBrief("a1", cfg, offers, nil, n, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -25,13 +26,42 @@ func TestNextBriefRotation(t *testing.T) {
 	}
 }
 
+// The products that do best get a second turn, and every product keeps its own.
+func TestTurnsFollowTheResults(t *testing.T) {
+	offers := func(names ...string) []map[string]any {
+		var out []map[string]any
+		for _, n := range names {
+			out = append(out, map[string]any{"name": n})
+		}
+		return out
+	}
+	four := offers("Gel", "Soap", "Balm", "Drink")
+	for _, c := range []struct {
+		name   string
+		offers []map[string]any
+		best   []string
+		want   []int
+	}{
+		{"no results", four, nil, []int{0, 1, 2, 3}},
+		{"the first", four, []string{" gel "}, []int{0, 1, 0, 2, 3}},
+		{"the last", four, []string{"Drink"}, []int{0, 3, 1, 2, 3}},
+		{"not on the agent's list, and twice", four, []string{"Lamp", "Soap", "SOAP"}, []int{0, 1, 2, 1, 3}},
+		{"at most half", four, []string{"Gel", "Soap", "Balm"}, []int{0, 1, 0, 2, 1, 3}},
+		{"one product", offers("Gel"), []string{"Gel"}, []int{0}},
+	} {
+		if got := turns(c.offers, c.best); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestNextBriefRefusesMissingOfferings(t *testing.T) {
 	cfg := okConfig()
 	cfg.OfferingIDs = []string{"o1", "o2"}
-	if _, err := NextBrief("a1", cfg, []map[string]any{{"name": "Blender"}}, 0, time.Now()); err == nil {
+	if _, err := NextBrief("a1", cfg, []map[string]any{{"name": "Blender"}}, nil, 0, time.Now()); err == nil {
 		t.Fatal("a missing offering snapshot must fail, not guess")
 	}
-	if _, err := NextBrief("a1", cfg, []map[string]any{{"name": ""}, {"name": "x"}}, 0, time.Now()); err == nil {
+	if _, err := NextBrief("a1", cfg, []map[string]any{{"name": ""}, {"name": "x"}}, nil, 0, time.Now()); err == nil {
 		t.Fatal("an offering with no name must fail")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -149,7 +150,17 @@ const (
 	kbEmbedEvery    = time.Minute
 	kbEmbedBatch    = 20
 	kbEmbedFailures = 3
+	kbEmbedMaxWait  = 24 * time.Hour
+	// kbEmbedWaitKey holds a failed entry's tries: how many, when the last was and when the next
+	// comes. An edit after the last try starts afresh.
+	kbEmbedWaitKey = "embed_wait"
 )
+
+type kbEmbedWait struct {
+	Tries int       `json:"tries"`
+	At    time.Time `json:"at"`
+	Next  time.Time `json:"next"`
+}
 
 // KBEmbedSweep embeds entries waiting for it. Nothing publishes embedding.requested, so before
 // this an entry saved in the portal reached search only through a manual backfill.
@@ -158,10 +169,11 @@ type KBEmbedSweep struct {
 	embed  *EmbeddingHandler
 	logger *zap.Logger
 	claim  func(ctx context.Context, name string, period time.Duration) bool
+	now    func() time.Time
 }
 
 func NewKBEmbedSweep(db *ent.Client, embed *EmbeddingHandler, logger *zap.Logger) *KBEmbedSweep {
-	return &KBEmbedSweep{db: db, embed: embed, logger: logger.Named("kb-embed"), claim: sharedcache.ClaimPeriod}
+	return &KBEmbedSweep{db: db, embed: embed, logger: logger.Named("kb-embed"), claim: sharedcache.ClaimPeriod, now: time.Now}
 }
 
 // Run ticks each minute; the claim keeps it to one pod per minute.
@@ -183,25 +195,65 @@ func (s *KBEmbedSweep) Run(ctx context.Context) {
 func (s *KBEmbedSweep) tick(ctx context.Context) {
 	tctx, cancel := context.WithTimeout(ctx, kbEmbedEvery-5*time.Second)
 	defer cancel()
-	rows, err := s.db.KnowledgeBaseEntry.Query().
-		Where(knowledgebaseentry.Embedded(false)).
-		Order(ent.Asc(knowledgebaseentry.FieldUpdatedAt)).
-		Limit(kbEmbedBatch).All(tctx)
+	rows, err := s.waiting().Limit(kbEmbedBatch).All(tctx)
 	if err != nil {
 		s.logger.Warn("load entries to embed", zap.Error(err))
 		return
 	}
 	failures := 0
-	for _, e := range rows {
+	for i, e := range rows {
 		if err := s.embed.embedEntry(tctx, e); err != nil {
+			if tctx.Err() != nil && i > 0 {
+				return // the run's time was used up by the entries before it: it comes first next time
+			}
 			// One bad entry must not hold the queue; several in a row means Ollama is down.
 			s.logger.Warn("embed entry", zap.String("entry", e.ID.String()), zap.Error(err))
+			s.wait(ctx, e)
 			if failures++; failures >= kbEmbedFailures {
 				return
 			}
 			continue
 		}
 		failures = 0
+	}
+}
+
+// waiting reads the entries to embed now, oldest change first. An entry that failed is left out
+// until its next try, so a few bad ones at the front never stop the rest.
+func (s *KBEmbedSweep) waiting() *ent.KnowledgeBaseEntryQuery {
+	return s.db.KnowledgeBaseEntry.Query().
+		Where(knowledgebaseentry.Embedded(false), func(sel *entsql.Selector) {
+			wait := sel.C(knowledgebaseentry.FieldMetadata) + "->'" + kbEmbedWaitKey + "'"
+			sel.Where(entsql.P(func(b *entsql.Builder) {
+				b.WriteString("(" + wait + " IS NULL OR (" + wait + "->>'next')::timestamptz <= ")
+				b.Arg(s.now())
+				b.WriteString(" OR " + sel.C(knowledgebaseentry.FieldUpdatedAt) + " > (" + wait + "->>'at')::timestamptz)")
+			}))
+		}).
+		Order(ent.Asc(knowledgebaseentry.FieldUpdatedAt))
+}
+
+// wait puts a failed entry off for 2, 4, 8... minutes (give or take 15%), at most a day. Its last
+// change stays as it is: the entry keeps its place, and an edit made meanwhile is not held back.
+func (s *KBEmbedSweep) wait(ctx context.Context, e *ent.KnowledgeBaseEntry) {
+	var last kbEmbedWait
+	if b, err := json.Marshal(e.Metadata[kbEmbedWaitKey]); err == nil {
+		_ = json.Unmarshal(b, &last)
+	}
+	if e.UpdatedAt.After(last.At) {
+		last.Tries = 0
+	}
+	now := s.now().UTC()
+	tries := last.Tries + 1
+	d := min(time.Duration(float64(time.Minute<<min(tries, 11))*(0.85+0.3*rand.Float64())), kbEmbedMaxWait)
+	set, err := setKeys(map[string]any{kbEmbedWaitKey: kbEmbedWait{Tries: tries, At: now, Next: now.Add(d)}})
+	if err == nil {
+		err = s.db.KnowledgeBaseEntry.Update().
+			Where(knowledgebaseentry.ID(e.ID), knowledgebaseentry.UpdatedAtEQ(e.UpdatedAt)).
+			SetUpdatedAt(e.UpdatedAt).Modify(set).Exec(ctx)
+	}
+	if err != nil {
+		s.logger.Warn("embed wait not saved", zap.String("entry", e.ID.String()), zap.Error(err))
 	}
 }
 

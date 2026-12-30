@@ -580,6 +580,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		}).
 		// Sites that add their address and hours in the browser are read through the crawler.
 		WithPageReader(crawlerReader).
+		// The chat sends visitors to the business's own page and booking page.
+		WithPortal(cfg.CrossService.PortalURL).
 		// Only the platform owner's tenant gets every plan level in the AI work (not demo tenants).
 		WithPlatformTenant(cfg.Security.PlatformTenant).
 		// A demo tenant follows the free plan's features and chat limit (its password is public).
@@ -1630,6 +1632,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Results:             marketingOSHandler.InternalResults,
 			SetupTeam:           marketingOSHandler.SetupTeam,
 			InternalSetupTeam:   marketingOSHandler.InternalSetupTeam,
+			ListTeamRuns:        marketingOSHandler.ListTeamRuns,
+			InternalKeepTeamRun: marketingOSHandler.InternalKeepTeamRun,
 			FindComplaints:      marketingOSHandler.FindComplaints,
 			GetResearch:         marketingOSHandler.GetResearch,
 			PutCompetitorDomain: marketingOSHandler.PutCompetitorDomain,
@@ -1674,6 +1678,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			DeleteVersion:     creativeHandler.DeleteVersion,
 			RestoreVersion:    creativeHandler.RestoreVersion,
 			Revise:            creativeHandler.Revise,
+			Correct:           creativeHandler.Correct,
 			Extend:            creativeHandler.Extend,
 			CreateMotion:      creativeHandler.CreateMotion,
 			MotionIdea:        creativeHandler.MotionIdea,

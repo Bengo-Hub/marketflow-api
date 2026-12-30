@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -158,7 +159,10 @@ func (p *Pipeline) Advance(ctx context.Context, tenantID, id uuid.UUID) error {
 		if used, err := custom_agents.CreditsThisMonth(ctx, p.DB, tenantID, agent.ID, p.now()); err == nil && used >= cfg.CreditCap {
 			return p.hold(ctx, v, st, brief, agent, fmt.Sprintf("the agent reached this month's credit ceiling of %d", cfg.CreditCap))
 		}
-		if !p.claim(ctx, v, st, "storyboard_requested", agentActor(st.AgentID), nil) {
+		if ok, err := p.scriptReady(ctx, v, st, brief, agent); err != nil || !ok {
+			return err
+		}
+		if !p.claim(ctx, v, st, "storyboard_requested", agentActor(st.AgentID), wordsRead(st, nil)) {
 			return nil
 		}
 		if _, err := p.Studio.MakeStoryboard(ctx, tenantID, id); err != nil {
@@ -235,6 +239,9 @@ func (p *Pipeline) render(ctx context.Context, v *ent.CreativeVersion, st *State
 			return p.hold(ctx, v, st, brief, agent, "the business needs its brand images uploaded before a video ad is made")
 		}
 	}
+	if ok, err := p.scriptReady(ctx, v, st, brief, agent); err != nil || !ok {
+		return err
+	}
 	q, err := p.Quoter.QuoteRenderCredits(ctx, v)
 	if err != nil {
 		tries := intOf(st.Raw["quote_errors"]) + 1
@@ -254,7 +261,7 @@ func (p *Pipeline) render(ctx context.Context, v *ent.CreativeVersion, st *State
 	case !q.Enough:
 		return p.hold(ctx, v, st, brief, agent, fmt.Sprintf("the video needs %d credits and your balance is %d", q.CreditsNeeded, q.Balance))
 	}
-	if !p.claim(ctx, v, st, "render_requested", agentActor(st.AgentID), map[string]any{"credits_quoted": q.CreditsNeeded}) {
+	if !p.claim(ctx, v, st, "render_requested", agentActor(st.AgentID), wordsRead(st, map[string]any{"credits_quoted": q.CreditsNeeded})) {
 		return nil
 	}
 	_, err = p.Studio.RenderVideoAd(ctx, v.TenantID, v.ID)
@@ -309,7 +316,11 @@ func (p *Pipeline) schedule(ctx context.Context, v *ent.CreativeVersion, st *Sta
 	}
 	// Nobody reads this post before it goes out, so any doubt about its words is the owner's.
 	caption := p.postCaption(ctx, v, brief)
-	if why, wait, err := p.wordsAnswer(ctx, v, st, p.Studio.CheckForPosting(ctx, v, caption)); err != nil {
+	answer := p.Studio.CheckForPosting(ctx, v, caption)
+	if honest := honestCaption(answer, caption, postcaption.PPBLine(v.Metadata)); honest != "" {
+		caption, answer = honest, p.Studio.CheckForPosting(ctx, v, honest)
+	}
+	if why, wait, err := p.wordsAnswer(ctx, v, st, answer); err != nil {
 		return ignoreConflict(err)
 	} else if wait {
 		return nil // the next sweep asks again
@@ -362,12 +373,9 @@ func (p *Pipeline) schedule(ctx context.Context, v *ent.CreativeVersion, st *Sta
 			at = j.PlannedAt.UTC()
 		}
 	}
-	patch := map[string]any{"state": StateScheduled, "publish_at": at.Format(time.RFC3339), "veto_hours": hours, "job_ids": ids}
+	patch := wordsRead(st, map[string]any{"state": StateScheduled, "publish_at": at.Format(time.RFC3339), "veto_hours": hours, "job_ids": ids})
 	if len(out.Skipped) > 0 {
 		patch["skipped"] = out.Skipped
-	}
-	if st.Raw[wordsCheckFailedKey] != nil {
-		patch[wordsCheckFailedKey] = nil // the window's end counts from its own first failure
 	}
 	if !p.claim(ctx, v, st, "post_scheduled", agentActor(st.AgentID), patch) {
 		// The jobs exist. A later sweep schedules again and ScheduleForVeto finds this video's own
@@ -541,6 +549,72 @@ func (p *Pipeline) wordsAnswer(ctx context.Context, v *ent.CreativeVersion, st *
 		return fmt.Sprintf("its words could not be checked for %s, so the agent will not post it by itself", humanHours(p.Config.OutageHandover)), false, nil
 	}
 	return "", true, nil
+}
+
+// wordsRead adds to a step's patch that the words could be read, so a later outage counts from its
+// own first failure.
+func wordsRead(st *State, patch map[string]any) map[string]any {
+	if st.Raw[wordsCheckFailedKey] == nil {
+		return patch
+	}
+	if patch == nil {
+		patch = map[string]any{}
+	}
+	patch[wordsCheckFailedKey] = nil
+	return patch
+}
+
+// scriptReady has the compliance gate read a script before the agent spends anything on it. Words
+// it holds back are put right by the team once (creative.Service.Correct); a script held back again,
+// or without an honest wording, goes to the owner. On false the agent's part is over for now: the
+// next sweep goes on with the corrected script or asks the gate again.
+func (p *Pipeline) scriptReady(ctx context.Context, v *ent.CreativeVersion, st *State, brief *ent.CreativeBrief, agent *ent.CustomAgent) (bool, error) {
+	answer := p.Studio.CheckScript(ctx, v, true)
+	var ref *compliance.Refusal
+	if errors.As(answer, &ref) && ref.Correct != "" && !creative.WasCorrected(v) {
+		_, err := p.Studio.Correct(ctx, v.TenantID, v.ID)
+		switch {
+		case err == nil:
+			p.tookStep(ctx, v, st, "script_corrected", nil)
+			return false, nil
+		case errors.Is(err, compliance.ErrUnavailable):
+			answer = err
+		default:
+			p.logger.Info("autopilot script not corrected", zap.String("version_id", v.ID.String()), zap.Error(err))
+		}
+	}
+	why, wait, err := p.wordsAnswer(ctx, v, st, answer)
+	switch {
+	case err != nil:
+		return false, ignoreConflict(err)
+	case wait:
+		return false, nil
+	case why != "":
+		return false, p.hold(ctx, v, st, brief, agent, why)
+	}
+	return true, nil
+}
+
+// mustStay matches a caption line a correction may not touch: a link, an address or a phone number.
+var mustStay = regexp.MustCompile(`https?://|\S@\S|\d[\d ]{6,}\d`)
+
+// honestCaption is the gate's own wording for a caption when the caption is all it holds back, ""
+// otherwise or when that wording lost a contact line, a link or the PPB line.
+func honestCaption(answer error, caption, ppb string) string {
+	var ref *compliance.Refusal
+	if !errors.As(answer, &ref) || len(ref.Rewrite) != 1 {
+		return ""
+	}
+	honest := strings.TrimSpace(ref.Rewrite["caption"])
+	if honest == "" || !strings.Contains(honest, ppb) {
+		return ""
+	}
+	for _, line := range strings.Split(caption, "\n") {
+		if line = strings.TrimSpace(line); mustStay.MatchString(line) && !strings.Contains(honest, line) {
+			return ""
+		}
+	}
+	return honest
 }
 
 // humanHours writes a duration for the owner's email: "24 hours", "90 minutes".

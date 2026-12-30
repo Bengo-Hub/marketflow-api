@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
+	sharedcache "github.com/Bengo-Hub/cache"
+
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
 	"github.com/nats-io/nats.go"
@@ -68,6 +70,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 }
 
 func (s *Scheduler) tick(ctx context.Context) {
+	if sharedcache.ClaimPeriod(ctx, "marketflow:nurture-rescue", nurtureRescueEvery) {
+		s.runRescue(ctx)
+	}
 	now := time.Now().UTC()
 	rows, err := s.db.NurtureEnrollment.Query().
 		Where(

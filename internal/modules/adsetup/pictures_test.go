@@ -136,6 +136,36 @@ func TestMaterialPictures(t *testing.T) {
 
 func groupWith(count map[string]int) google.AssetGroup { return google.AssetGroup{Count: count} }
 
+// Google takes 20 pictures in a group over all shapes together, so the places left go to the shapes
+// that are short first.
+func TestPicturePlaces(t *testing.T) {
+	const wide, square, tall = "MARKETING_IMAGE", "SQUARE_MARKETING_IMAGE", "PORTRAIT_MARKETING_IMAGE"
+	many := func(n int) []Picture { return make([]Picture, n) }
+	for name, c := range map[string]struct {
+		count  map[string]int
+		usable map[string][]Picture
+		want   [3]int
+	}{
+		"three places left":       {map[string]int{wide: 13, square: 3, tall: 1}, map[string][]Picture{wide: many(30), square: many(30), tall: many(30)}, [3]int{0, 2, 1}},
+		"an empty group":          {nil, map[string][]Picture{wide: many(30), square: many(30), tall: many(30)}, [3]int{8, 8, 4}},
+		"no tall picture":         {nil, map[string][]Picture{wide: many(30), square: many(30)}, [3]int{10, 10, 0}},
+		"few pictures":            {nil, map[string][]Picture{wide: many(2), square: many(30), tall: many(3)}, [3]int{2, 10, 3}},
+		"a full group":            {map[string]int{wide: 10, square: 10}, map[string][]Picture{tall: many(3)}, [3]int{}},
+		"more than Google allows": {map[string]int{wide: 20, square: 3}, map[string][]Picture{tall: many(3)}, [3]int{}},
+		"nothing to add":          {map[string]int{"LOGO": 3}, nil, [3]int{}},
+	} {
+		got := picturePlaces(c.count, c.usable)
+		if p := [3]int{got[wide], got[square], got[tall]}; p != c.want {
+			t.Errorf("%s: %v, want %v", name, p, c.want)
+		}
+	}
+	full := groupWith(map[string]int{wide: 13, square: 7})
+	if _, err := pickedPictures(context.Background(), map[string]string{"image|PORTRAIT_MARKETING_IMAGE|pa": "yes"}, full, []Picture{picture("pa", 1600, 1600)}); err == nil ||
+		!strings.Contains(err.Error(), "of all shapes together") {
+		t.Errorf("a full group: %v", err)
+	}
+}
+
 func openPicturesDB(t *testing.T) *ent.Client {
 	t.Helper()
 	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {

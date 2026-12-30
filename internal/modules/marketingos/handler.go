@@ -319,6 +319,8 @@ func (h *Handler) InternalBusinessFacts(w http.ResponseWriter, r *http.Request) 
 		httpapi.Error(w, http.StatusBadRequest, "invalid_tenant", "tenant_id must be a UUID", nil)
 		return
 	}
+	// The account, the website and the crawler together take up to about 30 seconds the first time.
+	httpapi.AllowLongWork(w, 35*time.Second)
 	out, err := h.svc.BusinessFacts(r.Context(), tid)
 	if err != nil {
 		h.fail(w, err)

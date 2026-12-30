@@ -50,7 +50,7 @@ func (s *Service) checkWords(ctx context.Context, v *ent.CreativeVersion, by *uu
 	c := compliance.Check{TenantID: v.TenantID, Subject: "creative_version", SubjectID: &v.ID, Lines: lines,
 		Reason: reason, By: by, Automatic: channel == ApprovalVetoWindow}
 	c.Offering, c.Facts = s.offeringOf(ctx, v)
-	return s.gate.Pass(ctx, c)
+	return offerCorrection(s.gate.Pass(ctx, c), v)
 }
 
 // CheckApproval asks whether ApproveFromWhatsApp would get past the gate, before anything is
@@ -154,35 +154,12 @@ func (s *Service) readUploadLater(ctx context.Context, tenantID, id uuid.UUID) {
 	}()
 }
 
-// copyLines names every line of an ad's copy the way its owner knows it: a poster's words, a video
-// ad's script and its end card. Empty ones are dropped by the gate.
+// copyLines are the lines of an ad's copy (eachLine).
 func copyLines(copyFields map[string]any) []compliance.Line {
 	var out []compliance.Line
-	add := func(key, text string) {
-		if text = strings.TrimSpace(text); text != "" {
-			out = append(out, compliance.Line{Key: key, Text: text})
-		}
-	}
-	for _, k := range []string{"headline", "subline", "price", "cta", "caption", "primary_text", "body"} {
-		add(k, str(copyFields[k]))
-	}
-	for i, p := range strs(copyFields["points"]) {
-		add(fmt.Sprintf("point %d", i+1), p)
-	}
-	if script, err := scriptOf(&ent.CreativeVersion{Copy: copyFields}); err == nil {
-		for i, h := range script.Hooks {
-			add(fmt.Sprintf("hook %d", i+1), h)
-		}
-		for i, sc := range script.Scenes {
-			add(fmt.Sprintf("scene %d voice", i+1), sc.Voiceover)
-			add(fmt.Sprintf("scene %d caption", i+1), sc.Caption)
-		}
-		add("script call to action", script.CTA)
-	}
-	if card, ok := copyFields["end_card"].(map[string]any); ok {
-		for _, k := range []string{"headline", "subline", "price", "cta"} {
-			add("end card "+k, str(card[k]))
-		}
-	}
+	eachLine(copyFields, func(key, text string) string {
+		out = append(out, compliance.Line{Key: key, Text: text})
+		return text
+	})
 	return out
 }

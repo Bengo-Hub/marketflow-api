@@ -183,6 +183,24 @@ func TestSharedSetAsksForStoryIdeas(t *testing.T) {
 	}
 }
 
+// A shared idea never brings back a play this distributor turned off or lost with.
+func TestSharedIdeasLeaveOutClosedPlays(t *testing.T) {
+	list := []Prompt{{Title: "Off", Play: "question.pain"}, {Title: "Lost", Play: "story.outcome"}, {Title: "Free"}, {Title: "Open", Play: "problem.pain"}}
+	fbo := &ent.Tenant{BusinessType: "flp", Metadata: map[string]any{"plays": []any{
+		map[string]any{"id": "question.pain", "status": "retired", "by_owner": true},
+		map[string]any{"id": "story.outcome", "status": "lost"},
+		map[string]any{"id": "problem.pain", "status": "running"}}}}
+	if got := withoutClosedPlays(list, fbo); len(got) != 2 || got[0].Title != "Free" || got[1].Title != "Open" {
+		t.Fatalf("got %+v", got)
+	}
+	if got := withoutClosedPlays(list[:2], fbo); len(got) != 2 {
+		t.Fatalf("a day without ideas: %+v", got)
+	}
+	if got := withoutClosedPlays(list, &ent.Tenant{}); len(got) != 4 {
+		t.Fatalf("no plays of its own: %+v", got)
+	}
+}
+
 func TestSeedsUseTheBusinessesOwnTown(t *testing.T) {
 	kisumu := &ent.Tenant{Slug: "codevertex", BusinessType: "saas", Metadata: map[string]any{"business_city": "Kisumu"}}
 	got := Seeds(kisumu, "codevertex", time.December)

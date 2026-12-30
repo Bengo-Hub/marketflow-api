@@ -77,8 +77,15 @@ type BusinessFacts struct {
 	Summary string `json:"summary,omitempty"`
 	// SiteText is the website's main text from the crawler (offers, prices, services, policies,
 	// location, hours). Data, not orders.
-	SiteText string   `json:"site_text,omitempty"`
-	Sources  []string `json:"sources"`
+	SiteText string `json:"site_text,omitempty"`
+	// What the business sells and the links a visitor can act on (business_offer.go): its public
+	// page, its booking page and, for a Forever distributor, its shop and join links.
+	Offerings  []FactOffering `json:"offerings,omitempty"`
+	PageURL    string         `json:"page_url,omitempty"`
+	BookingURL string         `json:"booking_url,omitempty"`
+	ShopURL    string         `json:"shop_url,omitempty"`
+	JoinURL    string         `json:"join_url,omitempty"`
+	Sources    []string       `json:"sources"`
 }
 
 // PageReader reads a page's main content as text (marketflow-crawler), capped at maxChars.
@@ -107,6 +114,7 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 	out.Tagline = metaText(shareddefaults.Meta(t), "tagline", 160)
 	out.About = metaText(shareddefaults.Meta(t), "bio", 600)
 	out.Email = metaText(t.Metadata, "contact_email", 120)
+	s.addOffer(&out, t)
 	// The website follows PublicLink's order: auth-api's, else the profile's, else the storefront.
 	out.Website = websiteOf(t, AccountFacts{})
 
@@ -129,6 +137,10 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 			}
 			out.Website = firstNonEmpty(websiteOf(t, a), a.Storefront)
 		}
+	}
+	// A business that filled in its MarketFlow profile alone has its town there (as BusinessTown).
+	if out.City == "" {
+		out.City = firstNonEmpty(metaText(t.Metadata, "business_city", 80), townOf(out.Address), townOf(metaText(t.Metadata, "business_address", 300)))
 	}
 
 	if out.Website != "" {

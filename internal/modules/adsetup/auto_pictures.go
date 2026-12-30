@@ -3,7 +3,6 @@ package adsetup
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
@@ -13,25 +12,23 @@ import (
 // fillPictures adds the business's pictures to one asset group in Google-first mode with every
 // picture on (owner, 2026-12-07: send all pictures, people included, so Google makes the rest).
 // One change per shape and batch, with Undo, at most maxPictures a shape a run and within
-// Google's limit; a picture the group already has (its name says so) or one too small for the
-// shape is left out. Outside that mode pictures stay the owner's choice in the setup assistant.
+// Google's limit for the group (picturePlaces); a picture the group already has (its name says so)
+// or one too small for the shape is left out. Outside that mode pictures stay the owner's choice in
+// the setup assistant.
 func (o *AutoOptimiser) fillPictures(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, g google.AssetGroup, pics []Picture) {
+	full := groupPictures(g.Count) >= maxGroupPictures
+	usable := map[string][]Picture{}
 	for _, k := range materialKinds {
-		if k.Ratio <= 0 {
+		if k.Ratio > 0 && full {
+			o.resolve(ctx, a, pictureBatch(g, k), fmt.Sprintf("This ad group has the %d pictures Google takes, all shapes together", maxGroupPictures))
 			continue
 		}
-		room := k.Max - g.Count[k.Field]
-		key := KindGroupAssets + ":" + g.ID + ":" + k.Field + ":" + strconv.Itoa(g.Count[k.Field])
-		if room <= 0 || o.settled(ctx, a, key) {
+		key := pictureBatch(g, k)
+		if k.Ratio <= 0 || o.settled(ctx, a, key) {
 			continue
 		}
-		var add []google.GroupAsset
-		var media []Media
 		for _, p := range pics {
-			if len(add) == min(room, maxPictures) {
-				break
-			}
-			if g.Names[pictureName(k, p)] {
+			if p.load == nil || g.Names[pictureName(k, p)] {
 				continue
 			}
 			if p.Width > 0 && p.Height > 0 {
@@ -39,8 +36,17 @@ func (o *AutoOptimiser) fillPictures(ctx context.Context, ads google.Ads, a *ent
 					continue
 				}
 			}
-			if p.load == nil {
-				continue
+			usable[k.Field] = append(usable[k.Field], p)
+		}
+	}
+	places := picturePlaces(g.Count, usable)
+	for _, k := range materialKinds {
+		key := pictureBatch(g, k)
+		var add []google.GroupAsset
+		var media []Media
+		for _, p := range usable[k.Field] {
+			if len(add) == places[k.Field] {
+				break
 			}
 			img, err := p.load(ctx)
 			if err != nil {

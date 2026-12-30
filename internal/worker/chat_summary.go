@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -95,6 +97,7 @@ func (j *ChatSummaries) tick(ctx context.Context) (int, error) {
 		chatsession.LastActivityAtLT(now.Add(-chatSummaryQuiet)),
 		chatsession.LastActivityAtGT(now.Add(-chatSummaryWindow)),
 		chatsession.MessageCountGTE(2),
+		summaryWaiting,
 	).Order(ent.Asc(chatsession.FieldLastActivityAt)).Limit(chatSummaryScan).All(ctx)
 	if err != nil {
 		return 0, err
@@ -132,6 +135,17 @@ func (j *ChatSummaries) tick(ctx context.Context) (int, error) {
 		}
 	}
 	return sent, nil
+}
+
+// summaryWaiting keeps the sessions never summarised, or with more messages than their last email
+// covered, so finished ones take no place in the scan. summaryDue decides on the messages.
+func summaryWaiting(s *entsql.Selector) {
+	meta, msgs := s.C(chatsession.FieldMetadata), s.C(chatsession.FieldMessages)
+	s.Where(entsql.Or(
+		entsql.Not(sqljson.HasKey(meta, sqljson.Path(metaChatSummarySent))),
+		entsql.ExprP(meta+"->>'"+metaChatSummarySent+"' <> 'skipped' AND "+
+			"(CASE WHEN jsonb_typeof("+msgs+") = 'array' THEN jsonb_array_length("+msgs+") END) > ("+meta+"->>'"+metaChatSummaryCount+"')::numeric"),
+	))
 }
 
 // summaryDue reports whether a session needs an email and from which message it starts. A session
@@ -230,13 +244,10 @@ func summaryKey(parts []chatPart) string {
 
 // mark records the summary on the session, with how many messages it covered.
 func (j *ChatSummaries) mark(ctx context.Context, s *ent.ChatSession, value string) {
-	meta := make(map[string]any, len(s.Metadata)+2)
-	for k, v := range s.Metadata {
-		meta[k] = v
-	}
-	meta[metaChatSummarySent] = value
-	meta[metaChatSummaryCount] = len(s.Messages)
-	if err := j.db.ChatSession.UpdateOneID(s.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err := mergeChatMeta(ctx, j.db, s.ID, map[string]any{
+		metaChatSummarySent:  value,
+		metaChatSummaryCount: len(s.Messages),
+	}); err != nil {
 		j.logger.Warn("chat summary not marked", zap.String("session", s.ID.String()), zap.Error(err))
 	}
 }

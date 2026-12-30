@@ -3,6 +3,8 @@ package google
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // What a campaign shows beside its asset groups, and what Google made on its own (owner,
@@ -70,10 +72,13 @@ func (a Ads) CampaignExtras(ctx context.Context, customerID, campaignID string) 
 		return nil, err
 	}
 	for _, r := range rows {
-		if e, ok := extraOf(obj(r, "customerAsset"), obj(r, "asset")); ok {
-			e.Account = true
-			out = append(out, e)
+		e, ok := extraOf(obj(r, "customerAsset"), obj(r, "asset"))
+		// The same text on the campaign and on the account is one link or callout under the ad.
+		if !ok || slices.ContainsFunc(out, func(x Extra) bool { return x.Kind == e.Kind && e.Text != "" && strings.EqualFold(x.Text, e.Text) }) {
+			continue
 		}
+		e.Account = true
+		out = append(out, e)
 	}
 	return out, nil
 }

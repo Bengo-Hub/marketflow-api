@@ -11183,6 +11183,39 @@ paths:
       summary: Update a Marketing OS team member
       tags:
       - MarketingOS
+  /agents/team/runs:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Page
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: List what the marketing team worked on
+      tags:
+      - Marketing OS
   /agents/team/setup:
     post:
       parameters:
@@ -13456,6 +13489,44 @@ paths:
       security:
       - bearerAuth: []
       summary: Contact lines for a post's caption, the same as the end card's
+      tags:
+      - Creative
+  /creative/versions/{id}/correct:
+    post:
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Version UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            additionalProperties: true
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Have the team correct an ad the compliance gate holds back
       tags:
       - Creative
   /creative/versions/{id}/discard:

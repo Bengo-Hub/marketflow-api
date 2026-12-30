@@ -128,6 +128,9 @@ func TestSitelinksOnAnyCampaign(t *testing.T) {
 	}
 	row.Update().SetPayload(c.payload()).ExecX(ctx)
 	f.reads["campaign_asset"] = `{"results":[{"campaign":{"id":"7"},"campaignAsset":{"fieldType":"SITELINK"},"asset":{"finalUrls":["https://app.example/x"],"sitelinkAsset":{"linkText":"Mine"}}}]}`
+	// The same link on the account six times over is still one link to the people who see the ad.
+	again := `{"customerAsset":{"fieldType":"SITELINK"},"asset":{"finalUrls":["https://app.example/x"],"sitelinkAsset":{"linkText":"Mine"}}},`
+	f.reads["customer_asset"] = `{"results":[` + strings.Repeat(again, 6) + `{"customerAsset":{"fieldType":"CALLOUT"},"asset":{"calloutAsset":{"calloutText":"Aloe Vera Gel"}}}]}`
 	db.Funnel.Create().SetTenantID(tid).SetName("Ad: Video ad: Glow").SetSlug("glow-" + slug).SetStatus("published").
 		SetMetadata(map[string]any{"headline": "Glow offer"}).ExecX(ctx)
 	run(4)

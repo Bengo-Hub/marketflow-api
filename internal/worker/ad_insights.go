@@ -2,24 +2,23 @@ package worker
 
 import (
 	"context"
-	"database/sql"
+	"errors"
 	"fmt"
-	sharedcache "github.com/Bengo-Hub/cache"
 	"time"
+
+	sharedcache "github.com/Bengo-Hub/cache"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/admetrics"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
-	"go.uber.org/zap"
 )
 
-// AdInsights is a recurring cron that pulls per-campaign metrics from every
-// supported ad platform and upserts one AdMetrics row per (campaign, date).
-// Runs every 15 minutes; each execution is idempotent thanks to the unique
-// (campaign_id, date) index. Only Meta is wired today — Google Ads /
-// TikTok / LinkedIn / X polls can be added as platforms gain tenant adoption.
+// AdInsights reads the results of the campaigns on Meta every interval and keeps one AdMetrics row
+// per campaign and day; reading a day again replaces its row. Google's are in google_ad_metrics.go.
 type AdInsights struct {
 	db       *ent.Client
 	interval time.Duration
@@ -91,23 +90,44 @@ func (a *AdInsights) tick(ctx context.Context) {
 	if !sharedcache.ClaimPeriod(ctx, "marketflow:ad-insights", a.interval) {
 		return
 	}
-	// Only look at campaigns the tenant has actually wired up to Meta —
-	// identified by a non-empty meta_campaign_id.
-	rows, err := a.db.Campaign.Query().
-		Where(
-			campaign.PlatformEQ("meta"),
-			campaign.StatusEQ("active"),
-			campaign.MetaCampaignIDNEQ(""),
-		).
-		All(ctx)
-	if err != nil {
-		a.logger.Warn("query campaigns failed", zap.Error(err))
-		return
-	}
-	for _, c := range rows {
-		a.syncCampaign(ctx, c)
+	// Campaigns on Meta that run, or that changed in the last days: one that was paused or deleted
+	// still gets its last hours and late leads. Ended ones are read a few days longer.
+	settled := time.Now().Add(-metaMetricsAfter)
+	var after uuid.UUID
+	for {
+		rows, err := a.db.Campaign.Query().
+			Where(
+				campaign.PlatformEQ("meta"),
+				campaign.MetaCampaignIDNEQ(""),
+				campaign.Or(campaign.StatusEQ("active"), campaign.UpdatedAtGTE(settled)),
+				campaign.Or(campaign.EndDateIsNil(), campaign.EndDateGTE(settled)),
+				campaign.IDGT(after),
+			).
+			Order(ent.Asc(campaign.FieldID)).Limit(scanPage).All(ctx)
+		if err != nil {
+			a.logger.Warn("query campaigns failed", zap.Error(err))
+			return
+		}
+		for _, c := range rows {
+			if ctx.Err() != nil {
+				return
+			}
+			a.syncCampaign(ctx, c)
+		}
+		if len(rows) < scanPage {
+			return
+		}
+		after = rows[len(rows)-1].ID
 	}
 }
+
+const (
+	// metaMetricsBack is how many days are read again each time: Meta still adds leads to a day up
+	// to 28 days later, and a day missed while an account was disconnected is filled in.
+	metaMetricsBack = 35
+	// metaMetricsAfter is how long a campaign is still read after it ended or stopped.
+	metaMetricsAfter = 7 * 24 * time.Hour
+)
 
 func (a *AdInsights) syncCampaign(ctx context.Context, c *ent.Campaign) {
 	token, ok := "", false
@@ -124,13 +144,67 @@ func (a *AdInsights) syncCampaign(ctx context.Context, c *ent.Campaign) {
 		return
 	}
 	metaCampaignID := *c.MetaCampaignID
-	ins, err := a.meta.GetCampaignInsights(ctx, token, metaCampaignID)
+	days, err := a.storeDays(ctx, c, token, metaCampaignID, time.Now().UTC())
 	if err != nil {
-		a.logger.Debug("insights fetch skipped",
-			zap.String("campaign", c.ID.String()), zap.Error(err))
+		a.logger.Info("meta campaign results not all stored", zap.String("campaign", c.ID.String()),
+			zap.Int("days", days), zap.Error(err))
+	}
+	if c.ConnectedAccountID == nil || (err != nil && days == 0) {
 		return
 	}
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	if err == nil {
+		a.recordFinalSpend(ctx, c) // written once, so only from complete figures
+	}
+	if c.Status != "active" {
+		return // stopped: only its figures are kept up to date
+	}
+	if a.pause != nil {
+		a.autoPause(ctx, c)
+	}
+	// A live boost's ads are read once: their results reach each creative (the learning loop)
+	// and the optimiser pauses clear losers among them.
+	if st, ok := boostLaunchState(c); ok && st.Stage == adsmanager.StageLive && st.AdSetID != "" {
+		rows, err := a.meta.GetAdLifetimeInsights(ctx, token, st.AdSetID)
+		if err != nil {
+			a.logger.Debug("ad insights skipped", zap.String("campaign", c.ID.String()), zap.Error(err))
+			return
+		}
+		a.creativeInsights(ctx, c, rows)
+		a.dynamicAssets(ctx, c, token, st, time.Now())
+		if a.optimiserOn {
+			a.optimise(ctx, c, token, st, rows, a.minSpendFor(ctx, c))
+		}
+	}
+}
+
+// storeDays reads the campaign's recent days and today, and writes one row per day. A day is the ad
+// account's own day, as Meta names it: in Kenya it starts three hours before the UTC day, and its
+// first hours must never replace the day before. Meta takes past days up to the UTC date, so today
+// is asked for on its own. It returns how many days were written; one failed read keeps the other's.
+func (a *AdInsights) storeDays(ctx context.Context, c *ent.Campaign, token, metaID string, now time.Time) (int, error) {
+	days, err := a.meta.CampaignDays(ctx, token, metaID, now.AddDate(0, 0, -metaMetricsBack), now)
+	today, todayErr := a.meta.GetCampaignInsights(ctx, token, metaID)
+	if todayErr == nil {
+		days = append(days, *today)
+	}
+	stored := 0
+	for _, d := range days {
+		if d.Date == "" {
+			continue // nothing shown yet
+		}
+		if err := a.storeDay(ctx, c, metaID, d); err != nil {
+			return stored, err
+		}
+		stored++
+	}
+	return stored, errors.Join(err, todayErr)
+}
+
+func (a *AdInsights) storeDay(ctx context.Context, c *ent.Campaign, metaID string, ins meta.Insights) error {
+	day, err := time.Parse(time.DateOnly, ins.Date)
+	if err != nil {
+		return err
+	}
 	impressions := parseInt64(ins.Impressions)
 	clicks := parseInt64(ins.Clicks)
 	spend := parseFloat(ins.Spend)
@@ -147,12 +221,12 @@ func (a *AdInsights) syncCampaign(ctx context.Context, c *ent.Campaign) {
 
 	// Upsert one row per (campaign, day). Ent's sql/upsert feature makes this
 	// a single round-trip; we rely on the unique index on (campaign_id, date).
-	err = a.db.AdMetrics.Create().
+	return a.db.AdMetrics.Create().
 		SetTenantID(c.TenantID).
 		SetCampaignID(c.ID).
 		SetPlatform("meta").
-		SetExternalCampaignID(metaCampaignID).
-		SetDate(today).
+		SetExternalCampaignID(metaID).
+		SetDate(day).
 		SetImpressions(impressions).
 		SetClicks(clicks).
 		SetSpend(spend).
@@ -164,39 +238,6 @@ func (a *AdInsights) syncCampaign(ctx context.Context, c *ent.Campaign) {
 		OnConflictColumns(admetrics.FieldCampaignID, admetrics.FieldDate).
 		UpdateNewValues().
 		Exec(ctx)
-	if err != nil {
-		a.logger.Warn("ad_metrics upsert failed",
-			zap.String("campaign", c.ID.String()), zap.Error(err))
-		return
-	}
-	if a.pause != nil && c.ConnectedAccountID != nil {
-		a.autoPause(ctx, c)
-	}
-	if c.ConnectedAccountID != nil {
-		// A live boost's ads are read once: their results reach each creative (the learning loop)
-		// and the optimiser pauses clear losers among them.
-		if st, ok := boostLaunchState(c); ok && st.Stage == adsmanager.StageLive && st.AdSetID != "" {
-			rows, err := a.meta.GetAdLifetimeInsights(ctx, token, st.AdSetID)
-			if err != nil {
-				a.logger.Debug("ad insights skipped", zap.String("campaign", c.ID.String()), zap.Error(err))
-			} else {
-				a.creativeInsights(ctx, c, rows)
-				a.dynamicAssets(ctx, c, token, st, time.Now())
-				if a.optimiserOn {
-					a.optimise(ctx, c, token, st, rows, a.minSpendFor(ctx, c))
-				}
-			}
-		}
-	}
-	if c.ConnectedAccountID != nil {
-		a.recordFinalSpend(ctx, c)
-	}
-	a.logger.Debug("ad_metrics upserted",
-		zap.String("campaign", c.ID.String()),
-		zap.Int64("impressions", impressions),
-		zap.Int64("clicks", clicks),
-		zap.Float64("spend", spend),
-	)
 }
 
 func parseInt64(s string) int64 {
@@ -237,10 +278,6 @@ func parseFloat(s string) float64 {
 	}
 	return float64(whole) + float64(frac)/scale
 }
-
-// Ensure sql import is referenced so we keep the dependency consistent with
-// other workers that use *sql.DB for low-level queries.
-var _ = (*sql.DB)(nil)
 
 // Auto-pause (Sprint 18): a boost whose cost per result runs above the tenant's ceiling, once it
 // has spent enough to judge, is paused on Meta and the owner is told once. The budget and the end

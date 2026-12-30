@@ -3,6 +3,7 @@ package marketingos
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +197,51 @@ func TestJudgePlaysByViewersAndPosts(t *testing.T) {
 	}
 	if got := JudgePlays(play(PlayWon), PlayEvidence{Versions: versions, Posts: posts(100, 400, 3), MinResults: 3}, playNow)[0]; got.Status != PlayLost || got.ClosedAt == "" {
 		t.Fatalf("its own numbers turned: %+v", got)
+	}
+}
+
+// Ideas that every distributor gets follow the plays of all of them: won in more places first, lost
+// in more places out, and no business's own figures.
+func TestSharedPlays(t *testing.T) {
+	p := func(id, status string, score float64) Play {
+		return Play{ID: id, Status: status, Score: score, Better: "Do " + id, Results: "5 leads for KES 40 each."}
+	}
+	lists := [][]Play{
+		{p("a.strong", PlayProposed, 90), p("b.won", PlayWon, 10), p("c.lost", PlayLost, 99), p("d.off", PlayRetired, 80)},
+		{p("a.strong", PlayRunning, 95), p("b.won", PlayProposed, 10), p("c.lost", PlayProposed, 99), p("e.split", PlayWon, 5)},
+		{p("e.split", PlayLost, 5)},
+	}
+	got := sharedPlays(lists)
+	want := []PlaySignal{{ID: "b.won", Text: "Do b.won", Won: true}, {ID: "a.strong", Text: "Do a.strong"}, {ID: "e.split", Text: "Do e.split"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if len(sharedPlays(nil)) != 0 {
+		t.Fatal("no business, no plays")
+	}
+
+	meta := map[string]any{PlaysKey: []Play{p("c.lost", PlayLost, 1), p("d.off", PlayRetired, 1), {ID: "f.owner", Status: PlayRetired, ByOwner: true}}}
+	for id, closed := range map[string]bool{"c.lost": true, "f.owner": true, "d.off": false, "a.strong": false, "": false} {
+		if ClosedPlay(meta, id) != closed {
+			t.Errorf("ClosedPlay(%q) = %v", id, !closed)
+		}
+	}
+}
+
+func TestSharedPlaysReadOneBusinessType(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	kind := "t" + uuid.NewString()[:8]
+	for i, status := range []string{PlayWon, PlayProposed} {
+		db.Tenant.UpdateOneID(seedTenant(t, db)).SetBusinessType(kind).
+			SetMetadata(map[string]any{PlaysKey: []Play{{ID: "question.pain", Status: status, Better: "Ask first", Score: float64(i)}}}).ExecX(ctx)
+	}
+	db.Tenant.UpdateOneID(seedTenant(t, db)).SetBusinessType(kind).SetMetadata(map[string]any{"keep": "me"}).ExecX(ctx)
+	db.Tenant.UpdateOneID(seedTenant(t, db)).SetBusinessType(kind + "x").
+		SetMetadata(map[string]any{PlaysKey: []Play{{ID: "other.trade", Status: PlayWon, Better: "No"}}}).ExecX(ctx)
+	got, err := SharedPlays(ctx, db, kind)
+	if err != nil || !slices.Equal(got, []PlaySignal{{ID: "question.pain", Text: "Ask first", Won: true}}) {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }
 

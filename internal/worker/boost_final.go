@@ -36,15 +36,12 @@ func (a *AdInsights) recordFinalSpend(ctx context.Context, c *ent.Campaign) {
 		Scan(ctx, &totals); err != nil || len(totals) == 0 {
 		return
 	}
-	meta := map[string]any{}
-	for k, v := range c.Metadata {
-		meta[k] = v
-	}
-	meta["final_spend"] = totals[0].Spend
-	meta["final_results"] = totals[0].Leads + totals[0].Convers
-	meta["ended_at"] = c.EndDate.UTC().Format(time.RFC3339)
 	// Status stays as it is: "completed" means deleted for campaigns, and the boost should stay listed.
-	if err := a.db.Campaign.UpdateOneID(c.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err := mergeCampaignMeta(ctx, a.db, c.ID, map[string]any{
+		"final_spend":   totals[0].Spend,
+		"final_results": totals[0].Leads + totals[0].Convers,
+		"ended_at":      c.EndDate.UTC().Format(time.RFC3339),
+	}); err != nil {
 		a.logger.Warn("final spend not saved", zap.String("campaign", c.ID.String()), zap.Error(err))
 	}
 }

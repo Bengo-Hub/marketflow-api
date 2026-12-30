@@ -846,7 +846,8 @@ func (h *Handler) RenderVideoAd(w http.ResponseWriter, r *http.Request) {
 	if !h.requireBrandImages(w, r, tid) {
 		return
 	}
-	v, err := h.svc.RenderVideoAd(r.Context(), tid, id)
+	compliance.Request(w)
+	v, err := h.svc.RenderReviewed(r.Context(), tid, id)
 	if err != nil {
 		h.fail(w, err)
 		return

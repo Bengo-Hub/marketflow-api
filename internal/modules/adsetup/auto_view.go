@@ -1,8 +1,12 @@
 package adsetup
 
 import (
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
@@ -53,6 +57,61 @@ func groupChanges(rows []Change) []Change {
 	}
 	slices.SortStableFunc(out, func(x, y Change) int { return y.when().Compare(x.when()) })
 	return out
+}
+
+// show makes a record ready for the campaign page: the steps and links of its platform, plain words
+// for a refusal and picture links that open.
+func (h *Handler) show(c *Change, customerID string, tid uuid.UUID) {
+	guide(c, customerID)
+	if c.Status == ChangeFailed {
+		if rest, ok := strings.CutPrefix(c.Title, "Added "); ok {
+			c.Title = "Could not add " + rest
+		}
+	}
+	c.Error = plainAnswer(c.Error)
+	for i := range c.Attempts {
+		c.Attempts[i].Error = plainAnswer(c.Attempts[i].Error)
+	}
+	for i, m := range c.Media {
+		key := storedKey(m.URL, tid)
+		if key == "" || h.Links == nil {
+			continue
+		}
+		if l := h.Links(tid, []string{key}); len(l) == 1 {
+			c.Media[i].URL = l[0]
+		}
+	}
+	c.Undo = nil // resource names stay on the server
+}
+
+// googleAnswer is a refusal of the Google Ads API that says only where in the request it was.
+var googleAnswer = regexp.MustCompile(`^google ads \d+: [^()]*\((\w+) at [\w.\[\]]+\)$`)
+
+// plainAnswer says a refusal of the Google Ads API in words an owner can use. Any other text stays.
+func plainAnswer(e string) string {
+	m := googleAnswer.FindStringSubmatch(e)
+	switch {
+	case m == nil:
+		return e
+	case m[1] == "RESOURCE_LIMIT":
+		return "Google takes a limited number of each kind of asset, and this was more than the places left. Press Try again: MarketFlow sends only as many as fit."
+	}
+	return "Google did not accept it. Google's reason: " + strings.ToLower(strings.ReplaceAll(m[1], "_", " ")) + "."
+}
+
+// storedKey is the storage key behind a signed link to one of the business's own files, "" for any
+// other address. A signed link ends within the hour, the file stays.
+func storedKey(raw string, tid uuid.UUID) string {
+	u, err := url.Parse(raw)
+	if err != nil || !u.Query().Has("X-Amz-Signature") {
+		return ""
+	}
+	own := "marketflow/" + tid.String() + "/"
+	_, rest, ok := strings.Cut(u.Path, "/"+own)
+	if !ok || rest == "" {
+		return ""
+	}
+	return own + rest
 }
 
 // businessProfileRefusal is Google's answer when an asset group sends its clicks to the linked

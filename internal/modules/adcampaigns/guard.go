@@ -5,17 +5,19 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
+	"github.com/bengobox/marketflow-api/internal/platform/turns"
 )
 
 // The budget guard (owner 2026-12-01, plan section O): where MarketFlow holds a campaign's total
@@ -26,7 +28,8 @@ import (
 // near its limit (Hold.Near) is checked every near interval and skips the wait after failures;
 // the rest are checked every interval. One replica runs each period (Claim), a campaign whose
 // platform read or pause fails waits 2, 4, 8... intervals with some jitter (at most 6 hours), and
-// a run checks at most max_campaigns holds. A campaign already paused at its limit is only paused
+// a run checks at most max_campaigns holds near their limit and as many of the rest; when there are
+// more, they take turns. A campaign already paused at its limit is only paused
 // again if someone switched it back on without raising the limit; the notice goes once.
 
 // Service config keys (platform row, tenant row over it for the on switch).
@@ -34,7 +37,7 @@ const (
 	KeyGuard         = "ads.budget_guard"               // on (default) or off
 	KeyGuardInterval = "ads.budget_guard.interval"      // default 30m, 10m to 6h
 	KeyGuardNear     = "ads.budget_guard.near_interval" // default 10m, 2m to 30m, never above interval
-	KeyGuardMax      = "ads.budget_guard.max_campaigns" // per run, default 100
+	KeyGuardMax      = "ads.budget_guard.max_campaigns" // per run and kind (near, rest), default 100
 )
 
 // Guard runs the budget guard.
@@ -83,7 +86,7 @@ func (g *Guard) Tick(ctx context.Context) {
 	}
 	period := now / int64(every.Seconds())
 	full := g.Claim == nil || g.Claim(ctx, fmt.Sprintf("marketflow:ads-budget-guard:%d", period), every)
-	g.checkHolds(ctx, every, full)
+	g.checkHolds(ctx, every, full, now/int64(near.Seconds()), period)
 	if !full {
 		return
 	}
@@ -95,43 +98,91 @@ func (g *Guard) Tick(ctx context.Context) {
 	}
 }
 
-// checkHolds checks the campaigns MarketFlow holds a limit or end for: all of them on a full run,
-// only those near their limit otherwise.
-func (g *Guard) checkHolds(ctx context.Context, every time.Duration, full bool) {
-	db := g.Svc.db
-	limit := 100
-	if n, err := strconv.Atoi(strings.TrimSpace(svcconfig.Value(ctx, db, uuid.Nil, KeyGuardMax))); err == nil && n >= 1 && n <= 1000 {
-		limit = n
-	}
-	types := make([]string, 0, len(g.Svc.sources))
-	for _, src := range g.Svc.sources {
-		types = append(types, src.AccountType())
-	}
-	accs, err := db.ConnectedAccount.Query().Where(connectedaccount.AccountTypeIn(types...), connectedaccount.StatusNEQ("revoked")).
-		Order(ent.Asc(connectedaccount.FieldID)).Limit(1000).All(ctx)
+// checkHolds checks the campaigns MarketFlow holds a limit or end for: those near their limit, and
+// on a full run the rest too. nearTurn and turn count the runs of each kind (turns.Take).
+func (g *Guard) checkHolds(ctx context.Context, every time.Duration, full bool, nearTurn, turn int64) {
+	limit := svcconfig.Int(ctx, g.Svc.db, uuid.Nil, KeyGuardMax, 100, 1, 1000)
+	near, rest, err := g.held(ctx)
 	if err != nil {
 		g.Logger.Warn("budget guard: accounts", zap.Error(err))
 		return
 	}
-	checked := 0
-	for _, acc := range accs {
-		for _, ext := range holdsOf(acc) {
-			if checked >= limit || ctx.Err() != nil {
-				return
+	if len(near) > limit || len(rest) > limit {
+		g.Logger.Warn("budget guard: more campaigns than one run checks, they take turns; raise "+KeyGuardMax,
+			zap.Int("near", len(near)), zap.Int("rest", len(rest)), zap.Int("limit", limit))
+	}
+	list := turns.Take(near, nearTurn, limit)
+	if full {
+		list = slices.Concat(list, turns.Take(rest, turn, limit))
+	}
+	for _, c := range list {
+		if ctx.Err() != nil {
+			return
+		}
+		if !c.hold.Near && g.waiting(c.hold) && !g.reconnected(c.acc, every) {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, time.Minute)
+		g.check(cctx, c.acc, c.ext, c.hold, every)
+		cancel()
+	}
+}
+
+// heldCampaign is one campaign MarketFlow holds a limit or end for.
+type heldCampaign struct {
+	acc  *ent.ConnectedAccount
+	ext  string
+	hold Hold
+}
+
+// held lists every campaign with a hold in a fixed order, those near their limit apart. Only
+// accounts with a hold are read, page by page.
+func (g *Guard) held(ctx context.Context) (near, rest []heldCampaign, err error) {
+	db := g.Svc.db
+	types := make([]string, 0, len(g.Svc.sources))
+	for _, src := range g.Svc.sources {
+		types = append(types, src.AccountType())
+	}
+	off := map[uuid.UUID]bool{}
+	const page = 200
+	var after uuid.UUID
+	for {
+		accs, err := db.ConnectedAccount.Query().Where(connectedaccount.AccountTypeIn(types...), connectedaccount.StatusNEQ("revoked"),
+			connectedaccount.IDGT(after), hasHold).
+			Order(ent.Asc(connectedaccount.FieldID)).Limit(page).All(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, acc := range accs {
+			if _, known := off[acc.TenantID]; !known {
+				off[acc.TenantID] = strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, db, acc.TenantID, KeyGuard)), "off")
 			}
-			if strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, db, acc.TenantID, KeyGuard)), "off") {
-				break
-			}
-			h := holdOf(acc, ext)
-			if h.empty() || (!h.Near && (!full || (g.waiting(h) && !g.reconnected(acc, every)))) {
+			if off[acc.TenantID] {
 				continue
 			}
-			checked++
-			cctx, cancel := context.WithTimeout(ctx, time.Minute)
-			g.check(cctx, acc, ext, h, every)
-			cancel()
+			for _, ext := range holdsOf(acc) {
+				switch c := (heldCampaign{acc: acc, ext: ext, hold: holdOf(acc, ext)}); {
+				case c.hold.empty():
+				case c.hold.Near:
+					near = append(near, c)
+				default:
+					rest = append(rest, c)
+				}
+			}
 		}
+		if len(accs) < page {
+			return near, rest, nil
+		}
+		after = accs[len(accs)-1].ID
 	}
+}
+
+// hasHold keeps the accounts whose metadata names a hold.
+func hasHold(s *entsql.Selector) {
+	s.Where(entsql.P(func(b *entsql.Builder) {
+		b.WriteString(s.C(connectedaccount.FieldMetadata) + "::text LIKE ")
+		b.Arg(`%"` + HoldPrefix + `%`)
+	}))
 }
 
 // holdsOf lists an account's campaigns with a hold, in a fixed order.

@@ -134,6 +134,9 @@ type Refusal struct {
 	Verdict
 	// MayOverride is true when this person can go ahead with a reason.
 	MayOverride bool
+	// Correct is the route (under /api/v1) that has the team put the words right, "" when there is
+	// none.
+	Correct string
 }
 
 func (r *Refusal) Error() string {
@@ -418,7 +421,8 @@ func Write(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.As(err, &ref):
 		httpapi.Error(w, http.StatusConflict, "compliance_review", ref.Error(), map[string]any{
-			"status": ref.Status, "findings": ref.Findings, "rewrite": ref.Rewrite, "may_override": ref.MayOverride, "min_reason": minReason})
+			"status": ref.Status, "findings": ref.Findings, "rewrite": ref.Rewrite, "may_override": ref.MayOverride, "min_reason": minReason,
+			"correct": ref.Correct})
 	case errors.Is(err, ErrUnavailable):
 		httpapi.Error(w, http.StatusServiceUnavailable, "compliance_unavailable", ErrUnavailable.Error(), nil)
 	default:

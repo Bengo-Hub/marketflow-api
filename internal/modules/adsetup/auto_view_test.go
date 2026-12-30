@@ -49,6 +49,43 @@ func TestGroupChangesOneRecordPerKey(t *testing.T) {
 	}
 }
 
+// A refused batch says what was not done and why in plain words, and its pictures open again: the
+// signed links kept with the record ended an hour after it was written.
+func TestShowRefusedPictures(t *testing.T) {
+	tid, other := uuid.New(), uuid.New()
+	signed := func(id uuid.UUID) string {
+		return "https://store.example/private/marketflow/" + id.String() + "/brand-images/2026/12/a.webp?X-Amz-Expires=3600&X-Amz-Signature=old"
+	}
+	const refusal = "google ads 400: Request contains an invalid argument. (RESOURCE_LIMIT at mutate_operations.asset_group_asset_operation)"
+	h := &Handler{Links: func(id uuid.UUID, keys []string) []string { return []string{"https://store.example/fresh/" + keys[0]} }}
+	c := Change{Kind: KindGroupAssets, Key: "google_assets:9:PORTRAIT_MARKETING_IMAGE:1", CampaignID: "7", Status: ChangeFailed, Error: refusal,
+		Title: "Added 10 tall pictures to the ad group \"Asset Group 1\"", Undo: map[string]any{"x": 1}, Attempts: []Attempt{{Status: ChangeFailed, Error: refusal}},
+		Media: []Media{{URL: "https://app.example/images/gel.jpg"}, {URL: signed(tid)}, {URL: signed(other)}}}
+	h.show(&c, "1", tid)
+	if c.Title != "Could not add 10 tall pictures to the ad group \"Asset Group 1\"" || strings.Contains(c.Error+c.Attempts[0].Error, "RESOURCE_LIMIT") ||
+		!strings.Contains(c.Error, "places left") || c.Undo != nil || len(c.Links) != 1 {
+		t.Fatalf("%+v", c)
+	}
+	if c.Media[0].URL != "https://app.example/images/gel.jpg" || c.Media[2].URL != signed(other) ||
+		c.Media[1].URL != "https://store.example/fresh/marketflow/"+tid.String()+"/brand-images/2026/12/a.webp" {
+		t.Fatalf("pictures %+v", c.Media)
+	}
+	done := Change{Kind: KindGroupAssets, Status: ChangeApplied, Title: "Added 1 tall picture to the ad group \"A\""}
+	if h.show(&done, "", tid); done.Title != "Added 1 tall picture to the ad group \"A\"" {
+		t.Fatalf("an applied change: %s", done.Title)
+	}
+	for in, want := range map[string]string{
+		"google ads 400: Request contains an invalid argument. (ASPECT_RATIO_NOT_ALLOWED at mutate_operations[0].asset_operation)": "Google did not accept it. Google's reason: aspect ratio not allowed.",
+		"google ads 401: sign in again": "google ads 401: sign in again",
+		"no answer (timeout)":           "no answer (timeout)",
+		"":                              "",
+	} {
+		if got := plainAnswer(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
 func TestGuideBusinessProfileIsAManualStep(t *testing.T) {
 	c := Change{Kind: KindLeadPage, Key: "google_lead_page:6777445941:https://marketflow.example/book/codevertex", CampaignID: "24538030746",
 		Title: "Ads in \"Asset Group 1\" now open your lead page", Status: ChangeFailed, CanUndo: false,

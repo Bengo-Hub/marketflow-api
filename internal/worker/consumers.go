@@ -253,6 +253,12 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 			zap.String("status", enrollment.Status))
 		return nil
 	}
+	if envelope.StepIndex != enrollment.CurrentStep {
+		// The same event delivered again after its step was done: the next step has its own time.
+		h.logger.Debug("nurture step already done", zap.String("enrollment", enrollmentID.String()),
+			zap.Int("step", envelope.StepIndex), zap.Int("now_at", enrollment.CurrentStep))
+		return nil
+	}
 
 	seq, err := h.db.NurtureSequence.Get(ctx, enrollment.SequenceID)
 	if err != nil {

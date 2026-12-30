@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
+	"github.com/bengobox/marketflow-api/internal/platform/turns"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -99,15 +100,16 @@ func (l *LearningLoop) off(ctx context.Context, tenantID uuid.UUID) bool {
 	return strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, l.DB, tenantID, KeyLearning)), "off")
 }
 
-// Run ticks every interval until ctx ends.
+// Run looks every hour whether a new period has begun (Tick runs once a period) until ctx ends. A
+// wait of a whole interval would count from the worker's start, so each restart moved the nightly
+// pass to that hour of the day.
 func (l *LearningLoop) Run(ctx context.Context) {
 	for {
-		every := l.interval(ctx)
 		l.Tick(ctx)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(every):
+		case <-time.After(min(l.interval(ctx), time.Hour)):
 		}
 	}
 }
@@ -127,13 +129,14 @@ func (l *LearningLoop) Tick(ctx context.Context) {
 	var rows []struct {
 		TenantID uuid.UUID `json:"tenant_id"`
 	}
-	max := l.setting(ctx, uuid.Nil, KeyLearningMaxTenants, 200, 1, 2000)
-	if err := l.DB.AdMetrics.Query().Where(admetrics.DateGTE(since)).Unique(true).Limit(max).
+	if err := l.DB.AdMetrics.Query().Where(admetrics.DateGTE(since)).Unique(true).
+		Order(ent.Asc(admetrics.FieldTenantID)).
 		Select(admetrics.FieldTenantID).Scan(ctx, &rows); err != nil {
 		l.Logger.Warn("learning loop: businesses", zap.Error(err))
 		return
 	}
-	for _, r := range rows {
+	// More businesses than one pass takes go in turns, so none is left out for good.
+	for _, r := range turns.Take(rows, period, l.setting(ctx, uuid.Nil, KeyLearningMaxTenants, 200, 1, 2000)) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -212,14 +215,13 @@ func (l *LearningLoop) one(ctx context.Context, tenantID uuid.UUID, every time.D
 	window := l.setting(ctx, tenantID, KeyLearningWindowDays, 60, 14, 180)
 	minLeads := l.setting(ctx, tenantID, KeyLearningMinLeads, 3, 1, 100)
 	now := l.clock()
-	lines, err := learning.Compute(ctx, l.DB, tenantID, window, minLeads, now)
-	var winners []string
+	res, err := learning.Compute(ctx, l.DB, tenantID, window, minLeads, now)
 	if err == nil {
 		// The business's own ads that held viewers or brought results cheapest (Phase 4).
-		winners, err = learning.OwnWinners(ctx, l.DB, tenantID, now.UTC().AddDate(0, 0, -window))
+		res.Winners, err = learning.OwnWinners(ctx, l.DB, tenantID, now.UTC().AddDate(0, 0, -window))
 	}
 	if err == nil {
-		err = learning.SaveWithWinners(ctx, l.DB, tenantID, lines, winners, window, now)
+		err = learning.Save(ctx, l.DB, tenantID, res)
 	}
 	l.record(tenantID, err, every)
 }

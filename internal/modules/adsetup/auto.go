@@ -516,10 +516,11 @@ func (o *AutoOptimiser) settledExcept(ctx context.Context, a *ent.ConnectedAccou
 
 // passingFault is a failure that says nothing about the change itself (no answer, two writes that
 // met, a fault on Google's side, a sign-in Google ended, lead form terms the owner has yet to
-// accept), so the next run tries it again instead of waiting a week.
+// accept, a batch bigger than the places left), so the next run tries it again instead of waiting
+// a week.
 func passingFault(e string) bool {
 	for _, s := range []string{"CONCURRENT_MODIFICATION", "no answer", "INTERNAL_ERROR", "TRANSIENT_ERROR", "deadline exceeded", "LEAD_FORM_MISSING_AGREEMENT",
-		"google ads 401", google.ErrSignInEnded.Error()} {
+		"RESOURCE_LIMIT", "google ads 401", google.ErrSignInEnded.Error()} {
 		if strings.Contains(e, s) {
 			return true
 		}

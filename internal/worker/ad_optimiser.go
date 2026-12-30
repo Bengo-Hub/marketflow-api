@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"time"
 
 	"go.uber.org/zap"
@@ -94,13 +95,9 @@ func (a *AdInsights) optimise(ctx context.Context, c *ent.Campaign, token string
 	if len(paused) == 0 {
 		return
 	}
-	meta := map[string]any{}
-	for k, v := range c.Metadata {
-		meta[k] = v
-	}
-	o, _ := meta[optimiserMetaKey].(map[string]any)
-	if o == nil {
-		o = map[string]any{}
+	o := map[string]any{}
+	if had, ok := c.Metadata[optimiserMetaKey].(map[string]any); ok {
+		maps.Copy(o, had)
 	}
 	list, _ := o["paused"].([]any)
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -108,8 +105,7 @@ func (a *AdInsights) optimise(ctx context.Context, c *ent.Campaign, token string
 		list = append(list, map[string]any{"ad_id": id, "at": now, "reason": "cost per result at least twice the best ad's"})
 	}
 	o["paused"] = list
-	meta[optimiserMetaKey] = o
-	if err := a.db.Campaign.UpdateOneID(c.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err := mergeCampaignMeta(ctx, a.db, c.ID, map[string]any{optimiserMetaKey: o}); err != nil {
 		a.logger.Warn("optimiser: log not saved", zap.String("campaign", c.ID.String()), zap.Error(err))
 	}
 	a.logger.Info("optimiser paused ads", zap.String("campaign", c.ID.String()), zap.Strings("ads", paused))

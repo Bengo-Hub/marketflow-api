@@ -2,6 +2,7 @@ package google
 
 import (
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -64,6 +65,7 @@ func (a Ads) LinkCampaigns(ctx context.Context, customerID string) ([]LinkCampai
 	for _, r := range rows {
 		pages(r, urlsOf(obj(obj(r, "adGroupAd"), "ad")["finalUrls"]))
 	}
+	// A text on the campaign and on the account again is shown once, so it counts once.
 	add := func(c *LinkCampaign, field string, as map[string]any) {
 		switch field {
 		case "SITELINK":
@@ -71,9 +73,13 @@ func (a Ads) LinkCampaigns(ctx context.Context, customerID string) ([]LinkCampai
 			if urls := urlsOf(as["finalUrls"]); len(urls) > 0 {
 				l.URL = urls[0]
 			}
-			c.Sitelinks = append(c.Sitelinks, l)
+			if !slices.ContainsFunc(c.Sitelinks, func(x Sitelink) bool { return strings.EqualFold(x.Text, l.Text) }) {
+				c.Sitelinks = append(c.Sitelinks, l)
+			}
 		case "CALLOUT":
-			c.Callouts = append(c.Callouts, text(obj(as, "calloutAsset"), "calloutText"))
+			if t := text(obj(as, "calloutAsset"), "calloutText"); !contains(c.Callouts, t) {
+				c.Callouts = append(c.Callouts, t)
+			}
 		}
 	}
 	rows, err = a.search(ctx, customerID, "SELECT campaign.id, campaign.status, campaign_asset.field_type, campaign_asset.status, asset.final_urls, "+

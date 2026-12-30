@@ -234,7 +234,7 @@ func (r *AutopilotRunner) run(ctx context.Context, a *ent.CustomAgent, only map[
 			cfg.OfferingIDs, offerings = []string{id}, []map[string]any{o}
 		}
 	}
-	b, err := custom_agents.NextBrief(a.ID.String(), cfg, offerings, n, r.now())
+	b, err := custom_agents.NextBrief(a.ID.String(), cfg, offerings, custom_agents.BestOfferings(ctx, r.db, a.TenantID, r.now()), n, r.now())
 	if err != nil {
 		return AutopilotResult{}, err
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -66,6 +68,14 @@ func handoffDue(s *ent.ChatSession) bool {
 	return at != "" && !alerted
 }
 
+// handoffWaiting is handoffDue in SQL, so alerted conversations take no place in the scan.
+func handoffWaiting(s *entsql.Selector) {
+	s.Where(entsql.And(
+		sqljson.HasKey(s.C(chatsession.FieldMetadata), sqljson.Path(metaHandoffAt)),
+		entsql.Not(sqljson.HasKey(s.C(chatsession.FieldMetadata), sqljson.Path(metaHandoffAlerted))),
+	))
+}
+
 func (j *ChatHandoffs) tick(ctx context.Context) (int, error) {
 	if j.notif == nil {
 		return 0, nil
@@ -73,6 +83,7 @@ func (j *ChatHandoffs) tick(ctx context.Context) (int, error) {
 	rows, err := j.db.ChatSession.Query().Where(
 		chatsession.EscalationsGT(0),
 		chatsession.LastActivityAtGT(j.now().Add(-handoffWindow)),
+		handoffWaiting,
 	).Order(ent.Asc(chatsession.FieldLastActivityAt)).Limit(handoffScan).All(ctx)
 	if err != nil {
 		return 0, err
@@ -116,12 +127,7 @@ func (j *ChatHandoffs) tick(ctx context.Context) (int, error) {
 }
 
 func (j *ChatHandoffs) mark(ctx context.Context, s *ent.ChatSession, value string) {
-	meta := make(map[string]any, len(s.Metadata)+1)
-	for k, v := range s.Metadata {
-		meta[k] = v
-	}
-	meta[metaHandoffAlerted] = value
-	if err := j.db.ChatSession.UpdateOneID(s.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err := mergeChatMeta(ctx, j.db, s.ID, map[string]any{metaHandoffAlerted: value}); err != nil {
 		j.logger.Warn("chat handoff not marked", zap.String("session", s.ID.String()), zap.Error(err))
 	}
 }

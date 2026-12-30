@@ -35,6 +35,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
+	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -410,7 +411,7 @@ func (s *Service) Generate(ctx context.Context, t *ent.Tenant, cfg Config, p Pla
 		if err != nil {
 			return err
 		}
-		d = Today{Source: "shared", Items: Fill(shared, t)}
+		d = Today{Source: "shared", Items: Fill(withoutClosedPlays(shared, t), t)}
 	} else {
 		items, err := s.write(ctx, t, cfg, p, date)
 		if err != nil {
@@ -455,6 +456,14 @@ func (s *Service) shared(ctx context.Context, t *ent.Tenant, cfg Config, date st
 	if n := s.sharedStoryCount(ctx); n > 0 {
 		body["story_count"] = n
 	}
+	if s.db != nil {
+		// Without plays the ideas are written as before.
+		if plays, err := marketingos.SharedPlays(ctx, s.db, "flp"); err != nil {
+			s.logger.Warn("today's ideas: shared plays", zap.Error(err))
+		} else if len(plays) > 0 {
+			body["plays"] = plays
+		}
+	}
 	items, err := s.call(ctx, body)
 	if err != nil {
 		return nil, err
@@ -463,6 +472,21 @@ func (s *Service) shared(ctx context.Context, t *ent.Tenant, cfg Config, date st
 		return nil, err
 	}
 	return items, nil
+}
+
+// withoutClosedPlays leaves out the shared ideas that follow a play this distributor gave up. When
+// that is all of them, they stay: an empty day helps nobody.
+func withoutClosedPlays(list []Prompt, t *ent.Tenant) []Prompt {
+	out := make([]Prompt, 0, len(list))
+	for _, p := range list {
+		if !marketingos.ClosedPlay(t.Metadata, p.Play) {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return list
+	}
+	return out
 }
 
 // sharedStoryCount is the platform row's story_count (no tenant's fields), the default without a

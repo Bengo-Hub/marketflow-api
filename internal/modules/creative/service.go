@@ -613,6 +613,18 @@ func (s *Service) Revise(ctx context.Context, tenantID, sourceID uuid.UUID, in R
 	if err != nil {
 		return nil, err
 	}
+	copyFields := copyMap(src.Copy)
+	for k, v := range map[string]*string{"headline": in.Headline, "subline": in.Subline, "price": in.Price, "cta": in.CTA} {
+		if v != nil {
+			copyFields[k] = strings.TrimSpace(*v)
+		}
+	}
+	return s.reviseWords(ctx, src, copyFields, map[string]any{})
+}
+
+// reviseWords queues src's picture with the words of copyFields as a new version; meta is what the
+// new version records besides.
+func (s *Service) reviseWords(ctx context.Context, src *ent.CreativeVersion, copyFields, meta map[string]any) (*ent.CreativeVersion, error) {
 	if err := finishedPosterOnly(src, "revised"); err != nil {
 		return nil, err
 	}
@@ -620,26 +632,20 @@ func (s *Service) Revise(ctx context.Context, tenantID, sourceID uuid.UUID, in R
 	if scene == "" {
 		return nil, fmt.Errorf("%w: the words of this poster are part of its picture and cannot be changed; make a new version instead", ErrConflict)
 	}
-	copyFields := copyMap(src.Copy)
-	for k, v := range map[string]*string{"headline": in.Headline, "subline": in.Subline, "price": in.Price, "cta": in.CTA} {
-		if v == nil {
-			continue
-		}
-		t := strings.TrimSpace(*v)
-		if len(t) > maxCopyLen {
+	for _, k := range []string{"headline", "subline", "price", "cta"} {
+		if len(str(copyFields[k])) > maxCopyLen {
 			return nil, invalid(fmt.Sprintf("poster text is limited to %d characters per line", maxCopyLen))
 		}
-		copyFields[k] = t
 	}
-	copyFields["subline"] = s.ppbPosterLine(ctx, tenantID, src.BriefID, str(copyFields["subline"]))
-	if err := s.checkLiveDrafts(ctx, tenantID); err != nil {
+	copyFields["subline"] = s.ppbPosterLine(ctx, src.TenantID, src.BriefID, str(copyFields["subline"]))
+	if err := s.checkLiveDrafts(ctx, src.TenantID); err != nil {
 		return nil, err
 	}
-	meta := map[string]any{"recompose": true, "scene_url": scene}
+	meta["recompose"], meta["scene_url"] = true, scene
 	if cats := restrictedCategories(str(src.Copy["prompt"]), str(copyFields["headline"]), str(copyFields["subline"]), str(copyFields["cta"])); len(cats) > 0 {
 		meta["restricted_categories"] = cats
 	}
-	return s.insertVersion(ctx, tenantID, src.BriefID, &src.ID, KindPoster, src.Tier, src.Format, copyFields, meta)
+	return s.insertVersion(ctx, src.TenantID, src.BriefID, &src.ID, KindPoster, src.Tier, src.Format, copyFields, meta)
 }
 
 // finishedPosterOnly refuses anything but a finished poster; use names the action for the error.
