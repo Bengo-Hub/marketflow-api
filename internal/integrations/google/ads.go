@@ -52,6 +52,25 @@ type Ads struct {
 	AccessToken     string
 	// signIn renews AccessToken when Google refuses it (Tokens.Ads); nil never renews.
 	signIn *signIn
+	// only narrows the reads of running campaigns to one campaign (ForCampaign).
+	only string
+}
+
+// ForCampaign is the same caller with its reads of "the running campaigns" narrowed to one
+// campaign, running or paused: Try again on a paused campaign found nothing to work on (30 Dec 2026).
+func (a Ads) ForCampaign(campaignID string) Ads {
+	if digitsOnly.MatchString(campaignID) {
+		a.only = campaignID
+	}
+	return a
+}
+
+// reach is the condition on campaign those reads use.
+func (a Ads) reach() string {
+	if a.only != "" {
+		return "campaign.id = " + a.only + " AND campaign.status IN ('ENABLED','PAUSED')"
+	}
+	return "campaign.status = 'ENABLED'"
 }
 
 // AdsFromSettings builds a caller from the platform row's extra keys.

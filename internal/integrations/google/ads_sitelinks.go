@@ -30,7 +30,7 @@ type LinkCampaign struct {
 // LinkCampaigns reads the running campaigns; nothing is written.
 func (a Ads) LinkCampaigns(ctx context.Context, customerID string) ([]LinkCampaign, error) {
 	rows, err := a.search(ctx, customerID, "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type FROM campaign "+
-		"WHERE campaign.status = 'ENABLED' AND campaign.advertising_channel_type IN ('PERFORMANCE_MAX','SEARCH') ORDER BY campaign.id LIMIT 100")
+		"WHERE "+a.reach()+" AND campaign.advertising_channel_type IN ('PERFORMANCE_MAX','SEARCH') ORDER BY campaign.id LIMIT 100")
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (a Ads) LinkCampaigns(ctx context.Context, customerID string) ([]LinkCampai
 		}
 	}
 	rows, err = a.search(ctx, customerID, "SELECT campaign.id, campaign.status, asset_group.status, asset_group.final_urls FROM asset_group "+
-		"WHERE campaign.status = 'ENABLED' AND asset_group.status = 'ENABLED' LIMIT 500")
+		"WHERE "+a.reach()+" AND asset_group.status = 'ENABLED' LIMIT 500")
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (a Ads) LinkCampaigns(ctx context.Context, customerID string) ([]LinkCampai
 		pages(r, urlsOf(obj(r, "assetGroup")["finalUrls"]))
 	}
 	rows, err = a.search(ctx, customerID, "SELECT campaign.id, campaign.status, campaign.advertising_channel_type, ad_group_ad.status, ad_group_ad.ad.final_urls FROM ad_group_ad "+
-		"WHERE campaign.status = 'ENABLED' AND campaign.advertising_channel_type = 'SEARCH' AND ad_group_ad.status = 'ENABLED' LIMIT 500")
+		"WHERE "+a.reach()+" AND campaign.advertising_channel_type = 'SEARCH' AND ad_group_ad.status = 'ENABLED' LIMIT 500")
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func (a Ads) LinkCampaigns(ctx context.Context, customerID string) ([]LinkCampai
 	}
 	rows, err = a.search(ctx, customerID, "SELECT campaign.id, campaign.status, campaign_asset.field_type, campaign_asset.status, asset.final_urls, "+
 		"asset.sitelink_asset.link_text, asset.callout_asset.callout_text FROM campaign_asset "+
-		"WHERE campaign.status = 'ENABLED' AND campaign_asset.status = 'ENABLED' AND campaign_asset.field_type IN ('SITELINK','CALLOUT') LIMIT 2000")
+		"WHERE "+a.reach()+" AND campaign_asset.status = 'ENABLED' AND campaign_asset.field_type IN ('SITELINK','CALLOUT') LIMIT 2000")
 	if err != nil {
 		return nil, err
 	}

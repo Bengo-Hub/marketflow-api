@@ -73,3 +73,36 @@ func TestBusinessTownFallsBackToTheProfile(t *testing.T) {
 	down = errors.New("auth-api does not answer")
 	check("auth-api down", "Nakuru")
 }
+
+// The name on the business's own page wins over the account's, which often is the owner's own name:
+// on 2026-12-30 the chat greeted visitors with it. A business without a name of its own gets the account's.
+func TestBusinessFactsKeepThePublicName(t *testing.T) {
+	if os.Getenv("SKIP_POSTGRES_TESTS") != "" {
+		t.Skip("SKIP_POSTGRES_TESTS set")
+	}
+	sqlDB, err := sql.Open("pgx", publicLinkDSN)
+	if err != nil || sqlDB.Ping() != nil {
+		t.Skip("local postgres unavailable")
+	}
+	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	t.Cleanup(func() { _ = db.Close() })
+	ctx := context.Background()
+	tid := uuid.New()
+	slug := "name-" + tid.String()
+	db.Tenant.Create().SetID(tid).SetName("Amani Aloe").SetSlug(slug).ExecX(ctx)
+	t.Cleanup(func() { _ = db.Tenant.DeleteOneID(tid).Exec(ctx) })
+
+	svc := NewService(db, nil, zap.NewNop()).WithAccountFacts(func(context.Context, string) (AccountFacts, error) {
+		return AccountFacts{Name: "Amani Example", Phone: "+254700000000"}, nil
+	})
+	check := func(name, want string) {
+		t.Helper()
+		got, err := svc.BusinessFacts(ctx, tid)
+		if err != nil || got.Name != want || got.Phone != "+254700000000" {
+			t.Errorf("%s: name %q phone %q err %v, want name %q", name, got.Name, got.Phone, err, want)
+		}
+	}
+	check("own name", "Amani Aloe")
+	db.Tenant.UpdateOneID(tid).SetName(slug).ExecX(ctx)
+	check("only the slug", "Amani Example")
+}

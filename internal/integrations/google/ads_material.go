@@ -24,7 +24,7 @@ type AssetGroup struct {
 // AssetGroups lists the asset groups of running Performance Max campaigns.
 func (a Ads) AssetGroups(ctx context.Context, customerID string) ([]AssetGroup, error) {
 	rows, err := a.search(ctx, customerID, "SELECT asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status, campaign.status, "+
-		"campaign.id, campaign.name FROM asset_group WHERE asset_group.status = 'ENABLED' AND campaign.status = 'ENABLED' LIMIT 20")
+		"campaign.id, campaign.name FROM asset_group WHERE asset_group.status = 'ENABLED' AND "+a.reach()+" LIMIT 20")
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (a Ads) AssetGroups(ctx context.Context, customerID string) ([]AssetGroup, 
 	}
 	rows, err = a.search(ctx, customerID, "SELECT asset_group.id, asset_group.status, campaign.status, asset_group_asset.field_type, asset_group_asset.status, "+
 		"asset.name, asset.text_asset.text, asset.youtube_video_asset.youtube_video_id FROM asset_group_asset "+
-		"WHERE asset_group.status = 'ENABLED' AND campaign.status = 'ENABLED' AND asset_group_asset.status = 'ENABLED' LIMIT 2000")
+		"WHERE asset_group.status = 'ENABLED' AND "+a.reach()+" AND asset_group_asset.status = 'ENABLED' LIMIT 2000")
 	if err != nil {
 		return nil, err
 	}

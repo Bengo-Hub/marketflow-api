@@ -179,6 +179,7 @@ func (o *AutoOptimiser) checkNow(ctx context.Context, ads google.Ads, a *ent.Con
 // closeOpen re-reads the Business Profile steps and notes a check on every open record the pass
 // left as it was, so the owner sees when it was last looked at and what was found.
 func (o *AutoOptimiser) closeOpen(ctx context.Context, ads google.Ads, a *ent.ConnectedAccount, before map[string]string) {
+	paused := map[string]bool{} // by campaign id, read once each
 	for _, r := range o.openRows(ctx, a) {
 		c := changeOf(r)
 		if was, ok := before[r.ID.String()]; !ok || was != payloadJSON(r) {
@@ -188,7 +189,19 @@ func (o *AutoOptimiser) closeOpen(ctx context.Context, ads google.Ads, a *ent.Co
 			o.recheckProfile(ctx, ads, a, r)
 			continue
 		}
-		o.note(ctx, r, c, "Checked again; nothing for MarketFlow to send this time (see the reason above)")
+		what := "Checked again; nothing for MarketFlow to send this time (see the reason above)"
+		if c.CampaignID != "" {
+			off, known := paused[c.CampaignID]
+			if !known {
+				st, err := ads.CampaignStatus(ctx, a.ExternalID, c.CampaignID)
+				off = err == nil && st == "PAUSED"
+				paused[c.CampaignID] = off
+			}
+			if off {
+				what = "Checked again; this campaign is paused, so nothing was sent. MarketFlow does it once the campaign runs, or now with Try again"
+			}
+		}
+		o.note(ctx, r, c, what)
 	}
 }
 
@@ -216,6 +229,7 @@ func (o *AutoOptimiser) retryOne(ctx context.Context, ads google.Ads, a *ent.Con
 	if err != nil {
 		return c, err
 	}
+	ads = ads.ForCampaign(c.CampaignID) // this campaign only, paused or not
 	switch {
 	case c.Kind == KindLeadPage && (c.Status == ChangeManual || businessProfileRefusal(c.Error)):
 		o.recheckProfile(ctx, ads, a, row) // the write is never sent again; the group is re-read

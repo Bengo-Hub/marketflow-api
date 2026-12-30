@@ -69,6 +69,55 @@ func TestSentQueriesSelectWhatTheyFilterOn(t *testing.T) {
 	}
 }
 
+// The daily pass reads running campaigns only; a caller made for one campaign reads that one, paused
+// or not, and anything that is not a campaign id changes nothing.
+func TestForCampaignReadsAPausedCampaign(t *testing.T) {
+	var sent []string
+	a := adsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Query string `json:"query"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body.Query)
+		_, _ = io.WriteString(w, `{"results":[{"campaign":{"id":"7"},"assetGroup":{"id":"44"}}]}`)
+	})
+	ctx := context.Background()
+	read := func(a Ads) []string {
+		t.Helper()
+		sent = nil
+		for name, f := range map[string]func() error{
+			"groups":     func() error { _, err := a.AssetGroups(ctx, "1"); return err },
+			"links":      func() error { _, err := a.LinkCampaigns(ctx, "1"); return err },
+			"brands":     func() error { _, err := a.CampaignBrands(ctx, "1", ""); return err },
+			"pictures":   func() error { _, err := a.GeneratedImages(ctx, "1"); return err },
+			"signals":    func() error { _, err := a.Signals(ctx, "1", ""); return err },
+			"automation": func() error { _, err := a.AutomationSettings(ctx, "1"); return err },
+			"pages":      func() error { _, err := a.GroupFinalURLs(ctx, "1"); return err },
+		} {
+			if err := f(); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		return sent
+	}
+	const running, one = "campaign.status = 'ENABLED'", "campaign.id = 7 AND campaign.status IN ('ENABLED','PAUSED')"
+	for _, q := range read(a.ForCampaign("7")) {
+		if strings.Contains(q, "FROM customer_asset") {
+			continue // the account's own links belong to every campaign
+		}
+		if strings.Contains(q, running) || !strings.Contains(q, one) || !selects(q, "campaign.status") && !strings.Contains(q, "FROM campaign ") {
+			t.Errorf("one campaign: %s", q)
+		}
+	}
+	for _, other := range []Ads{a, a.ForCampaign(""), a.ForCampaign("7 OR 1=1")} {
+		for _, q := range read(other) {
+			if !strings.Contains(q, "FROM customer_asset") && !strings.Contains(q, running) {
+				t.Errorf("running campaigns: %s", q)
+			}
+		}
+	}
+}
+
 func adsServer(t *testing.T, h http.HandlerFunc) Ads {
 	t.Helper()
 	srv := httptest.NewServer(h)

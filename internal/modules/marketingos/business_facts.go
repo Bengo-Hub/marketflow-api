@@ -124,7 +124,9 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 		cancel()
 		if err == nil {
 			out.Sources = append(out.Sources, "account")
-			if a.Name != "" {
+			// The name set in MarketFlow is the one customers see on the business's page. The account
+			// often stands under the owner's own name, so it only fills a gap (2026-12-30).
+			if a.Name != "" && (strings.TrimSpace(out.Name) == "" || out.Name == t.Slug) {
 				out.Name = a.Name
 			}
 			out.Phone = a.Phone

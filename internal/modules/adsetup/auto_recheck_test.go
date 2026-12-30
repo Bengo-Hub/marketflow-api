@@ -1,8 +1,11 @@
 package adsetup
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +187,47 @@ func TestTryAgainLeadFormIgnoresTheWeeklyWait(t *testing.T) {
 	guide(&f2, "1")
 	if !strings.Contains(strings.Join(f2.Steps, " "), "press Try again") {
 		t.Fatalf("steps %v", f2.Steps)
+	}
+}
+
+// 30 December 2026: the total limit had paused the campaign, the reads name running campaigns only,
+// and the owner's Try again answered "nothing to send". Try again now works on the paused campaign;
+// Check now, which covers the whole account, says that the campaign is paused.
+func TestTryAgainWorksOnAPausedCampaign(t *testing.T) {
+	db, a, tid := recheckSetup(t)
+	ctx := context.Background()
+	f := &fake{reads: recheckReads(), write: autoWrite}
+	f.reads["campaign"] = strings.Replace(f.reads["campaign"], `"status":"ENABLED"`, `"status":"PAUSED"`, 1)
+	srv := f.server(t)
+	answer := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), "campaign.status = 'ENABLED'") {
+			_, _ = io.WriteString(w, `{}`) // no campaign runs
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		answer.ServeHTTP(w, r)
+	})
+	o := &AutoOptimiser{H: &Handler{DB: db, Logger: zap.NewNop()}, Logger: zap.NewNop(), WebhookBase: "https://api.example"}
+	ads := google.Ads{HTTP: srv.Client(), Base: srv.URL, Version: "v26", AccessToken: "tok"}
+	o.log(ctx, a, Change{Kind: KindAutomation, Key: KindAutomation + ":7", CampaignID: "7", CampaignName: "Software", Status: ChangeFailed,
+		Title: "Turned on Google's automatic assets in \"Software\"", Error: "google ads 400: x (INTERNAL_ERROR)"})
+	record := func() *ent.AuditLog {
+		return db.AuditLog.Query().Where(auditlog.TenantIDEQ(tid), payloadIs("kind", KindAutomation)).OnlyX(ctx)
+	}
+
+	_ = o.checkNow(ctx, ads, a)
+	if c := changeOf(record()); c.Status != ChangeFailed || len(c.Attempts) == 0 || !strings.Contains(c.Attempts[len(c.Attempts)-1].Error, "this campaign is paused") {
+		t.Fatalf("check now: %+v", c)
+	}
+	before := len(f.writes)
+	c, err := o.retryOne(ctx, ads, a, record())
+	if err != nil || c.Status != ChangeApplied {
+		t.Fatalf("try again: %+v %v", c, err)
+	}
+	if sent := strings.Join(f.writes[before:], "\n"); !strings.Contains(sent, `"assetAutomationType":"TEXT_ASSET_AUTOMATION"`) || strings.Contains(sent, `"status":"ENABLED"`) {
+		t.Fatalf("the change goes out and the campaign stays paused: %s", sent)
 	}
 }
 

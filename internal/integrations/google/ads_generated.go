@@ -110,7 +110,7 @@ func (a Ads) CampaignAssets(ctx context.Context, customerID, campaignID string) 
 // GeneratedImages lists the pictures Google made in the running Performance Max campaigns.
 func (a Ads) GeneratedImages(ctx context.Context, customerID string) ([]AssetRow, error) {
 	rows, err := a.search(ctx, customerID, assetRowsQuery+"asset_group_asset.source = 'AUTOMATICALLY_CREATED' AND asset.type = 'IMAGE' "+
-		"AND campaign.status = 'ENABLED' AND asset_group.status = 'ENABLED' AND asset_group_asset.status != 'REMOVED' LIMIT 500")
+		"AND "+a.reach()+" AND asset_group.status = 'ENABLED' AND asset_group_asset.status != 'REMOVED' LIMIT 500")
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ type Signal struct {
 
 // Signals reads the signals of one campaign's asset groups, or of every running group with "".
 func (a Ads) Signals(ctx context.Context, customerID, campaignID string) ([]Signal, error) {
-	where := "asset_group.status = 'ENABLED' AND campaign.status = 'ENABLED'"
+	where := "asset_group.status = 'ENABLED' AND " + a.reach()
 	if campaignID != "" {
 		if !digitsOnly.MatchString(campaignID) {
 			return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)

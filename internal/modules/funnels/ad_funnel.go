@@ -92,9 +92,9 @@ func (s *Service) ForAds() func(ctx context.Context, tenantID, briefID uuid.UUID
 
 // leadForm matches the portal's default form block.
 func leadForm(language string) map[string]any {
-	title, cta, name, phone := "Leave your details", "Send", "Name", "Phone or WhatsApp"
+	title, cta, name, phone := "Leave your details", "Contact me", "Name", "Phone or WhatsApp"
 	if language == "sw" {
-		title, cta, name, phone = "Acha maelezo yako", "Tuma", "Jina", "Simu au WhatsApp"
+		title, cta, name, phone = "Acha maelezo yako", "Wasiliana nami", "Jina", "Simu au WhatsApp"
 	}
 	return map[string]any{
 		"block_type": "form",
@@ -103,7 +103,7 @@ func leadForm(language string) map[string]any {
 		"fields": []map[string]any{
 			{"key": "first_name", "label": name, "type": "text", "required": true},
 			{"key": "phone", "label": phone, "type": "tel", "required": true},
-			{"key": "email", "label": "Email", "type": "email"},
+			{"key": "email", "label": "Email", "type": "email", "required": true}, // both, on every sign-up (owner, 2026-12-01)
 		},
 	}
 }

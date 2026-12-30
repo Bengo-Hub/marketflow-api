@@ -19,7 +19,7 @@ type CampaignBrand struct {
 
 // CampaignBrands reads the brand of one campaign, or of every running Performance Max campaign with "".
 func (a Ads) CampaignBrands(ctx context.Context, customerID, campaignID string) (map[string]CampaignBrand, error) {
-	where := "campaign.status = 'ENABLED'"
+	where := a.reach()
 	if campaignID != "" {
 		if !digitsOnly.MatchString(campaignID) {
 			return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)

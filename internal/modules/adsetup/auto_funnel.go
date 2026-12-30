@@ -197,7 +197,7 @@ func pageContent(business string, p Profile, texts []string, portal string) (fun
 	if len(offers) == 0 {
 		return funnels.CampaignFunnelInput{}, false
 	}
-	in := funnels.CampaignFunnelInput{Headline: offers[0].Name, Subheadline: "Leave your name and phone number. " + business + " replies with the price and how to order."}
+	in := funnels.CampaignFunnelInput{Headline: offers[0].Name, Subheadline: "Leave your name, phone number and email. " + business + " replies with the price and how to order."}
 	for _, f := range offers {
 		if in.ImageURL = pictureURL(f.ImageURL, portal); in.ImageURL != "" {
 			break
@@ -348,7 +348,7 @@ func (o *AutoOptimiser) LinkLeadPage(ctx context.Context, ads google.Ads, a *ent
 	if err != nil {
 		return "", 0, nil, err
 	}
-	running, err := ads.AssetGroups(ctx, a.ExternalID)
+	running, err := ads.ForCampaign(campaignID).AssetGroups(ctx, a.ExternalID)
 	if err != nil {
 		return "", 0, nil, err
 	}
