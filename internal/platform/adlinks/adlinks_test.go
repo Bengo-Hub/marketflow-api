@@ -13,8 +13,12 @@ func TestGoogleLinks(t *testing.T) {
 		"no campaign": {GoogleConversions("2018958413"), "https://ads.google.com/aw/conversions?__e=2018958413"},
 		"bad ids dropped": {Google("campaigns/settings", "x&y=1", "campaignId", "1;drop"),
 			"https://ads.google.com/aw/campaigns/settings"},
-		"meta":   {MetaCampaign("act_123", "456"), "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=123&selected_campaign_ids=456"},
-		"tiktok": {TikTokCampaign("789", ""), "https://ads.tiktok.com/i18n/perf/campaign?aadvid=789"},
+		"meta": {MetaCampaign("act_123", "456"), "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=123&selected_campaign_ids=456"},
+		"meta ad set to edit": {MetaEdit("act_123", "456", "789"),
+			"https://adsmanager.facebook.com/adsmanager/manage/adsets/edit?act=123&selected_campaign_ids=456&selected_adset_ids=789"},
+		"meta campaign to edit": {MetaEdit("act_123", "456", ""), "https://adsmanager.facebook.com/adsmanager/manage/campaigns/edit?act=123&selected_campaign_ids=456"},
+		"meta nothing made yet": {MetaEdit("act_123", "", ""), "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=123"},
+		"tiktok":                {TikTokCampaign("789", ""), "https://ads.tiktok.com/i18n/perf/campaign?aadvid=789"},
 	}
 	for name, c := range cases {
 		if c[0] != c[1] {

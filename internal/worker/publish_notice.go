@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
@@ -46,7 +47,26 @@ func (n *PublishFailureNotice) Launch(ctx context.Context, f adsmanager.FailedLa
 		next = "Open it and press Try again. MarketFlow carries on from where it stopped: "
 	}
 	n.tell(ctx, f.TenantID, "ad_launch_failed", fmt.Sprintf("ad-launch-failed-%s-%d", f.CampaignID, f.At.Unix()), "Your ad did not start", "/campaigns/"+f.CampaignID.String(),
-		fmt.Sprintf("MarketFlow could not finish setting up your ad \"%s\". It is not running and nothing was spent.\n\nReason: %s\n\n%s", f.Name, f.Reason, next))
+		fmt.Sprintf("MarketFlow could not finish setting up your ad \"%s\". It is not running and nothing was spent.\n\n%s\n\n%s", f.Name, whatToDo(f), next))
+}
+
+// whatToDo is the reason of a failed ad with its steps and the pages they are done on; the provider's
+// own words only when nothing better is known.
+func whatToDo(f adsmanager.FailedLaunch) string {
+	if f.Remedy == nil {
+		return "Reason: " + f.Reason
+	}
+	var b strings.Builder
+	b.WriteString("Reason: " + f.Remedy.Title + ". " + f.Remedy.Text + "\n\nWhat to do:")
+	for i, s := range f.Remedy.Steps {
+		fmt.Fprintf(&b, "\n%d. %s", i+1, s)
+	}
+	for _, l := range f.Remedy.Links {
+		if l.URL != "" { // MarketFlow's own pages are reached from the ad's page below
+			b.WriteString("\n\n" + l.Label + ": " + l.URL)
+		}
+	}
+	return b.String()
 }
 
 // tell emails every admin of the tenant once per key. body ends with the link to path in the app.

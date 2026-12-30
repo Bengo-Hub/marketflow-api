@@ -6,6 +6,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 )
 
@@ -19,6 +20,9 @@ type Fix struct {
 	// Link opens the Google Ads page the fix is done on, in the right account (adlinks).
 	Link      string `json:"link,omitempty"`
 	LinkLabel string `json:"link_label,omitempty"`
+	// Steps are what the owner does, in order, and Links the pages they do it on (adsmanager.Remedy).
+	Steps []string                `json:"steps,omitempty"`
+	Links []adsmanager.RemedyLink `json:"links,omitempty"`
 }
 
 const (

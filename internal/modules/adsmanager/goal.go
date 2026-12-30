@@ -3,6 +3,7 @@ package adsmanager
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -89,8 +90,44 @@ const (
 	needsPrivacy   = "A form ad needs your privacy policy link, which Meta shows on the form: add it in Settings, Public profile."
 )
 
+// WhatsAppLinkURL is where a Page's owner links its WhatsApp number.
+const WhatsAppLinkURL = "https://www.facebook.com/settings/?tab=linked_whatsapp"
+
+// needsWhatsApp goes before Meta's words when it refuses an ad that opens WhatsApp because the Page has
+// no number linked.
+const needsWhatsApp = "Your Facebook Page has no WhatsApp number linked, and this ad opens WhatsApp. Link the number at " + WhatsAppLinkURL +
+	" and press Try again, or press Change goal and choose Website visits, which needs no WhatsApp link. Facebook said: "
+
+var noWhatsAppLinked = regexp.MustCompile(`(?i)\bnot (linked|connected) to an? (verified )?whatsapp\b`)
+
+// whatsAppMissing reports Meta's answer that the Page has no WhatsApp number linked ("Your Page is not
+// linked to a WhatsApp account"). Meta does not say so before the ad set is made (metalock).
+func whatsAppMissing(msg string) bool { return noWhatsAppLinked.MatchString(msg) }
+
+// startGoal is the goal of an ad nobody chose one for, and a note when it is not the wanted one: the
+// next of leads, sales on WhatsApp and visits to the business's page that Meta takes now, never
+// engagement. form is formProblem's answer for a leads ad, noWhatsApp Meta's last word on the Page's
+// number, link the page people could visit.
+func startGoal(want, form string, noWhatsApp bool, link string) (goal, note string) {
+	if want == GoalTraffic || want == GoalLeads && form == "" || want != GoalLeads && !noWhatsApp {
+		return want, ""
+	}
+	const missing = "Facebook says your Page has no WhatsApp number linked. Link it at " + WhatsAppLinkURL + " to run ads that open WhatsApp."
+	if want == GoalLeads {
+		note = form + " "
+	}
+	switch {
+	case noWhatsApp && strings.HasPrefix(link, "https://"):
+		return GoalTraffic, note + missing + " Until then this ad starts as Website visits: people open your page and reach you there."
+	case want != GoalLeads:
+		return want, missing
+	}
+	return GoalSales, note + "Until then this ad starts as Sales: people order on your WhatsApp. Your number must be linked to your Facebook Page for that: check it at " +
+		WhatsAppLinkURL + "."
+}
+
 // formProblem is why Meta would refuse a form ad now, "" when it would take one. An ad nobody chose a
-// goal for then starts as sales on WhatsApp, never as engagement.
+// goal for then starts with another one (startGoal).
 func formProblem(terms *bool, privacyURL string) string {
 	switch {
 	case !strings.HasPrefix(privacyURL, "https://"):

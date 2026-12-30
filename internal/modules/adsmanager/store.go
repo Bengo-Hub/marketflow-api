@@ -104,6 +104,7 @@ type FailedLaunch struct {
 	Name, Reason         string
 	At                   time.Time
 	CanRetry             bool
+	Remedy               *Remedy
 }
 
 // Meta automation switches (tenant row over the platform row, on unless "off").
@@ -215,9 +216,10 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 		}
 		return w.save(ctx, c.ID, l, status)
 	}
-	before, stage := l.State.Attempts, l.State.Stage
+	before, stage, hadSet := l.State.Attempts, l.State.Stage, l.State.AdSetID != ""
 	st, err := Step(ctx, w.Meta, plan, l.State, w.Now().UTC(), funded, save)
 	w.noteLock(ctx, l.Plan.AdAccountConnID, stage, st)
+	w.noteWhatsApp(ctx, l.Plan, hadSet, st)
 	switch {
 	case err != nil:
 		return err
@@ -249,14 +251,35 @@ func (w *Worker) noteLock(ctx context.Context, account, stage string, st State) 
 	}
 }
 
+// noteWhatsApp keeps on the Page whether Meta took an ad of it that opens WhatsApp: the next Boost form
+// then starts with a goal that can run (startGoal).
+func (w *Worker) noteWhatsApp(ctx context.Context, p storedPlan, hadSet bool, st State) {
+	id, err := uuid.Parse(p.PageConnID)
+	if err != nil || !opensWhatsApp(p.Objective) {
+		return
+	}
+	switch {
+	case st.Stage == StageFailed && whatsAppMissing(st.Error):
+		err = metalock.SetNoWhatsApp(ctx, w.DB, id)
+	case !hadSet && st.AdSetID != "":
+		err = metalock.ClearNoWhatsApp(ctx, w.DB, id)
+	}
+	if err != nil {
+		w.Logger.Warn("the Page's WhatsApp link not kept", zap.String("page", p.PageConnID), zap.Error(err))
+	}
+}
+
 // failed logs a launch that stopped and tells the owner (OnFailed).
 func (w *Worker) failed(ctx context.Context, c *ent.Campaign, st State) {
 	w.Logger.Warn("launch failed", zap.String("campaign", c.ID.String()), zap.String("stage", st.FailedAt), zap.String("error", st.Error))
 	if w.OnFailed != nil {
 		w.OnFailed(ctx, FailedLaunch{TenantID: c.TenantID, CampaignID: c.ID, Name: c.Name, Reason: st.Error,
-			At: w.Now().UTC(), CanRetry: retryable(CampaignFailed, st) == nil})
+			At: w.Now().UTC(), CanRetry: retryable(CampaignFailed, st) == nil, Remedy: remedyAt(c, st)})
 	}
 }
+
+// videoGone stops a launch whose video was deleted.
+const videoGone = "the video for this boost no longer exists"
 
 // plan rebuilds the launch plan with fresh tokens and the asset's current URL.
 func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan, error) {
@@ -271,7 +294,7 @@ func (w *Worker) plan(ctx context.Context, c *ent.Campaign, sp storedPlan) (Plan
 	assetID, _ := uuid.Parse(sp.AssetID)
 	asset, err := w.DB.CreativeAsset.Get(ctx, assetID)
 	if err != nil || asset.TenantID != c.TenantID || asset.PurgedAt != nil {
-		return Plan{}, fmt.Errorf("the video for this boost no longer exists")
+		return Plan{}, errors.New(videoGone)
 	}
 	if err := brandimages.CheckUse(ctx, w.DB, c.TenantID, asset.VersionID); errors.Is(err, brandimages.ErrFaceUse) {
 		return Plan{}, err

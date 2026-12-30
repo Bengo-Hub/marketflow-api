@@ -28,7 +28,7 @@ var (
 
 // Fix codes of an unfinished launch.
 const (
-	codeLaunchFailed  = "LAUNCH_FAILED"
+	codeLaunchFailed  = adsmanager.RemedyOther
 	codeLaunchStopped = "LAUNCH_STOPPED"
 	codeLaunchRunning = "LAUNCH_RUNNING"
 )
@@ -45,16 +45,7 @@ func markLaunch(r *Row, c *ent.Campaign) {
 	switch {
 	case left.Failed:
 		r.Status = StatusFailed
-		f = Fix{Code: codeLaunchFailed, Severity: sevBlocking, Title: "This ad never started: MarketFlow could not finish setting it up",
-			Fix: "Nobody paused it, and nothing was spent."}
-		if left.CanRetry {
-			f.Fix += " Press Try again: MarketFlow carries on from where it stopped."
-		} else {
-			f.Fix += " Start a new boost from the Studio."
-		}
-		if why != "" {
-			f.Fix += " What went wrong: " + clip(why, 400)
-		}
+		f = launchFailed(left)
 	case c.Status == adsmanager.CampaignPaused:
 		r.Status = StatusPaused
 		f = Fix{Code: codeLaunchStopped, Severity: sevBlocking, Title: "It was paused before it started",
@@ -68,6 +59,21 @@ func markLaunch(r *Row, c *ent.Campaign) {
 		}
 	}
 	r.Fixes, r.StatusReasons, r.StatusCodes = []Fix{f}, []string{f.Title}, []string{f.Code}
+	if f.Code == codeLaunchFailed && why != "" {
+		r.StatusReasons = []string{f.Title + ". " + clip(why, 200)}
+	}
+}
+
+// launchFailed says why an ad never started, the cause first (owner, 2026-12-30: a boost "failed to
+// publish with no clear reason", while the reason stood at the end of the text), then the steps and the
+// page they are done on.
+func launchFailed(left *adsmanager.LaunchLeft) Fix {
+	m := left.Remedy
+	if m == nil {
+		return Fix{Code: codeLaunchFailed, Severity: sevBlocking, Title: "This ad never started", Fix: "Nothing was spent. Start a new boost from the Studio."}
+	}
+	return Fix{Code: m.Code, Severity: sevBlocking, Title: "This ad never started. " + m.Title,
+		Fix: m.Text, Steps: m.Steps, Links: m.Links}
 }
 
 // launchStep says what a running launch waits for.

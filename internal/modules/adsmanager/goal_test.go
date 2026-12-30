@@ -149,7 +149,7 @@ func TestChangeGoalStartsTheLaunchAgain(t *testing.T) {
 	}
 }
 
-// Herine's boost, 2026-12-28: its ad set was archived on Meta before the ad was made, and every "Try
+// A boost, 2026-12-28: its ad set was archived on Meta before the ad was made, and every "Try
 // again" met the same refusal. The launch stops at once, and Try again makes the campaign anew.
 func TestRetryAfterMetaArchivedTheAdSet(t *testing.T) {
 	db := runAdsDB(t)
@@ -219,6 +219,10 @@ func TestGoals(t *testing.T) {
 			t.Errorf("%s and %s do not match", goal, outcome)
 		}
 	}
+	boost := &ent.Campaign{CampaignType: "lead_gen", Metadata: map[string]any{"launch": stored{Plan: storedPlan{Objective: outcomeSales}}}}
+	if GoalName(boost) != "Sales" || GoalName(&ent.Campaign{CampaignType: "lead_gen"}) != "" {
+		t.Error("the goal of a boost is not named")
+	}
 	yes, no := true, false
 	for _, c := range []struct {
 		terms   *bool
@@ -251,7 +255,7 @@ func TestLaunchSales(t *testing.T) {
 		t.Fatalf("a locked account: %+v", st)
 	}
 
-	refused := &refusingSet{fakeGraph: &fakeGraph{}}
+	refused := &refusingSet{fakeGraph: &fakeGraph{}, words: "This destination type is not allowed"}
 	st, _ = Step(ctx, refused, p, State{Stage: StageAdSet, CampaignID: "c1"}, now, hasMoney, keep)
 	if st.Stage != StageFailed || refused.tries != 1 || !strings.Contains(st.Error, "destination") {
 		t.Fatalf("a refused ad set: %+v, %d tries", st, refused.tries)
@@ -261,11 +265,104 @@ func TestLaunchSales(t *testing.T) {
 type refusingSet struct {
 	*fakeGraph
 	tries int
+	words string
 }
 
 func (g *refusingSet) CreateAdSet(context.Context, string, string, meta.AdSetInput) (string, error) {
 	g.tries++
-	return "", &meta.GraphError{Status: 400, Code: 100, Message: "This destination type is not allowed"}
+	return "", &meta.GraphError{Status: 400, Code: 100, Message: g.words}
+}
+
+const noNumber = "Invalid parameter: Your Page is not linked to a WhatsApp account. Connect a WhatsApp Business account to drive traffic to WhatsApp."
+
+// A boost, 2026-12-30: the Page had no WhatsApp number linked, which Meta says only when the
+// ad set is made. The launch stops at once and says what to do; a website ad is not held back by it.
+func TestLaunchWithoutWhatsAppNumber(t *testing.T) {
+	now := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
+	p := plan(now)
+	p.Objective = outcomeSales
+	g := &refusingSet{fakeGraph: &fakeGraph{}, words: noNumber}
+	st, _ := Step(context.Background(), g, p, State{Stage: StageAdSet, CampaignID: "c1"}, now, hasMoney, keep)
+	if st.Stage != StageFailed || st.FailedAt != StageAdSet || g.tries != 1 || !strings.HasPrefix(st.Error, needsWhatsApp) || !strings.Contains(st.Error, WhatsAppLinkURL) {
+		t.Fatalf("%+v, %d tries", st, g.tries)
+	}
+	c := &ent.Campaign{Status: CampaignFailed, Metadata: map[string]any{"launch": stored{Plan: storedPlan{Objective: outcomeSales}, State: st}}}
+	if left := Unfinished(c); left == nil || !left.CanRetry || left.Remedy == nil || left.Remedy.Code != RemedyWhatsApp {
+		t.Fatalf("%+v", left)
+	}
+	if m, _ := view(c)["remedy"].(*Remedy); m == nil || m.Links[0].URL != WhatsAppLinkURL || view(c)["retryable"] != true {
+		t.Fatalf("%v", view(c))
+	}
+	// A launch that failed before this version keeps Meta's words only: it is known by them too.
+	if !whatsAppMissing("Meta did not accept the audience, budget or goal of this ad: "+noNumber) || whatsAppMissing("This destination type is not allowed") {
+		t.Fatal("Meta's words are not read")
+	}
+}
+
+func TestStartGoal(t *testing.T) {
+	const page = "https://shop.example/p/1"
+	for _, c := range []struct {
+		want, form string
+		missing    bool
+		link       string
+		goal, says string
+	}{
+		{GoalLeads, "", false, page, GoalLeads, ""},
+		{GoalLeads, "", true, page, GoalLeads, ""},
+		{GoalLeads, needsLeadTerms, false, page, GoalSales, LeadTermsURL},
+		{GoalLeads, needsLeadTerms, true, page, GoalTraffic, WhatsAppLinkURL},
+		{GoalLeads, needsLeadTerms, true, "", GoalSales, WhatsAppLinkURL},
+		{GoalSales, "", false, page, GoalSales, ""},
+		{GoalSales, "", true, page, GoalTraffic, WhatsAppLinkURL},
+		{GoalWhatsApp, "", true, "", GoalWhatsApp, WhatsAppLinkURL},
+		{GoalTraffic, "", true, page, GoalTraffic, ""},
+	} {
+		goal, note := startGoal(c.want, c.form, c.missing, c.link)
+		if goal != c.goal || !strings.Contains(note, c.says) || (c.says == "") != (note == "") {
+			t.Errorf("%+v: %s, %q", c, goal, note)
+		}
+	}
+}
+
+// What Meta answered about the Page's WhatsApp number is kept on the Page, and the next ad nobody chose
+// a goal for starts with one that can run.
+func TestMissingWhatsAppNumberIsRemembered(t *testing.T) {
+	db := runAdsDB(t)
+	tid, vid := runAdsFixture(t, db, nil)
+	ctx := context.Background()
+	h, p := goalHandler(t, db, tid, &goalGraph{terms: "false"})
+	h.AdLink = func(context.Context, *ent.CreativeVersion, string) string { return "https://shop.example/p/1" }
+	w := &Worker{DB: db, Logger: zap.NewNop()}
+	open := func() (out BoostPreset) {
+		t.Helper()
+		getForm(t, h.BoostPresetFor, tid, "version_id="+vid.String(), &out)
+		return out
+	}
+
+	p.Objective = outcomeSales
+	w.noteWhatsApp(ctx, p, false, State{Stage: StageFailed, Error: needsWhatsApp + noNumber})
+	if got := open(); got.Objective != GoalTraffic || !got.WhatsAppMissing || got.WhatsAppLinkURL != WhatsAppLinkURL || got.Link == "" || !strings.Contains(got.GoalNote, LeadTermsURL) {
+		t.Fatalf("form after the refusal: %+v", got)
+	}
+	if wp, err := h.waPlan(ctx, tid, vid, 5000, 7, "", 0, ""); err != nil || wp.Objective != GoalTraffic || !strings.HasPrefix(wp.Input.Link, "https://") || wp.Input.PrivacyURL != "" {
+		t.Fatalf("Run ads after the refusal: %+v %v", wp, err)
+	}
+	// Somebody who picks Sales may have linked the number since: told, not stopped.
+	if wp, err := h.waPlan(ctx, tid, vid, 5000, 7, "", 0, GoalSales); err != nil || wp.Objective != GoalSales || wp.Problem != "" || !strings.Contains(wp.Note, WhatsAppLinkURL) {
+		t.Fatalf("picked Sales: %+v %v", wp, err)
+	}
+
+	// A website ad says nothing about the number; one that opens WhatsApp and was taken does.
+	site := p
+	site.Objective = outcomeTraffic
+	w.noteWhatsApp(ctx, site, false, State{Stage: StageVideo, AdSetID: "as1"})
+	if got := open(); !got.WhatsAppMissing {
+		t.Fatal("a website ad cleared the note")
+	}
+	w.noteWhatsApp(ctx, p, false, State{Stage: StageVideo, AdSetID: "as1"})
+	if got := open(); got.WhatsAppMissing || got.Objective != GoalSales {
+		t.Fatalf("after Meta took one: %+v", got)
+	}
 }
 
 // The Boost form starts with Leads. When Meta would refuse a form ad it starts with Sales and says

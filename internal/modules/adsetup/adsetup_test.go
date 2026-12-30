@@ -252,7 +252,7 @@ func TestRunFixRefusals(t *testing.T) {
 
 func metaIn(srv *httptest.Server) metaInput {
 	return metaInput{Client: meta.NewClient("").WithBase(srv.URL, srv.Client()), Token: "SECRET", ActID: "act_77", Business: "Digitika",
-		Pages: []metaPage{{"p1", "Digitika", "ptok"}}, Website: "www.digitika.example", Now: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Cfg: defaults()}
+		Pages: []metaPage{{ID: "p1", Name: "Digitika", Token: "ptok"}}, Website: "www.digitika.example", Now: time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC), Cfg: defaults()}
 }
 
 const actFields = "id,account_id,name,account_status,disable_reason,currency,business_country_code,timezone_name,amount_spent,spend_cap,balance,is_prepay_account,funding_source,funding_source_details,min_daily_budget,business_name,business_street,business_city"
@@ -300,6 +300,9 @@ func TestMetaChecklistAndFixes(t *testing.T) {
 		!strings.HasPrefix(f.writes[1], "/v27.0/p1/leadgen_forms ") || !strings.Contains(f.writes[1], "access_token=ptok") {
 		t.Errorf("form: %v %v", err, f.writes)
 	}
+	// What Meta's refusal of an ad showed about the Page's number is told.
+	in.Pages[0].NoWhatsApp = true
+	want(t, metaChecklist(context.Background(), in), map[string]string{"meta.whatsapp:p1": StatusWarning})
 	// Without the permission the fix is not offered.
 	in.Scopes = []string{"ads_read"}
 	items = metaChecklist(context.Background(), in)

@@ -218,6 +218,9 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		if meta.NeedsPerson(err) {
 			return fail(needsOwner + err.Error())
 		}
+		if opensWhatsApp(p.Objective) && whatsAppMissing(err.Error()) {
+			return fail(needsWhatsApp + err.Error())
+		}
 		if archivedOnMeta(err.Error()) {
 			return fail("Its campaign was archived or deleted on Meta before the ad was finished. Press Try again and MarketFlow makes it again. " + err.Error())
 		}
@@ -290,7 +293,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			id, err := g.CreateAdSet(ctx, p.Token, p.AdAccountID, in)
 			if err != nil {
-				if why, ok := refusedField(err); ok {
+				if why, ok := refusedField(err); ok && !whatsAppMissing(why) {
 					return fail("Meta did not accept the audience, budget or goal of this ad: " + why)
 				}
 				return retry(err)

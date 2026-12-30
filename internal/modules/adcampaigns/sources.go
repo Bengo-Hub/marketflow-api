@@ -399,8 +399,10 @@ func humanReasons(rs []string) []string {
 	return out
 }
 
+// dateOf is the day of a platform's time, "" without one. Meta gives a campaign that has no ad set yet
+// the start time zero, 1 January 1970.
 func dateOf(s string) string {
-	if len(s) >= 10 {
+	if len(s) >= 10 && !strings.HasPrefix(s, "1970-01-01") {
 		return s[:10]
 	}
 	return ""

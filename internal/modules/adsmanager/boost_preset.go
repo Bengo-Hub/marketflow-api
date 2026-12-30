@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -15,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 )
 
@@ -27,7 +29,11 @@ type BoostPreset struct {
 	Objective    string `json:"objective"`
 	GoalNote     string `json:"goal_note,omitempty"`
 	LeadTermsURL string `json:"lead_terms_url,omitempty"`
-	Days         int    `json:"days"`
+	// WhatsAppLinkURL is where the Page's WhatsApp number is linked, which ads that open WhatsApp need.
+	// WhatsAppMissing: Meta lately refused an ad of this Page because it has none.
+	WhatsAppLinkURL string `json:"whatsapp_link_url,omitempty"`
+	WhatsAppMissing bool   `json:"whatsapp_missing,omitempty"`
+	Days            int    `json:"days"`
 	// Budgets is the default budget per ad account, in that account's own currency; an account whose
 	// rate cannot be read is missing.
 	Budgets map[string]int64 `json:"budgets"`
@@ -162,9 +168,8 @@ func (h *Handler) BoostPresetFor(w http.ResponseWriter, r *http.Request) {
 	if accepted != nil && !*accepted {
 		p.LeadTermsURL = LeadTermsURL
 	}
-	if why := formProblem(accepted, p.PrivacyURL); why != "" && p.Objective == GoalLeads {
-		p.Objective, p.GoalNote = GoalSales, why+" Until then this ad starts as Sales: people order on your WhatsApp."
-	}
+	p.WhatsAppMissing, p.WhatsAppLinkURL = metalock.NoWhatsApp(pg, time.Now()), WhatsAppLinkURL
+	p.Objective, p.GoalNote = startGoal(p.Objective, formProblem(accepted, p.PrivacyURL), p.WhatsAppMissing, p.Link)
 	p.Message = <-text
 	httpapi.JSON(w, http.StatusOK, p)
 }

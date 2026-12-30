@@ -64,8 +64,10 @@ type Quote struct {
 	Funding       Funding  `json:"funding"`
 	LaunchCredits int      `json:"launch_credits"` // MarketFlow's charge, credits
 	Blockers      []string `json:"blockers,omitempty"`
-	AccountName   string   `json:"account_name"`
-	AccountID     string   `json:"ad_account_id"`
+	// LimitNote says that the ad account's own spending limit on Meta ends before this budget does.
+	LimitNote   string `json:"limit_note,omitempty"`
+	AccountName string `json:"account_name"`
+	AccountID   string `json:"ad_account_id"`
 	// MinBudget is the smallest total this account takes for these days (Meta's own account
 	// minimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget
 	// is the budget to use when the one typed is under it.
@@ -131,6 +133,7 @@ func BuildQuote(a *meta.AdAccount, budget int64, days, launchCredits int) Quote 
 		q.Blockers = append(q.Blockers, fmt.Sprintf("Meta needs at least %s %d for %d days on this account", a.Currency, q.MinBudget, days))
 	}
 	q.RecommendedBudget = max(budget, q.MinBudget)
+	q.LimitNote = limitNote(a, budget)
 	switch {
 	case !a.IsPrepayAccount && a.FundingSource != "":
 		q.Funding = FundingCard
@@ -145,6 +148,27 @@ func BuildQuote(a *meta.AdAccount, budget int64, days, launchCredits int) Quote 
 		q.Funding, q.Shortfall = FundingUnknown, budget
 	}
 	return q
+}
+
+// limitNote compares the budget with what the account's own spending limit leaves ("" when it fits, or
+// there is no limit). Meta takes such an ad and stops it, with every other ad, once the limit is
+// reached (2026-12-30: KES 431 left for a boost of KES 4,550). It stops no launch: the
+// owner may raise the limit while the ad is in review.
+func limitNote(a *meta.AdAccount, budget int64) string {
+	limit, _ := strconv.ParseInt(strings.TrimSpace(a.SpendCap), 10, 64)
+	spent, _ := strconv.ParseInt(strings.TrimSpace(a.AmountSpent), 10, 64)
+	if limit <= 0 || budget <= 0 {
+		return ""
+	}
+	left := FromMinor(strconv.FormatInt(max(limit-spent, 0), 10), a.Currency)
+	switch {
+	case left <= 0:
+		return "This ad account has reached its own spending limit on Meta, so none of its ads run. Raise the limit on Meta's billing page."
+	case left < budget:
+		return fmt.Sprintf("This ad account's own spending limit on Meta leaves %s, less than this budget of %s, so Meta would stop the ad early. Raise the limit on Meta's billing page.",
+			money(left, a.Currency), money(budget, a.Currency))
+	}
+	return ""
 }
 
 // parseAmount reads funding_source_details.amount, which Meta returns as display text such as

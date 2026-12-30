@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 )
 
 // Owner, 2026-12-28: "why is the campaign paused??" Nobody had paused it: the launch had failed. The
@@ -29,6 +31,10 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 		"stopped":  launch("stopped", "paused", map[string]any{"stage": "review"}),
 		"live":     launch("live", "paused", map[string]any{"stage": "live"}),
 		"spending": launch("spending", "failed", map[string]any{"stage": "failed", "failed_at": "ad"}),
+		"nowa": launch("nowa", "failed", map[string]any{"stage": "failed", "failed_at": "adset",
+			"error": "Meta did not accept the audience, budget or goal of this ad: Invalid parameter: Your Page is not linked to a WhatsApp account."}),
+		"locked": launch("locked", "failed", map[string]any{"stage": "failed", "failed_at": "campaign",
+			"error": "Facebook wants the owner of this ad account to confirm it is really them. Open Meta Ads Manager on Facebook, follow its message, then press Try again. Facebook said: code 31"}),
 	}
 	src := &fakeSource{platform: Meta, accType: "meta_ad_account"}
 	for ext := range ids {
@@ -49,19 +55,26 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 	}
 	for ext, want := range map[string]struct{ status, code, says string }{
 		"failed":  {StatusFailed, codeLaunchFailed, "Press Try again"},
-		"refused": {StatusFailed, codeLaunchFailed, "Start a new boost"},
+		"refused": {StatusFailed, adsmanager.RemedyRejected, "press Request review"},
 		"review":  {StatusInReview, codeLaunchRunning, "once Meta approves it"},
 		"funding": {StatusInReview, codeLaunchRunning, "spending limit"},
 		"stopped": {StatusPaused, codeLaunchStopped, "Resume it"},
 		"live":    {StatusPaused, "PAUSED", "Resume it here"},
+		"nowa":    {StatusFailed, adsmanager.RemedyWhatsApp, "Website visits"},
+		"locked":  {StatusFailed, adsmanager.RemedyOwner, "Press Start authentication"},
 	} {
 		r := rows[ext]
-		if r.Status != want.status || len(r.Fixes) != 1 || r.Fixes[0].Code != want.code || !strings.Contains(r.Fixes[0].Fix, want.says) {
+		if r.Status != want.status || len(r.Fixes) != 1 || r.Fixes[0].Code != want.code ||
+			!strings.Contains(r.Fixes[0].Fix+" "+strings.Join(r.Fixes[0].Steps, " "), want.says) {
 			t.Errorf("%s: %s %+v", ext, r.Status, r.Fixes)
 		}
 	}
-	if r := rows["failed"]; !strings.Contains(r.Fixes[0].Fix, "Meta gave no id") {
-		t.Errorf("the reason is missing: %s", r.Fixes[0].Fix)
+	// The cause comes first, in the list as well.
+	if r := rows["failed"]; !strings.HasPrefix(r.Fixes[0].Fix, "gave up after 5 tries: Meta gave no id. ") || !strings.Contains(r.StatusReasons[0], "Meta gave no id") {
+		t.Errorf("the reason is missing: %s, %v", r.Fixes[0].Fix, r.StatusReasons)
+	}
+	if f := rows["nowa"].Fixes[0]; !strings.Contains(f.Title, "no WhatsApp number linked") || len(f.Links) != 1 || f.Links[0].URL != adsmanager.WhatsAppLinkURL {
+		t.Errorf("a Page without a number: %+v", f)
 	}
 	if r := rows["spending"]; r.Status != StatusActive || len(r.Fixes) != 0 {
 		t.Errorf("a running campaign must show as it is: %s %+v", r.Status, r.Fixes)

@@ -766,6 +766,9 @@ func (h *Handler) planMeta(ctx context.Context, tid uuid.UUID, pc *planCtx, pp *
 	pp.Blockers = append(pp.Blockers, q.Blockers...)
 	pp.LaunchCredits = q.LaunchCredits
 	pp.Funding = metaFunding(q)
+	if q.LimitNote != "" {
+		pp.Notes = append(pp.Notes, q.LimitNote)
+	}
 	near := ""
 	if pc.area == AreaNear {
 		near = pc.city

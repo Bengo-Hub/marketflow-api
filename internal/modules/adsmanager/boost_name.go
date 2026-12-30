@@ -8,12 +8,17 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
 )
 
 // boostGoals names each boost objective the way the owner reads it in Ads Manager.
 var boostGoals = map[string]string{GoalLeads: "Leads", GoalSales: "Sales", GoalWhatsApp: "WhatsApp chats", GoalTraffic: "Website visits"}
+
+// GoalName is what a boost is for in words ("Sales"), "" for a campaign that is no boost. Its campaign
+// type says "lead_gen" whatever the goal.
+func GoalName(c *ent.Campaign) string { return boostGoals[goalOf(launchOf(c).Plan.Objective)] }
 
 // boostTitleMax keeps the campaign name readable in Ads Manager's list.
 const boostTitleMax = 60

@@ -51,6 +51,20 @@ func TestNoteAndSince(t *testing.T) {
 			t.Fatalf("step %d: locked %v, metadata %v", i, is, got.Metadata)
 		}
 	}
+	// The missing WhatsApp number is its own note next to the lock.
+	if err := errors.Join(Set(ctx, db, a.ID), SetNoWhatsApp(ctx, db, a.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.ConnectedAccount.GetX(ctx, a.ID); !NoWhatsApp(got, time.Now()) || NoWhatsApp(got, time.Now().Add(8*24*time.Hour)) {
+		t.Fatalf("missing WhatsApp number: %v", got.Metadata)
+	}
+	if err := ClearNoWhatsApp(ctx, db, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := db.ConnectedAccount.GetX(ctx, a.ID)
+	if _, locked := Since(got, time.Now()); NoWhatsApp(got, time.Now()) || !locked {
+		t.Fatalf("the two notes are mixed up: %v", got.Metadata)
+	}
 	old := &ent.ConnectedAccount{Metadata: map[string]any{key: time.Now().Add(-8 * 24 * time.Hour).Format(time.RFC3339)}}
 	if _, is := Since(old, time.Now()); is {
 		t.Fatal("an answer of eight days ago still counts")

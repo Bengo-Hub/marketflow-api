@@ -1,6 +1,7 @@
 package adcampaigns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -260,7 +261,7 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 			p = MarketFlow
 		}
 		r := Row{Key: MarketFlow + ":" + c.ID.String(), Platform: p, CampaignID: &id, MadeInMF: true, Name: c.Name,
-			Status: localStatus(c.Status), PlatformStatus: c.Status, Objective: humanWord(c.CampaignType), Leads: leads[c.ID],
+			Status: localStatus(c.Status), PlatformStatus: c.Status, Objective: cmp.Or(adsmanager.GoalName(c), humanWord(c.CampaignType)), Leads: leads[c.ID],
 			ExternalID: externalIDOf(c)}
 		r.Currency = c.Currency
 		linkLaunchAccount(&r, c)

@@ -475,7 +475,7 @@ func (h *Handler) meta(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAccou
 	pages := make([]metaPage, 0, len(rows))
 	for _, p := range rows {
 		pt, _ := h.token(ctx, p)
-		pages = append(pages, metaPage{ID: p.ExternalID, Name: p.DisplayName, Token: pt})
+		pages = append(pages, metaPage{ID: p.ExternalID, Name: p.DisplayName, Token: pt, NoWhatsApp: metalock.NoWhatsApp(p, time.Now())})
 	}
 	in := metaInput{Client: h.Meta, Token: tok, ActID: a.ExternalID, Scopes: a.Scopes, Pages: pages, Business: t.Name, Now: time.Now(), Cfg: cfg,
 		ReconnectURL: "/" + t.Slug + "/settings/integrations", Web: h.Web, TXT: net.DefaultResolver.LookupTXT,

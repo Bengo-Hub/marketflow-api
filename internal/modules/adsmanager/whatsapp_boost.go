@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 	"github.com/bengobox/marketflow-api/internal/platform/postcaption"
 )
 
@@ -272,14 +274,28 @@ func (h *Handler) waPlan(ctx context.Context, tid, vid uuid.UUID, budget int64, 
 		in.Cities = []meta.GeoCity{c}
 		area = fmt.Sprintf("%s and %d km around it", c.Name, c.RadiusKm)
 	}
+	form := ""
 	if goal == GoalLeads {
-		if why := formProblem(<-terms, in.PrivacyURL); why != "" {
-			if picked {
-				plan.Problem = why
-			} else {
-				in.Objective, in.PrivacyURL = GoalSales, ""
-				plan.Note = why + " Until then this ad sends people to your WhatsApp to order."
-			}
+		form = formProblem(<-terms, in.PrivacyURL)
+	}
+	missing := metalock.NoWhatsApp(page, time.Now())
+	switch {
+	case picked && form != "":
+		plan.Problem = form
+	case picked && missing && opensWhatsApp(objectives[goal]):
+		// It may be linked by now: Meta says so only when the ad is made, so this stops nothing.
+		plan.Note = "Facebook said lately that your Page has no WhatsApp number linked, which this goal needs. Link it at " + WhatsAppLinkURL + " first."
+	case !picked:
+		link := in.Link
+		if missing && link == "" {
+			link = h.boostLink(ctx, v)
+		}
+		in.Objective, plan.Note = startGoal(goal, form, missing, link)
+		if in.Objective == GoalTraffic {
+			in.Link = link
+		}
+		if in.Objective != GoalLeads {
+			in.PrivacyURL = ""
 		}
 	}
 	plan.Input, plan.Objective, plan.Area = in, in.Objective, area

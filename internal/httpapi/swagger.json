@@ -20684,6 +20684,13 @@
                 },
                 "radius_min_km": {
                     "type": "integer"
+                },
+                "whatsapp_link_url": {
+                    "description": "WhatsAppLinkURL is where the Page's WhatsApp number is linked, which ads that open WhatsApp need.\nWhatsAppMissing: Meta lately refused an ad of this Page because it has none.",
+                    "type": "string"
+                },
+                "whatsapp_missing": {
+                    "type": "boolean"
                 }
             }
         },
@@ -21044,6 +21051,10 @@
                 "launch_credits": {
                     "description": "MarketFlow's charge, credits",
                     "type": "integer"
+                },
+                "limit_note": {
+                    "description": "LimitNote says that the ad account's own spending limit on Meta ends before this budget does.",
+                    "type": "string"
                 },
                 "min_budget": {
                     "description": "MinBudget is the smallest total this account takes for these days (Meta's own account\nminimum or MarketFlow's ads.min_daily_budget.meta, whichever is higher); RecommendedBudget\nis the budget to use when the one typed is under it.",

@@ -904,6 +904,10 @@ func view(c *ent.Campaign) map[string]any {
 	// boost failed while launching at a step it can resume from (the same rule as Retry).
 	l := launchOf(c)
 	out["retryable"] = retryable(c.Status, l.State) == nil
+	// A failed launch says what gets it running: the steps and the page they are done on.
+	if m := RemedyOf(c); m != nil {
+		out["remedy"] = m
+	}
 	// What Change goal starts from (change_goal.go).
 	if g := goalOf(l.Plan.Objective); g != "" {
 		out["goal"], out["message"], out["link"], out["privacy_url"] = g, l.Plan.Message, l.Plan.Link, l.Plan.PrivacyURL
@@ -1110,6 +1114,8 @@ type LaunchLeft struct {
 	// CanRetry: Try again (POST /ads/boosts/{id}/retry) carries on from there.
 	CanRetry bool
 	Why      string // the last error, "" when there is none
+	// Remedy is what gets a failed one running, nil for one that has not failed.
+	Remedy *Remedy
 }
 
 // Unfinished is what is left of a campaign's launch; nil for one that went live or is no boost.
@@ -1121,6 +1127,7 @@ func Unfinished(c *ent.Campaign) *LaunchLeft {
 	left := &LaunchLeft{Stage: st.Stage, Why: st.Error}
 	if st.Stage == StageFailed {
 		left.Stage, left.Failed, left.CanRetry = st.FailedAt, true, retryable(c.Status, st) == nil
+		left.Remedy = RemedyOf(c)
 	}
 	return left
 }

@@ -82,6 +82,24 @@ func TestQuoteBlockers(t *testing.T) {
 	}
 }
 
+// 2026-12-30: an ad account's own limit left KES 431.03 for a boost of KES 4,550.
+func TestQuoteNamesTheAccountsSpendingLimit(t *testing.T) {
+	for _, c := range []struct{ limit, spent, says string }{
+		{"", "", ""},
+		{"0", "900000", ""},
+		{"43103", "0", "leaves KES 431, less than this budget of KES 4,550"},
+		{"100000", "100000", "has reached its own spending limit"},
+		{"600000", "100000", ""},
+	} {
+		a := acct(false, "fs1", nil)
+		a.SpendCap, a.AmountSpent = c.limit, c.spent
+		q := BuildQuote(a, 4550, 7, 0)
+		if !strings.Contains(q.LimitNote, c.says) || (c.says == "") != (q.LimitNote == "") || !q.Ready(false) {
+			t.Errorf("limit %s, spent %s: %q, ready %v", c.limit, c.spent, q.LimitNote, q.Ready(false))
+		}
+	}
+}
+
 func TestMinorUnits(t *testing.T) {
 	if v, _ := ToMinor(5000, "kes"); v != 500000 {
 		t.Fatal(v)

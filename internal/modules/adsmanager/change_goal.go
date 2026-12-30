@@ -137,7 +137,8 @@ func (h *Handler) ChangeGoal(w http.ResponseWriter, r *http.Request) {
 		if err := h.Meta.RemoveCampaign(ctx, tok, acc.ExternalID, l.State.CampaignID); err != nil {
 			if meta.NeedsPerson(err) {
 				h.noteLock(ctx, acc.ID, err)
-				httpapi.Error(w, http.StatusConflict, "facebook_needs_you", needsOwner+err.Error(), nil)
+				httpapi.Error(w, http.StatusConflict, "facebook_needs_you", needsOwner+err.Error(),
+					map[string]any{"remedy": remedyFor(State{Error: needsOwner}, acc.ExternalID, "", true)})
 				return
 			}
 			h.Logger.Warn("change goal: old campaign left on Meta, paused", zap.String("campaign", c.ID.String()),

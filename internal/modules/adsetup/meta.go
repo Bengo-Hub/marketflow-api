@@ -13,10 +13,15 @@ import (
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 )
 
 // metaPage is a connected Facebook Page and its token.
-type metaPage struct{ ID, Name, Token string }
+type metaPage struct {
+	ID, Name, Token string
+	// NoWhatsApp: Meta lately refused an ad of this Page for its missing WhatsApp number (metalock).
+	NoWhatsApp bool
+}
 
 // metaInput is everything a Meta checklist needs.
 type metaInput struct {
@@ -48,14 +53,10 @@ func (in metaInput) lockItem() []Item {
 	if in.LockedAt.IsZero() {
 		return nil
 	}
-	return []Item{{Key: "meta.lock", Title: "Facebook asks you to confirm it is you", Status: StatusAction,
-		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused every change to this ad account until its owner confirms who they are. Ads that run keep running; new ads, edits and deletes are refused.",
-		Steps: []string{
-			"Open Ads Manager with the Facebook login that owns this ad account, on the phone or computer you normally use.",
-			"Follow Facebook's message (authenticate your account) to the end.",
-			"Come back and make your ad. This notice goes away after the first change Facebook accepts.",
-		},
-		Link: in.Cfg.link("meta_ads", "Open Ads Manager", in.ActID)}}
+	how := adsmanager.OwnerRemedy(in.ActID, "", "")
+	return []Item{{Key: "meta.lock", Title: how.Title, Status: StatusAction,
+		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused a new ad on this ad account. " + how.Text + " This notice goes away after the first change Facebook accepts.",
+		Steps:  how.Steps, Link: in.Cfg.link("meta_ads", "Open Ads Manager", in.ActID)}}
 }
 
 // may reports whether the person granted a permission; unknown scopes are left to Meta to judge.
@@ -417,6 +418,9 @@ func (in metaInput) pageItems(ctx context.Context, p metaPage, privacy string) [
 	it = Item{Key: "meta.whatsapp:" + p.ID, Title: "WhatsApp number on " + p.Name, Status: StatusOK}
 	l = cfg.link("meta_whatsapp", "Link WhatsApp", p.ID)
 	switch {
+	case hasWA == nil && p.NoWhatsApp:
+		it.Status, it.Link = StatusWarning, l
+		it.Detail = "Meta refused an ad that opens WhatsApp, because this Page has no WhatsApp number linked. Link it, or choose Leads or Website visits as the goal of your ads."
 	case eWA != nil:
 		it = unread(it.Key, it.Title, "Meta", eWA, l)
 	case hasWA == nil:
@@ -438,7 +442,12 @@ func (in metaInput) formItem(p metaPage, forms []meta.LeadForm, terms bool, priv
 	}
 	if eTerms == nil && !terms {
 		it.Status, it.Link = StatusAction, in.Cfg.link("meta_terms", "Accept the terms", p.ID)
-		it.Detail = "Meta's lead ads terms are not accepted for this Page. Only you can accept them; it takes one tap on Meta's page."
+		it.Detail = "Meta says its lead ads terms are not accepted for this Page. Only you can accept them; it takes one tap on Meta's page."
+		it.Steps = []string{
+			"Open the page with the Facebook login that manages your Page.",
+			"Choose \"" + p.Name + "\" in the list and press Accept. The terms count for one Page at a time, so another Page's yes does not help this one.",
+			"Come back here and press Check again. MarketFlow then makes the form.",
+		}
 		return it
 	}
 	for _, f := range forms {
