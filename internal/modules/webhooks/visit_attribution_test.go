@@ -23,6 +23,11 @@ func TestCleanEventMetadata(t *testing.T) {
 	if cleanEventMetadata(nil) != nil {
 		t.Error("nil stays nil")
 	}
+	// A click id is kept whole or not at all: cut short it matches no click.
+	got = cleanEventMetadata(map[string]any{"ttclid": strings.Repeat("t", 600), "fbclid": strings.Repeat("f", maxClickIDLen+1)})
+	if _, ok := got["fbclid"]; ok || len(got["ttclid"].(string)) != 600 {
+		t.Errorf("click ids: %v", got)
+	}
 }
 
 // A booking made on a tagged page keeps the tags on its lead like a funnel lead.

@@ -9,6 +9,7 @@ import (
 
 	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
@@ -36,6 +37,21 @@ func NewAutoOptimiser(h *Handler, aiURL, aiKey, portal string) *AutoOptimiser {
 			// their posts and boosts (creative.PostKit). Anyone else has a lead page per subject.
 			return actionlink.ProfileURL(portal, t)
 		}}
+}
+
+// RedisLock is Handler.Lock on the shared cache library's lease.
+func RedisLock(rdb redis.UniversalClient) func(ctx context.Context, key string, ttl time.Duration) (func(), bool, error) {
+	return func(ctx context.Context, key string, ttl time.Duration) (func(), bool, error) {
+		l, held, err := sharedcache.TryLock(ctx, rdb, key, ttl)
+		if err != nil || !held {
+			return nil, false, err
+		}
+		return func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = l.Release(ctx) // left behind, it ends by itself after ttl
+		}, true, nil
+	}
 }
 
 // LeadCreator saves Google lead form leads through the leads service (one lead per Google lead).

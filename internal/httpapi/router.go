@@ -799,6 +799,8 @@ type AdsSetupHandlers struct {
 	List http.HandlerFunc
 	Get  http.HandlerFunc
 	Fix  http.HandlerFunc
+	// Confirm ticks a point no platform lets MarketFlow read (adsetup/confirm.go).
+	Confirm http.HandlerFunc
 	// The auto-optimiser (owner, 2026-11-30): its log, Undo, Approve, Dismiss and "check now";
 	// InternalLeadReady is the service-key run of an approved change; GoogleLeadForm is Google's
 	// lead form webhook (public, its own key).
@@ -1880,6 +1882,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					r.Get("/", deps.AdsSetupHandlers.List)
 					r.Get("/{id}", deps.AdsSetupHandlers.Get)
 					r.Post("/{id}/fix", deps.AdsSetupHandlers.Fix)
+					if s := deps.AdsSetupHandlers; s.Confirm != nil {
+						r.Post("/{id}/confirm", s.Confirm)
+					}
 					// The auto-optimiser's log with Undo, and the approvals it waits for.
 					if s := deps.AdsSetupHandlers; s.OptimiseLog != nil {
 						r.Get("/optimise", s.OptimiseLog)

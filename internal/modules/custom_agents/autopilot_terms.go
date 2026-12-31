@@ -308,7 +308,7 @@ func HeldCategory(hold []string, offering map[string]any) string {
 // RestrictedHoldKeys are the restricted categories a tenant can keep for its own approval
 // ("Always ask me first for" in the Studio). They are creative.RestrictedCategoryKeys(); a test in
 // autopublish keeps the two the same.
-var RestrictedHoldKeys = []string{"alcohol", "betting", "children", "education", "finance", "health", "politics", "tobacco"}
+var RestrictedHoldKeys = []string{"alcohol", "betting", "children", "drugs", "education", "finance", "health", "politics", "tobacco", "weapons"}
 
 // HeldFor returns the tenant's hold entry the offering falls under, or "" (owner 2026-11-14):
 //   - an entry equal to the offering's category, category name or type;

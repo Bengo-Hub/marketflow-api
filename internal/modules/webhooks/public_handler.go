@@ -664,21 +664,16 @@ func consentAt(given bool) any {
 }
 
 // attributionMetadata keeps the non-empty click ids and extra UTM values of a public lead, each
-// capped at 256 characters (Sprint 18 L52).
+// capped (capAttribution; Sprint 18 L52).
 func attributionMetadata(in publicLeadInput) map[string]any {
 	out := map[string]any{}
 	for k, v := range map[string]string{
 		"fbclid": in.FBCLID, "gclid": in.GCLID, "wbraid": in.WBRAID, "gbraid": in.GBRAID, "ttclid": in.TTCLID,
 		"utm_content": in.UTMContent, "utm_term": in.UTMTerm,
 	} {
-		v = strings.TrimSpace(v)
-		if v == "" {
-			continue
+		if v = capAttribution(k, v); v != "" {
+			out[k] = v
 		}
-		if len(v) > 256 {
-			v = v[:256]
-		}
-		out[k] = v
 	}
 	return out
 }

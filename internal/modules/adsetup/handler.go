@@ -28,6 +28,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
+	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
@@ -108,6 +109,9 @@ type Handler struct {
 	DMBase  string
 	dmSleep func(context.Context, time.Duration)
 	dmToken func(context.Context, *ent.ConnectedAccount) (string, error)
+	// Lock takes a key over all replicas (sharedcache.TryLock), so the automatic set-up and a tap on
+	// a fix never make the same thing twice; nil takes none. See hold (auto_setup.go).
+	Lock func(ctx context.Context, key string, ttl time.Duration) (release func(), held bool, err error)
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]cached
@@ -134,6 +138,10 @@ type Checklist struct {
 	Items     []Item    `json:"items"`
 	CheckedAt time.Time `json:"checked_at"`
 	CanFix    bool      `json:"can_fix"`
+	// AutoFix: MarketFlow makes the free fixes by itself. Applying: it is doing so now, so the page
+	// asks again in a few seconds.
+	AutoFix  bool `json:"auto_fix"`
+	Applying bool `json:"applying"`
 }
 
 // errStop is an answer for the caller rather than a failure.
@@ -212,16 +220,37 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		// A reconnect or a mapping saved elsewhere changes the row, so an older copy is dropped.
 		if hit && time.Since(c.at) < cfg.Cache && !a.UpdatedAt.After(c.at) {
 			c.list.CanFix = h.canManage(r.Context(), tid)
-			httpapi.JSON(w, http.StatusOK, c.list)
+			h.answer(w, r, a, cfg, c.list)
 			return
 		}
+	} else if h.canManage(r.Context(), tid) {
+		a = h.testLock(r.Context(), a) // confirm.go
 	}
 	list, err := h.check(r.Context(), tid, a, cfg)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, list)
+	h.answer(w, r, a, cfg, list)
+}
+
+// answer sends the checklist with what MarketFlow did or is doing by itself. A fix that waits for the
+// worker brings the account's turn forward.
+func (h *Handler) answer(w http.ResponseWriter, r *http.Request, a *ent.ConnectedAccount, cfg Config, list Checklist) {
+	slug := ""
+	if t, err := h.DB.Tenant.Get(r.Context(), a.TenantID); err == nil {
+		slug = t.Slug
+	}
+	out, open := h.shown(list, a, cfg, slug)
+	if open {
+		next, _ := a.Metadata[setupNext].(string)
+		if at, err := time.Parse(time.RFC3339, next); err == nil && time.Until(at) > setupTick {
+			if err := h.lookAgain(r.Context(), a.ID, time.Now()); err != nil {
+				h.Logger.Warn("ads set-up: turn not brought forward", zap.String("account", a.ID.String()), zap.Error(err))
+			}
+		}
+	}
+	httpapi.JSON(w, http.StatusOK, out)
 }
 
 type fixRequest struct {
@@ -261,7 +290,7 @@ func (h *Handler) Fix(w http.ResponseWriter, r *http.Request) {
 	}
 	// A fix reads the account before and after it, longer than the server's write deadline allows; the
 	// owner saw "did not finish" for a fix whose answer was cut off (2026-11-25).
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(150 * time.Second))
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(200 * time.Second))
 	// One fix at a time per account, so a double tap cannot create the same thing twice: the second
 	// one reads the account after the first has finished and finds nothing to fix.
 	l, _ := h.locks.LoadOrStore(a.ID, &sync.Mutex{})
@@ -270,7 +299,15 @@ func (h *Handler) Fix(w http.ResponseWriter, r *http.Request) {
 	defer lock.Unlock()
 	// Once started, a fix finishes even if the browser goes away.
 	ctx := context.WithoutCancel(r.Context())
-	a, err := h.DB.ConnectedAccount.Get(ctx, a.ID)
+	// The worker may be at the same account (auto_setup.go). With Redis down only this replica's lock
+	// guards the fix, as before.
+	release, held, err := h.hold(ctx, a, 45*time.Second)
+	if err == nil && !held {
+		h.fail(w, &errStop{http.StatusConflict, "busy", "MarketFlow is setting this account up right now. Look again in a minute."})
+		return
+	}
+	defer release()
+	a, err = h.DB.ConnectedAccount.Get(ctx, a.ID)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -282,11 +319,20 @@ func (h *Handler) Fix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := runFix(ctx, list.Items, in); err != nil {
-		h.record(ctx, tid, a, in, err)
+		h.record(ctx, tid, a, in, false, err)
 		h.fail(w, err)
 		return
 	}
-	h.record(ctx, tid, a, in, nil)
+	h.record(ctx, tid, a, in, false, nil)
+	st := setupOf(a)
+	for _, it := range list.Items {
+		if it.Key == in.Item && it.Fix != nil {
+			st.mark(it, time.Now(), true, nil) // made by the owner: never made again by itself
+		}
+	}
+	if err := h.keepSetup(ctx, a.ID, st); err != nil {
+		h.Logger.Warn("ads set-up: fix not remembered", zap.String("account", a.ID.String()), zap.Error(err))
+	}
 	if a, err = h.DB.ConnectedAccount.Get(ctx, a.ID); err == nil {
 		list, err = h.check(ctx, tid, a, cfg)
 	}
@@ -294,7 +340,7 @@ func (h *Handler) Fix(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, &errStop{http.StatusBadGateway, "recheck_failed", "The fix ran. The account could not be read again; refresh to see it."})
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, list)
+	h.answer(w, r, a, cfg, list)
 }
 
 // runFix runs the named fix when it is still the one the owner saw.
@@ -321,14 +367,17 @@ func runFix(ctx context.Context, items []Item, in fixRequest) error {
 	return &errStop{http.StatusNotFound, "not_found", "unknown check"}
 }
 
-// record writes the fix to the tenant's activity log.
-func (h *Handler) record(ctx context.Context, tid uuid.UUID, a *ent.ConnectedAccount, in fixRequest, err error) {
+// record writes the fix to the tenant's activity log. Automatic marks one MarketFlow made by itself.
+func (h *Handler) record(ctx context.Context, tid uuid.UUID, a *ent.ConnectedAccount, in fixRequest, automatic bool, err error) {
 	var stop *errStop
 	var bad *InputError
 	if errors.As(err, &stop) || errors.As(err, &bad) {
 		return // nothing was sent to the provider
 	}
 	p := map[string]any{"item": in.Item, "platform": platformOf[a.AccountType], "account": a.ExternalID, "input": in.Input, "ok": err == nil}
+	if automatic {
+		p["automatic"] = true
+	}
 	if err != nil {
 		p["error"] = clip(safeErr(err), 300)
 	}
@@ -396,7 +445,8 @@ func (h *Handler) google(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAcc
 			p.Pages = h.ownPages(ctx, t, p)
 			return p
 		},
-		Cfg: cfg,
+		DailyLinks: h.Gate.Has(ctx, t.ID, adtier.AutoOptimise) && on(ctx, h.DB, t.ID, KeyAutoOptimise) && on(ctx, h.DB, t.ID, KeyAutoSitelinks),
+		Cfg:        cfg,
 	}), nil
 }
 
@@ -472,17 +522,34 @@ func (h *Handler) meta(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAccou
 	if err != nil {
 		return nil, err
 	}
+	proofs := h.launches(ctx, t.ID)
 	pages := make([]metaPage, 0, len(rows))
 	for _, p := range rows {
 		pt, _ := h.token(ctx, p)
-		pages = append(pages, metaPage{ID: p.ExternalID, Name: p.DisplayName, Token: pt, NoWhatsApp: metalock.NoWhatsApp(p, time.Now())})
+		mp := metaPage{ID: p.ExternalID, Name: p.DisplayName, Token: pt, NoWhatsApp: metalock.NoWhatsApp(p, time.Now())}
+		for _, l := range proofs { // the newest first
+			if l.WhatsAppPage == p.ID.String() {
+				mp.WhatsAppAt = l.At
+				break
+			}
+		}
+		pages = append(pages, mp)
 	}
-	in := metaInput{Client: h.Meta, Token: tok, ActID: a.ExternalID, Scopes: a.Scopes, Pages: pages, Business: t.Name, Now: time.Now(), Cfg: cfg,
+	in := metaInput{Client: h.Meta, Token: tok, ActID: a.ExternalID, Scopes: a.Scopes, Pages: pages, Business: t.Name, BusinessType: t.BusinessType, Now: time.Now(), Cfg: cfg,
 		ReconnectURL: "/" + t.Slug + "/settings/integrations", Web: h.Web, TXT: net.DefaultResolver.LookupTXT,
 		StartSending: func(ctx context.Context, pixel string) error {
 			return h.saveSettings(ctx, t.ID, map[string]string{capiPixel: pixel, CAPIAccountKey: a.ExternalID})
 		}}
 	in.LockedAt, _ = metalock.Since(a, in.Now)
+	in.TestedAt = lockTestedAt(a)
+	in.Privacy = creative.TenantPrivacyURL(t)
+	in.OwnPrivacy = in.Privacy != creative.DefaultPrivacyURL
+	if h.Auto != nil {
+		in.Portal = h.Auto.Portal
+	}
+	if in.AdsRunOn, err = h.adsRunOn(ctx, t, a); err != nil {
+		return nil, err
+	}
 	if row, err := h.DB.ProviderSetting.Query().Where(providersetting.TenantIDEQ(t.ID.String()), providersetting.ProviderTypeEQ(capiType),
 		providersetting.ProviderNameEQ(capiName), providersetting.KeyEQ(capiPixel), providersetting.IsActiveEQ(true)).First(ctx); err == nil {
 		in.SendingTo = strings.TrimSpace(row.Value)
@@ -498,6 +565,21 @@ func (h *Handler) meta(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAccou
 		}
 	}
 	return metaChecklist(ctx, in), nil
+}
+
+// adsRunOn names the account of a's platform this business's ads run on when it is another one, "" when
+// it is a itself. Boost, Run ads and the events to TikTok choose by the same rule (adaccounts).
+func (h *Handler) adsRunOn(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAccount) (string, error) {
+	rows, err := h.DB.ConnectedAccount.Query().Where(connectedaccount.TenantIDEQ(t.ID), connectedaccount.AccountTypeEQ(a.AccountType),
+		connectedaccount.StatusEQ("active")).Order(ent.Asc(connectedaccount.FieldDisplayName)).Limit(100).All(ctx)
+	if err != nil {
+		return "", err
+	}
+	best := adaccounts.Read(t.Metadata).Pick(adaccounts.PlatformOf(a.AccountType), rows, "")
+	if best == nil || best.ID == a.ID {
+		return "", nil
+	}
+	return viewOf(best).Name, nil
 }
 
 // saveSettings stores the tenant's Conversions API settings. None of them is a secret.
@@ -526,8 +608,12 @@ func (h *Handler) tiktok(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAcc
 	if err != nil || tok == "" {
 		return nil, &errStop{http.StatusConflict, "reconnect", "the TikTok ad account needs to be connected again"}
 	}
+	other, err := h.adsRunOn(ctx, t, a)
+	if err != nil {
+		return nil, err
+	}
 	s := runads.Platform(ctx, h.DB)
-	return tiktokChecklist(ctx, tiktokInput{Client: h.TikTok, Token: tok, AdvertiserID: a.ExternalID, Business: t.Name,
+	return tiktokChecklist(ctx, tiktokInput{Client: h.TikTok, Token: tok, AdvertiserID: a.ExternalID, Business: t.Name, AdsRunOn: other,
 		HomeURL: s.TikTokLink("home", a.ExternalID), PaymentURL: s.TikTokLink("payment", a.ExternalID), Cfg: cfg}), nil
 }
 
@@ -561,6 +647,30 @@ func (h *Handler) load(w http.ResponseWriter, r *http.Request) (uuid.UUID, *ent.
 		return uuid.Nil, nil, false
 	}
 	return tid, a, true
+}
+
+// refusal is why a fix did not run, in the provider's own words where it gave some.
+func refusal(err error) string {
+	var bad *InputError
+	var ge *google.AdsError
+	var me *meta.GraphError
+	var te *tiktok.APIError
+	switch {
+	case errors.As(err, &bad):
+		return bad.Msg
+	case errors.As(err, &ge) && ge.Status < 500:
+		return "Google says: " + ge.Message
+	case errors.As(err, &me) && me.Status < 500:
+		return "Meta says: " + me.Message
+	case errors.As(err, &te):
+		return "TikTok says: " + te.Message
+	}
+	return "the ad platform did not answer"
+}
+
+func refusedByTikTok(err error) bool {
+	var te *tiktok.APIError
+	return errors.As(err, &te)
 }
 
 // fail answers in plain words. A provider's refusal is shown as it was given.

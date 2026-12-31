@@ -1905,7 +1905,7 @@
                         "required": true
                     },
                     {
-                        "description": "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting, google_first, google_first_all_pictures",
+                        "description": "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting, google_first, google_first_all_pictures, auto_setup",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -2090,6 +2090,59 @@
                         "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/ads-setup/{id}/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Tick an ad account point as done",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Connected account id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "item (the check's key), done (true or false)",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.Checklist"
                         }
                     }
                 }
@@ -20087,6 +20140,26 @@
                 }
             }
         },
+        "adsetup.AutoNote": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "link": {
+                    "$ref": "#/definitions/adsetup.Link"
+                },
+                "next": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
         "adsetup.CampaignVideos": {
             "type": "object",
             "properties": {
@@ -20235,6 +20308,13 @@
                 "account": {
                     "$ref": "#/definitions/adsetup.Account"
                 },
+                "applying": {
+                    "type": "boolean"
+                },
+                "auto_fix": {
+                    "description": "AutoFix: MarketFlow makes the free fixes by itself. Applying: it is doing so now, so the page\nasks again in a few seconds.",
+                    "type": "boolean"
+                },
                 "can_fix": {
                     "type": "boolean"
                 },
@@ -20281,6 +20361,10 @@
         "adsetup.Fix": {
             "type": "object",
             "properties": {
+                "auto": {
+                    "description": "Auto marks a fix MarketFlow makes by itself (auto_setup.go).",
+                    "type": "boolean"
+                },
                 "changes": {
                     "type": "array",
                     "items": {
@@ -20329,6 +20413,21 @@
         "adsetup.Item": {
             "type": "object",
             "properties": {
+                "auto": {
+                    "description": "Auto is what MarketFlow did or is doing here by itself (auto_setup.go).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/adsetup.AutoNote"
+                        }
+                    ]
+                },
+                "confirm": {
+                    "description": "Confirm marks a point no platform lets MarketFlow read: the owner may tick it as done, and\nConfirmedAt is when they did (confirm.go).",
+                    "type": "boolean"
+                },
+                "confirmed_at": {
+                    "type": "string"
+                },
                 "detail": {
                     "type": "string"
                 },
@@ -20406,6 +20505,10 @@
         "adsetup.Preferences": {
             "type": "object",
             "properties": {
+                "auto_setup": {
+                    "description": "AutoSetup: MarketFlow makes the free set-up fixes by itself (auto_setup.go).",
+                    "type": "boolean"
+                },
                 "google_first": {
                     "description": "GoogleFirst is Google-first mode (googlefirst.Key): Google gets what the business already\nhas and makes the rest, and Run ads needs no Studio video for Google.",
                     "type": "boolean"
@@ -27643,8 +27746,15 @@
         "funnels.stepViewRequest": {
             "type": "object",
             "properties": {
+                "fbclid": {
+                    "description": "The ad click that brought the visitor, with the first step only (adconversions.ReportVisit).",
+                    "type": "string"
+                },
                 "step_index": {
                     "type": "integer"
+                },
+                "ttclid": {
+                    "type": "string"
                 },
                 "variant": {
                     "description": "Variant is the A/B version (\"a\" or \"b\") the visitor sees (Sprint 7 #53).",

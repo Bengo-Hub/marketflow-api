@@ -57,7 +57,9 @@ func (h *ConversionsHandler) dispatchTikTokEvent(ctx context.Context, ev *Conver
 		h.logger.Info("tiktok event skipped: the ad account has no pixel", zap.String("tenant", ev.TenantID))
 		return nil
 	}
-	if err := c.TrackEvent(ctx, tok, tiktokWebEvent(ev, pixel.Code, name)); err != nil {
+	e := tiktokWebEvent(ev, pixel.Code, name)
+	e.URL = h.pageURL(ev)
+	if err := c.TrackEvent(ctx, tok, e); err != nil {
 		return fmt.Errorf("tiktok event %s: %w", name, err)
 	}
 	h.logger.Info("tiktok event sent", zap.String("tenant", ev.TenantID), zap.String("event", name))
@@ -68,7 +70,7 @@ func (h *ConversionsHandler) dispatchTikTokEvent(ctx context.Context, ev *Conver
 // SHA-256, as Meta does), the click id, and the conversion id so a retry counts once.
 func tiktokWebEvent(ev *ConversionEvent, pixelCode, name string) tiktok.WebEvent {
 	e := tiktok.WebEvent{PixelCode: pixelCode, Event: name, EventID: ev.ConversionID, Ttclid: ev.Ttclid, Ttp: ev.Ttp,
-		At: conversionTime(ev.OccurredAt), Value: ev.Value, Currency: ev.Currency}
+		At: conversionTime(ev.OccurredAt), UserAgent: ev.UserAgent, Value: ev.Value, Currency: ev.Currency}
 	if ev.Email != "" {
 		e.Email = hashLower(ev.Email)
 	}

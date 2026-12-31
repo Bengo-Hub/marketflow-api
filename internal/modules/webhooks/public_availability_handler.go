@@ -3,6 +3,7 @@ package webhooks
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -344,6 +345,8 @@ func (h *PublicHandler) CreateBooking(w http.ResponseWriter, r *http.Request) {
 	leadMeta := map[string]any{
 		"captured_via": "booking_widget",
 		"captured_at":  time.Now().UTC().Format(time.RFC3339),
+		"page":         "/book/" + url.PathEscape(chi.URLParam(r, "slug")),
+		"user_agent":   r.UserAgent(),
 	}
 	if notes := strings.TrimSpace(in.Notes); notes != "" {
 		leadMeta["booking_notes"] = truncateRunes(notes, maxBookingNotes)
@@ -436,6 +439,8 @@ func (h *PublicHandler) bookWithSettings(w http.ResponseWriter, r *http.Request,
 		"captured_via":   "booking_widget",
 		"captured_at":    time.Now().UTC().Format(time.RFC3339),
 		"booking_reason": reason.Label,
+		"page":           "/book/" + url.PathEscape(chi.URLParam(r, "slug")),
+		"user_agent":     r.UserAgent(),
 	}
 	if note != "" {
 		leadMeta["booking_notes"] = note

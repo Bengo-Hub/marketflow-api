@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -21,6 +22,9 @@ type metaPage struct {
 	ID, Name, Token string
 	// NoWhatsApp: Meta lately refused an ad of this Page for its missing WhatsApp number (metalock).
 	NoWhatsApp bool
+	// WhatsAppAt is when Meta last took an ad set of this Page that opens WhatsApp, zero when none:
+	// the only proof of a linked number Meta gives (confirm.go).
+	WhatsAppAt time.Time
 }
 
 // metaInput is everything a Meta checklist needs.
@@ -41,11 +45,56 @@ type metaInput struct {
 	Web          *http.Client
 	TXT          func(ctx context.Context, host string) ([]string, error)
 	Business     string
+	BusinessType string
 	Now          time.Time
 	Cfg          Config
 	// LockedAt is when Facebook last refused every change to this account (metalock), zero when it
-	// did not.
-	LockedAt time.Time
+	// did not; TestedAt is when Facebook passed MarketFlow's test ad after that (confirm.go).
+	LockedAt, TestedAt time.Time
+	// AdsRunOn names the account this business's ads run on when that is another one (adaccounts):
+	// the pixel and the events belong there, so nothing is set up by itself here.
+	AdsRunOn string
+	// Privacy is the business's own privacy policy, or the platform's when it has none (OwnPrivacy
+	// false; creative.TenantPrivacyURL). Portal is where MarketFlow's public pages are served.
+	Privacy    string
+	OwnPrivacy bool
+	Portal     string
+
+	home func() string // the website's home page, read once
+}
+
+// homePage is the HTML of the business's home page, "" when it has none or it does not open.
+func (in metaInput) homePage(ctx context.Context) string {
+	if in.home != nil {
+		return in.home()
+	}
+	if host := hostOf(in.Website); host != "" {
+		return pageBody(ctx, in.Web, "https://"+host)
+	}
+	return ""
+}
+
+// ownHost is the domain of the business's own website, "" when it has none: the pages MarketFlow
+// serves for it are not a site of its own.
+func (in metaInput) ownHost() string {
+	if h := hostOf(in.Website); h != hostOf(in.Portal) {
+		return h
+	}
+	return ""
+}
+
+// privacyLink is the policy a form names: the business's own link, else the one its website shows,
+// else the platform's.
+func (in metaInput) privacyLink(ctx context.Context) string {
+	if in.OwnPrivacy {
+		return in.Privacy
+	}
+	if in.ownHost() != "" {
+		if u := in.privacyPage(ctx); u != "" {
+			return u
+		}
+	}
+	return in.Privacy
 }
 
 // lockItem is Facebook's lock, shown only after it was met: reading the account does not tell it.
@@ -54,8 +103,12 @@ func (in metaInput) lockItem() []Item {
 		return nil
 	}
 	how := adsmanager.OwnerRemedy(in.ActID, "", "")
+	if in.TestedAt.After(in.LockedAt) {
+		return []Item{{Key: "meta.lock", Title: "Facebook passed MarketFlow's test ad", Status: StatusInfo,
+			Detail: "Facebook refused a new ad on " + in.LockedAt.Format("2 January") + ", and passed a test on " + in.TestedAt.Format("2 January") + ". Now open the ad that failed and press Try again. If Facebook refuses it once more, the steps come back here."}}
+	}
 	return []Item{{Key: "meta.lock", Title: how.Title, Status: StatusAction,
-		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused a new ad on this ad account. " + how.Text + " This notice goes away after the first change Facebook accepts.",
+		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused a new ad on this ad account. " + how.Text + " Press Check again when you have done it: MarketFlow then asks Facebook with a test that makes no ad and costs nothing.",
 		Steps:  how.Steps, Link: in.Cfg.link("meta_ads", "Open Ads Manager", in.ActID)}}
 }
 
@@ -95,6 +148,7 @@ func metaChecklist(ctx context.Context, in metaInput) []Item {
 		eTasks                                     error
 	)
 	c, cfg := in.Client, in.Cfg
+	in.home = sync.OnceValue(func() string { return metaInput{Website: in.Website, Web: in.Web}.homePage(ctx) })
 	together(
 		func() { acc, eAcc = c.AdAccountHealth(ctx, in.Token, in.ActID) },
 		func() { pixels, ePix = c.Pixels(ctx, in.Token, in.ActID) },
@@ -102,7 +156,7 @@ func metaChecklist(ctx context.Context, in metaInput) []Item {
 		func() { tasks, eTasks = c.PageTasks(ctx, in.Token) },
 		func() { bizID, eDom = c.AdAccountBusiness(ctx, in.Token, in.ActID) },
 		func() { proven = in.domainProven(ctx) },
-		func() { privacy = in.privacyPage(ctx) },
+		func() { privacy = in.privacyLink(ctx) },
 		func() { ads, eAds = c.ProblemAds(ctx, in.Token, in.ActID) },
 		func() {
 			if in.SendingTo != "" {
@@ -116,7 +170,12 @@ func metaChecklist(ctx context.Context, in metaInput) []Item {
 	} else {
 		items = append(items, in.accountItem(acc), in.fundingItem(acc), in.capItem(acc), in.contactItem(acc))
 	}
-	items = append(items, in.pixelItem(pixels, ePix), in.capiItem(pixels, ePix, quality, eQuality))
+	pixel, capi := in.pixelItem(ctx, pixels, ePix), in.capiItem(pixels, ePix, quality, eQuality)
+	if acc != nil && acc.AccountStatus != meta.AccountActive {
+		pixel.manual() // Meta stopped the account: first things first, and its owner decides
+		capi.manual()
+	}
+	items = append(items, pixel, capi)
 	items = append(items, in.pageLinkItem(promote, ePromote, tasks, eTasks))
 	pageItems := make([][]Item, len(in.Pages))
 	reads := make([]func(), len(in.Pages))
@@ -198,7 +257,7 @@ func (in metaInput) capItem(a *meta.AdAccount) Item {
 	spent, _ := strconv.ParseFloat(a.AmountSpent, 64)
 	switch {
 	case limit <= 0:
-		it.Status, it.Link = StatusInfo, l
+		it.Status, it.Link, it.Confirm = StatusInfo, l, true
 		it.Detail = "No limit is set. A limit is a safety net: Meta stops every ad once the account has spent that much. You set it on Meta's billing page."
 	case spent >= limit:
 		it.Status, it.Link = StatusAction, l
@@ -247,16 +306,35 @@ func (in metaInput) contactItem(a *meta.AdAccount) Item {
 			have = append(have, s)
 		}
 	}
-	if len(have) == 0 {
+	switch len(have) {
+	case 0:
 		it.Detail = "Meta shows no business name or address on this ad account. Meta prints them on receipts and uses them in its reviews."
-	} else {
-		it.Detail = "Meta has: " + strings.Join(have, ", ") + "."
+	case 3:
+		it.Status, it.Link, it.Detail = StatusOK, nil, "Meta has: "+strings.Join(have, ", ")+"."
+		return it
+	default:
+		it.Detail = "Meta has only: " + strings.Join(have, ", ") + ". Meta prints the business name and address on receipts and uses them in its reviews."
 	}
+	it.Confirm = true
 	it.Steps = []string{"Open the link and choose Business info.", "Check the business name, address and contact email, and correct them there."}
 	return it
 }
 
-func (in metaInput) pixelItem(pixels []meta.Pixel, err error) Item {
+// usablePixel is the pixel MarketFlow sends to: the one that heard something last among those Meta
+// still lets the account use.
+func usablePixel(pixels []meta.Pixel) (meta.Pixel, bool) {
+	var best meta.Pixel
+	var last time.Time
+	for _, p := range pixels {
+		at, _ := metaTime(p.LastFired)
+		if !p.Unavailable && (best.ID == "" || at.After(last)) {
+			best, last = p, at
+		}
+	}
+	return best, best.ID != ""
+}
+
+func (in metaInput) pixelItem(ctx context.Context, pixels []meta.Pixel, err error) Item {
 	it := Item{Key: "meta.pixel", Title: "Pixel (dataset)"}
 	l := in.Cfg.link("meta_events", "Open Events Manager", in.ActID)
 	if err != nil {
@@ -264,9 +342,12 @@ func (in metaInput) pixelItem(pixels []meta.Pixel, err error) Item {
 	}
 	if len(pixels) == 0 {
 		it.Status, it.Detail = StatusAction, "This ad account has no pixel, so Meta cannot learn what people do after they click."
-		it.Fix = &Fix{Label: "Create the pixel", Changes: []string{
+		if in.AdsRunOn != "" {
+			it.Status, it.Detail = StatusInfo, "Your ads run on the account \""+in.AdsRunOn+"\", and its pixel is the one that counts. This account needs none until your ads run on it."
+		}
+		it.Fix = &Fix{Label: "Create the pixel", Auto: in.AdsRunOn == "" && in.SendingTo == "", Changes: []string{
 			"Create one pixel on this ad account. A pixel cannot be deleted later.",
-			"No ad is created. The pixel collects nothing until it is added to your website or MarketFlow sends leads to it.",
+			"No ad is created. MarketFlow then sends it your qualified leads and your sales from its own server, so nothing is added to your pages.",
 		}, Fields: []Field{{Key: "name", Label: "Pixel name", Value: clip(strings.TrimSpace(in.Business+" pixel"), 60), Max: 60, Required: true}},
 			run: func(ctx context.Context, v map[string]string) error {
 				_, err := in.Client.CreatePixel(ctx, in.Token, in.ActID, v["name"])
@@ -274,6 +355,7 @@ func (in metaInput) pixelItem(pixels []meta.Pixel, err error) Item {
 			}}
 		return in.guard(it, "ads_management")
 	}
+	fed := false // MarketFlow sends to one of this account's pixels
 	for _, p := range pixels {
 		if p.Unavailable {
 			continue
@@ -282,10 +364,49 @@ func (in metaInput) pixelItem(pixels []meta.Pixel, err error) Item {
 			it.Status, it.Detail = StatusOK, "The pixel \""+p.Name+"\" is receiving events."
 			return it
 		}
+		fed = fed || p.ID == in.SendingTo
 	}
-	it.Status, it.Link = StatusWarning, l
-	it.Detail = "You have a pixel, but it has received nothing lately. Add it to your website (Events Manager shows how), or let MarketFlow send your leads to it."
+	host := in.ownHost()
+	switch {
+	case !fed && in.AdsRunOn != "":
+		it.Status, it.Detail = StatusInfo, "Your ads run on the account \""+in.AdsRunOn+"\", and its pixel is the one that counts. The pixel of this account has heard nothing lately."
+	case !fed:
+		it.Status, it.Link = StatusWarning, l
+		it.Detail = "The pixel has heard nothing lately. That ends once MarketFlow sends your leads to it, the check below."
+		it.Steps = []string{"Nothing to do here. Look at the check \"MarketFlow sends your leads to Meta\" below."}
+	case host == "" || carriesPixel(in.homePage(ctx), pixels):
+		it.Status = StatusOK
+		it.Detail = "MarketFlow feeds this pixel from its own server with your qualified leads and your sales. It has heard nothing lately because there was none to tell."
+	default:
+		it.Status, it.Link, it.Confirm = StatusInfo, l, true
+		it.Detail = "MarketFlow feeds this pixel with your qualified leads and your sales. Your own website " + host + " does not carry it. If you can edit that site, add it there too, and Meta also learns from your visitors there."
+		it.Steps = []string{
+			"Open Events Manager with the button and pick the pixel named \"" + pixelName(pixels, in.SendingTo) + "\".",
+			"Press Set up, then Install the code on your website, and copy the code Meta shows.",
+			"Paste it into the head part of " + host + ", or give it to the person who looks after the site.",
+			"Open your website once, then press Check again here.",
+		}
+	}
 	return it
+}
+
+// carriesPixel reports whether a page's HTML holds the code of one of the pixels.
+func carriesPixel(page string, pixels []meta.Pixel) bool {
+	for _, p := range pixels {
+		if p.ID != "" && strings.Contains(page, p.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+func pixelName(pixels []meta.Pixel, id string) string {
+	for _, p := range pixels {
+		if p.ID == id && p.Name != "" {
+			return p.Name
+		}
+	}
+	return id
 }
 
 // metaTime reads Meta's "2026-11-20T10:00:00+0000".
@@ -308,16 +429,36 @@ func (in metaInput) capiItem(pixels []meta.Pixel, ePix error, quality []meta.Mat
 		}
 		if len(pixels) == 0 {
 			it.Detail = "First create the pixel (the check above). Then MarketFlow can send your leads to it."
+			if in.AdsRunOn != "" {
+				it.Status, it.Detail = StatusInfo, "Nothing to do here: your ads run on the account \""+in.AdsRunOn+"\"."
+			}
 			return it
 		}
-		p := pixels[0]
+		p, ok := usablePixel(pixels)
+		if !ok {
+			it.Link = l
+			it.Detail = "Meta does not let this account use its pixel any more, so MarketFlow has nothing to send your leads to."
+			it.Steps = []string{"Open Events Manager with the button and read the notice on the pixel.", "Ask for a review there, or give this ad account access to another pixel.", "Come back here and press Check again."}
+			return it
+		}
 		it.Detail = "Meta does not hear about the leads MarketFlow records, so it cannot look for more people like them."
-		it.Fix = &Fix{Label: "Send leads to Meta", Changes: []string{
+		if in.Cfg.AutoLeads && !in.Cfg.sendsLeads(in.BusinessType) {
+			it.Detail += " MarketFlow leaves this one to you: Meta accepts nothing that tells of a person's health, so press the button only if your leads do not."
+		}
+		if in.AdsRunOn != "" {
+			it.Status, it.Detail = StatusInfo, "MarketFlow sends your leads to the pixel of the account your ads run on, \""+in.AdsRunOn+"\". Choose this one instead only if your ads move here."
+		}
+		it.Fix = &Fix{Label: "Send leads to Meta", Auto: in.AdsRunOn == "" && in.Cfg.sendsLeads(in.BusinessType), Changes: []string{
 			"Send MarketFlow's leads, bookings and sales to the pixel \"" + p.Name + "\" (" + p.ID + ").",
 			"Meta receives each person's email and phone as a one-way code (SHA-256) and, when there is one, the ad click id. Your privacy policy must say that you share this with Meta.",
 			"Only MarketFlow's own setting changes. No ad is created.",
 		}, run: func(ctx context.Context, _ map[string]string) error { return in.StartSending(ctx, p.ID) }}
 		return in.guard(it, "ads_management")
+	}
+	if ePix == nil && in.AdsRunOn != "" && pixelName(pixels, in.SendingTo) == in.SendingTo {
+		// The pixel is another account's, whose own page shows how well it does.
+		it.Status, it.Detail = StatusOK, "MarketFlow sends your leads to the pixel of the account your ads run on, \""+in.AdsRunOn+"\"."
+		return it
 	}
 	if eQuality != nil {
 		u := unread(it.Key, it.Title, "Meta", eQuality, l)
@@ -418,14 +559,16 @@ func (in metaInput) pageItems(ctx context.Context, p metaPage, privacy string) [
 	it = Item{Key: "meta.whatsapp:" + p.ID, Title: "WhatsApp number on " + p.Name, Status: StatusOK}
 	l = cfg.link("meta_whatsapp", "Link WhatsApp", p.ID)
 	switch {
+	case (hasWA == nil || eWA != nil) && !p.NoWhatsApp && !p.WhatsAppAt.IsZero():
+		it.Detail = "A WhatsApp number is linked: Meta took an ad of yours that opens a WhatsApp chat on " + p.WhatsAppAt.Format("2 January 2006") + "."
 	case hasWA == nil && p.NoWhatsApp:
 		it.Status, it.Link = StatusWarning, l
 		it.Detail = "Meta refused an ad that opens WhatsApp, because this Page has no WhatsApp number linked. Link it, or choose Leads or Website visits as the goal of your ads."
 	case eWA != nil:
 		it = unread(it.Key, it.Title, "Meta", eWA, l)
 	case hasWA == nil:
-		it.Status, it.Link = StatusInfo, l
-		it.Detail = "Meta does not tell MarketFlow whether a WhatsApp number is linked to this Page. Link one if you want ads that open a WhatsApp chat."
+		it.Status, it.Link, it.Confirm = StatusInfo, l, true
+		it.Detail = "Meta does not tell MarketFlow whether a WhatsApp number is linked to this Page. Link one if you want ads that open a WhatsApp chat. MarketFlow sees it by itself with the first such ad Meta takes."
 	case !*hasWA:
 		it.Status, it.Link, it.Detail = StatusWarning, l, "No WhatsApp number is linked to this Page, so ads that open a WhatsApp chat cannot run."
 	default:
@@ -442,9 +585,9 @@ func (in metaInput) formItem(p metaPage, forms []meta.LeadForm, terms bool, priv
 	}
 	if eTerms == nil && !terms {
 		it.Status, it.Link = StatusAction, in.Cfg.link("meta_terms", "Accept the terms", p.ID)
-		it.Detail = "Meta says its lead ads terms are not accepted for this Page. Only you can accept them; it takes one tap on Meta's page."
+		it.Detail = "Meta says its lead ads terms are not accepted for this Page. Only an admin of the Page can accept them; it takes one tap on Meta's page. MarketFlow then makes the form."
 		it.Steps = []string{
-			"Open the page with the Facebook login that manages your Page.",
+			"Open the page with the Facebook login of an admin of your Page (full control).",
 			"Choose \"" + p.Name + "\" in the list and press Accept. The terms count for one Page at a time, so another Page's yes does not help this one.",
 			"Come back here and press Check again. MarketFlow then makes the form.",
 		}
@@ -461,7 +604,7 @@ func (in metaInput) formItem(p metaPage, forms []meta.LeadForm, terms bool, priv
 	for _, q := range in.Cfg.FormQuestions {
 		qs = append(qs, strings.ToLower(words(q)))
 	}
-	it.Fix = &Fix{Label: "Create a form", Changes: []string{
+	it.Fix = &Fix{Label: "Create a form", Auto: true, Changes: []string{
 		"Create a lead form on your Page \"" + p.Name + "\" that asks for: " + strings.Join(qs, ", ") + ".",
 		"It also asks, without a default answer, whether you may contact them on WhatsApp.",
 		"No ad is created. Meta does not let a published form be edited.",
@@ -512,7 +655,7 @@ func (in metaInput) domainProven(ctx context.Context) bool {
 			}
 		}
 	}
-	return metaTag.MatchString(pageBody(ctx, in.Web, "https://"+host))
+	return metaTag.MatchString(in.homePage(ctx))
 }
 
 // privacyPage is the privacy policy the website links to, "" when it links to none.
@@ -523,7 +666,7 @@ func (in metaInput) privacyPage(ctx context.Context) string {
 	}
 	site := "https://" + host
 	base, _ := url.Parse(site)
-	for _, m := range anchorRE.FindAllStringSubmatch(pageBody(ctx, in.Web, site), 400) {
+	for _, m := range anchorRE.FindAllStringSubmatch(in.homePage(ctx), 400) {
 		if !strings.Contains(strings.ToLower(m[1]), "privacy") {
 			continue
 		}
@@ -544,14 +687,18 @@ func (in metaInput) domainItem(bizID string, proven bool, err error) Item {
 	case host == "":
 		it.Status, it.Detail = StatusInfo, "Your profile has no website, so there is no domain to verify."
 		return it
+	case in.ownHost() == "":
+		it.Status, it.Detail = StatusOK, "Your page is on MarketFlow's own address, so there is no domain of yours to verify."
+		return it
 	case err != nil:
 		return unread(it.Key, it.Title, "Meta", err, l)
 	case bizID == "":
 		it.Status, it.Link, it.Detail = StatusInfo, l, "This ad account is not in a Meta business portfolio, and domains are verified there."
+		it.Confirm = true
 		return it
 	}
 	if proven {
-		it.Status, it.Link = StatusInfo, l
+		it.Status, it.Link, it.Confirm = StatusInfo, l, true
 		it.Detail = host + " carries a Meta verification code. Meta does not tell MarketFlow whether it accepted it; a green dot on the domains page means it did."
 		return it
 	}

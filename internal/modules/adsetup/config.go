@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,17 @@ const (
 	KeyCache = "ads_setup.cache"
 	// KeyLinks: JSON overrides of DefaultLinks.
 	KeyLinks = "ads_setup.links"
+	// KeyAutoFix: MarketFlow makes the free set-up fixes by itself (on, the default, or off), and
+	// KeyAutoFixEvery is how often a finished account is looked at again.
+	KeyAutoFix      = "ads_setup.auto_fix"
+	KeyAutoFixEvery = "ads_setup.auto_fix.interval"
+	// KeyAutoLeads: the free fixes include sending the business's leads to Meta, each person's email
+	// and phone as a one-way code (on, the default, by the owner's word of 2026-12-31, or off, which
+	// leaves a button for the business). KeyAutoLeadsNotFor are the business types that keep the button
+	// all the same, comma separated, or "none": Meta's Business Tools Terms forbid data that tells of
+	// a person's health, and a pharmacy's lead does.
+	KeyAutoLeads       = "ads_setup.auto_fix.leads_to_meta"
+	KeyAutoLeadsNotFor = "ads_setup.auto_fix.leads_to_meta.not_for"
 )
 
 // Config is the effective configuration.
@@ -51,6 +63,14 @@ type Config struct {
 	FormQuestions              []string
 	Cache                      time.Duration
 	Links                      map[string]string
+	AutoFix, AutoLeads         bool
+	LeadsByHand                []string // business types whose leads go to Meta only by the button
+	AutoEvery                  time.Duration
+}
+
+// sendsLeads reports whether a business of this type has its leads sent to Meta without a tap.
+func (c Config) sendsLeads(businessType string) bool {
+	return c.AutoLeads && !slices.Contains(c.LeadsByHand, strings.ToLower(strings.TrimSpace(businessType)))
 }
 
 // DefaultLinks are the provider pages. {id} is the account id; providers do not document most
@@ -85,7 +105,8 @@ func DefaultLinks() map[string]string {
 func defaults() Config {
 	return Config{ActionName: "Qualified lead (MarketFlow)", ActionCategory: "QUALIFIED_LEAD", ActionValue: 1, WindowDays: 90,
 		MinSitelinks: 4, MinCallouts: 2, ListMin: 1000, MatchMin: 6, PixelQuiet: 7 * 24 * time.Hour,
-		FormQuestions: []string{"FULL_NAME", "PHONE", "EMAIL"}, Cache: 5 * time.Minute, Links: DefaultLinks()}
+		FormQuestions: []string{"FULL_NAME", "PHONE", "EMAIL"}, Cache: 5 * time.Minute, Links: DefaultLinks(),
+		AutoFix: true, AutoLeads: true, LeadsByHand: []string{"pharmacy"}, AutoEvery: 24 * time.Hour}
 }
 
 // LoadConfig reads the tenant's configuration over the platform's over the code fallbacks.
@@ -121,6 +142,17 @@ func parseConfig(val func(string) string) Config {
 	}
 	if d, ok := svcconfig.ParseDuration(val(KeyCache), 10*time.Second, time.Hour); ok {
 		c.Cache = d
+	}
+	c.AutoFix = !strings.EqualFold(strings.TrimSpace(val(KeyAutoFix)), "off")
+	c.AutoLeads = !strings.EqualFold(strings.TrimSpace(val(KeyAutoLeads)), "off")
+	if v := strings.ToLower(val(KeyAutoLeadsNotFor)); strings.TrimSpace(v) != "" {
+		c.LeadsByHand = nil
+		for _, t := range strings.Split(v, ",") {
+			c.LeadsByHand = append(c.LeadsByHand, strings.TrimSpace(t))
+		}
+	}
+	if d, ok := svcconfig.ParseDuration(val(KeyAutoFixEvery), time.Hour, 7*24*time.Hour); ok {
+		c.AutoEvery = d
 	}
 	var qs []string
 	for _, q := range strings.Split(val(KeyFormQuestions), ",") {

@@ -25,9 +25,10 @@ type WebEvent struct {
 	// _ttp cookie when the page had one.
 	Ttclid, Ttp              string
 	Email, Phone, ExternalID string
-	URL                      string
-	Value                    float64
-	Currency                 string
+	// URL is the page the event happened on and UserAgent the browser it happened in.
+	URL, UserAgent string
+	Value          float64
+	Currency       string
 }
 
 // Body is the /pixel/track/ request. Empty parts are left out.
@@ -45,6 +46,9 @@ func (e WebEvent) Body() map[string]any {
 	}
 	if e.URL != "" {
 		ctx["page"] = map[string]any{"url": e.URL}
+	}
+	if e.UserAgent != "" {
+		ctx["user_agent"] = e.UserAgent
 	}
 	user := map[string]any{}
 	for k, v := range map[string]string{"email": e.Email, "phone_number": e.Phone, "external_id": e.ExternalID, "ttp": e.Ttp} {

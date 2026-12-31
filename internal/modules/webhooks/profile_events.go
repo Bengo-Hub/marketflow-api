@@ -4,11 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"go.uber.org/zap"
 )
 
@@ -90,12 +92,21 @@ func (h *PublicHandler) RecordProfileEvent(w http.ResponseWriter, r *http.Reques
 		builder = builder.SetReferrer(ref)
 	}
 	// The page sends the visit's utm_* tags and click ids in metadata (visit_attribution.go).
-	if meta := cleanEventMetadata(req.Metadata); meta != nil {
+	meta := cleanEventMetadata(req.Metadata)
+	if meta != nil {
 		builder = builder.SetMetadata(meta)
 	}
 	if _, err := builder.Save(r.Context()); err != nil {
 		h.logger.Warn("profile_event save failed", zap.Error(err))
 		// Still 204 — analytics failures must not break the page UX.
+	}
+	if req.EventType == "page_view" {
+		click := adconversions.Click{Page: "/p/" + url.PathEscape(t.Slug)}
+		click.Fbclid, _ = meta["fbclid"].(string)
+		click.Ttclid, _ = meta["ttclid"].(string)
+		if _, err := adconversions.ReportVisit(r.Context(), h.entClient, t.ID, r.Header, click); err != nil {
+			h.logger.Warn("ad visit not queued", zap.String("tenant", t.ID.String()), zap.Error(err))
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

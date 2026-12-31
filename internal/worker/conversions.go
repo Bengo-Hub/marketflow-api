@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,6 +55,9 @@ type ConversionsHandler struct {
 	metaSecret meta.SecretSource
 }
 
+// visitKeeps is how old a visit may be when it is told, so an outage does not send yesterday's.
+const visitKeeps = time.Hour
+
 func (*ConversionsHandler) Subject() string { return "conversion.occurred" }
 func (*ConversionsHandler) Durable() string { return "marketflow-worker-conversions" }
 
@@ -71,6 +75,9 @@ func (h *ConversionsHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 		return nil
 	}
 
+	if ev.EventName == adconversions.Visit && time.Since(conversionTime(ev.OccurredAt)) > visitKeeps {
+		return nil // a visit is worth telling while it is fresh
+	}
 	h.completePhone(ctx, &ev)
 
 	// Meta CAPI and Google Ads dispatches are independent: errors on one
@@ -114,9 +121,11 @@ func (h *ConversionsHandler) completePhone(ctx context.Context, ev *ConversionEv
 // Requires per-tenant `access_token` + `pixel_id` stored on ProviderSetting
 // rows with provider_type=meta_ads, provider_name=capi.
 func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *ConversionEvent) error {
-	if ev.EventName == adconversions.NewLead {
-		// Meta's Lead event is the qualified lead (owner, 2026-11-25); the new lead goes to Google
-		// only, so Meta's optimisation keeps its meaning.
+	if ev.EventName == adconversions.NewLead && ev.LeadgenID == "" {
+		// Meta's Lead event is the qualified lead (owner, 2026-11-25), so Meta's optimisation keeps its
+		// meaning. Only a lead from Meta's own form goes back as new, under its own name (owner,
+		// 2026-12-31): Meta wants every stage of those, "including the initial lead stage" (its
+		// "Conversion Leads: CRM integration", read 2026-12-31).
 		return nil
 	}
 	settings, err := h.loadTenantProvider(ctx, ev.TenantID, "meta_ads", "capi")
@@ -168,10 +177,17 @@ func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *Conversio
 		userData["ph"] = []string{hashDigits(ev.Phone)}
 	}
 	if ev.Fbclid != "" {
-		userData["fbc"] = fmt.Sprintf("fb.1.%d.%s", eventTime, ev.Fbclid)
+		// The time in it is when the click id was first seen, in milliseconds (Meta, "fbp and fbc
+		// Parameters", read 2026-12-30). It was the event's time in seconds before, which Meta reads as
+		// January 1970.
+		seen := time.Unix(eventTime, 0)
+		if t, err := time.Parse(time.RFC3339, ev.SeenAt); err == nil {
+			seen = t
+		}
+		userData["fbc"] = fmt.Sprintf("fb.1.%d.%s", seen.UnixMilli(), ev.Fbclid)
 	}
 
-	row := metaCAPIRow(ev, eventTime, userData, settings["waba_id"])
+	row := metaCAPIRow(ev, eventTime, userData, settings["waba_id"], h.pageURL(ev))
 	payload := map[string]any{"data": []map[string]any{row}}
 	body, _ := json.Marshal(payload)
 
@@ -425,35 +441,71 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// metaEventName is Meta's standard event for a MarketFlow conversion.
+// metaEventName is Meta's standard event for a MarketFlow conversion, or our own name for the first
+// stage of a lead from Meta's form.
 func metaEventName(name string) string {
-	if name == adconversions.Booking {
+	switch name {
+	case adconversions.Booking:
 		return "Schedule"
+	case adconversions.NewLead:
+		return "New lead"
 	}
 	return name
 }
 
-// metaCAPIRow builds one Conversions API event. A click-to-WhatsApp sale is a business_messaging
-// event matched by ctwa_clid and the WhatsApp Business Account; anything else is a website event
-// matched by hashed contact data and fbclid.
-func metaCAPIRow(ev *ConversionEvent, eventTime int64, userData map[string]any, wabaID string) map[string]any {
+// metaCAPIRow builds one Conversions API event (Meta's reference, "Server Event Parameters" and
+// "Conversion Leads: CRM integration", read 2026-12-30). Where it says the event happened decides what
+// Meta needs with it:
+//   - a click-to-WhatsApp sale is a business_messaging event, matched by ctwa_clid and the WhatsApp
+//     Business Account;
+//   - a lead from a form inside Facebook or Instagram is an event of the CRM, matched by Meta's own
+//     lead id;
+//   - a lead from a public page is a website event, which needs the page's address and the browser;
+//   - without those two it is told as it is, an event of the system.
+func metaCAPIRow(ev *ConversionEvent, eventTime int64, userData map[string]any, wabaID, page string) map[string]any {
 	row := map[string]any{
 		"event_name":    metaEventName(ev.EventName),
 		"event_time":    eventTime,
-		"action_source": "website",
+		"action_source": "system_generated",
 		"event_id":      firstNonEmpty(ev.ConversionID, ev.ClientUserID), // one id per conversion, so a second sale of a lead counts
 		"user_data":     userData,
-		"custom_data": map[string]any{
-			"currency": firstNonEmpty(ev.Currency, "USD"),
-			"value":    ev.Value,
-		},
 	}
-	if ev.CtwaClid != "" {
+	custom := map[string]any{}
+	if ev.Value > 0 || ev.EventName == adconversions.Purchase {
+		custom["currency"], custom["value"] = firstNonEmpty(ev.Currency, "USD"), ev.Value
+	}
+	switch {
+	case ev.CtwaClid != "":
 		row["action_source"] = "business_messaging"
 		row["messaging_channel"] = "whatsapp"
 		row["user_data"] = map[string]any{"whatsapp_business_account_id": wabaID, "ctwa_clid": ev.CtwaClid}
+	case ev.LeadgenID != "":
+		userData["lead_id"] = ev.LeadgenID
+		if n, err := strconv.ParseInt(ev.LeadgenID, 10, 64); err == nil {
+			userData["lead_id"] = n // a number, never hashed
+		}
+		custom["event_source"], custom["lead_event_source"] = "crm", "MarketFlow"
+	case page != "" && ev.UserAgent != "":
+		row["action_source"], row["event_source_url"] = "website", page
+		userData["client_user_agent"] = ev.UserAgent
+	}
+	if len(custom) > 0 {
+		row["custom_data"] = custom
 	}
 	return row
+}
+
+// pageURL is the address of the page an event happened on, "" when it is not known. A form standing on
+// the business's own website is known by that site only.
+func (h *ConversionsHandler) pageURL(ev *ConversionEvent) string {
+	if ev.Page == "" || h.cfg == nil {
+		return ev.Site
+	}
+	portal := strings.TrimRight(h.cfg.API.PortalURL, "/")
+	if ev.Site != "" && !strings.EqualFold(ev.Site, portal) && !strings.HasPrefix(ev.Page, "/f/") {
+		return ev.Site + "/"
+	}
+	return portal + ev.Page
 }
 
 // uploadToConnectedAccounts sends the conversion to every active connected Google Ads account of

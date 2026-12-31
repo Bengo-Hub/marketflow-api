@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -13,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -46,6 +48,9 @@ type stepViewRequest struct {
 	StepIndex int `json:"step_index"`
 	// Variant is the A/B version ("a" or "b") the visitor sees (Sprint 7 #53).
 	Variant string `json:"variant"`
+	// The ad click that brought the visitor, with the first step only (adconversions.ReportVisit).
+	Fbclid string `json:"fbclid"`
+	Ttclid string `json:"ttclid"`
 }
 
 // variantViewKey counts first-step views of one A/B version.
@@ -94,8 +99,28 @@ func (h *AnalyticsHandler) RecordStepView(w http.ResponseWriter, r *http.Request
 	if v := NormalVariant(req.Variant); v != "" && req.StepIndex == 0 {
 		h.count(r.Context(), variantViewKey(slug, v))
 	}
+	if req.StepIndex == 0 && (req.Fbclid != "" || req.Ttclid != "") {
+		h.reportVisit(r, slug, adconversions.Click{Fbclid: strings.TrimSpace(req.Fbclid), Ttclid: strings.TrimSpace(req.Ttclid), Page: "/f/" + slug})
+	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// maxClickID is the longest ad click id taken from the public page.
+const maxClickID = 1024
+
+// reportVisit tells the ad platform whose click it was that the funnel's page opened.
+func (h *AnalyticsHandler) reportVisit(r *http.Request, slug string, c adconversions.Click) {
+	if h.db == nil || len(c.Fbclid) > maxClickID || len(c.Ttclid) > maxClickID {
+		return
+	}
+	f, err := h.db.Funnel.Query().Where(funnel.Slug(slug), funnel.Status("published")).Select(funnel.FieldID, funnel.FieldTenantID).First(r.Context())
+	if err == nil {
+		_, err = adconversions.ReportVisit(r.Context(), h.db, f.TenantID, r.Header, c)
+	}
+	if err != nil && !ent.IsNotFound(err) {
+		h.logger.Warn("ad visit not queued", zap.String("slug", slug), zap.Error(err))
+	}
 }
 
 // Step-view counters are running totals; each view renews the TTL, so the counts of a funnel in use

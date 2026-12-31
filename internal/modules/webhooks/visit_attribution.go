@@ -10,11 +10,22 @@ import "strings"
 var attributionKeys = []string{"utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
 	"fbclid", "gclid", "wbraid", "gbraid", "ttclid"}
 
-// maxAttributionLen caps each kept value (the endpoints are public).
-const maxAttributionLen = 256
+// maxAttributionLen caps each kept tag and maxClickIDLen each click id (the endpoints are public).
+const (
+	maxAttributionLen = 256
+	maxClickIDLen     = 1024
+)
 
-func capAttribution(v string) string {
+// capAttribution trims a kept value to its cap. A click id over its cap is dropped: cut short it
+// matches no click.
+func capAttribution(key, v string) string {
 	v = strings.TrimSpace(v)
+	if !strings.HasPrefix(key, "utm_") {
+		if len(v) > maxClickIDLen {
+			return ""
+		}
+		return v
+	}
 	if len(v) > maxAttributionLen {
 		v = v[:maxAttributionLen]
 	}
@@ -33,7 +44,7 @@ func cleanEventMetadata(meta map[string]any) map[string]any {
 			continue
 		}
 		s, _ := raw.(string)
-		if s = capAttribution(s); s == "" {
+		if s = capAttribution(k, s); s == "" {
 			delete(meta, k)
 			continue
 		}
@@ -60,7 +71,7 @@ type bookingAttribution struct {
 // split a funnel lead gets (PublicCreateLead).
 func (a bookingAttribution) leadFields() (source, medium, campaign *string, meta map[string]any) {
 	ptr := func(v string) *string {
-		if v = capAttribution(v); v == "" {
+		if v = capAttribution("utm_", v); v == "" {
 			return nil
 		}
 		return &v

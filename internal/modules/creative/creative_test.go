@@ -385,6 +385,14 @@ func TestRestrictedCategories(t *testing.T) {
 	if got := strings.Join(restrictedCategories("New vapes in stock", "Toys for kids", "Car insurance deals", "Vitamin supplements"), ","); got != "children,finance,health,tobacco" {
 		t.Fatalf("owner list: %v", got)
 	}
+	// Drugs and weapons (owner, 2026-12-31), which nobody may override: only words that mean nothing else.
+	if got := strings.Join(restrictedCategories("Bhang delivered to your door", "Pepper spray for sale"), ","); got != "drugs,weapons" {
+		t.Fatalf("drugs and weapons: %v", got)
+	}
+	if got := restrictedCategories("Visit us in Nairobi CBD", "Weed killer and glue guns", "Explosive deals, fireworks at midnight", "Free from cocaine addiction",
+		"Toy rifles"); len(got) != 0 {
+		t.Fatalf("harmless words flagged: %v", got)
+	}
 
 	db := openDB(t)
 	s := NewService(db, zap.NewNop())

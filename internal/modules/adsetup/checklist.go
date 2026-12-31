@@ -1,8 +1,10 @@
 // Package adsetup is the ads account setup assistant (plan item 65, owner 2026-11-24): a plain
 // language checklist for each connected Google Ads, Meta and TikTok ad account. It reads the
-// account and, where the provider's API allows it, offers a fix. A fix is always shown first and
-// runs only after the owner taps Fix. The one exception is the auto-optimiser (auto.go): free fixes
-// with Undo on a schedule, the owner's rule of 2026-11-30.
+// account and, where the provider's API allows it, offers a fix. A fix that costs nothing and needs
+// no decision (Fix.Auto) MarketFlow makes by itself once the account is connected (auto_setup.go, the
+// owner's rule of 2026-12-30); one that spends, gives somebody access or accepts terms waits for the
+// owner's tap, and what only the provider's own site can do has its steps and link. The daily
+// auto-optimiser (auto.go) keeps the campaigns themselves in shape, with Undo.
 package adsetup
 
 import (
@@ -51,6 +53,8 @@ type Fix struct {
 	Fields  []Field  `json:"fields,omitempty"`
 	// Token names this exact proposal: a fix whose proposal changed since it was shown is refused.
 	Token string `json:"token"`
+	// Auto marks a fix MarketFlow makes by itself (auto_setup.go).
+	Auto bool `json:"auto,omitempty"`
 
 	run func(ctx context.Context, in map[string]string) error
 }
@@ -68,6 +72,19 @@ type Item struct {
 	Support string `json:"support,omitempty"`
 	Link    *Link  `json:"link,omitempty"`
 	Fix     *Fix   `json:"fix,omitempty"`
+	// Auto is what MarketFlow did or is doing here by itself (auto_setup.go).
+	Auto *AutoNote `json:"auto,omitempty"`
+	// Confirm marks a point no platform lets MarketFlow read: the owner may tick it as done, and
+	// ConfirmedAt is when they did (confirm.go).
+	Confirm     bool   `json:"confirm,omitempty"`
+	ConfirmedAt string `json:"confirmed_at,omitempty"`
+}
+
+// manual leaves the item's fix to the owner.
+func (it *Item) manual() {
+	if it.Fix != nil {
+		it.Fix.Auto = false
+	}
 }
 
 // seal gives every fix its token. The proposed field values are left out: the owner sends the

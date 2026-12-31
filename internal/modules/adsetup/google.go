@@ -57,7 +57,9 @@ type googleInput struct {
 	BillingURL   string
 	Consented    func(ctx context.Context) (int, error)
 	Profile      func(ctx context.Context) Profile
-	Cfg          Config
+	// DailyLinks: the daily check of this business adds sitelinks and callouts to its campaigns.
+	DailyLinks bool
+	Cfg        Config
 }
 
 func dashed(id string) string {
@@ -286,7 +288,7 @@ func (in googleInput) trackingItem(actions []google.SetupAction, err error, curr
 	it.Status = StatusAction
 	it.Detail = "Google cannot tell which ad clicks became leads, so it cannot look for more people like them. MarketFlow can create the conversion for you."
 	cfg := in.Cfg
-	it.Fix = &Fix{Label: "Create it", Changes: []string{
+	it.Fix = &Fix{Label: "Create it", Auto: true, Changes: []string{
 		"Create the conversion \"" + cfg.ActionName + "\" in Google Ads, type offline click import, category " + words(cfg.ActionCategory) + ".",
 		fmt.Sprintf("Count one per click, up to %d days after the click, at a value of %s %s when a lead has no value of its own.", cfg.WindowDays, currency, strconv.FormatFloat(cfg.ActionValue, 'f', -1, 64)),
 		"No ad, budget or campaign is created.",
@@ -336,7 +338,7 @@ func (in googleInput) mappingItem(actions []google.SetupAction, err error) Item 
 	if next["Booking"] == "" {
 		next["Booking"] = named.ResourceName
 	}
-	it.Fix = &Fix{Label: "Send leads to Google", Changes: []string{
+	it.Fix = &Fix{Label: "Send leads to Google", Auto: true, Changes: []string{
 		"Send a lead from a Google ad click to \"" + named.Name + "\" when you mark it qualified or converted, or when it books a meeting. Google counts one per click. MarketFlow sends the click id, time and value.",
 		"Only MarketFlow's own setting changes. Nothing changes in Google Ads.",
 	}, run: func(ctx context.Context, _ map[string]string) error { return in.SaveMapping(ctx, next) }}
@@ -399,7 +401,7 @@ func (in googleInput) goalItem(actions []google.SetupAction, camps []google.Setu
 		changes = append(changes, "Make "+words(x.Category)+" one of the account's default goals. Every campaign that follows the account's defaults will use it.")
 	}
 	changes = append(changes, "Google will change how it bids in these campaigns. Budgets do not change.")
-	it.Fix = &Fix{Label: "Add the goal", Changes: changes, run: func(ctx context.Context, _ map[string]string) error {
+	it.Fix = &Fix{Label: "Add the goal", Auto: true, Changes: changes, run: func(ctx context.Context, _ map[string]string) error {
 		if viaAccount {
 			if err := in.Ads.AddAccountGoal(ctx, in.CustomerID, x.Category, x.Origin); err != nil {
 				return err
@@ -421,7 +423,7 @@ func (in googleInput) taggingItem(acc google.SetupAccount) Item {
 	}
 	it.Status = StatusAction
 	it.Detail = "Google does not mark your ad clicks, so MarketFlow cannot tell which leads came from your ads."
-	it.Fix = &Fix{Label: "Switch it on", Changes: []string{
+	it.Fix = &Fix{Label: "Switch it on", Auto: true, Changes: []string{
 		"Switch auto-tagging on for the whole account. Google adds a click id (gclid) to the end of your ad links.",
 		"Budgets and bids do not change.",
 	}, run: func(ctx context.Context, _ map[string]string) error {
@@ -562,6 +564,7 @@ func (in googleInput) sitelinkItem(have int, p Profile, l *Link) Item {
 	}
 	it.Status, it.Link = StatusWarning, l
 	it.Detail = fmt.Sprintf("Your ads have %d sitelinks; aim for %d. They take people straight to the right page and make the ad larger.", have, in.Cfg.MinSitelinks)
+	it.Auto = in.daily()
 	fx := &Fix{Label: "Add sitelinks", Changes: []string{
 		"Create the links below in Google Ads for the whole account. Google may show them under any of your ads.",
 		"Only pages on your own website work. Leave a row empty to skip it.",
@@ -602,7 +605,7 @@ func (in googleInput) callItem(have int, p Profile, l *Link) Item {
 		return it
 	}
 	it.Status, it.Link, it.Detail = StatusWarning, l, "Your ads have no phone number, so people cannot call you from the ad."
-	it.Fix = &Fix{Label: "Add the number", Changes: []string{
+	it.Fix = &Fix{Label: "Add the number", Auto: true, Changes: []string{
 		"Add this phone number to your ads for the whole account. Google charges a tap on the number like a click on the ad.",
 		"Google may ask you to verify the number.",
 	}, Fields: []Field{
@@ -625,6 +628,7 @@ func (in googleInput) calloutItem(have int, p Profile, l *Link) Item {
 	}
 	it.Status, it.Link = StatusWarning, l
 	it.Detail = fmt.Sprintf("Your ads have %d callouts; aim for %d. Each is a short fact such as a service or your town.", have, in.Cfg.MinCallouts)
+	it.Auto = in.daily()
 	fx := &Fix{Label: "Add callouts", Changes: []string{
 		"Add the texts below to your ads for the whole account. They must be true: Google and the law treat them as claims.",
 		"Leave a row empty to skip it.",
@@ -649,6 +653,16 @@ func (in googleInput) calloutItem(have int, p Profile, l *Link) Item {
 	}
 	it.Fix = fx
 	return it
+}
+
+// daily says that the daily check adds sitelinks and callouts campaign by campaign
+// (auto_sitelinks.go). They are never put on the whole account without the owner: one product's page
+// would then stand under another product's ad.
+func (in googleInput) daily() *AutoNote {
+	if !in.DailyLinks {
+		return nil
+	}
+	return &AutoNote{State: AutoDaily, Text: "MarketFlow adds these to each running campaign by itself, once a day, from your pages about what that campaign sells. You only need the button to add your own to every ad."}
 }
 
 // calloutTexts proposes the business's own service names and town, never a claim it did not make.

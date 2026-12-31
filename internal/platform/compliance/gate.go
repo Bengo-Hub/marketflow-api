@@ -41,7 +41,7 @@ const (
 	// KeyBlocked lists the restricted categories nobody may advertise (platform only).
 	KeyBlocked = "compliance.blocked_categories"
 
-	defaultBlocked = "tobacco"
+	defaultBlocked = "tobacco,drugs,weapons"
 )
 
 // EventOverride is the audit event of a person going ahead with a reason.

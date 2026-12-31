@@ -41,7 +41,7 @@ func TestHeldFor(t *testing.T) {
 }
 
 func TestRestrictedHoldKeysSorted(t *testing.T) {
-	if !slices.IsSorted(RestrictedHoldKeys) || len(RestrictedHoldKeys) != 8 {
+	if !slices.IsSorted(RestrictedHoldKeys) || len(RestrictedHoldKeys) != 10 {
 		t.Fatalf("RestrictedHoldKeys = %v", RestrictedHoldKeys)
 	}
 }

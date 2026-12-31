@@ -718,7 +718,7 @@ func main() {
 			},
 			KESPer: fxrate.New(cfg.TreasuryURL, cfg.CrossServiceKey, cfg.PlatformTenant, sharedcache.New(rdb, logger)).KESPer,
 			// Google's budget raises approved by WhatsApp pass the same whole-campaign cap rule.
-			RaiseCheck: adcampaigns.RaiseCheckFor(budgetSvc), Interests: adInterests}
+			RaiseCheck: adcampaigns.RaiseCheckFor(budgetSvc), Interests: adInterests, Lock: adsetup.RedisLock(rdb)}
 		// Ad optimisations by plan; Google-made pictures go into Brand images within the plan's
 		// kept-file limits (plan M2, M3).
 		adSubs := subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey})
@@ -733,6 +733,9 @@ func main() {
 			WithBrandImages(renderLinks).WithFacts(placeFacts.BusinessFacts, crawlerReader).WithCardLink(postKit).PanelCopy
 		autoRef.Store(autoSetup) // WhatsApp approvals go through it from now on
 		jobs.Go("ads-auto-optimiser", autoSetup.Auto.Run)
+		// The free set-up fixes of every connected ad account, straight after it is connected and once
+		// a day (owner, 2026-12-30).
+		jobs.Go("ads-auto-setup", autoSetup.RunSetup)
 
 		// Meta Graph API: a weekly check that emails the platform owner when a newer version than
 		// meta.GraphVersion is released (owner, 2026-11-10; the upgrade itself stays a reviewed change).

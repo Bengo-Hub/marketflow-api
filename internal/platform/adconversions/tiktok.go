@@ -26,6 +26,7 @@ var tiktokEvents = map[string]string{
 	Lead:     "CompleteRegistration",
 	Booking:  "Schedule",
 	Purchase: "Purchase",
+	Visit:    "ViewContent", // "when a visitor views a specific page" (same page, read 2026-12-31)
 }
 
 // TikTokEventName is the TikTok event for one of MarketFlow's conversion names under the given

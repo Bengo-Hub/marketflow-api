@@ -26,6 +26,7 @@ type fake struct {
 	writes []string          // path + " " + body
 	write  string
 	fail   map[string]string // substring of a write path to an error body answered with 400
+	wrote  func(path string) // after a write that was taken: the account now reads otherwise
 }
 
 func (f *fake) server(t *testing.T) *httptest.Server {
@@ -50,6 +51,9 @@ func (f *fake) server(t *testing.T) *httptest.Server {
 					_, _ = io.WriteString(w, body)
 					return
 				}
+			}
+			if f.wrote != nil {
+				f.wrote(r.URL.Path)
 			}
 			f.mu.Unlock()
 			_, _ = io.WriteString(w, f.write)

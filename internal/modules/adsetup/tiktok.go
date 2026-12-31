@@ -16,7 +16,9 @@ type tiktokInput struct {
 	Business     string
 	// HomeURL and PaymentURL come from the Run ads link settings.
 	HomeURL, PaymentURL string
-	Cfg                 Config
+	// AdsRunOn names the account this business's ads run on when that is another one.
+	AdsRunOn string
+	Cfg      Config
 }
 
 func tiktokChecklist(ctx context.Context, in tiktokInput) []Item {
@@ -34,7 +36,11 @@ func tiktokChecklist(ctx context.Context, in tiktokInput) []Item {
 		func() { forms, eForms = c.LeadPages(ctx, in.Token, id) },
 		func() { ads, eAds = c.AdStatuses(ctx, in.Token, id) },
 	)
-	items := []Item{in.accountItem(info, eInfo), in.fundingItem(info, eInfo), in.pixelItem(pixels, ePix), in.eventItem(pixels, ePix),
+	pixel := in.pixelItem(pixels, ePix)
+	if eInfo == nil && info.Status != "" && info.Status != "STATUS_ENABLE" {
+		pixel.manual()
+	}
+	items := []Item{in.accountItem(info, eInfo), in.fundingItem(info, eInfo), pixel, in.eventItem(pixels, ePix),
 		in.formItem(forms, eForms), in.bcItem(info, eInfo), in.policyItem(ads, eAds)}
 	return seal(items)
 }
@@ -90,7 +96,10 @@ func (in tiktokInput) pixelItem(pixels []tiktok.Pixel, err error) Item {
 		return it
 	}
 	it.Status, it.Detail = StatusWarning, "This ad account has no pixel, so TikTok cannot learn who leaves their details after a click."
-	it.Fix = &Fix{Label: "Create the pixel", Changes: []string{
+	if in.AdsRunOn != "" {
+		it.Status, it.Detail = StatusInfo, "Your ads run on the account \""+in.AdsRunOn+"\", and its pixel is the one that counts. This account needs none until your ads run on it."
+	}
+	it.Fix = &Fix{Label: "Create the pixel", Auto: in.AdsRunOn == "", Changes: []string{
 		"Create one pixel on this ad account.",
 		"No ad is created. MarketFlow then sends it the leads that come from your TikTok ads, from its own server, so nothing is added to your pages.",
 	}, Fields: []Field{{Key: "name", Label: "Pixel name", Value: clip(strings.TrimSpace(in.Business+" pixel"), 40), Max: 40, Required: true}},
@@ -107,7 +116,10 @@ func (in tiktokInput) eventItem(pixels []tiktok.Pixel, err error) Item {
 		return unread(it.Key, it.Title, "TikTok", err, l)
 	}
 	if len(pixels) == 0 {
-		it.Status, it.Detail = StatusWarning, "First create the pixel (the check above)."
+		it.Status, it.Detail = StatusWarning, "First the pixel has to be there (the check above)."
+		if in.AdsRunOn != "" {
+			it.Status, it.Detail = StatusInfo, "Nothing to do here: your ads run on another account."
+		}
 		return it
 	}
 	it.Link = l
@@ -147,7 +159,7 @@ func (in tiktokInput) bcItem(a tiktok.AdvertiserInfo, err error) Item {
 		it.Status, it.Detail = StatusOK, "A Business Center owns this ad account."
 		return it
 	}
-	it.Status, it.Link = StatusInfo, l
+	it.Status, it.Link, it.Confirm = StatusInfo, l, true
 	it.Detail = "TikTok shows no Business Center for this ad account. You can run ads without one; it helps when several people share the account."
 	return it
 }

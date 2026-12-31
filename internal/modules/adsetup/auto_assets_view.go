@@ -252,12 +252,14 @@ type Preferences struct {
 	GoogleFirst bool `json:"google_first"`
 	// GoogleFirstAllPictures sends every Brand images and website picture in Google-first mode,
 	// people in them included (owner, 2026-12-07); off keeps pictures of a person out.
-	GoogleFirstAllPictures bool          `json:"google_first_all_pictures"`
-	Locked                 []adtier.Lock `json:"locked,omitempty"`
+	GoogleFirstAllPictures bool `json:"google_first_all_pictures"`
+	// AutoSetup: MarketFlow makes the free set-up fixes by itself (auto_setup.go).
+	AutoSetup bool          `json:"auto_setup"`
+	Locked    []adtier.Lock `json:"locked,omitempty"`
 }
 
-// googleFirstSwitches are Google-first mode's switches; no plan locks them.
-var googleFirstSwitches = map[string]string{"google_first": googlefirst.Key, "google_first_all_pictures": googlefirst.KeyAllPictures}
+// freeSwitches are the switches no plan locks: Google-first mode's and the automatic set-up.
+var freeSwitches = map[string]string{"google_first": googlefirst.Key, "google_first_all_pictures": googlefirst.KeyAllPictures, "auto_setup": KeyAutoFix}
 
 // prefSwitches maps each switch to its key.
 var prefSwitches = map[string]string{"meta_advantage_creative": KeyMetaCreative, "meta_advantage_audience": KeyMetaAudience,
@@ -266,7 +268,8 @@ var prefSwitches = map[string]string{"meta_advantage_creative": KeyMetaCreative,
 func (h *Handler) preferences(ctx context.Context, tid uuid.UUID) Preferences {
 	p := Preferences{GoogleImagesShare: ShareMode(ctx, h.DB, tid), GoogleRecommendations: RecMode(ctx, h.DB, tid), MetaAdvantageCreative: on(ctx, h.DB, tid, KeyMetaCreative),
 		MetaAdvantageAudience: on(ctx, h.DB, tid, KeyMetaAudience), TikTokSmartCreative: on(ctx, h.DB, tid, KeyTikTokSmart),
-		TikTokSmartTargeting: on(ctx, h.DB, tid, KeyTikTokTargeting), GoogleFirst: googlefirst.On(ctx, h.DB, tid)}
+		TikTokSmartTargeting: on(ctx, h.DB, tid, KeyTikTokTargeting), GoogleFirst: googlefirst.On(ctx, h.DB, tid),
+		AutoSetup: on(ctx, h.DB, tid, KeyAutoFix)}
 	// The pictures switch keeps its own value while Google-first mode is off, so the page shows it.
 	p.GoogleFirstAllPictures = !strings.EqualFold(strings.TrimSpace(svcconfig.Value(ctx, h.DB, tid, googlefirst.KeyAllPictures)), "off")
 	// A switch the plan does not include is locked under its own name, so the page can say which plan adds it.
@@ -307,7 +310,7 @@ func (h *Handler) GetPreferences(w http.ResponseWriter, r *http.Request) {
 // @Accept json
 // @Produce json
 // @Param X-Tenant-ID header string true "Tenant UUID"
-// @Param body body map[string]interface{} true "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting, google_first, google_first_all_pictures"
+// @Param body body map[string]interface{} true "google_images_share, google_recommendations (auto or approve), meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative, tiktok_smart_targeting, google_first, google_first_all_pictures, auto_setup"
 // @Success 200 {object} Preferences
 // @Failure 402 {object} httpapi.ErrorResponse
 // @Security bearerAuth
@@ -349,13 +352,13 @@ func (h *Handler) PutPreferences(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			set[KeyRecMode] = s
-		case "google_first", "google_first_all_pictures":
+		case "google_first", "google_first_all_pictures", "auto_setup":
 			b, isBool := v.(bool)
 			if !isBool {
 				httpapi.Error(w, http.StatusBadRequest, "invalid_value", name+" is true or false", nil)
 				return
 			}
-			set[googleFirstSwitches[name]] = map[bool]string{true: "on", false: "off"}[b]
+			set[freeSwitches[name]] = map[bool]string{true: "on", false: "off"}[b]
 		default:
 			key, ok := prefSwitches[name]
 			b, isBool := v.(bool)
@@ -370,6 +373,11 @@ func (h *Handler) PutPreferences(w http.ResponseWriter, r *http.Request) {
 		if err := svcconfig.SetTenant(ctx, h.DB, tid, k, v, "Set by the business in Settings, Ads setup"); err != nil {
 			h.fail(w, err)
 			return
+		}
+	}
+	if set[KeyAutoFix] == "on" {
+		if err := h.setupNow(ctx, tid); err != nil {
+			h.Logger.Warn("ads set-up: accounts not brought forward", zap.String("tenant", tid.String()), zap.Error(err))
 		}
 	}
 	httpapi.JSON(w, http.StatusOK, h.preferences(ctx, tid))

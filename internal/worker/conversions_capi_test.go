@@ -115,6 +115,34 @@ func TestMetaEventProofAndPhone(t *testing.T) {
 		t.Fatalf("phone hash %v", ph)
 	}
 
+	// A visit from an ad: the click id carries the milliseconds it was first seen at, the page and the
+	// browser go with it, and nobody is named. A new lead goes to Meta only when Meta's own form brought
+	// it, and never as "Lead" (owner, 2026-11-25 and 2026-12-31).
+	h.cfg = &Config{}
+	h.cfg.API.PortalURL = "https://market.example/"
+	visit := &ConversionEvent{TenantID: tid.String(), EventName: adconversions.Visit, OccurredAt: "2026-12-28T17:00:05Z", SeenAt: "2026-12-28T17:00:00Z",
+		ConversionID: "v-1", Fbclid: "IwAR-1", Page: "/f/gel", UserAgent: "Phone"}
+	if err := h.dispatchMetaCAPI(ctx, visit); err != nil {
+		t.Fatal(err)
+	}
+	row = graph.body["data"].([]any)[0].(map[string]any)
+	who := row["user_data"].(map[string]any)
+	if row["event_name"] != "PageView" || row["action_source"] != "website" || row["event_source_url"] != "https://market.example/f/gel" ||
+		who["fbc"] != "fb.1.1798477200000.IwAR-1" || who["client_user_agent"] != "Phone" || len(who) != 2 {
+		t.Fatalf("visit %v", row)
+	}
+	graph.body = nil
+	if err := h.dispatchMetaCAPI(ctx, &ConversionEvent{TenantID: tid.String(), EventName: adconversions.NewLead, Fbclid: "IwAR-1"}); err != nil || graph.body != nil {
+		t.Fatalf("a new lead went to Meta: %v %v", err, graph.body)
+	}
+	if err := h.dispatchMetaCAPI(ctx, &ConversionEvent{TenantID: tid.String(), EventName: adconversions.NewLead, LeadgenID: "1234567890123456"}); err != nil {
+		t.Fatal(err)
+	}
+	row = graph.body["data"].([]any)[0].(map[string]any)
+	if row["event_name"] != "New lead" || row["action_source"] != "system_generated" || row["custom_data"].(map[string]any)["event_source"] != "crm" {
+		t.Fatalf("a new lead of Meta's form %v", row)
+	}
+
 	// Nothing that names the token may reach the log.
 	graph.fail = errors.New("connection reset")
 	if err := h.dispatchMetaCAPI(ctx, ev); err == nil || strings.Contains(err.Error(), "conn-token") {
@@ -129,6 +157,23 @@ func TestMetaEventProofAndPhone(t *testing.T) {
 	}
 	if graph.query.Get("access_token") != "own-token" || graph.query.Has("appsecret_proof") {
 		t.Fatalf("own token: %v", graph.query)
+	}
+}
+
+func TestPageOfAnEvent(t *testing.T) {
+	h := &ConversionsHandler{cfg: &Config{}}
+	h.cfg.API.PortalURL = "https://market.example"
+	for _, c := range []struct{ page, site, want string }{
+		{"/f/gel", "https://market.example", "https://market.example/f/gel"},
+		{"/f/gel", "https://shop.example", "https://market.example/f/gel"},
+		{"/p/shop", "", "https://market.example/p/shop"},
+		{"/p/shop", "https://market.example", "https://market.example/p/shop"},
+		{"/p/shop", "https://shop.example", "https://shop.example/"}, // the chat window on the shop's own site
+		{"", "", ""},
+	} {
+		if got := h.pageURL(&ConversionEvent{Page: c.page, Site: c.site}); got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
 	}
 }
 

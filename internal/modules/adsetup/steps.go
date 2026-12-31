@@ -88,6 +88,80 @@ var manualSteps = map[string][]string{
 		"Open Ads Manager and find the ad named here.",
 		"Read why Meta flagged it, then edit the ad or press Request review.",
 	},
+	"tiktok.account": {
+		"Open TikTok Ads Manager with the button and pick this account at the top right.",
+		"Read the notice at the top of the page and send TikTok the details it asks for.",
+		"Come back here and press Check again.",
+	},
+	"tiktok.funding": {
+		"Open the payment page with the button.",
+		"Press Add balance to pay before your ads run, or add a card under Payment method.",
+		"Come back here and press Check again.",
+	},
+	"tiktok.events": {
+		"Nothing to do for your MarketFlow pages: the first lead from a TikTok ad switches the pixel on.",
+		"Do you have a website of your own? Open Events Manager with the button, choose the pixel and follow Set up web events.",
+	},
+	"tiktok.lead_form": {
+		"Open the instant forms with the button and press Create.",
+		"Choose the lead form, ask for name, phone number and email, and add the link of your privacy policy.",
+		"Press Publish, then come back here and press Check again.",
+	},
+	"tiktok.business_center": {
+		"Open Business Center with the button and sign in with the TikTok login of this ad account.",
+		"Press Create, name it after your business, then add this ad account under Assets, Advertiser accounts.",
+	},
+	"tiktok.policy": {
+		"Open TikTok Ads Manager with the button, go to the Ad tab and find the ad named here.",
+		"Move the mouse over Not delivering and press View more to read the reason.",
+		"Is TikTok wrong? Press Appeal. Is it right? Change what it names in the Studio and run the ad again.",
+	},
+}
+
+// handSteps are how to do an automatic fix on the platform itself, for the day the platform refuses
+// MarketFlow (byHand), with the page they start on (config.go, DefaultLinks). The two fixes that only
+// change MarketFlow's own settings have none.
+var handSteps = map[string]struct {
+	link, label string
+	steps       []string
+}{
+	"google.conversion_action": {"google_goals", "Open conversions", []string{
+		"Open the page and press New conversion action.",
+		"Choose Import, then Track conversions from clicks, and press Continue.",
+		"Name it \"Qualified lead (MarketFlow)\", choose the category Qualified lead, count One, and save.",
+		"Come back here and press Check again.",
+	}},
+	"google.goals": {"google_campaigns", "Open campaigns", []string{
+		"Open each campaign named here and go to Settings, Goals.",
+		"Add the goal named here and save.",
+		"Come back here and press Check again.",
+	}},
+	"google.auto_tagging": {"google_settings", "Open account settings", []string{
+		"Open the page and go to Auto-tagging.",
+		"Tick \"Tag the URL that people click through from my ad\" and save.",
+		"Come back here and press Check again.",
+	}},
+	"google.call": {"google_assets", "Open assets", []string{
+		"Open the page, press the plus button and choose Call.",
+		"Choose your country, type your phone number and save.",
+		"Come back here and press Check again.",
+	}},
+	"meta.pixel": {"meta_events", "Open Events Manager", []string{
+		"Open Events Manager with the button and pick this ad account.",
+		"Press Connect data, choose Web and press Connect.",
+		"Name it after your business and press Create.",
+		"Come back here and press Check again. MarketFlow then sends your leads to it.",
+	}},
+	"meta.lead_form": {"meta_forms", "Open lead forms", []string{
+		"Open the page, choose your Page and press Create form.",
+		"Ask for full name, phone number and email, and add the link of your privacy policy.",
+		"Press Publish, then come back here and press Check again.",
+	}},
+	"tiktok.pixel": {"tiktok_events", "Open Events Manager", []string{
+		"Open Events Manager with the button and press Connect data source.",
+		"Choose Web, name the pixel after your business and press Create.",
+		"Come back here and press Check again.",
+	}},
 }
 
 // withSteps adds the manual steps to every item that is not done and has no fix or steps of its own.

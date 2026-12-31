@@ -427,6 +427,19 @@ definitions:
       status:
         type: string
     type: object
+  adsetup.AutoNote:
+    properties:
+      at:
+        type: string
+      link:
+        $ref: '#/definitions/adsetup.Link'
+      next:
+        type: string
+      state:
+        type: string
+      text:
+        type: string
+    type: object
   adsetup.CampaignVideos:
     properties:
       limit:
@@ -538,6 +551,13 @@ definitions:
     properties:
       account:
         $ref: '#/definitions/adsetup.Account'
+      applying:
+        type: boolean
+      auto_fix:
+        description: |-
+          AutoFix: MarketFlow makes the free fixes by itself. Applying: it is doing so now, so the page
+          asks again in a few seconds.
+        type: boolean
       can_fix:
         type: boolean
       checked_at:
@@ -567,6 +587,9 @@ definitions:
     type: object
   adsetup.Fix:
     properties:
+      auto:
+        description: Auto marks a fix MarketFlow makes by itself (auto_setup.go).
+        type: boolean
       changes:
         items:
           type: string
@@ -602,6 +625,17 @@ definitions:
     type: object
   adsetup.Item:
     properties:
+      auto:
+        allOf:
+        - $ref: '#/definitions/adsetup.AutoNote'
+        description: Auto is what MarketFlow did or is doing here by itself (auto_setup.go).
+      confirm:
+        description: |-
+          Confirm marks a point no platform lets MarketFlow read: the owner may tick it as done, and
+          ConfirmedAt is when they did (confirm.go).
+        type: boolean
+      confirmed_at:
+        type: string
       detail:
         type: string
       fix:
@@ -654,6 +688,10 @@ definitions:
     type: object
   adsetup.Preferences:
     properties:
+      auto_setup:
+        description: 'AutoSetup: MarketFlow makes the free set-up fixes by itself
+          (auto_setup.go).'
+        type: boolean
       google_first:
         description: |-
           GoogleFirst is Google-first mode (googlefirst.Key): Google gets what the business already
@@ -5919,8 +5957,14 @@ definitions:
     type: object
   funnels.stepViewRequest:
     properties:
+      fbclid:
+        description: The ad click that brought the visitor, with the first step only
+          (adconversions.ReportVisit).
+        type: string
       step_index:
         type: integer
+      ttclid:
+        type: string
       variant:
         description: 'Variant is the A/B version ("a" or "b") the visitor sees (Sprint
           7 #53).'
@@ -9367,6 +9411,40 @@ paths:
       summary: Make a Google campaign's lead page and send its ads there
       tags:
       - Ads
+  /ads-setup/{id}/confirm:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Connected account id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: item (the check's key), done (true or false)
+        in: body
+        name: body
+        required: true
+        schema:
+          additionalProperties: true
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Checklist'
+      security:
+      - bearerAuth: []
+      summary: Tick an ad account point as done
+      tags:
+      - Ads
   /ads-setup/{id}/fix:
     post:
       consumes:
@@ -9669,7 +9747,7 @@ paths:
         type: string
       - description: google_images_share, google_recommendations (auto or approve),
           meta_advantage_creative, meta_advantage_audience, tiktok_smart_creative,
-          tiktok_smart_targeting, google_first, google_first_all_pictures
+          tiktok_smart_targeting, google_first, google_first_all_pictures, auto_setup
         in: body
         name: body
         required: true

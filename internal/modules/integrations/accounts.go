@@ -76,7 +76,8 @@ type account struct {
 // the whole column but for three keys, so three businesses lost the total limit they had set on a
 // Google campaign without a word. A new key that must not outlive a sign-in is added here.
 var signInKeys = []string{"auto_optimise", "conversion_upload", "page_webhooks_error", metaExpiryBasis,
-	adaccounts.BusinessID, adaccounts.BusinessName, adaccounts.OwnerChecked}
+	adaccounts.BusinessID, adaccounts.BusinessName, adaccounts.OwnerChecked,
+	adaccounts.SetupNext} // the automatic set-up looks at a reconnected account straight away
 
 // keepMetadata is the row's metadata after a reconnect: what is stored, less signInKeys, with what
 // the connect just read over it. It is done in the statement, so a limit saved meanwhile is kept.

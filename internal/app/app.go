@@ -910,6 +910,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		KESPer: fxRates.KESPer,
 		// Google's budget raises pass the budget card's whole-campaign cap rule (owner, 2026-12-01).
 		RaiseCheck: adcampaigns.RaiseCheckFor(adCampaignsSvc),
+		Lock:       adsetup.RedisLock(redisClient),
 	}
 	// The auto-optimiser (owner, 2026-11-30): free fixes with Undo, approvals for anything else.
 	adsSetupHandler.Auto = adsetup.NewAutoOptimiser(adsSetupHandler, cfg.CrossService.AIURL, cfg.CrossService.InternalServiceKey, cfg.CrossService.PortalURL)
@@ -1736,7 +1737,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			Plan: adsHandler.Plan, Run: adsHandler.Run, RunOTP: adsHandler.RunOTP, RunDone: adsHandler.TikTokDone,
 			OSTurnRunPlan: adsHandler.OSTurnRunPlan, OSTurnRun: adsHandler.OSTurnRun, OSTurnRunOTP: adsHandler.OSTurnRunOTP,
 		},
-		AdsSetupHandlers: httpapi.AdsSetupHandlers{List: adsSetupHandler.List, Get: adsSetupHandler.Get, Fix: adsSetupHandler.Fix,
+		AdsSetupHandlers: httpapi.AdsSetupHandlers{List: adsSetupHandler.List, Get: adsSetupHandler.Get, Fix: adsSetupHandler.Fix, Confirm: adsSetupHandler.Confirm,
 			OptimiseLog: adsSetupHandler.OptimiseLog, OptimiseUndo: adsSetupHandler.OptimiseUndo, OptimiseApprove: adsSetupHandler.OptimiseApprove,
 			OptimiseDismiss: adsSetupHandler.OptimiseDismiss, OptimiseNow: adsSetupHandler.OptimiseNow,
 			OptimiseRetry: adsSetupHandler.OptimiseRetry, OptimiseDelete: adsSetupHandler.OptimiseDelete,

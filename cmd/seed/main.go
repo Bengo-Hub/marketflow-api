@@ -21,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adbudget"
+	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/google/uuid"
@@ -801,7 +802,7 @@ var runAdsDefaults = []configDefault{
 	// KeyBlocked (literals keep the seed light).
 	{"compliance.gate", "on", "string", "Reads every ad, caption, boost, bulk message, sequence and lead page before it goes out: banned claims and breaches of the rules stop it, a doubt needs an owner's reason (on or off)."},
 	{"compliance.gate_from", "2026-12-29T17:30:00Z", "string", "Ads made before this time are approved without the check (RFC 3339 time)."},
-	{"compliance.blocked_categories", "tobacco", "string", "Restricted categories nobody may advertise, in one comma separated list. The others are allowed with their own rules."},
+	{"compliance.blocked_categories", "tobacco,drugs,weapons", "string", "Restricted categories nobody may advertise, in one comma separated list. The others are allowed with their own rules."},
 	// Daily follow-up tasks for quiet leads and deals (internal/worker/crm_followups.go).
 	{"crm.follow_ups", "on", "string", "Every morning, make a task for each open deal and open lead nobody has touched for some days (on or off). It goes to the record's owner; nothing is sent to the customer."},
 	{"crm.follow_ups.lead_days", "7", "int", "Days without any activity before an open lead gets a follow-up task (1 to 90)."},
@@ -901,6 +902,11 @@ var adsSetupDefaults = []configDefault{
 	{adsetup.KeyPixelQuiet, "168h", "string", "A Meta pixel with no event for this long counts as quiet."},
 	{adsetup.KeyFormQuestions, "FULL_NAME,PHONE,EMAIL", "string", "Questions on the Meta lead form the setup assistant creates."},
 	{adsetup.KeyCache, "5m", "string", "How long a setup checklist is kept before the ad account is read again."},
+	{adsetup.KeyAutoFix, "on", "string", "Whether MarketFlow makes the free set-up fixes of a connected ad account by itself (on or off); a tenant's row wins."},
+	{adsetup.KeyAutoFixEvery, "24h", "string", "How often a set-up ad account is looked at again."},
+	{adsetup.KeyAutoLeads, "on", "string", "Whether those fixes include sending the business's leads to its own Meta pixel (on or off); a tenant's row wins. Off leaves a button for the business."},
+	{adsetup.KeyAutoLeadsNotFor, "pharmacy", "string", "Business types that keep that button all the same, comma separated, or none: Meta's terms forbid data that tells of a person's health."},
+	{adconversions.KeyVisits, "off", "string", "Whether a visit to a public page that came from a Meta or TikTok ad is told to the business's own pixel (on or off); a tenant's row wins. Turn it on only when the privacy and cookie policies say so."},
 	{googleads.KeyUploadAPI, googleads.UploadAPIDataManager, "string", "API that sends conversions to Google: data_manager, or google_ads (the older call, closed to new accounts since 2026-06-15)."},
 }
 

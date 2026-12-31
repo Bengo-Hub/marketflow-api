@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	eventslib "github.com/Bengo-Hub/shared-events"
@@ -22,6 +24,8 @@ const (
 	NewLead  = "NewLead"  // a new person left their details (owner, 2026-11-30)
 	Booking  = "Booking"  // a meeting was booked
 	Purchase = "Purchase" // a sale
+	// Visit is a person who came from an ad to a public page (visit.go), under Meta's own name for it.
+	Visit = "PageView"
 )
 
 // Event is the conversion.occurred payload.
@@ -50,7 +54,18 @@ type Event struct {
 	ClientUserID string `json:"client_user_id,omitempty"` // Lead UUID for dedup
 	Email        string `json:"email,omitempty"`          // Raw, hashed before outbound
 	Phone        string `json:"phone,omitempty"`          // Raw, hashed before outbound
-	Source       string `json:"source,omitempty"`         // lead | meeting | order
+	Source       string `json:"source,omitempty"`         // lead | meeting | order | visit
+	// LeadgenID is Meta's own id of a lead from a form inside Facebook or Instagram: Meta matches the
+	// lead by it.
+	LeadgenID string `json:"leadgen_id,omitempty"`
+	// SeenAt is when the click id first reached MarketFlow (RFC3339).
+	SeenAt string `json:"seen_at,omitempty"`
+	// Page is the public page the person used ("/f/<slug>", "/p/<slug>"), Site the address of the site
+	// the form stood on, and UserAgent their browser: Meta and TikTok want all of them with a website
+	// event.
+	Page      string `json:"page,omitempty"`
+	Site      string `json:"site,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
 }
 
 // adSources are lead sources that came from a paid ad platform.
@@ -104,6 +119,8 @@ func Enqueue(ctx context.Context, db *ent.Client, l *ent.Lead, c Conversion) (bo
 		ConversionID: id.String(), Fbclid: str("fbclid"), CtwaClid: str("ctwa_clid"),
 		Ttclid: str("ttclid"), Ttp: str("ttp"), LeadSource: l.Source,
 		ClientUserID: l.ID.String(), Email: c.Email, Phone: c.Phone, Source: c.Source,
+		LeadgenID: str("meta_leadgen_id"), SeenAt: l.CreatedAt.UTC().Format(time.RFC3339),
+		Page: pageOf(str), Site: siteOf(str("referer")), UserAgent: cut(str("user_agent"), maxUserAgent),
 	}
 	if ev.Email == "" && l.Email != nil {
 		ev.Email = *l.Email
@@ -111,6 +128,44 @@ func Enqueue(ctx context.Context, db *ent.Client, l *ent.Lead, c Conversion) (bo
 	if ev.Phone == "" && l.Phone != nil {
 		ev.Phone = *l.Phone
 	}
+	return put(ctx, db, l.TenantID, l.ID, id, ev)
+}
+
+// maxUserAgent caps the kept browser name.
+const maxUserAgent = 512
+
+func cut(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// pageOf is the public page a lead was made on, "" for one that came another way. str reads the lead's
+// metadata.
+func pageOf(str func(string) string) string {
+	if p := str("page"); strings.HasPrefix(p, "/") {
+		return p
+	}
+	if s := str("funnel_slug"); s != "" {
+		return "/f/" + url.PathEscape(s)
+	}
+	if s := str("tenant_slug"); s != "" {
+		return "/p/" + url.PathEscape(s)
+	}
+	return ""
+}
+
+// siteOf is the site of a referring page ("https://shop.example"), "" when it names none.
+func siteOf(referer string) string {
+	if u, err := url.Parse(referer); err == nil && u.Scheme == "https" && u.Host != "" {
+		return "https://" + strings.ToLower(u.Host)
+	}
+	return ""
+}
+
+// put writes the event's outbox row under its fixed id. It reports whether a row was written.
+func put(ctx context.Context, db *ent.Client, tenantID, about, id uuid.UUID, ev Event) (bool, error) {
 	raw, err := json.Marshal(ev)
 	if err != nil {
 		return false, err
@@ -119,7 +174,7 @@ func Enqueue(ctx context.Context, db *ent.Client, l *ent.Lead, c Conversion) (bo
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return false, err
 	}
-	event := eventslib.NewEvent("occurred", "conversion", l.ID, l.TenantID, payload)
+	event := eventslib.NewEvent("occurred", "conversion", about, tenantID, payload)
 	event.ID = id
 	data, err := event.ToJSON()
 	if err != nil {
@@ -127,7 +182,7 @@ func Enqueue(ctx context.Context, db *ent.Client, l *ent.Lead, c Conversion) (bo
 	}
 	if _, err := db.OutboxEvent.Create().
 		SetID(event.ID).
-		SetTenantID(l.TenantID).
+		SetTenantID(tenantID).
 		SetAggregateType(event.AggregateType).
 		SetAggregateID(event.AggregateID).
 		SetEventType(event.EventType).
@@ -151,7 +206,7 @@ func QualifiedLead(ctx context.Context, db *ent.Client, l *ent.Lead) (bool, erro
 }
 
 // ReportNewLead reports a new lead from an ad, once in its life. Only a tenant that mapped NewLead to a
-// conversion action sends it to Google; Meta gets it as its own event name.
+// conversion action sends it to Google; Meta gets the ones of its own forms (worker, dispatchMetaCAPI).
 func ReportNewLead(ctx context.Context, db *ent.Client, l *ent.Lead) (bool, error) {
 	if l == nil {
 		return false, nil

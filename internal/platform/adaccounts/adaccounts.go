@@ -51,6 +51,10 @@ const (
 	OwnerChecked = "owner_checked_at"
 )
 
+// SetupNext is the connected account's metadata key holding when its automatic set-up looks at it
+// next (adsetup, RFC 3339, UTC); a new connection has none, which means now.
+const SetupNext = "setup_next_at"
+
 // Ownership of an account.
 const (
 	OwnerPortfolio = "portfolio"
