@@ -185,7 +185,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpapi.JSON(w, http.StatusCreated, contactView(result))
+	httpapi.JSON(w, http.StatusCreated, contactView(result, h.defaultOn(r, tenantID)))
 }
 
 // List handles GET /api/v1/contacts
@@ -229,7 +229,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	h.service.ReadThrough(r.Context(), results...)
 
-	httpapi.JSON(w, http.StatusOK, pagination.NewResponse(contactViews(results), total, p))
+	httpapi.JSON(w, http.StatusOK, pagination.NewResponse(contactViews(results, h.defaultOn(r, tenantID)), total, p))
 }
 
 // Get handles GET /api/v1/contacts/{id}
@@ -261,7 +261,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	h.service.ReadThrough(r.Context(), result)
 
-	httpapi.JSON(w, http.StatusOK, contactView(result))
+	httpapi.JSON(w, http.StatusOK, contactView(result, h.defaultOn(r, tenantID)))
 }
 
 // Update handles PUT /api/v1/contacts/{id}
@@ -297,6 +297,15 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bday, clearBday := birthdayUpdate(req.Birthday)
+	if req.SubscribedEmail != nil || req.SubscribedSMS != nil {
+		// The edit form sends both switches back as shown. A switch that is on by default and was
+		// not touched is not the person agreeing, so it must not be recorded as consent.
+		if cur, gerr := h.service.Get(r.Context(), tenantID, contactID); gerr == nil {
+			mail, phone := MarketingOf(cur, h.defaultOn(r, tenantID))
+			req.SubscribedEmail = dropEcho(req.SubscribedEmail, mail)
+			req.SubscribedSMS = dropEcho(req.SubscribedSMS, phone)
+		}
+	}
 
 	result, err := h.service.Update(r.Context(), tenantID, contactID, UpdateInput{
 		Email:            req.Email,
@@ -320,7 +329,20 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpapi.JSON(w, http.StatusOK, contactView(result))
+	httpapi.JSON(w, http.StatusOK, contactView(result, h.defaultOn(r, tenantID)))
+}
+
+// defaultOn is the business's marketing default (marketing.go).
+func (h *Handler) defaultOn(r *http.Request, tenantID uuid.UUID) bool {
+	return MarketingDefaultOn(r.Context(), h.service.client, tenantID)
+}
+
+// dropEcho drops a switch sent back as "on" when it is on only by default.
+func dropEcho(v *bool, cur ChannelMarketing) *bool {
+	if v != nil && *v && cur.Basis == BasisDefault {
+		return nil
+	}
+	return v
 }
 
 type mergeContactsRequest struct {
@@ -491,6 +513,12 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		// person opted out of stays off: consent that comes with accepting terms (an order's
 		// "By placing this order you agree...") never re-subscribes them. See keepOptOuts.
 		ExplicitOptIn bool `json:"explicit_opt_in"`
+		// OptedOut says the person turned marketing off in the calling service: both channels go
+		// off and the opt-out is recorded, so marketing on by default never reaches them again.
+		OptedOut bool `json:"opted_out"`
+		// FillMissing says the service checked these details itself (a verified sign-in): they are
+		// added to an existing contact where it has none, or only a placeholder email.
+		FillMissing bool `json:"fill_missing"`
 		// Birthday as on POST /contacts. It fills an existing contact's birthday only when it has
 		// none; it never replaces one.
 		Birthday BirthdayField `json:"birthday"`
@@ -510,6 +538,10 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 	if perr != "" {
 		httpapi.Error(w, http.StatusBadRequest, "invalid_metadata", perr, nil)
 		return
+	}
+	if req.OptedOut {
+		off := false
+		req.SubscribedEmail, req.SubscribedSMS, req.ExplicitOptIn = &off, &off, false
 	}
 	consenting := req.SubscribedEmail != nil || req.SubscribedSMS != nil
 	if consenting && req.Source == "" {
@@ -560,6 +592,16 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusInternalServerError, "upsert_failed", "failed to upsert contact", nil)
 		return
 	}
+	if req.FillMissing {
+		if fill, ok := missingDetails(c, req.Email, req.Phone, firstName, lastName); ok {
+			// On its own, so a detail another contact already holds never blocks the consent below.
+			if filled, ferr := h.service.Update(r.Context(), tenantID, c.ID, fill); ferr != nil {
+				h.logger.Warn("upsert contact: missing details not filled", zap.String("contact_id", c.ID.String()), zap.Error(ferr))
+			} else {
+				c = filled
+			}
+		}
+	}
 	// An existing contact keeps its fields; only the caller's metadata keys it lacks or that
 	// changed are added (source never replaces an earlier one).
 	merged, changed := mergeUpsertMeta(c.Metadata, patch)
@@ -575,6 +617,10 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 			changed = true
 			up.SubscribedEmail, up.SubscribedSMS = req.SubscribedEmail, req.SubscribedSMS
 		}
+	}
+	if req.OptedOut {
+		up.SubscribedEmail, up.SubscribedSMS, up.OptedOut = req.SubscribedEmail, req.SubscribedSMS, true
+		changed = changed || len(newlyOff(c, up, h.defaultOn(r, tenantID))) > 0
 	}
 	if changed {
 		up.Metadata = merged
@@ -633,7 +679,7 @@ func (h *Handler) UpdateInternal(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "update_failed", err.Error(), nil)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, contactView(result))
+	httpapi.JSON(w, http.StatusOK, contactView(result, h.defaultOn(r, tenantID)))
 }
 
 // DeleteInternal handles DELETE /api/v1/internal/contacts/{id}?tenant_id= — S2S only (requires

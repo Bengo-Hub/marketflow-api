@@ -32,19 +32,6 @@ func notErased() predicate.Contact {
 	}))
 }
 
-// mayReceiveMarketing keeps contacts subscribed on at least one channel, plus lead-form contacts,
-// whose consent reachConsent works out per channel.
-func mayReceiveMarketing() predicate.Contact {
-	return contact.Or(
-		contact.SubscribedEmail(true),
-		contact.SubscribedSms(true),
-		contact.LeadIDNotNil(),
-		predicate.Contact(func(s *sql.Selector) {
-			s.Where(sqljson.ValueEQ(contact.FieldMetadata, "meta_lead_form", sqljson.Path("consent_source")))
-		}),
-	)
-}
-
 // Birthdays pages through a tenant's contacts born on month/day in id order (keyset: pass the
 // last scanned id as after). Erased contacts and contacts subscribed on no channel are left out.
 // It returns the rows to send and the cursor of the next page, "" on the last one. A page may
@@ -56,12 +43,13 @@ func (s *Service) Birthdays(ctx context.Context, tenantID uuid.UUID, month, day 
 	if limit > maxBirthdayPage {
 		limit = maxBirthdayPage
 	}
+	defaultOn := MarketingDefaultOn(ctx, s.client, tenantID)
 	q := s.client.Contact.Query().Where(
 		contact.TenantID(tenantID),
 		contact.BirthMonth(month),
 		contact.BirthDay(day),
 		notErased(),
-		mayReceiveMarketing(),
+		mayReceiveMarketing(defaultOn),
 	)
 	if after != nil {
 		q = q.Where(contact.IDGT(*after))
@@ -76,7 +64,7 @@ func (s *Service) Birthdays(ctx context.Context, tenantID uuid.UUID, month, day 
 	}
 	out := rows[:0]
 	for _, c := range rows {
-		if e, m := reachConsent(c); e || m {
+		if e, p := MarketingOf(c, defaultOn); e.On || p.On {
 			out = append(out, c)
 		}
 	}
@@ -124,17 +112,18 @@ func (h *Handler) BirthdaysInternal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.service.ReadThrough(r.Context(), rows...)
+	defaultOn := MarketingDefaultOn(r.Context(), h.service.client, tenantID)
 	out := make([]map[string]any, 0, len(rows))
 	for _, c := range rows {
-		emailOK, smsOK := reachConsent(c)
+		mail, phone := MarketingOf(c, defaultOn)
 		out = append(out, map[string]any{
 			"id":               c.ID,
 			"first_name":       deref(c.FirstName),
 			"last_name":        deref(c.LastName),
 			"phone":            deref(c.Phone),
 			"email":            deref(c.Email),
-			"subscribed_email": emailOK,
-			"subscribed_sms":   smsOK,
+			"subscribed_email": mail.On,
+			"subscribed_sms":   phone.On,
 			"contact_type":     c.ContactType,
 			"birthday":         birthdayView(c),
 		})

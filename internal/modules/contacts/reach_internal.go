@@ -46,17 +46,6 @@ func fromLeadForm(c *ent.Contact) bool {
 	return c.LeadID != nil || strings.TrimSpace(src) == "meta_lead_form"
 }
 
-// reachConsent is the marketing consent a broadcast honours per channel: the contact's own flag,
-// or for a lead-form contact consent unless the person opted out of that channel.
-func reachConsent(c *ent.Contact) (email, sms bool) {
-	email, sms = c.SubscribedEmail, c.SubscribedSms
-	if !fromLeadForm(c) {
-		return email, sms
-	}
-	out, _ := c.Metadata[OptedOutKey].(map[string]any)
-	return email || out["email"] == nil, sms || out["phone"] == nil
-}
-
 // reachFilters reads the optional contact_types (customer, prospect, recruit, downline),
 // from_leads (only contacts made from a lead) and lead_statuses (new, contacted, qualified,
 // converted, lost: contacts whose lead has one of these) filters.
@@ -202,10 +191,11 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 			rows = dec.Keep
 		}
 	}
+	defaultOn := MarketingDefaultOn(r.Context(), h.service.client, tenantID)
 	out := make([]map[string]any, 0, len(rows))
 	for _, c := range rows {
 		country, _ := c.Metadata["country"].(string)
-		emailOK, smsOK := reachConsent(c)
+		mail, phone := MarketingOf(c, defaultOn)
 		row := map[string]any{
 			"id":               c.ID,
 			"first_name":       deref(c.FirstName),
@@ -213,10 +203,12 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 			"email":            deref(c.Email),
 			"phone":            deref(c.Phone),
 			"country":          country,
-			"subscribed_email": emailOK,
-			"subscribed_sms":   smsOK,
+			"subscribed_email": mail.On,
+			"subscribed_sms":   phone.On,
 			"contact_type":     c.ContactType,
 			"consent_recorded": consentRecorded(c),
+			// Why each channel is on or off, so a sender tells "turned off" from "never asked".
+			"consent_basis": map[string]string{"email": mail.Basis, "phone": phone.Basis},
 		}
 		if dec != nil {
 			for k, v := range dec.Extra[c.ID] {

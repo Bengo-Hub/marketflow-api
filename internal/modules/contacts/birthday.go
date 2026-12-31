@@ -185,20 +185,27 @@ func birthdayView(c *ent.Contact) *BirthdayView {
 	return &BirthdayView{Month: b.Month, Day: b.Day, Year: b.Year, Display: b.Display()}
 }
 
-// ContactView is a contact as the API returns it: every contact field plus "birthday".
+// ContactView is a contact as the API returns it: every contact field plus "birthday". The two
+// subscribed fields say what the person gets now, the default included (marketing.go), so a switch
+// on screen that is on can be turned off; MarketingBasis says why.
 type ContactView struct {
 	*ent.Contact
-	Birthday *BirthdayView `json:"birthday"`
+	Birthday        *BirthdayView     `json:"birthday"`
+	SubscribedEmail bool              `json:"subscribed_email"`
+	SubscribedSMS   bool              `json:"subscribed_sms"`
+	MarketingBasis  map[string]string `json:"marketing_basis"`
 }
 
-func contactView(c *ent.Contact) ContactView {
-	return ContactView{Contact: c, Birthday: birthdayView(c)}
+func contactView(c *ent.Contact, defaultOn bool) ContactView {
+	mail, phone := MarketingOf(c, defaultOn)
+	return ContactView{Contact: c, Birthday: birthdayView(c), SubscribedEmail: mail.On, SubscribedSMS: phone.On,
+		MarketingBasis: map[string]string{"email": mail.Basis, "phone": phone.Basis}}
 }
 
-func contactViews(rows []*ent.Contact) []ContactView {
+func contactViews(rows []*ent.Contact, defaultOn bool) []ContactView {
 	out := make([]ContactView, len(rows))
 	for i, c := range rows {
-		out[i] = contactView(c)
+		out[i] = contactView(c, defaultOn)
 	}
 	return out
 }

@@ -18,13 +18,11 @@ func keepOptOuts(c *ent.Contact, email, sms *bool) (*bool, *bool) {
 	if c == nil {
 		return email, sms
 	}
-	out, _ := c.Metadata[OptedOutKey].(map[string]any)
-	src, _ := c.Metadata["consent_source"].(string)
-	legacy := src != "" && src != "legacy_unverified" && src != "meta_lead_form" && !c.SubscribedEmail && !c.SubscribedSms
-	if email != nil && *email && !c.SubscribedEmail && (out["email"] != nil || legacy) {
+	emailOff, phoneOff := turnedOff(c)
+	if email != nil && *email && emailOff {
 		email = nil
 	}
-	if sms != nil && *sms && !c.SubscribedSms && (out["phone"] != nil || legacy) {
+	if sms != nil && *sms && phoneOff {
 		sms = nil
 	}
 	return email, sms

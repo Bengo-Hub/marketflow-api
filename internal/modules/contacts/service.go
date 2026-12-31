@@ -93,7 +93,9 @@ type UpdateInput struct {
 	ProductInterests []string
 	SubscribedEmail  *bool
 	SubscribedSMS    *bool
-	Metadata         map[string]any
+	// OptedOut says the person turned marketing off: the opt-out is recorded on every channel.
+	OptedOut bool
+	Metadata map[string]any
 	// Birthday replaces the contact's birthday; ClearBirthday removes it.
 	Birthday      *Birthday
 	ClearBirthday bool
@@ -459,6 +461,16 @@ func (s *Service) Update(ctx context.Context, tenantID, contactID uuid.UUID, in 
 		if src, _ := meta["consent_source"].(string); src == "" || src == "legacy_unverified" {
 			meta["consent_source"] = "recorded_by_staff"
 			meta["consent_at"] = time.Now().UTC().Format(time.RFC3339)
+		}
+	}
+	// Turning a channel off is the person saying no: keep when, or the default would turn it on again.
+	if in.OptedOut || in.SubscribedEmail != nil || in.SubscribedSMS != nil {
+		if off := newlyOff(existing, in, MarketingDefaultOn(ctx, s.client, tenantID)); len(off) > 0 {
+			base := meta
+			if base == nil {
+				base = existing.Metadata
+			}
+			meta = withOptOut(base, off, time.Now())
 		}
 	}
 	if meta != nil {

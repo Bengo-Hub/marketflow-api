@@ -14,7 +14,7 @@ import (
 
 // OptedOutKey is the contact and lead metadata key holding when the person opted out, per channel
 // ({"email": time, "phone": time}). The consent flags start off, so an off flag alone never says
-// that the person asked to be left alone.
+// that the person asked to be left alone, and marketing on by default (marketing.go) reads this.
 const OptedOutKey = "opted_out"
 
 const markOptedOut = ` SET metadata = (CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END) ||

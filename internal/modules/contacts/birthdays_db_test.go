@@ -127,7 +127,7 @@ func TestBulkImportUpdateExisting(t *testing.T) {
 }
 
 // TestBirthdaysPagination: the birthday list pages by id, honours the limit, and leaves out other
-// days, other tenants, erased contacts and contacts subscribed on no channel.
+// days, other tenants, erased contacts and contacts who turned marketing off.
 func TestBirthdaysPagination(t *testing.T) {
 	svc, client := newContactsTestService(t)
 	ctx := context.Background()
@@ -151,11 +151,12 @@ func TestBirthdaysPagination(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		want[mk(tid, 3, 14, true, map[string]any{}).ID] = true
 	}
-	mk(tid, 3, 15, true, map[string]any{})                                                    // another day
-	mk(other, 3, 14, true, map[string]any{})                                                  // another tenant
-	mk(tid, 3, 14, false, map[string]any{})                                                   // no channel
-	mk(tid, 3, 14, true, map[string]any{"erased_at": "2026-12-01T00:00:00Z"})                 // erased
-	want[mk(tid, 3, 14, false, map[string]any{"consent_source": "meta_lead_form"}).ID] = true // lead form
+	mk(tid, 3, 15, true, map[string]any{})                                                         // another day
+	mk(other, 3, 14, true, map[string]any{})                                                       // another tenant
+	want[mk(tid, 3, 14, false, map[string]any{}).ID] = true                                        // never asked: on by default
+	mk(tid, 3, 14, false, map[string]any{OptedOutKey: map[string]any{"email": "x", "phone": "x"}}) // turned it off
+	mk(tid, 3, 14, true, map[string]any{"erased_at": "2026-12-01T00:00:00Z"})                      // erased
+	want[mk(tid, 3, 14, false, map[string]any{"consent_source": "meta_lead_form"}).ID] = true      // lead form
 
 	seen := map[uuid.UUID]bool{}
 	var after *uuid.UUID
@@ -197,6 +198,6 @@ func TestBirthdaysPagination(t *testing.T) {
 		}
 	}
 	if pages < 3 {
-		t.Fatalf("pages = %d, want at least 3 for 6 rows at limit 2", pages)
+		t.Fatalf("pages = %d, want at least 3 for 7 rows at limit 2", pages)
 	}
 }

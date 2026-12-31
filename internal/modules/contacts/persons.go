@@ -164,7 +164,8 @@ func (s *Service) fillPerson(ctx context.Context, p *ent.Person, in CreateInput,
 		up.SetLastName(*in.LastName)
 		changed = true
 	}
-	if p.EmailNormalized == nil && k.email != "" {
+	// A placeholder is no email: a real one takes its place.
+	if k.email != "" && !placeholderEmail(k.email) && (p.EmailNormalized == nil || placeholderEmail(*p.EmailNormalized)) {
 		up.SetEmail(strings.TrimSpace(*in.Email)).SetEmailNormalized(k.email)
 		changed = true
 	}
