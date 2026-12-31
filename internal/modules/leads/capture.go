@@ -324,8 +324,8 @@ func (s *Service) insert(ctx context.Context, tx *ent.Tx, in CreateInput) (*ent.
 
 // fillFrom fills the known lead's empty fields from a new submission. Nothing the lead already
 // has is overwritten: the first source, funnel and UTM stay as the lead's origin, and the new
-// ones live on the submission activity. A WhatsApp consent given now is recorded; a lost lead
-// that comes back is new again. marks are further metadata keys to set on the lead.
+// ones live on the submission activity. A WhatsApp consent given now is recorded, and one refused
+// now ends an earlier yes; a lost lead that comes back is new again. marks are further metadata keys to set on the lead.
 func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now time.Time, reopen bool, marks map[string]any) (*ent.Lead, error) {
 	u := tx.Lead.UpdateOne(l)
 	empty := func(p *string) bool { return p == nil || strings.TrimSpace(*p) == "" }
@@ -366,6 +366,11 @@ func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now 
 	if c, _ := in.Metadata["whatsapp_consent"].(bool); c {
 		patch["whatsapp_consent"] = true
 		patch["whatsapp_consent_at"] = in.Metadata["whatsapp_consent_at"]
+		patch[MetaWhatsAppPreselected] = in.Metadata[MetaWhatsAppPreselected]
+		patch[MetaWhatsAppRefusedAt] = nil
+	} else if at := in.Metadata[MetaWhatsAppRefusedAt]; at != nil {
+		patch["whatsapp_consent"] = false
+		patch[MetaWhatsAppRefusedAt] = at
 	}
 	set, err := metakeys.Set(patch)
 	if err != nil {

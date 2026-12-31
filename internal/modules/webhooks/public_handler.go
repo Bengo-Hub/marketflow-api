@@ -455,6 +455,10 @@ type publicLeadInput struct {
 	// WhatsAppConsent is the lead's own "OK to contact me on WhatsApp" tick. Nurture sends
 	// WhatsApp only when it is true (Kenya Data Protection Act; owner, 2026-11-03).
 	WhatsAppConsent bool `json:"whatsapp_consent"`
+	// WhatsAppPreselected says that the box was ticked when the form opened (owner, 31 December
+	// 2026), with a line at the button that sending agrees to it. A box found empty then is the
+	// person's own "no", which also ends a yes given earlier.
+	WhatsAppPreselected bool `json:"whatsapp_preselected"`
 	// Message is what the visitor typed in the chat widget before its form (their last turns), so
 	// the non-lead filter reads their own words. SessionID is that chat: its stored visitor turns are
 	// checked too (a client cannot leave them out), and a new lead is linked to it, so the chat
@@ -552,8 +556,10 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 			"tenant_slug": slug,
 			"funnel_slug": in.FunnelSlug,
 			// Recorded with when it was given, so the consent can be shown later.
-			"whatsapp_consent":    in.WhatsAppConsent,
-			"whatsapp_consent_at": consentAt(in.WhatsAppConsent),
+			"whatsapp_consent":            in.WhatsAppConsent,
+			"whatsapp_consent_at":         consentAt(in.WhatsAppConsent),
+			leads.MetaWhatsAppPreselected: in.WhatsAppPreselected,
+			leads.MetaWhatsAppRefusedAt:   consentAt(in.WhatsAppPreselected && !in.WhatsAppConsent),
 		},
 	}
 	for k, v := range attributionMetadata(in) {

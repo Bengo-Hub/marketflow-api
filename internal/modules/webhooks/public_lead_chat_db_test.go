@@ -109,8 +109,12 @@ func TestPublicLeadReadsTheWidgetChat(t *testing.T) {
 	db.Tenant.UpdateOneID(tid).SetBusinessType("retail").ExecX(ctx)
 	again := chat(tid, "Do you deliver to Kisumu?")
 	if w := post(`{"email":"david@example.com","phone":"0712 345 603","first_name":"David","source":"vera_widget_next_step",` +
+		`"whatsapp_consent":false,"whatsapp_preselected":true,` + // the box was ticked, David emptied it
 		`"answers":{"step":"price_and_delivery","wants":"school shoes, Kisumu"},"session_id":"` + again.String() + `"}`); w.Code != http.StatusCreated {
 		t.Fatalf("known person: %d %s", w.Code, w.Body.String())
+	}
+	if m := db.Lead.GetX(ctx, l.ID).Metadata; m["whatsapp_consent"] != false || m[leads.MetaWhatsAppRefusedAt] == nil {
+		t.Fatalf("an emptied WhatsApp box is a no: %v", m)
 	}
 	waiting := db.ChatSession.GetX(ctx, again)
 	if q, _ := waiting.Metadata["handoff_question"].(string); waiting.Metadata["handoff_at"] == nil || waiting.Escalations != 1 ||

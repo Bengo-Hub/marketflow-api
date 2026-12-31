@@ -31067,6 +31067,10 @@
                 "whatsapp_consent": {
                     "description": "WhatsAppConsent is the lead's own \"OK to contact me on WhatsApp\" tick. Nurture sends\nWhatsApp only when it is true (Kenya Data Protection Act; owner, 2026-11-03).",
                     "type": "boolean"
+                },
+                "whatsapp_preselected": {
+                    "description": "WhatsAppPreselected says that the box was ticked when the form opened (owner, 31 December\n2026), with a line at the button that sending agrees to it. A box found empty then is the\nperson's own \"no\", which also ends a yes given earlier.",
+                    "type": "boolean"
                 }
             }
         }

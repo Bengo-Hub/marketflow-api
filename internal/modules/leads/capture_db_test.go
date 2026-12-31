@@ -120,6 +120,36 @@ func TestCaptureDedupesByEmailAndPhone(t *testing.T) {
 	}
 }
 
+// The box is ticked when a form opens (owner, 31 December 2026), so emptying it is a "no": it ends
+// an earlier yes. A form that did not show the box changes nothing.
+func TestAnEmptiedWhatsAppBoxEndsAnEarlierYes(t *testing.T) {
+	svc, client := newLeadsTestService(t)
+	ctx := context.Background()
+	tid := seedLeadsTenant(t, client)
+	cleanActivities(t, client, tid)
+	t.Cleanup(func() { _, _ = client.Lead.Delete().Where(lead.TenantID(tid)).Exec(context.Background()) })
+	send := func(meta map[string]any) map[string]any {
+		t.Helper()
+		got, err := svc.Capture(ctx, CreateInput{TenantID: tid, Source: "vera_widget_next", LeadType: "customer", Email: strp("jane@example.com"), Metadata: meta})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return client.Lead.GetX(ctx, got.Lead.ID).Metadata
+	}
+	send(map[string]any{"whatsapp_consent": true, "whatsapp_consent_at": "2026-12-31T10:00:00Z", MetaWhatsAppPreselected: true})
+	if m := send(map[string]any{"whatsapp_consent": false}); m["whatsapp_consent"] != true {
+		t.Fatalf("a form without the box must change nothing: %v", m)
+	}
+	m := send(map[string]any{"whatsapp_consent": false, MetaWhatsAppPreselected: true, MetaWhatsAppRefusedAt: "2026-12-31T11:00:00Z"})
+	if m["whatsapp_consent"] != false || m[MetaWhatsAppRefusedAt] != "2026-12-31T11:00:00Z" {
+		t.Fatalf("an emptied box is a no: %v", m)
+	}
+	m = send(map[string]any{"whatsapp_consent": true, "whatsapp_consent_at": "2026-12-31T12:00:00Z", MetaWhatsAppPreselected: true})
+	if m["whatsapp_consent"] != true || m["whatsapp_consent_at"] != "2026-12-31T12:00:00Z" || m[MetaWhatsAppRefusedAt] != nil {
+		t.Fatalf("a later yes counts again: %v", m)
+	}
+}
+
 func TestCaptureReopensLostLead(t *testing.T) {
 	svc, client := newLeadsTestService(t)
 	ctx := context.Background()

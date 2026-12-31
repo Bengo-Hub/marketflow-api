@@ -16,6 +16,14 @@ import (
 // MetaMissingContact is the lead metadata key listing the missing contact fields ("email", "phone").
 const MetaMissingContact = "missing_contact"
 
+// MetaWhatsAppPreselected marks a WhatsApp consent whose box was ticked when the form opened, so it
+// can be shown later how the consent was given. MetaWhatsAppRefusedAt is when the person emptied
+// that box: their own "no" to WhatsApp.
+const (
+	MetaWhatsAppPreselected = "whatsapp_consent_preselected"
+	MetaWhatsAppRefusedAt   = "whatsapp_refused_at"
+)
+
 // ContactError is a sign-up refused for its contact details. Code is the API error code.
 type ContactError struct {
 	Code    string
