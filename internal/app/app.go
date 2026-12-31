@@ -582,6 +582,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		WithPageReader(crawlerReader).
 		// The chat sends visitors to the business's own page and booking page.
 		WithPortal(cfg.CrossService.PortalURL).
+		// Its delivery areas and fees come from logistics-api, their owner, read live.
+		WithDeliveryAreas(marketingos.NewAreaReader(cfg.CrossService.LogisticsURL)).
+		WithPrivacy(creative.TenantPrivacyURL).
 		// Only the platform owner's tenant gets every plan level in the AI work (not demo tenants).
 		WithPlatformTenant(cfg.Security.PlatformTenant).
 		// A demo tenant follows the free plan's features and chat limit (its password is public).

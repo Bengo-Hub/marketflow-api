@@ -20,11 +20,15 @@ func TestChatHandoffAlert(t *testing.T) {
 	if !handoffDue(s) {
 		t.Fatal("a fresh handoff must be due")
 	}
-	subject, body := renderHandoffAlert("CodeVertex", s)
-	for _, want := range []string{"my child performance", "Visitor: How do I get", "Vera: I've passed", "not left contact details"} {
+	subject, m := handoffMail(s, chatVisitor{})
+	body := mailWords(m)
+	for _, want := range []string{"What they wait for: How do I get to my child performance", "Visitor: How do I get", "Vera: I've passed", "not left a phone number or email", "so the promise is kept"} {
 		if !strings.Contains(subject+body, want) {
 			t.Errorf("alert lacks %q:\n%s\n%s", want, subject, body)
 		}
+	}
+	if _, m := handoffMail(s, chatVisitor{Name: "Jane", Phone: "0700000001"}); !strings.Contains(mailWords(m), "Call or write to them now") {
+		t.Errorf("a visitor with a number is called:\n%s", mailWords(m))
 	}
 	s.Metadata[metaHandoffAlerted] = "2026-12-13T10:01:00Z"
 	if handoffDue(s) {

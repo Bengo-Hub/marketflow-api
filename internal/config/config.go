@@ -275,6 +275,9 @@ type CrossServiceConfig struct {
 	OrderingURL string `env:"ORDERING_URL" envDefault:"http://ordering-backend.ordering.svc.cluster.local:4000"`
 	POSURL      string `env:"POS_URL" envDefault:"http://pos-api.pos.svc.cluster.local:4000"`
 	TreasuryURL string `env:"TREASURY_URL" envDefault:"http://treasury-api.treasury.svc.cluster.local:4000"`
+	// LogisticsURL is logistics-api, the owner of delivery areas and fees; its public coverage list
+	// tells the chat where a business delivers. Empty turns that off.
+	LogisticsURL string `env:"LOGISTICS_URL" envDefault:"http://logistics-api.logistics.svc.cluster.local:4000"`
 	// RecapWhatsAppTemplate is the approved WhatsApp template for customers' Year in Review links
 	// (broadcast_year_recap_v1 once Meta approves it); empty keeps those sends to SMS and email.
 	RecapWhatsAppTemplate string `env:"RECAP_WHATSAPP_TEMPLATE"`

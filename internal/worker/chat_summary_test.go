@@ -30,14 +30,15 @@ func chatFixture() *ent.ChatSession {
 }
 
 func TestRenderChatSummaryCarriesTheWholeConversation(t *testing.T) {
-	subject, body := renderChatSummaries("Hadia", leads.PlatformLeadFilter(), []chatPart{{s: chatFixture()}})
+	subject, m := chatSummaryMail(leads.PlatformLeadFilter(), nil, []chatPart{{s: chatFixture()}})
 	if subject != "Vera chat: I can't access my gift registry" {
 		t.Fatalf("subject %q", subject)
 	}
+	body := mailWords(m)
 	for _, want := range []string{
-		"Hello Hadia team,", "Tue 8 Dec at 10:05",
-		"Visitor: I can't access my gift registry\n\nVera: Let me help.\n\nVisitor: It is the one for Eunice's birthday\n\nVera: Found it.",
-		"left their details", "Vera passed them to your team",
+		"Started Tuesday 8 December at 10:05",
+		"Visitor: I can't access my gift registry\nVera: Let me help.\nVisitor: It is the one for\nVisitor: Eunice's birthday\nVera: Found it.",
+		"In your leads", "Vera promised them an answer",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
@@ -51,11 +52,12 @@ func TestRenderChatSummaryCarriesTheWholeConversation(t *testing.T) {
 func TestRenderChatSummariesOneEmailForSeveral(t *testing.T) {
 	a, b := chatFixture(), chatFixture()
 	b.Messages = append(b.Messages, map[string]any{"role": "user", "content": "Thanks"})
-	subject, body := renderChatSummaries("Hadia", leads.PlatformLeadFilter(), []chatPart{{s: a}, {s: b, from: 4}})
+	subject, m := chatSummaryMail(leads.PlatformLeadFilter(), nil, []chatPart{{s: a}, {s: b, from: 4}})
 	if subject != "Vera: 2 website conversations" {
 		t.Fatalf("subject %q", subject)
 	}
-	for _, want := range []string{"2 conversations with Vera", "Conversation 1 of 2", "Conversation 2 of 2", "continued since the last email:\n\nVisitor: Thanks"} {
+	body := mailWords(m)
+	for _, want := range []string{"2 chats with Vera have finished", "Chat 1 of 2", "Chat 2 of 2", "continued since the last email", "Visitor: Thanks"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
@@ -74,12 +76,12 @@ func TestRenderChatSummaryNamesAnApplicant(t *testing.T) {
 		{"role": "user", "content": "To apply for an attachment"},
 		{"role": "assistant", "content": "Applications are closed right now."},
 	}
-	_, body := renderChatSummaries("Codevertex", leads.PlatformLeadFilter(), []chatPart{{s: s}})
-	if !strings.Contains(body, "asking for an attachment or internship, so this chat is not a lead") {
+	_, m := chatSummaryMail(leads.PlatformLeadFilter(), nil, []chatPart{{s: s}})
+	if body := mailWords(m); !strings.Contains(body, "asking for an attachment or internship, so this chat is not a lead") {
 		t.Fatalf("applicant not named:\n%s", body)
 	}
-	_, body = renderChatSummaries("Hadia", leads.PlatformLeadFilter(), []chatPart{{s: chatFixture()}})
-	if strings.Contains(body, "not a lead") {
+	_, m = chatSummaryMail(leads.PlatformLeadFilter(), nil, []chatPart{{s: chatFixture()}})
+	if body := mailWords(m); strings.Contains(body, "not a lead") {
 		t.Fatalf("a customer's chat is not labelled:\n%s", body)
 	}
 }

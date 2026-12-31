@@ -6725,6 +6725,16 @@ definitions:
         items:
           $ref: '#/definitions/marketingos.ReferenceAd'
         type: array
+      sales_play:
+        allOf:
+        - $ref: '#/definitions/salesplay.Own'
+        description: |-
+          SalesPlay is what the assistant tells about delivery, couriers and the business's own stories
+          (salesplay, 2026-12-31). GET shows what holds now and, read only, what the business inherits
+          for its type; on a save a missing field stays as it is, and one equal to the inherited value
+          goes back to inheriting.
+      sales_play_inherited:
+        $ref: '#/definitions/salesplay.Own'
       vera_voice:
         allOf:
         - $ref: '#/definitions/svcconfig.Voice'
@@ -7671,6 +7681,44 @@ definitions:
       recommended:
         type: boolean
       source:
+        type: string
+    type: object
+  salesplay.Courier:
+    properties:
+      name:
+        type: string
+      note:
+        type: string
+      price:
+        description: Price is the usual charge in words ("about KES 300"); empty means
+          it is confirmed per town.
+        type: string
+      towns:
+        description: Towns it serves. Empty means the whole country.
+        items:
+          type: string
+        type: array
+    type: object
+  salesplay.Own:
+    properties:
+      couriers:
+        items:
+          $ref: '#/definitions/salesplay.Courier'
+        type: array
+      delivery:
+        type: string
+      proof:
+        items:
+          $ref: '#/definitions/salesplay.Proof'
+        type: array
+    type: object
+  salesplay.Proof:
+    properties:
+      source:
+        type: string
+      text:
+        type: string
+      url:
         type: string
     type: object
   seo.Insights:

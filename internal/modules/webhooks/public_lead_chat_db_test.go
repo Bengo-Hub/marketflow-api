@@ -101,6 +101,23 @@ func TestPublicLeadReadsTheWidgetChat(t *testing.T) {
 		t.Fatalf("recruit: %d %s", w.Code, w.Body.String())
 	}
 
+	// Someone the business already knows fills in the form that promises a total: the chat waits for
+	// an answer, so the business is told. A new person's form does not, the new-lead alert covers it.
+	if db.ChatSession.GetX(ctx, buyer).Metadata["handoff_at"] != nil {
+		t.Fatal("a new lead has its own alert")
+	}
+	db.Tenant.UpdateOneID(tid).SetBusinessType("retail").ExecX(ctx)
+	again := chat(tid, "Do you deliver to Kisumu?")
+	if w := post(`{"email":"david@example.com","phone":"0712 345 603","first_name":"David","source":"vera_widget_next_step",` +
+		`"answers":{"step":"price_and_delivery","wants":"school shoes, Kisumu"},"session_id":"` + again.String() + `"}`); w.Code != http.StatusCreated {
+		t.Fatalf("known person: %d %s", w.Code, w.Body.String())
+	}
+	waiting := db.ChatSession.GetX(ctx, again)
+	if q, _ := waiting.Metadata["handoff_question"].(string); waiting.Metadata["handoff_at"] == nil || waiting.Escalations != 1 ||
+		!strings.Contains(q, "Send the total with delivery") || !strings.Contains(q, "school shoes, Kisumu") {
+		t.Fatalf("the promise reached nobody: %v", waiting.Metadata)
+	}
+
 	// Another tenant's chat id is never read or linked.
 	foreign := chat(other, "To apply for an attachment")
 	if w := post(form("eve@example.com", "0712 345 605", foreign.String(), "")); w.Code != http.StatusCreated {

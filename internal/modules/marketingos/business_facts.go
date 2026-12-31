@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
+	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 )
 
@@ -85,7 +86,14 @@ type BusinessFacts struct {
 	BookingURL string         `json:"booking_url,omitempty"`
 	ShopURL    string         `json:"shop_url,omitempty"`
 	JoinURL    string         `json:"join_url,omitempty"`
-	Sources    []string       `json:"sources"`
+	// How it closes a conversation (business_sales.go): delivery, couriers, proof and next steps,
+	// its video, its privacy link, today's prices of its Forever shop and its own delivery areas.
+	Sales         *salesplay.Play `json:"sales,omitempty"`
+	VideoURL      string          `json:"video_url,omitempty"`
+	PrivacyURL    string          `json:"privacy_url,omitempty"`
+	ShopItems     []FactOffering  `json:"shop_items,omitempty"`
+	DeliveryAreas []FactArea      `json:"delivery_areas,omitempty"`
+	Sources       []string        `json:"sources"`
 }
 
 // PageReader reads a page's main content as text (marketflow-crawler), capped at maxChars.
@@ -115,6 +123,7 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 	out.About = metaText(shareddefaults.Meta(t), "bio", 600)
 	out.Email = metaText(t.Metadata, "contact_email", 120)
 	s.addOffer(&out, t)
+	s.addSales(ctx, &out, t)
 	// The website follows PublicLink's order: auth-api's, else the profile's, else the storefront.
 	out.Website = websiteOf(t, AccountFacts{})
 

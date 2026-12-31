@@ -1,6 +1,6 @@
 {
   "source": "One-to-One Business Presentation (One-to-One-New.pdf)",
-  "last_updated": "2026-04-09",
+  "last_updated": "2026-12-31",
   "company": {
     "name": "Forever Living Products International",
     "founded": 1978,
@@ -36,7 +36,7 @@
     {
       "name": "Retail Business",
       "description": "Buy at wholesale discount, sell at retail price. Profit is the difference.",
-      "example": "Retailing USD $960/month at 30% profit = USD $289 + cash discount (5-18%) = USD $337-$463 total"
+      "example": "Your profit on a sale is the retail price less your own price: 30% at the first level, more at the next ones. Selling costs such as transport come off it."
     },
     {
       "name": "Team Building",
@@ -57,16 +57,14 @@
     {
       "rank": "Preferred Customer",
       "cc_requirement": "0.465 CC",
-      "discount": "5%",
-      "monthly_income_illustration": null
+      "discount": "5%"
     },
     {
       "rank": "Assistant Supervisor",
       "cc_requirement": "2 CC",
       "discount": "30% (+5% if 4CC active)",
       "profit_on_retail": "30% (+5% boost)",
-      "profit_on_preferred_customer": "25% (+5% boost)",
-      "monthly_income_illustration": "USD $337-$463"
+      "profit_on_preferred_customer": "25% (+5% boost)"
     },
     {
       "rank": "Supervisor",
@@ -74,8 +72,7 @@
       "discount": "38%",
       "profit_on_retail": "38%",
       "profit_on_preferred_customer": "33%",
-      "team_bonuses": true,
-      "monthly_income_illustration": "USD $500"
+      "team_bonuses": true
     },
     {
       "rank": "Assistant Manager",
@@ -83,8 +80,7 @@
       "discount": "43%",
       "profit_on_retail": "43%",
       "profit_on_preferred_customer": "38%",
-      "team_bonuses": true,
-      "monthly_income_illustration": "USD $700"
+      "team_bonuses": true
     },
     {
       "rank": "Manager",
@@ -93,34 +89,28 @@
       "profit_on_retail": "48%",
       "profit_on_preferred_customer": "43%",
       "team_bonuses": true,
-      "monthly_income_illustration": "USD $2,500",
       "notes": "Breakaway status achieved"
     },
     {
       "rank": "Senior Manager",
       "requirement": "2 personally-sponsored Managers",
-      "leadership_bonus": true,
-      "monthly_income_illustration": "USD $5,000"
+      "leadership_bonus": true
     },
     {
       "rank": "Soaring Manager",
-      "requirement": "5 personally-sponsored Manager lines at 60CC/mo each",
-      "monthly_income_illustration": "USD $7,000"
+      "requirement": "5 personally-sponsored Manager lines at 60CC/mo each"
     },
     {
       "rank": "Sapphire Manager",
-      "requirement": "9 Manager lines of 1st, 2nd, 3rd gen at 60CC/mo each",
-      "monthly_income_illustration": "USD $12,000"
+      "requirement": "9 Manager lines of 1st, 2nd, 3rd gen at 60CC/mo each"
     },
     {
       "rank": "Diamond Sapphire Manager",
-      "requirement": "17 Manager lines of 1st, 2nd, 3rd gen at 60CC/mo each",
-      "monthly_income_illustration": "USD $23,000"
+      "requirement": "17 Manager lines of 1st, 2nd, 3rd gen at 60CC/mo each"
     },
     {
       "rank": "Diamond Manager",
-      "requirement": "25 Manager lines of 1st, 2nd, 3rd gen at 60CC/mo each",
-      "monthly_income_illustration": "USD $35,000"
+      "requirement": "25 Manager lines of 1st, 2nd, 3rd gen at 60CC/mo each"
     },
     {
       "rank": "Eagle Manager",

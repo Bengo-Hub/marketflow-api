@@ -142,7 +142,7 @@ func matchProductPhotos(products []flp.Product, picks []brandimages.Pick, domain
 				continue
 			}
 			if hasAllTerms(terms, officialText(pk)) {
-				out[p.ItemCode] = officialPhoto{URL: pk.URL, Page: pk.Page, Alt: pk.Alt, ReadAt: now.UTC().Format(time.RFC3339)}
+				out[p.Key()] = officialPhoto{URL: pk.URL, Page: pk.Page, Alt: pk.Alt, ReadAt: now.UTC().Format(time.RFC3339)}
 				break
 			}
 		}
@@ -189,7 +189,7 @@ func (f *AssetFinder) officialPhotos(ctx context.Context, t *ent.Tenant, offerin
 	if raw := svcconfig.Value(ctx, f.db, uuid.Nil, FLPOfficialPhotosKey); raw == "" || json.Unmarshal([]byte(raw), &photos) != nil {
 		return nil
 	}
-	ph, ok := photos[p.ItemCode]
+	ph, ok := photos[p.Key()]
 	if !ok || !httpURL(ph.URL) {
 		return nil
 	}

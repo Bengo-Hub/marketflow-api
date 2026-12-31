@@ -141,18 +141,6 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
-// FLP product category names used in shop.foreverliving.com URLs.
-var ProductCategories = map[string]string{
-	"drinks":                 "AloeDrinks",
-	"nutrition":              "NutritionalSupplements",
-	"weight_management":      "WeightManagement",
-	"bee_products":           "BeeProducts",
-	"skin_care":              "SkinCare",
-	"personal_care":          "PersonalCare",
-	"essential_oils":         "EssentialOils",
-	"combo_paks":             "ComboPaks",
-}
-
 // FLP store codes mapped from ISO country codes.
 var StoreCodesByCountry = map[string]string{
 	"KE": "KEN",

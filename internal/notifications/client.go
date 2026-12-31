@@ -270,12 +270,20 @@ func plainText(s string) string {
 	return strings.TrimSpace(blankRunRe.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
 }
 
-// paragraphs splits text on blank lines; single line breaks inside a paragraph become spaces.
+// paragraphs splits text on blank lines. Line breaks inside a paragraph stay: the mail layout shows
+// them since notifications-api's templates keep them (2026-12-31); until then a new lead's name,
+// phone and link ran together on one line.
 func paragraphs(text string) []string {
 	var out []string
 	for _, p := range paraRe.Split(text, -1) {
-		if p = strings.Join(strings.Fields(p), " "); p != "" {
-			out = append(out, p)
+		var lines []string
+		for _, l := range strings.Split(p, "\n") {
+			if l = strings.Join(strings.Fields(l), " "); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) > 0 {
+			out = append(out, strings.Join(lines, "\n"))
 		}
 	}
 	return out

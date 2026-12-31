@@ -21,6 +21,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
+	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -653,7 +655,37 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	if !res.Created && chat != nil {
+		h.promiseKept(r.Context(), t.BusinessType, chat, in.Answers)
+	}
 	httpapi.JSON(w, http.StatusCreated, body)
+}
+
+// promiseKept tells the business about a form that promised an answer to someone it already knows.
+// A new lead has its own alert (worker/new_lead_alert.go); a known person's form made none, so the
+// promise ("the total comes to you") reached nobody. The chat is marked as one waiting for an
+// answer, and worker/chat_handoff.go mails the business within a minute.
+func (h *PublicHandler) promiseKept(ctx context.Context, businessType string, chat *ent.ChatSession, answers map[string]any) {
+	step, _ := answers["step"].(string)
+	todo := salesplay.Default(businessType).ToDo(step)
+	if todo == "" {
+		return
+	}
+	for _, k := range []string{"wants", "time"} {
+		if v, _ := answers[k].(string); strings.TrimSpace(v) != "" {
+			todo += " (they wrote: " + strings.Join(strings.Fields(v), " ") + ")"
+		}
+	}
+	if r := []rune(todo); len(r) > 500 {
+		todo = string(r[:500])
+	}
+	set, err := metakeys.Set(map[string]any{"handoff_at": time.Now().UTC().Format(time.RFC3339), "handoff_question": todo, "handoff_alerted_at": nil})
+	if err == nil {
+		err = h.entClient.ChatSession.Update().Where(chatsession.ID(chat.ID)).AddEscalations(1).Modify(set).Exec(ctx)
+	}
+	if err != nil {
+		h.logger.Error("a visitor's request did not reach the business", zap.String("session", chat.ID.String()), zap.Error(err))
+	}
 }
 
 // consentAt is when a consent tick was given, or nil when it was not.

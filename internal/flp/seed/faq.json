@@ -1,6 +1,6 @@
 {
   "source": "Compiled from One-to-One PDF, Product Brochure, and FBO best practices",
-  "last_updated": "2026-04-09",
+  "last_updated": "2026-12-31",
   "categories": {
     "company": "About Forever Living Products",
     "products": "Product Questions",
@@ -46,6 +46,12 @@
       "tags": ["Vital5", "nutrition", "bundle", "daily wellness"]
     },
     {
+      "category": "products",
+      "question": "Do you deliver, which couriers do you use and what does delivery cost?",
+      "answer": "{{delivery}}",
+      "tags": ["delivery", "courier", "shipping", "Kisumu", "Mombasa", "Nairobi", "Uganda", "Tanzania", "Easy Coach", "Ena Coach", "Guardian", "G4S", "Fargo"]
+    },
+    {
       "category": "business",
       "question": "How does the Forever business opportunity work?",
       "answer": "As a Forever Business Owner (FBO), you earn through 3 income streams: 1) Retail profit (30-48% discount on products you sell), 2) Team building bonuses (earn on your team's sales and recruitment), 3) Leadership bonuses at senior levels (6% on 1st generation, 3% on 2nd, 2% on 3rd generation Manager groups). You start by purchasing a starter kit and can build at your own pace.",
@@ -54,7 +60,7 @@
     {
       "category": "business",
       "question": "How much can I earn with Forever?",
-      "answer": "Earnings depend on your effort and the size of your team. Illustrations from the business presentation show: Assistant Supervisor (2CC) earning USD $337-$463/month, Supervisor (10CC) ~USD $500/month, Manager (120CC) ~USD $2,500/month, up to Diamond Manager (25 Manager lines) ~USD $35,000/month. These are illustrations only and do not reflect typical earnings. Results vary — see the FLP Income Disclosure Statement at foreverliving.com.",
+      "answer": "It depends on what you sell and the work you put in, and nobody can promise you an amount. You buy at the distributor price, which starts at 30% below retail, and keep the difference on what you sell. Bonuses come on top when a team buys and sells too. Most people who buy each month join for the discount: Forever's own Income Disclosure Statement for 2023 says about 1 in 10 of them earned a bonus in an average month. A one-to-one call is the best way to see what is realistic for the hours you have.",
       "tags": ["earnings", "income", "compensation"],
       "disclaimer_required": true
     },

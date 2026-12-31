@@ -778,6 +778,8 @@ func main() {
 		jobs.Go("gbp-reviews", worker.NewGBPReviewsDaily(entClient, keys, cfg, seoSubs.ConsumerHasFeature, sharedcache.ClaimOnce, logger).Run)
 		// IndexNow: new or changed /p/ and /f/ pages, once a day per URL (key: seo.indexnow_key).
 		jobs.Go("indexnow", worker.NewIndexNowDaily(entClient, sharedcache.ClaimOnce, cfg.API.PortalURL, logger).Run)
+		// Today's prices of the Forever stores in use, for the chat's answers (owner, 2026-12-31).
+		jobs.Go("shop-prices", perPeriod(worker.NewShopPrices(entClient, logger).Run))
 
 		// Endpoint discovery (Sprint 25, decision 61): each service's OpenAPI spec read once a week;
 		// new marketing-safe read routes wait for the platform owner's approval.

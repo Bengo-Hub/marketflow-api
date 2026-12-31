@@ -129,11 +129,14 @@ func TestShippedSeedSets(t *testing.T) {
 			if set.TenantSlug != "" {
 				return // a tenant's own set is new: no older create-only seed to account for
 			}
-			if len(set.Legacy) != len(entries) {
+			// Entries added since then have no legacy row.
+			if len(set.Legacy) == 0 || len(set.Legacy) > len(entries) {
 				t.Fatalf("%d legacy rows for %d entries", len(set.Legacy), len(entries))
 			}
+			// Codes the old file gave to the wrong product (corrected to the Kenyan shop, 2026-12-31).
+			wrong := map[string]bool{"374": true, "375": true, "206": true, "355": true, "051": true, "064": true, "475": true, "067": true, "633": true}
 			for _, lr := range set.Legacy {
-				if lr.ProductCode != "" && !codes[lr.Category+"|"+lr.ProductCode] {
+				if lr.ProductCode != "" && !codes[lr.Category+"|"+lr.ProductCode] && !wrong[lr.ProductCode] {
 					t.Fatalf("legacy product %s is not in the file", lr.ProductCode)
 				}
 				if lr.ProductCode == "" && !titles[lr.Category+"|"+lr.Title] {
@@ -159,7 +162,7 @@ func TestFLPSeedContent(t *testing.T) {
 		!strings.Contains(gel.Content, "\nContents: 1 ltr\nDirections: Shake well.") {
 		t.Fatalf("product content: %q", gel.Content)
 	}
-	if gel.Metadata[metaSource] == nil || gel.Metadata["last_updated"] != "2026-04-09" {
+	if gel.Metadata[metaSource] == nil || gel.Metadata["last_updated"] != "2026-12-31" {
 		t.Fatalf("product metadata: %v", gel.Metadata)
 	}
 
@@ -169,6 +172,19 @@ func TestFLPSeedContent(t *testing.T) {
 	}
 	if faq[0].Category != "faq" || faq[0].Title != "What is Forever Living Products?" {
 		t.Fatalf("faq: %+v", faq[0])
+	}
+	// The delivery answer carries the couriers and charges of the sales play, one source for both.
+	delivery := ""
+	for _, e := range faq {
+		if strings.Contains(e.Content, "{{") {
+			t.Errorf("%s keeps a placeholder: %q", e.Title, e.Content)
+		}
+		if strings.Contains(e.Title, "deliver") {
+			delivery = e.Content
+		}
+	}
+	if !strings.Contains(delivery, "Easy Coach") || !strings.Contains(delivery, "KES 490") || !strings.Contains(delivery, "Uganda and Tanzania") {
+		t.Fatalf("delivery: %q", delivery)
 	}
 
 	biz, err := FLPBusinessEntries()
@@ -183,14 +199,20 @@ func TestFLPSeedContent(t *testing.T) {
 		!strings.HasSuffix(c, "Certifications: IASC (International Aloe Science Council), USDA Organic (DR farms), EU Organic (DR farms)") {
 		t.Fatalf("company overview: %q", c)
 	}
-	if c := byTitle["FBO Rank Ladder"].Content; !strings.HasPrefix(c, "- Preferred Customer: 0.465 CC (illustration: N/A)\n- Assistant Supervisor: 2 CC (illustration: USD $337-$463)\n") ||
-		!strings.Contains(c, "- Senior Manager: 2 personally-sponsored Managers (illustration: USD $5,000)\n") {
+	if c := byTitle["FBO Rank Ladder"].Content; !strings.HasPrefix(c, "- Preferred Customer: 0.465 CC\n- Assistant Supervisor: 2 CC\n") ||
+		!strings.Contains(c, "- Senior Manager: 2 personally-sponsored Managers\n") {
 		t.Fatalf("rank ladder: %q", c)
+	}
+	// No entry names an income: most buyers of Forever's own statement earn nothing meaningful.
+	for _, e := range biz {
+		if strings.Contains(e.Content, "USD ") || strings.Contains(e.Content, "$") {
+			t.Errorf("%s names an income: %q", e.Title, e.Content)
+		}
 	}
 	if c := byTitle["How to Get Started"].Content; c != "Step 1: Fill the FBO Form\nStep 2: Obtain your Forever Business ID\nStep 3: Book a planning meeting\n" {
 		t.Fatalf("get started: %q", c)
 	}
-	if c := byTitle["Income Stream: Retail Business"].Content; !strings.Contains(c, "\n\nExample: Retailing USD $960/month") {
+	if c := byTitle["Income Stream: Retail Business"].Content; !strings.Contains(c, "\n\nExample: Your profit on a sale") {
 		t.Fatalf("income stream: %q", c)
 	}
 

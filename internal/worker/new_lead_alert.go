@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/notifications"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 )
 
 // Every new lead reaches the team by email (owner, 2026-11-24; email only, to the tenant's
@@ -254,6 +255,8 @@ func claimLeadMeta(ctx context.Context, db *ent.Client, leadID uuid.UUID, key st
 // leadAlertItem is one lead in an alert email.
 type leadAlertItem struct {
 	Name, Interest, Message, Phone, WhatsApp, Email, Source, Link string
+	// Wants is what they wrote in the form Vera offered, and ToDo what that form promised them.
+	Wants, ToDo string
 }
 
 // alertItem reads what the team needs to answer a lead: who, what they want, what they wrote,
@@ -277,6 +280,14 @@ func alertItem(l *ent.Lead, t *ent.Tenant, link string) leadAlertItem {
 		country = *t.Country
 	}
 	it.WhatsApp = whatsAppChatLink(it.Phone, country)
+	if step, _ := l.QualificationAnswers["step"].(string); step != "" && t != nil {
+		it.ToDo = salesplay.Default(t.BusinessType).ToDo(step)
+		for _, k := range []string{"wants", "time"} {
+			if v, _ := l.QualificationAnswers[k].(string); strings.TrimSpace(v) != "" {
+				it.Wants = clip(strings.Join(strings.Fields(v), " "), 300)
+			}
+		}
+	}
 	return it
 }
 
@@ -315,6 +326,9 @@ func sourceLabel(source string) string {
 		"website": "your website", "website_contact": "your website contact form", "widget": "the chat on your site",
 		"whatsapp": "WhatsApp", "booking": "your booking page", "assistant_booking": "the assistant on your site",
 	}[source]
+	if from == "" && strings.HasPrefix(source, "vera_widget") {
+		from = "the chat on your site"
+	}
 	if from == "" {
 		from = strings.ReplaceAll(source, "_", " ")
 	}
@@ -338,6 +352,12 @@ func leadAlertText(items []leadAlertItem, window time.Duration) (string, string)
 		lines := []string{it.Name}
 		if it.Interest != "" {
 			lines = append(lines, "Interested in: "+it.Interest)
+		}
+		if it.ToDo != "" {
+			lines = append(lines, "Vera promised them, please do it first: "+it.ToDo)
+		}
+		if it.Wants != "" {
+			lines = append(lines, "They wrote: "+it.Wants)
 		}
 		if it.Message != "" {
 			lines = append(lines, "Message: "+it.Message)

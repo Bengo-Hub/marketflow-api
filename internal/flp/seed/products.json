@@ -1,15 +1,16 @@
 {
   "source": "Forever Product Brochure 2024/25 (Forever-Product-Brochure-2025-270225-1a-FA.pdf)",
-  "last_updated": "2026-04-09",
+  "codes": "Item codes checked against the Kenyan Forever shop on 2026-12-31. An empty code means the shop does not list the product, so no product page is known.",
+  "last_updated": "2026-12-31",
   "categories": {
-    "drinks": "AloeDrinks",
+    "drinks": "Drinks",
     "nutrition": "NutritionalSupplements",
     "weight_management": "WeightManagement",
     "bee_products": "BeeProducts",
-    "skin_care": "SkinCare",
+    "skin_care": "FlawlesBySonya",
     "personal_care": "PersonalCare",
     "essential_oils": "EssentialOils",
-    "combo_paks": "ComboPaks"
+    "combo_paks": "ComboPacks"
   },
   "products": [
     {
@@ -49,7 +50,7 @@
       "tags": ["aloe vera", "joint health", "glucosamine", "chondroitin", "MSM", "orange"]
     },
     {
-      "item_code": "036",
+      "item_code": "",
       "name": "Forever Aloe Mango",
       "category": "drinks",
       "cc": 0.130,
@@ -59,7 +60,7 @@
       "tags": ["aloe vera", "mango", "tropical"]
     },
     {
-      "item_code": "071",
+      "item_code": "",
       "name": "Forever Aloe Peaches",
       "category": "drinks",
       "cc": 0.122,
@@ -69,7 +70,7 @@
       "tags": ["aloe vera", "peach"]
     },
     {
-      "item_code": "624",
+      "item_code": "439",
       "name": "Forever Daily",
       "category": "nutrition",
       "cc": 0.140,
@@ -80,7 +81,7 @@
       "tags": ["multivitamin", "daily nutrition", "AOS complex", "55 nutrients"]
     },
     {
-      "item_code": "439",
+      "item_code": "068",
       "name": "Fields of Greens",
       "category": "nutrition",
       "cc": 0.080,
@@ -91,7 +92,7 @@
       "tags": ["green food", "barley grass", "wheat grass", "chlorophyll"]
     },
     {
-      "item_code": "068",
+      "item_code": "354",
       "name": "Forever Kids",
       "category": "nutrition",
       "cc": 0.052,
@@ -102,7 +103,7 @@
       "tags": ["children", "multivitamin", "chewable", "phytonutrients"]
     },
     {
-      "item_code": "354",
+      "item_code": "624",
       "name": "Forever iVision",
       "category": "nutrition",
       "cc": 0.060,
@@ -167,7 +168,7 @@
       "tags": ["omega-3", "fish oil", "DHA", "EPA", "heart health", "brain health"]
     },
     {
-      "item_code": "374",
+      "item_code": "610",
       "name": "Forever Active Pro-B",
       "category": "nutrition",
       "cc": 0.120,
@@ -177,7 +178,7 @@
       "tags": ["probiotics", "gut health", "digestive health", "immune"]
     },
     {
-      "item_code": "375",
+      "item_code": "504",
       "name": "ARGI+",
       "category": "nutrition",
       "cc": 0.127,
@@ -197,7 +198,7 @@
       "tags": ["vitamin C", "antioxidant", "immune", "oat bran"]
     },
     {
-      "item_code": "206",
+      "item_code": "065",
       "name": "Forever Garlic-Thyme",
       "category": "nutrition",
       "cc": 0.098,
@@ -207,7 +208,7 @@
       "tags": ["garlic", "thyme", "cardiovascular", "immune"]
     },
     {
-      "item_code": "355",
+      "item_code": "551",
       "name": "Forever Move",
       "category": "nutrition",
       "cc": 0.093,
@@ -217,7 +218,7 @@
       "tags": ["joint health", "turmeric", "eggshell membrane", "flexibility"]
     },
     {
-      "item_code": "051",
+      "item_code": "036",
       "name": "Forever Royal Jelly",
       "category": "bee_products",
       "cc": 0.080,
@@ -227,7 +228,7 @@
       "tags": ["royal jelly", "bee product", "energy", "immune"]
     },
     {
-      "item_code": "026",
+      "item_code": "",
       "name": "Forever Bee Honey",
       "category": "bee_products",
       "cc": 0.060,
@@ -237,7 +238,7 @@
       "tags": ["honey", "bee product", "natural sweetener"]
     },
     {
-      "item_code": "064",
+      "item_code": "",
       "name": "Forever Bee Propolis",
       "category": "bee_products",
       "cc": 0.058,
@@ -247,7 +248,7 @@
       "tags": ["propolis", "bee product", "immune", "antioxidant"]
     },
     {
-      "item_code": "028",
+      "item_code": "026",
       "name": "Forever Bee Pollen",
       "category": "bee_products",
       "cc": 0.030,
@@ -257,7 +258,7 @@
       "tags": ["bee pollen", "bee product", "multivitamin"]
     },
     {
-      "item_code": "475",
+      "item_code": "547",
       "name": "C9 (Clean 9)",
       "category": "weight_management",
       "cc": 0.000,
@@ -287,7 +288,7 @@
       "tags": ["F15", "fit 15", "fitness", "weight management", "exercise"]
     },
     {
-      "item_code": "547",
+      "item_code": "470",
       "name": "Forever Lite Ultra (Vanilla)",
       "category": "weight_management",
       "cc": 0.482,
@@ -334,7 +335,7 @@
       "tags": ["first aid", "topical", "soothing", "aloe vera"]
     },
     {
-      "item_code": "067",
+      "item_code": "028",
       "name": "Forever Bright Toothgel",
       "category": "personal_care",
       "cc": 0.029,
@@ -410,13 +411,49 @@
       "tags": ["moisturizer", "collagen", "elastin", "jojoba"]
     },
     {
-      "item_code": "633",
+      "item_code": "",
       "name": "Forever Hand Sanitizer",
       "category": "personal_care",
       "cc": 0.075,
       "description": "Aloe and honey-based hand sanitizer with soothing moisturizers.",
       "benefits": ["Kills 99.99% of germs", "Moisturizes while sanitizing"],
       "tags": ["hand sanitizer", "hygiene", "aloe", "honey"]
+    },
+    {
+      "item_code": "463",
+      "name": "Forever Therm",
+      "category": "weight_management",
+      "cc": 0.114,
+      "description": "Green tea extract with caffeine and vitamins for active days. Contains caffeine.",
+      "benefits": ["Contains vitamins and green tea extract", "Part of the C9 programme"],
+      "tags": ["green tea", "caffeine", "C9"]
+    },
+    {
+      "item_code": "071",
+      "name": "Forever Garcinia Plus",
+      "category": "weight_management",
+      "cc": 0.167,
+      "description": "Garcinia cambogia with chromium and medium chain triglycerides.",
+      "benefits": ["Part of the C9 programme"],
+      "tags": ["garcinia", "chromium", "C9"]
+    },
+    {
+      "item_code": "289",
+      "name": "Forever Lean",
+      "category": "weight_management",
+      "cc": 0.122,
+      "description": "Fibre complex with chromium, taken with a balanced diet.",
+      "benefits": ["Contains fibre and chromium"],
+      "tags": ["fibre", "chromium"]
+    },
+    {
+      "item_code": "069",
+      "name": "R3 Factor",
+      "category": "skin_care",
+      "cc": 0.129,
+      "description": "Aloe-based defence creme for the skin.",
+      "benefits": ["Supports the look of fresh, smooth skin"],
+      "tags": ["skin care", "creme", "aloe vera"]
     }
   ]
 }

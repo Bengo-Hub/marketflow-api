@@ -28805,6 +28805,17 @@
                         "$ref": "#/definitions/marketingos.ReferenceAd"
                     }
                 },
+                "sales_play": {
+                    "description": "SalesPlay is what the assistant tells about delivery, couriers and the business's own stories\n(salesplay, 2026-12-31). GET shows what holds now and, read only, what the business inherits\nfor its type; on a save a missing field stays as it is, and one equal to the inherited value\ngoes back to inheriting.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/salesplay.Own"
+                        }
+                    ]
+                },
+                "sales_play_inherited": {
+                    "$ref": "#/definitions/salesplay.Own"
+                },
                 "vera_voice": {
                     "description": "VeraVoice is how Vera talks in this business's chats (svcconfig vera.voice): light humour or\nnone, and whether it answers in the guest's own mix of English and Swahili. GET shows it\nresolved; a save that leaves it unchanged stores nothing, so the business keeps inheriting\nthe platform's voice (VeraVoicePlatform, read only) until it picks its own (2026-12-22).",
                     "allOf": [
@@ -30169,6 +30180,62 @@
                     "type": "boolean"
                 },
                 "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "salesplay.Courier": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "price": {
+                    "description": "Price is the usual charge in words (\"about KES 300\"); empty means it is confirmed per town.",
+                    "type": "string"
+                },
+                "towns": {
+                    "description": "Towns it serves. Empty means the whole country.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "salesplay.Own": {
+            "type": "object",
+            "properties": {
+                "couriers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/salesplay.Courier"
+                    }
+                },
+                "delivery": {
+                    "type": "string"
+                },
+                "proof": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/salesplay.Proof"
+                    }
+                }
+            }
+        },
+        "salesplay.Proof": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	flpseed "github.com/bengobox/marketflow-api/internal/flp/seed"
+	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 )
 
 // The seed sets the seed binary syncs on every start, each from its own file and with its own
@@ -151,13 +152,17 @@ func buildFLPProducts(data []byte) ([]PlatformEntry, error) {
 		if p.Directions != "" {
 			content += "\nDirections: " + p.Directions
 		}
-		code, cc := p.ItemCode, p.CC
+		cc := p.CC
+		var code *string // none when the shop does not list the product
+		if p.ItemCode != "" {
+			code = &p.ItemCode
+		}
 		out = append(out, PlatformEntry{
 			Category:    "product",
 			Title:       p.Name,
 			Content:     content,
 			Tags:        p.Tags,
-			ProductCode: &code,
+			ProductCode: code,
 			ProductCC:   &cc,
 			Metadata:    flpFileMeta(catalog.Source, catalog.LastUpdated),
 		})
@@ -188,11 +193,13 @@ func buildFLPFAQ(data []byte) ([]PlatformEntry, error) {
 		return nil, fmt.Errorf("parse faq.json: %w", err)
 	}
 	out := make([]PlatformEntry, 0, len(faq.Entries))
+	// How the parcels travel is written once, in the sales play the assistant reads as well.
+	delivery := salesplay.Default("flp").DeliveryText()
 	for _, f := range faq.Entries {
 		out = append(out, PlatformEntry{
 			Category: "faq",
 			Title:    f.Question,
-			Content:  f.Answer,
+			Content:  strings.ReplaceAll(f.Answer, "{{delivery}}", delivery),
 			Tags:     f.Tags,
 			Metadata: flpFileMeta(faq.Source, faq.LastUpdated),
 		})
@@ -229,10 +236,9 @@ func buildFLPBusiness(data []byte) ([]PlatformEntry, error) {
 			Example     string `json:"example"`
 		} `json:"income_streams"`
 		RankLadder []struct {
-			Rank                      string  `json:"rank"`
-			CCRequirement             string  `json:"cc_requirement"`
-			Requirement               string  `json:"requirement"`
-			MonthlyIncomeIllustration *string `json:"monthly_income_illustration"`
+			Rank          string `json:"rank"`
+			CCRequirement string `json:"cc_requirement"`
+			Requirement   string `json:"requirement"`
 		} `json:"rank_ladder"`
 		HowToGetStarted []struct {
 			Step   int    `json:"step"`
@@ -263,17 +269,15 @@ func buildFLPBusiness(data []byte) ([]PlatformEntry, error) {
 		out = append(out, entry("Income Stream: "+is.Name, content, "income", "business"))
 	}
 
+	// The ladder says what each rank asks, never what it earns: a monthly figure beside a rank reads
+	// as a promise, and Forever's own statement says most buyers earn nothing meaningful.
 	var rank strings.Builder
 	for _, r := range biz.RankLadder {
 		req := r.CCRequirement
 		if req == "" {
 			req = r.Requirement
 		}
-		income := "N/A"
-		if r.MonthlyIncomeIllustration != nil {
-			income = *r.MonthlyIncomeIllustration
-		}
-		fmt.Fprintf(&rank, "- %s: %s (illustration: %s)\n", r.Rank, req, income)
+		fmt.Fprintf(&rank, "- %s: %s\n", r.Rank, req)
 	}
 	out = append(out, entry("FBO Rank Ladder", rank.String(), "ranks", "compensation"))
 

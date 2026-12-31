@@ -22,6 +22,8 @@ type FactOffering struct {
 	Price string `json:"price,omitempty"`
 	// Link is the item's own page: the one typed on it, else the distributor's Forever shop page.
 	Link string `json:"link,omitempty"`
+	// OutOfStock is the Forever shop's own word today; the business can still order it for someone.
+	OutOfStock bool `json:"out_of_stock,omitempty"`
 }
 
 // maxFactOfferings bounds the list in a chat prompt.

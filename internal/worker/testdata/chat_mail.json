@@ -1,0 +1,146 @@
+{
+  "brand_name": "Example Shop",
+  "chats": [
+    {
+      "label": "Chat 1 of 2",
+      "name": "Jane Example",
+      "status": "In your leads",
+      "status_kind": "lead",
+      "started": "Started Thursday 31 December at 15:05",
+      "phone": "+254700000001",
+      "whatsapp": "https://wa.me/254700000001",
+      "email": "jane@example.com",
+      "todo": [
+        "Vera promised them an answer. Please check that they got it.",
+        "What it is about: Send the total with delivery to Kisumu"
+      ],
+      "messages": [
+        {
+          "visitor": true,
+          "time": "15:05",
+          "lines": [
+            {
+              "parts": [
+                {
+                  "text": "Do you deliver to Kisumu?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "visitor": false,
+          "time": "15:05",
+          "lines": [
+            {
+              "parts": [
+                {
+                  "text": "Yes, we deliver to Kisumu. You can choose:"
+                }
+              ]
+            },
+            {
+              "bullet": true,
+              "parts": [
+                {
+                  "text": "Easy Coach, about KES 300"
+                }
+              ]
+            },
+            {
+              "bullet": true,
+              "parts": [
+                {
+                  "text": "Guardian, about KES 350"
+                }
+              ]
+            },
+            {
+              "bullet": true,
+              "parts": [
+                {
+                  "text": "G4S, about KES 490"
+                }
+              ]
+            },
+            {
+              "parts": [
+                {
+                  "text": "Order online",
+                  "url": "https://shop.example/toothgel?ref=1"
+                },
+                {
+                  "text": " and I send you the total."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "visitor": true,
+          "time": "1 January, 08:10",
+          "lines": [
+            {
+              "parts": [
+                {
+                  "text": "Sawa, tuma total"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "visitor": false,
+          "time": "08:10",
+          "lines": [
+            {
+              "parts": [
+                {
+                  "text": "Karibu! Nitakutumia total leo."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Chat 2 of 2",
+      "name": "Website visitor",
+      "status": "No contact details",
+      "status_kind": "none",
+      "started": "Started Thursday 31 December at 16:00",
+      "messages": [
+        {
+          "visitor": true,
+          "time": "16:00",
+          "lines": [
+            {
+              "parts": [
+                {
+                  "text": "What are your opening hours?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "visitor": false,
+          "time": "16:00",
+          "lines": [
+            {
+              "parts": [
+                {
+                  "text": "Monday to Saturday, 8:00 to 18:00."
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "footer": "To stop these emails, switch off chat summaries in MarketFlow settings.",
+  "intro": "Here are the whole conversations from your website, one after the other.",
+  "title": "2 chats with Vera have finished"
+}

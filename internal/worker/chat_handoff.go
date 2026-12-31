@@ -83,6 +83,7 @@ func (j *ChatHandoffs) tick(ctx context.Context) (int, error) {
 	rows, err := j.db.ChatSession.Query().Where(
 		chatsession.EscalationsGT(0),
 		chatsession.LastActivityAtGT(j.now().Add(-handoffWindow)),
+		notTestChat,
 		handoffWaiting,
 	).Order(ent.Asc(chatsession.FieldLastActivityAt)).Limit(handoffScan).All(ctx)
 	if err != nil {
@@ -105,13 +106,19 @@ func (j *ChatHandoffs) tick(ctx context.Context) (int, error) {
 			j.mark(ctx, s, "no_recipients")
 			continue
 		}
-		subject, body := renderHandoffAlert(t.Name, s)
+		who, err := chatVisitors(ctx, j.db, t, []*ent.ChatSession{s})
+		if err != nil {
+			j.logger.Warn("chat handoff alert without a name", zap.String("session", s.ID.String()), zap.Error(err))
+		}
+		subject, mail := handoffMail(s, who[s.ID])
 		delivered := false
 		for _, email := range to {
 			if err := j.notif.Send(ctx, s.TenantID.String(), notifications.Message{
-				Channel: "email", Recipient: email, Subject: subject, Body: body,
-				Metadata:       map[string]string{"source": "marketflow-worker", "kind": "chat_handoff"},
-				IdempotencyKey: "chat-handoff-" + s.ID.String() + "-" + email,
+				Channel: "email", Recipient: email, Subject: subject,
+				TemplateID: chatMailTemplate, Data: mail.data(t.Name),
+				Metadata: map[string]string{"source": "marketflow-worker", "kind": "chat_handoff"},
+				// A chat can wait for an answer twice (a form after the first alert), so the time counts.
+				IdempotencyKey: fmt.Sprintf("chat-handoff-%s-%v-%s", s.ID, s.Metadata[metaHandoffAt], email),
 			}); err != nil {
 				j.logger.Warn("chat handoff alert not sent", zap.String("session", s.ID.String()), zap.Error(err))
 				continue
@@ -132,42 +139,32 @@ func (j *ChatHandoffs) mark(ctx context.Context, s *ent.ChatSession, value strin
 	}
 }
 
-// renderHandoffAlert is the email: the question Vera could not answer, the conversation so far,
-// and whether the visitor left a way to reach them.
-func renderHandoffAlert(tenantName string, s *ent.ChatSession) (string, string) {
+// handoffQuestion is what the visitor waits for, on one line.
+func handoffQuestion(s *ent.ChatSession) string {
 	q, _ := s.Metadata[metaHandoffQuestion].(string)
-	q = strings.Join(strings.Fields(q), " ")
-	var b strings.Builder
-	fmt.Fprintf(&b, "Hello %s team,\n\n", tenantName)
-	b.WriteString("A visitor on your website asked Vera something she could not answer, so she told them your team will get back to them. Please take this over.\n\n")
-	if q != "" {
-		fmt.Fprintf(&b, "Their question: \"%s\"\n\n", clipText(q, chatSummaryMessageClip))
-	}
-	b.WriteString("The conversation so far:\n\n")
-	for _, m := range s.Messages {
-		c, _ := m["content"].(string)
-		c = strings.Join(strings.Fields(c), " ")
-		if c == "" {
-			continue
-		}
-		switch role, _ := m["role"].(string); role {
-		case "user":
-			b.WriteString("Visitor: " + clipText(c, chatSummaryMessageClip) + "\n\n")
-		case "assistant":
-			b.WriteString("Vera: " + clipText(c, chatSummaryMessageClip) + "\n\n")
-		}
-	}
-	switch {
-	case s.LeadID != nil:
-		b.WriteString("They left their details: you will find them in your leads.\n\n")
-	case s.ContactID != nil:
-		b.WriteString("They are one of your known customers: you will find them in your contacts.\n\n")
-	default:
-		b.WriteString("They have not left contact details yet. Vera asked for a phone number or email; if they give one, it reaches your leads.\n\n")
-	}
-	subject := "A website visitor is waiting for your team"
+	return clipText(strings.Join(strings.Fields(q), " "), chatSummaryMessageClip)
+}
+
+// handoffMail is the email: what the visitor waits for, how to reach them, and the talk so far.
+func handoffMail(s *ent.ChatSession, who chatVisitor) (string, chatMail) {
+	c := newChatCard(s, who, 0)
+	q := handoffQuestion(s)
+	subject := "A website visitor is waiting for your answer"
 	if q != "" {
 		subject = "A visitor is waiting: \"" + clipText(q, 60) + "\""
+		c.ToDo = append(c.ToDo, "What they wait for: "+q)
 	}
-	return subject, b.String()
+	switch {
+	case who.WhatsApp != "" || who.Phone != "":
+		c.ToDo = append(c.ToDo, "Call or write to them now, while they still have the page open.")
+	case who.Email != "":
+		c.ToDo = append(c.ToDo, "Write to them now, while they still have the page open.")
+	case s.LeadID == nil && s.ContactID == nil:
+		c.ToDo = append(c.ToDo, "They have not left a phone number or email yet. Vera asked for one, and it comes to your leads the moment they give it.")
+	}
+	return subject, chatMail{
+		Title: "A visitor is waiting for your answer",
+		Intro: "Vera promised a visitor on your website an answer that only you can give. Send it now, so the promise is kept.",
+		Chats: []chatCard{c},
+	}
 }

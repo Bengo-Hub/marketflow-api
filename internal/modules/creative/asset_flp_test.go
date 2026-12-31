@@ -52,13 +52,14 @@ func TestMatchProductPhotos(t *testing.T) {
 	if g := got["015"]; g.URL != "https://www.foreverliving.com/img/p015.png" || g.ReadAt != "2026-12-03T09:00:00Z" {
 		t.Fatalf("Aloe Vera Gel = %+v", g)
 	}
-	if got["036"].URL != "https://www.foreverliving.com/img/aloe-mango.png" {
-		t.Fatalf("Aloe Mango = %+v", got["036"])
+	// The shop does not list Aloe Mango, so it is kept under its name.
+	if got["forever aloe mango"].URL != "https://www.foreverliving.com/img/aloe-mango.png" {
+		t.Fatalf("Aloe Mango = %+v", got["forever aloe mango"])
 	}
-	if _, ok := got["068"]; ok {
+	if _, ok := got["354"]; ok {
 		t.Fatal("Forever Kids matched a picture of children by synonym")
 	}
-	if _, ok := got["624"]; ok {
+	if _, ok := got["439"]; ok {
 		t.Fatal("Forever Daily matched a picture without Forever in it")
 	}
 	if _, ok := got["034"]; ok {

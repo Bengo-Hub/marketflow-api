@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
+	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 	"github.com/bengobox/marketflow-api/internal/platform/subscriptions"
@@ -82,6 +83,12 @@ type Settings struct {
 	// the platform's voice (VeraVoicePlatform, read only) until it picks its own (2026-12-22).
 	VeraVoice         *svcconfig.Voice `json:"vera_voice"`
 	VeraVoicePlatform svcconfig.Voice  `json:"vera_voice_platform"`
+	// SalesPlay is what the assistant tells about delivery, couriers and the business's own stories
+	// (salesplay, 2026-12-31). GET shows what holds now and, read only, what the business inherits
+	// for its type; on a save a missing field stays as it is, and one equal to the inherited value
+	// goes back to inheriting.
+	SalesPlay          *salesplay.Own `json:"sales_play"`
+	SalesPlayInherited *salesplay.Own `json:"sales_play_inherited,omitempty"`
 	// Competitors are names, domains or Google advertiser ids (AR...) the weekly competitor
 	// scan looks up (Sprint 24), at most MaxCompetitors.
 	Competitors []string `json:"competitors"`
@@ -325,6 +332,9 @@ type Service struct {
 	pageReader PageReader
 	// portal is the address the business's MarketFlow pages live on (business_offer.go).
 	portal string
+	// areas and privacy fill the delivery areas and privacy link (business_sales.go); nil skips them.
+	areas   AreaReader
+	privacy func(*ent.Tenant) string
 	// platformSlug is the platform owner's tenant (PLATFORM_TENANT): the only exempt tenant.
 	platformSlug string
 	// demoPlan is the free plan a demo tenant follows in the AI work (DEMO_PLAN_CODE).
@@ -531,6 +541,8 @@ func (s *Service) GetSettings(ctx context.Context, tenantID uuid.UUID) (Settings
 	voice := svcconfig.VeraVoice(ctx, s.db, tenantID)
 	out.VeraVoice = &voice
 	out.VeraVoicePlatform = svcconfig.VeraVoice(ctx, s.db, uuid.Nil)
+	play, inherited := s.salesSettings(ctx, tenantID, t.BusinessType)
+	out.SalesPlay, out.SalesPlayInherited = &play, &inherited
 	readBoostOTPThreshold(t.Metadata, &out)
 	return out, nil
 }
@@ -584,6 +596,14 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	if v := in.VeraVoice; v != nil && v.Humour != svcconfig.HumourLight && v.Humour != svcconfig.HumourOff {
 		return in, fmt.Errorf("%w: vera_voice.humour must be light or off", ErrInvalidSettings)
 	}
+	in.SalesPlayInherited = nil
+	if in.SalesPlay != nil {
+		play, err := in.SalesPlay.Clean()
+		if err != nil {
+			return in, fmt.Errorf("%w: %s", ErrInvalidSettings, strings.TrimPrefix(err.Error(), salesplay.ErrInvalid.Error()+": "))
+		}
+		in.SalesPlay = &play
+	}
 	// The website lookup only runs inside the enricher.
 	if !in.ContactEnrichment {
 		in.ContactEnrichmentWeb = false
@@ -608,6 +628,15 @@ func (s *Service) SaveSettings(ctx context.Context, tenantID uuid.UUID, in Setti
 	}
 	if err := s.saveVoice(ctx, tenantID, in.VeraVoice); err != nil {
 		return in, err
+	}
+	if in.SalesPlay != nil {
+		t, err := s.db.Tenant.Get(ctx, tenantID)
+		if err != nil {
+			return in, err
+		}
+		if err := salesplay.Save(ctx, s.db, tenantID, t.BusinessType, *in.SalesPlay); err != nil {
+			return in, err
+		}
 	}
 	s.changed(ctx, tenantID)
 	return in, nil

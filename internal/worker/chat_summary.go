@@ -37,6 +37,9 @@ const (
 	chatSummaryScan = 1000
 	// chatSummaryPerEmail is the most conversations one email carries; the rest go next run.
 	chatSummaryPerEmail = 20
+	// chatSummaryWeight bounds one email in bytes, after its first conversation. Gmail shows the
+	// first 102 KB of a message and hides the rest behind a link.
+	chatSummaryWeight = 75_000
 	// chatSummaryMessageClip keeps one very long message from swamping the email.
 	chatSummaryMessageClip = 1500
 	// metaChatSummarySent on the session marks it summarised (RFC 3339, or "skipped").
@@ -97,12 +100,14 @@ func (j *ChatSummaries) tick(ctx context.Context) (int, error) {
 		chatsession.LastActivityAtLT(now.Add(-chatSummaryQuiet)),
 		chatsession.LastActivityAtGT(now.Add(-chatSummaryWindow)),
 		chatsession.MessageCountGTE(2),
+		notTestChat,
 		summaryWaiting,
 	).Order(ent.Asc(chatsession.FieldLastActivityAt)).Limit(chatSummaryScan).All(ctx)
 	if err != nil {
 		return 0, err
 	}
 	byTenant := map[uuid.UUID][]chatPart{}
+	weight := map[uuid.UUID]int{}
 	var order []uuid.UUID
 	for _, s := range rows {
 		from, due := summaryDue(s)
@@ -112,8 +117,10 @@ func (j *ChatSummaries) tick(ctx context.Context) (int, error) {
 		if _, seen := byTenant[s.TenantID]; !seen {
 			order = append(order, s.TenantID)
 		}
-		if len(byTenant[s.TenantID]) < chatSummaryPerEmail {
+		w := chatMailWeight(s.Messages[from:])
+		if n := len(byTenant[s.TenantID]); n == 0 || (n < chatSummaryPerEmail && weight[s.TenantID]+w <= chatSummaryWeight) {
 			byTenant[s.TenantID] = append(byTenant[s.TenantID], chatPart{s: s, from: from})
+			weight[s.TenantID] += w
 		}
 	}
 	sent := 0
@@ -186,8 +193,7 @@ func asCount(v any) (int, bool) {
 }
 
 type tenantSummaryTarget struct {
-	id         uuid.UUID
-	name       string
+	t          *ent.Tenant
 	recipients []string
 	filter     leads.LeadFilter // the tenant's non-lead words, to name an applicant's chat
 }
@@ -206,24 +212,33 @@ func (j *ChatSummaries) target(ctx context.Context, tenantID uuid.UUID) *tenantS
 	if err != nil || len(to) == 0 {
 		return nil
 	}
-	return &tenantSummaryTarget{id: tenantID, name: t.Name, recipients: to, filter: leads.PlatformLeadFilter().WithTenant(t.Metadata)}
+	return &tenantSummaryTarget{t: t, recipients: to, filter: leads.PlatformLeadFilter().WithTenant(t.Metadata)}
 }
 
 func (j *ChatSummaries) send(ctx context.Context, tgt *tenantSummaryTarget, parts []chatPart) bool {
-	subject, body := renderChatSummaries(tgt.name, tgt.filter, parts)
+	sessions := make([]*ent.ChatSession, len(parts))
+	for i, p := range parts {
+		sessions[i] = p.s
+	}
+	who, err := chatVisitors(ctx, j.db, tgt.t, sessions)
+	if err != nil {
+		j.logger.Warn("chat summary without names", zap.String("tenant", tgt.t.ID.String()), zap.Error(err))
+	}
+	subject, mail := chatSummaryMail(tgt.filter, who, parts)
 	key := summaryKey(parts)
 	delivered := false
 	for _, email := range tgt.recipients {
-		err := j.notif.Send(ctx, tgt.id.String(), notifications.Message{
+		err := j.notif.Send(ctx, tgt.t.ID.String(), notifications.Message{
 			Channel:        "email",
 			Recipient:      email,
 			Subject:        subject,
-			Body:           body,
+			TemplateID:     chatMailTemplate,
+			Data:           mail.data(tgt.t.Name),
 			Metadata:       map[string]string{"source": "marketflow-worker", "kind": "chat_summary"},
 			IdempotencyKey: "chat-summary-" + key + "-" + email,
 		})
 		if err != nil {
-			j.logger.Warn("chat summary not sent", zap.String("tenant", tgt.id.String()), zap.Error(err))
+			j.logger.Warn("chat summary not sent", zap.String("tenant", tgt.t.ID.String()), zap.Error(err))
 			continue
 		}
 		delivered = true
@@ -252,71 +267,46 @@ func (j *ChatSummaries) mark(ctx context.Context, s *ent.ChatSession, value stri
 	}
 }
 
-// renderChatSummaries is the email: each conversation in full, visitor and Vera in turn. Every
-// message is its own paragraph (the email layout turns blank-line blocks into paragraphs).
-func renderChatSummaries(tenantName string, filter leads.LeadFilter, parts []chatPart) (string, string) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Hello %s team,\n\n", tenantName)
-	if len(parts) == 1 {
-		b.WriteString("A conversation with Vera on your website has finished. Here it is in full.\n\n")
-	} else {
-		fmt.Fprintf(&b, "%d conversations with Vera on your website have finished. Here they are in full.\n\n", len(parts))
+// chatSummaryMail is the email: each conversation in full on its own card, with who it was with
+// (by session id, from chatVisitors) and what the team still has to do for them.
+func chatSummaryMail(filter leads.LeadFilter, who map[uuid.UUID]chatVisitor, parts []chatPart) (string, chatMail) {
+	m := chatMail{
+		Title:  "A chat with Vera has finished",
+		Intro:  "Here is the whole conversation from your website.",
+		Footer: "To stop these emails, switch off chat summaries in MarketFlow settings.",
+	}
+	if len(parts) > 1 {
+		m.Title = fmt.Sprintf("%d chats with Vera have finished", len(parts))
+		m.Intro = "Here are the whole conversations from your website, one after the other."
 	}
 	for i, p := range parts {
-		s := p.s
-		head := "Conversation"
+		c := newChatCard(p.s, who[p.s.ID], p.from)
 		if len(parts) > 1 {
-			head = fmt.Sprintf("Conversation %d of %d", i+1, len(parts))
+			c.Label = fmt.Sprintf("Chat %d of %d", i+1, len(parts))
 		}
-		started := s.StartedAt.In(nairobi()).Format("Mon 2 Jan at 15:04")
-		if p.from > 0 {
-			fmt.Fprintf(&b, "%s, started %s, continued since the last email:\n\n", head, started)
-		} else {
-			fmt.Fprintf(&b, "%s, started %s:\n\n", head, started)
+		if p.s.LeadID == nil {
+			c.Note = nonLeadNote(filter.ChatKind(leads.VisitorText(p.s.Messages)))
 		}
-		for _, m := range s.Messages[p.from:] {
-			c, _ := m["content"].(string)
-			c = strings.Join(strings.Fields(c), " ")
-			if c == "" {
-				continue
-			}
-			switch role, _ := m["role"].(string); role {
-			case "user":
-				b.WriteString("Visitor: " + clipText(c, chatSummaryMessageClip) + "\n\n")
-			case "assistant":
-				b.WriteString("Vera: " + clipText(c, chatSummaryMessageClip) + "\n\n")
+		if promised(p.s) {
+			c.ToDo = append(c.ToDo, "Vera promised them an answer. Please check that they got it.")
+			if q := handoffQuestion(p.s); q != "" {
+				c.ToDo = append(c.ToDo, "What it is about: "+q)
 			}
 		}
-		switch {
-		case s.LeadID != nil:
-			b.WriteString("The visitor left their details, and they are in your leads.\n\n")
-		case s.ContactID != nil:
-			b.WriteString("The visitor is one of your known customers.\n\n")
-		default:
-			b.WriteString("The visitor did not leave contact details.\n\n")
-		}
-		if s.LeadID == nil {
-			if note := nonLeadNote(filter.ChatKind(leads.VisitorText(s.Messages))); note != "" {
-				b.WriteString(note)
-			}
-		}
-		if s.Escalations > 0 {
-			b.WriteString("Vera passed them to your team: please check they got an answer.\n\n")
-		}
+		m.Chats = append(m.Chats, c)
 	}
-	b.WriteString("To stop these emails, switch off chat summaries in MarketFlow settings.")
-	return chatSummarySubject(parts), b.String()
+	return chatSummarySubject(parts), m
 }
 
 // nonLeadNote names a chat that is not a sale, so the team answers it as what it is.
 func nonLeadNote(kind string) string {
 	switch kind {
 	case leads.NonLeadAttachment:
-		return "The visitor is asking for an attachment or internship, so this chat is not a lead.\n\n"
+		return "The visitor is asking for an attachment or internship, so this chat is not a lead."
 	case leads.NonLeadJob:
-		return "The visitor is asking about a job, so this chat is not a lead.\n\n"
+		return "The visitor is asking about a job, so this chat is not a lead."
 	case leads.NonLeadServiceOffer:
-		return "The visitor is offering their own services, so this chat is not a lead.\n\n"
+		return "The visitor is offering their own services, so this chat is not a lead."
 	}
 	return ""
 }

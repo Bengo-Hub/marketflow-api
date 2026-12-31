@@ -43,7 +43,8 @@ var DefaultFLPOfferings = []FLPOffering{
 	{Name: "Aloe Lips", FLPItemCode: "022", CC: "0.046", Description: "Soothing aloe vera lip balm that moisturizes and protects lips all day long.", ImageURL: "/images/public-profile/featured-products/aloe-lips.jpg"},
 	// Added 2026-12-04 from the owner's Forever resources (pictures cut from the brand videos).
 	{Name: "Aloe Berry Nectar", FLPItemCode: "034", CC: "0.102", Description: "Aloe vera gel with cranberry and apple for a fruity daily drink.", ImageURL: "/images/public-profile/featured-products/aloe-berry-nectar.jpg"},
-	{Name: "ARGI+", FLPItemCode: "375", CC: "0.127", Description: "L-Arginine with vitamins and fruit extracts, mixed into water for active days.", ImageURL: "/images/public-profile/featured-products/argi-plus.jpg"},
+	// 504 is ARGI+ in the Kenyan shop; 375, used until 2026-12-31, opens Vitolize Women there.
+	{Name: "ARGI+", FLPItemCode: "504", CC: "0.127", Description: "L-Arginine with vitamins and fruit extracts, mixed into water for active days.", ImageURL: "/images/public-profile/featured-products/argi-plus.jpg"},
 	{Name: "Aloe Vera Gelly", FLPItemCode: "061", CC: "0.059", Description: "Clear stabilized aloe vera gel for the skin, absorbed quickly without staining.", ImageURL: "/images/public-profile/featured-products/aloe-vera-gelly.jpg"},
 }
 
