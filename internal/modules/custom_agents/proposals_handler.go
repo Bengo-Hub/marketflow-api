@@ -8,10 +8,13 @@ import (
 	"strconv"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
+
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/admetrics"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/platform/adfigures"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -131,55 +134,75 @@ type CampaignInsight struct {
 	Currency string  `json:"currency,omitempty"`
 	Leads    int64   `json:"leads"`
 	CPL      float64 `json:"cost_per_lead,omitempty"`
+	// Outside marks a campaign made on the ad platform itself: ID is the platform's id, and no
+	// proposal can change it.
+	Outside bool `json:"made_outside_marketflow,omitempty"`
 }
 
-// insightRows bounds the metric rows one read takes (about 50 campaigns over 90 days).
-const insightRows = 5000
+// maxInsights bounds the campaigns one read returns.
+const maxInsights = 50
 
 // CampaignInsights sums each campaign's stored daily metrics since days ago, most spend first,
-// at most 50 campaigns. Read only, tenant scoped.
+// at most 50 campaigns, the ones made outside MarketFlow included. Read only, tenant scoped.
 func CampaignInsights(ctx context.Context, db *ent.Client, tenantID uuid.UUID, days int, now time.Time) ([]CampaignInsight, error) {
 	since := now.UTC().AddDate(0, 0, -days)
-	rows, err := db.AdMetrics.Query().Where(admetrics.TenantID(tenantID), admetrics.DateGTE(since)).
-		Order(ent.Desc(admetrics.FieldDate)).Limit(insightRows).All(ctx)
+	var rows []struct {
+		CampaignID uuid.UUID `json:"campaign_id"`
+		Currency   string    `json:"currency"`
+		Spend      float64   `json:"spend"`
+		Leads      int64     `json:"leads"`
+	}
+	err := db.AdMetrics.Query().Where(admetrics.TenantID(tenantID), admetrics.CampaignIDNotNil(), admetrics.DateGTE(since)).
+		Modify(func(s *entsql.Selector) {
+			c := s.C(admetrics.FieldCampaignID)
+			s.Select(c).
+				AppendSelectExprAs(entsql.Raw("COALESCE(MAX("+s.C(admetrics.FieldCurrency)+"), '')"), "currency").
+				AppendSelectExprAs(entsql.Raw("COALESCE(SUM("+s.C(admetrics.FieldSpend)+"), 0)"), "spend").
+				AppendSelectExprAs(entsql.Raw("COALESCE(SUM("+s.C(admetrics.FieldLeads)+" + "+s.C(admetrics.FieldConversions)+"), 0)"), "leads").
+				GroupBy(c).OrderBy(entsql.Desc("spend")).Limit(maxInsights)
+		}).Scan(ctx, &rows)
 	if err != nil {
 		return nil, err
 	}
-	by := map[uuid.UUID]*CampaignInsight{}
-	for _, m := range rows {
-		c := by[m.CampaignID]
-		if c == nil {
-			c = &CampaignInsight{ID: m.CampaignID.String(), Currency: m.Currency}
-			by[m.CampaignID] = c
-		}
-		c.Spend += m.Spend
-		c.Leads += m.Leads + m.Conversions
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.CampaignID)
 	}
-	ids := make([]uuid.UUID, 0, len(by))
-	for id := range by {
-		ids = append(ids, id)
-	}
+	known := map[uuid.UUID]*ent.Campaign{}
 	if len(ids) > 0 {
-		camps, err := db.Campaign.Query().Where(campaign.TenantIDEQ(tenantID), campaign.IDIn(ids...)).All(ctx)
+		camps, err := db.Campaign.Query().Where(campaign.TenantIDEQ(tenantID), campaign.IDIn(ids...)).
+			Select(campaign.FieldID, campaign.FieldName, campaign.FieldPlatform, campaign.FieldStatus).All(ctx)
 		if err != nil {
 			return nil, err
 		}
 		for _, c := range camps {
-			if in := by[c.ID]; in != nil {
-				in.Name, in.Platform, in.Status = c.Name, c.Platform, c.Status
-			}
+			known[c.ID] = c
 		}
 	}
-	out := make([]CampaignInsight, 0, len(by))
-	for _, c := range by {
-		if c.Leads > 0 {
+	outside, err := adfigures.Outside(ctx, db, tenantID, since, now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CampaignInsight, 0, len(rows)+len(outside))
+	for _, r := range rows {
+		in := CampaignInsight{ID: r.CampaignID.String(), Currency: r.Currency, Spend: r.Spend, Leads: r.Leads}
+		if c := known[r.CampaignID]; c != nil {
+			in.Name, in.Platform, in.Status = c.Name, c.Platform, c.Status
+		}
+		out = append(out, in)
+	}
+	for _, c := range outside {
+		out = append(out, CampaignInsight{ID: c.ExternalID, Name: c.Name, Platform: c.Platform, Status: c.Status,
+			Currency: c.Currency, Spend: c.Spend, Leads: c.Results, Outside: true})
+	}
+	for i := range out {
+		if c := &out[i]; c.Leads > 0 {
 			c.CPL = float64(int64(c.Spend/float64(c.Leads)*100)) / 100
 		}
-		out = append(out, *c)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Spend > out[j].Spend })
-	if len(out) > 50 {
-		out = out[:50]
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Spend > out[j].Spend })
+	if len(out) > maxInsights {
+		out = out[:maxInsights]
 	}
 	return out, nil
 }

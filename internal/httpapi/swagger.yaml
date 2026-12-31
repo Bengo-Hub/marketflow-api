@@ -330,6 +330,30 @@ definitions:
       name:
         type: string
     type: object
+  adfigures.Campaign:
+    properties:
+      clicks:
+        type: integer
+      cost_per_result:
+        description: CostPerResult is 0 without a result.
+        type: number
+      currency:
+        type: string
+      external_campaign_id:
+        type: string
+      impressions:
+        type: integer
+      name:
+        type: string
+      platform:
+        type: string
+      results:
+        type: integer
+      spend:
+        type: number
+      status:
+        type: string
+    type: object
   admin.SyncModelsRequest:
     properties:
       environment:
@@ -546,6 +570,11 @@ definitions:
       units:
         description: Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).
         type: integer
+      working:
+        description: |-
+          Working: the ad platform is still taking the change; the log shows the result once it is there.
+          Set on an answer only, never saved.
+        type: boolean
     type: object
   adsetup.Checklist:
     properties:
@@ -1430,6 +1459,13 @@ definitions:
         type: integer
       generated_at:
         type: string
+      outside_campaigns:
+        description: |-
+          Outside are the campaigns made on the ad platform itself, with the platform's own results.
+          MarketFlow cannot tie a sale to them, so they have no return and stay out of the totals.
+        items:
+          $ref: '#/definitions/adfigures.Campaign'
+        type: array
       totals:
         $ref: '#/definitions/analytics.ROITotals'
     type: object
@@ -3737,7 +3773,8 @@ definitions:
   ent.AdMetrics:
     properties:
       campaign_id:
-        description: CampaignID holds the value of the "campaign_id" field.
+        description: 'Empty for a campaign made outside MarketFlow: external_campaign_id
+          names it, raw holds its name.'
         type: string
       clicks:
         description: Clicks holds the value of the "clicks" field.

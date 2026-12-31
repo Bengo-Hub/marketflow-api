@@ -152,7 +152,7 @@ var (
 		{Name: "raw", Type: field.TypeJSON, Nullable: true},
 		{Name: "fetched_at", Type: field.TypeTime},
 		{Name: "created_at", Type: field.TypeTime},
-		{Name: "campaign_id", Type: field.TypeUUID},
+		{Name: "campaign_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "tenant_id", Type: field.TypeUUID},
 	}
 	// AdMetricsTable holds the schema information for the "ad_metrics" table.
@@ -179,6 +179,14 @@ var (
 				Name:    "admetrics_campaign_id_date",
 				Unique:  true,
 				Columns: []*schema.Column{AdMetricsColumns[15], AdMetricsColumns[3]},
+			},
+			{
+				Name:    "admetrics_outside_campaign_day",
+				Unique:  true,
+				Columns: []*schema.Column{AdMetricsColumns[16], AdMetricsColumns[1], AdMetricsColumns[2], AdMetricsColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(campaign_id IS NULL)",
+				},
 			},
 			{
 				Name:    "admetrics_tenant_id_platform_date",

@@ -123,7 +123,10 @@ func (Campaign) Edges() []ent.Edge {
 			Required().
 			Unique(),
 		edge.To("leads", Lead.Type),
-		edge.To("ad_metrics", AdMetrics.Type),
+		// A campaign's daily figures are deleted with it (campaigns.PurgeRecord). Cleared by the database
+		// instead, they would read as a campaign made outside MarketFlow.
+		edge.To("ad_metrics", AdMetrics.Type).
+			Annotations(entsql.OnDelete(entsql.NoAction)),
 	}
 }
 

@@ -22,7 +22,8 @@ import (
 
 // GoogleAdMetrics writes the daily results of the Google Ads campaigns MarketFlow created (Run
 // ads) into the same ad metrics Meta's insights use, so an agent's month to date spend and the
-// campaign pages count Google too (owner, 2026-11-25). It only reads from Google.
+// campaign pages count Google too (owner, 2026-11-25). The campaigns made in Google Ads itself are
+// in google_ad_outside.go. It only reads from Google.
 type GoogleAdMetrics struct {
 	db     *ent.Client
 	tokens *google.Tokens
@@ -59,6 +60,9 @@ func (j *GoogleAdMetrics) Run(ctx context.Context) {
 	for {
 		if sharedcache.ClaimPeriod(ctx, "marketflow:google-ad-metrics", googleMetricsEvery) {
 			j.sync(ctx)
+			if sharedcache.ClaimPeriod(ctx, "marketflow:google-ad-metrics:outside", googleOutsideEvery) {
+				j.syncOutside(ctx)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -116,14 +120,9 @@ func (j *GoogleAdMetrics) syncCampaign(ctx context.Context, c *ent.Campaign, ext
 	if err != nil {
 		return err
 	}
-	ads, err := j.tokens.Ads(ctx, j.hc, extra, acc)
+	ads, err := j.adsFor(ctx, extra, acc)
 	if err != nil {
 		return err
-	}
-	login, _ := acc.Metadata["login_customer_id"].(string)
-	ads.LoginCustomerID = google.CustomerDigits(login)
-	if j.base != "" {
-		ads.Base = j.base
 	}
 	gm, _ := c.Metadata["google"].(map[string]any)
 	resource, _ := gm["campaign_resource"].(string)
@@ -134,27 +133,50 @@ func (j *GoogleAdMetrics) syncCampaign(ctx context.Context, c *ent.Campaign, ext
 	return j.store(ctx, c, cur, ads, acc.ExternalID, resource)
 }
 
+// adsFor is the Google Ads client of one connected account.
+func (j *GoogleAdMetrics) adsFor(ctx context.Context, extra map[string]string, acc *ent.ConnectedAccount) (google.Ads, error) {
+	ads, err := j.tokens.Ads(ctx, j.hc, extra, acc)
+	if err != nil {
+		return ads, err
+	}
+	login, _ := acc.Metadata["login_customer_id"].(string)
+	ads.LoginCustomerID = google.CustomerDigits(login)
+	if j.base != "" {
+		ads.Base = j.base
+	}
+	return ads, nil
+}
+
 // store reads the campaign's recent days and writes one row per day.
 func (j *GoogleAdMetrics) store(ctx context.Context, c *ent.Campaign, cur string, ads google.Ads, customer, resource string) error {
 	days, err := ads.CampaignDays(ctx, customer, resource, j.now().AddDate(0, 0, -googleMetricsBack), j.now())
 	if err != nil {
 		return err
 	}
+	return j.write(ctx, c, cur, days)
+}
+
+func (j *GoogleAdMetrics) write(ctx context.Context, c *ent.Campaign, cur string, days []google.CampaignDay) error {
 	for _, d := range days {
-		leads := int64(d.Conversions)
-		var ctr, cpl float64
-		if d.Impressions > 0 {
-			ctr = float64(d.Clicks) / float64(d.Impressions) * 100
-		}
-		if leads > 0 {
-			cpl = d.Cost / float64(leads)
-		}
-		if err := j.db.AdMetrics.Create().SetTenantID(c.TenantID).SetCampaignID(c.ID).SetPlatform("google").
-			SetExternalCampaignID(d.ID).SetDate(d.Date).SetImpressions(d.Impressions).SetClicks(d.Clicks).
-			SetLeads(leads).SetSpend(d.Cost).SetCtr(ctr).SetCpl(cpl).SetCurrency(cur).SetFetchedAt(j.now().UTC()).
+		if err := j.day(c.TenantID, cur, d).SetCampaignID(c.ID).
 			OnConflictColumns(admetrics.FieldCampaignID, admetrics.FieldDate).UpdateNewValues().Exec(ctx); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// day is the row of one campaign's day, without the campaign it belongs to.
+func (j *GoogleAdMetrics) day(tenantID uuid.UUID, cur string, d google.CampaignDay) *ent.AdMetricsCreate {
+	leads := int64(d.Conversions)
+	var ctr, cpl float64
+	if d.Impressions > 0 {
+		ctr = float64(d.Clicks) / float64(d.Impressions) * 100
+	}
+	if leads > 0 {
+		cpl = d.Cost / float64(leads)
+	}
+	return j.db.AdMetrics.Create().SetTenantID(tenantID).SetPlatform("google").
+		SetExternalCampaignID(d.ID).SetDate(d.Date).SetImpressions(d.Impressions).SetClicks(d.Clicks).
+		SetLeads(leads).SetSpend(d.Cost).SetCtr(ctr).SetCpl(cpl).SetCurrency(cur).SetFetchedAt(j.now().UTC())
 }

@@ -49,6 +49,9 @@ const (
 	// a person's health, and a pharmacy's lead does.
 	KeyAutoLeads       = "ads_setup.auto_fix.leads_to_meta"
 	KeyAutoLeadsNotFor = "ads_setup.auto_fix.leads_to_meta.not_for"
+	// KeyAnswerWait: how long a button that waits for an ad platform holds the page before the work
+	// goes on by itself (long_answer.go). The page is cut off after 60 seconds.
+	KeyAnswerWait = "ads_setup.answer_wait"
 )
 
 // Config is the effective configuration.
@@ -66,6 +69,7 @@ type Config struct {
 	AutoFix, AutoLeads         bool
 	LeadsByHand                []string // business types whose leads go to Meta only by the button
 	AutoEvery                  time.Duration
+	AnswerWait                 time.Duration
 }
 
 // sendsLeads reports whether a business of this type has its leads sent to Meta without a tap.
@@ -106,7 +110,8 @@ func defaults() Config {
 	return Config{ActionName: "Qualified lead (MarketFlow)", ActionCategory: "QUALIFIED_LEAD", ActionValue: 1, WindowDays: 90,
 		MinSitelinks: 4, MinCallouts: 2, ListMin: 1000, MatchMin: 6, PixelQuiet: 7 * 24 * time.Hour,
 		FormQuestions: []string{"FULL_NAME", "PHONE", "EMAIL"}, Cache: 5 * time.Minute, Links: DefaultLinks(),
-		AutoFix: true, AutoLeads: true, LeadsByHand: []string{"pharmacy"}, AutoEvery: 24 * time.Hour}
+		AutoFix: true, AutoLeads: true, LeadsByHand: []string{"pharmacy"}, AutoEvery: 24 * time.Hour,
+		AnswerWait: 40 * time.Second}
 }
 
 // LoadConfig reads the tenant's configuration over the platform's over the code fallbacks.
@@ -153,6 +158,9 @@ func parseConfig(val func(string) string) Config {
 	}
 	if d, ok := svcconfig.ParseDuration(val(KeyAutoFixEvery), time.Hour, 7*24*time.Hour); ok {
 		c.AutoEvery = d
+	}
+	if d, ok := svcconfig.ParseDuration(val(KeyAnswerWait), time.Second, 50*time.Second); ok {
+		c.AnswerWait = d
 	}
 	var qs []string
 	for _, q := range strings.Split(val(KeyFormQuestions), ",") {

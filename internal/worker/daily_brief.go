@@ -351,6 +351,10 @@ func fmtMetric(v float64, unit string) string {
 	if unit == "min" {
 		return s + " min"
 	}
+	if len(unit) == 3 && unit == strings.ToUpper(unit) { // an ad account billed in another currency
+		whole, cents, _ := strings.Cut(fmt.Sprintf("%.2f", v), ".")
+		return unit + " " + commas(whole) + "." + cents
+	}
 	return s
 }
 

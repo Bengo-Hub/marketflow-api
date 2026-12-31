@@ -38,6 +38,14 @@ func (_c *AdMetricsCreate) SetCampaignID(v uuid.UUID) *AdMetricsCreate {
 	return _c
 }
 
+// SetNillableCampaignID sets the "campaign_id" field if the given value is not nil.
+func (_c *AdMetricsCreate) SetNillableCampaignID(v *uuid.UUID) *AdMetricsCreate {
+	if v != nil {
+		_c.SetCampaignID(*v)
+	}
+	return _c
+}
+
 // SetPlatform sets the "platform" field.
 func (_c *AdMetricsCreate) SetPlatform(v string) *AdMetricsCreate {
 	_c.mutation.SetPlatform(v)
@@ -320,9 +328,6 @@ func (_c *AdMetricsCreate) check() error {
 	if _, ok := _c.mutation.TenantID(); !ok {
 		return &ValidationError{Name: "tenant_id", err: errors.New(`ent: missing required field "AdMetrics.tenant_id"`)}
 	}
-	if _, ok := _c.mutation.CampaignID(); !ok {
-		return &ValidationError{Name: "campaign_id", err: errors.New(`ent: missing required field "AdMetrics.campaign_id"`)}
-	}
 	if _, ok := _c.mutation.Platform(); !ok {
 		return &ValidationError{Name: "platform", err: errors.New(`ent: missing required field "AdMetrics.platform"`)}
 	}
@@ -376,9 +381,6 @@ func (_c *AdMetricsCreate) check() error {
 	}
 	if len(_c.mutation.TenantIDs()) == 0 {
 		return &ValidationError{Name: "tenant", err: errors.New(`ent: missing required edge "AdMetrics.tenant"`)}
-	}
-	if len(_c.mutation.CampaignIDs()) == 0 {
-		return &ValidationError{Name: "campaign", err: errors.New(`ent: missing required edge "AdMetrics.campaign"`)}
 	}
 	return nil
 }
@@ -579,6 +581,12 @@ func (u *AdMetricsUpsert) SetCampaignID(v uuid.UUID) *AdMetricsUpsert {
 // UpdateCampaignID sets the "campaign_id" field to the value that was provided on create.
 func (u *AdMetricsUpsert) UpdateCampaignID() *AdMetricsUpsert {
 	u.SetExcluded(admetrics.FieldCampaignID)
+	return u
+}
+
+// ClearCampaignID clears the value of the "campaign_id" field.
+func (u *AdMetricsUpsert) ClearCampaignID() *AdMetricsUpsert {
+	u.SetNull(admetrics.FieldCampaignID)
 	return u
 }
 
@@ -868,6 +876,13 @@ func (u *AdMetricsUpsertOne) SetCampaignID(v uuid.UUID) *AdMetricsUpsertOne {
 func (u *AdMetricsUpsertOne) UpdateCampaignID() *AdMetricsUpsertOne {
 	return u.Update(func(s *AdMetricsUpsert) {
 		s.UpdateCampaignID()
+	})
+}
+
+// ClearCampaignID clears the value of the "campaign_id" field.
+func (u *AdMetricsUpsertOne) ClearCampaignID() *AdMetricsUpsertOne {
+	return u.Update(func(s *AdMetricsUpsert) {
+		s.ClearCampaignID()
 	})
 }
 
@@ -1359,6 +1374,13 @@ func (u *AdMetricsUpsertBulk) SetCampaignID(v uuid.UUID) *AdMetricsUpsertBulk {
 func (u *AdMetricsUpsertBulk) UpdateCampaignID() *AdMetricsUpsertBulk {
 	return u.Update(func(s *AdMetricsUpsert) {
 		s.UpdateCampaignID()
+	})
+}
+
+// ClearCampaignID clears the value of the "campaign_id" field.
+func (u *AdMetricsUpsertBulk) ClearCampaignID() *AdMetricsUpsertBulk {
+	return u.Update(func(s *AdMetricsUpsert) {
+		s.ClearCampaignID()
 	})
 }
 

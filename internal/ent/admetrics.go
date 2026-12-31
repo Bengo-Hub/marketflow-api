@@ -23,7 +23,7 @@ type AdMetrics struct {
 	ID uuid.UUID `json:"id,omitempty"`
 	// TenantID holds the value of the "tenant_id" field.
 	TenantID uuid.UUID `json:"tenant_id,omitempty"`
-	// CampaignID holds the value of the "campaign_id" field.
+	// Empty for a campaign made outside MarketFlow: external_campaign_id names it, raw holds its name.
 	CampaignID uuid.UUID `json:"campaign_id,omitempty"`
 	// meta | google | tiktok | linkedin | x | manual
 	Platform string `json:"platform,omitempty"`

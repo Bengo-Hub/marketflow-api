@@ -20,6 +20,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/adfigures"
 	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
@@ -73,7 +74,10 @@ type ROIReport struct {
 	AverageFrom      string        `json:"average_from"` // setting | won_deals | none
 	Campaigns        []CampaignROI `json:"campaigns"`
 	Totals           ROITotals     `json:"totals"`
-	GeneratedAt      string        `json:"generated_at"`
+	// Outside are the campaigns made on the ad platform itself, with the platform's own results.
+	// MarketFlow cannot tie a sale to them, so they have no return and stay out of the totals.
+	Outside     []adfigures.Campaign `json:"outside_campaigns,omitempty"`
+	GeneratedAt string               `json:"generated_at"`
 }
 
 // ROI handles GET /api/v1/analytics/roi.
@@ -132,7 +136,7 @@ func ComputeROI(ctx context.Context, db *ent.Client, tenantID uuid.UUID, since, 
 		Currency   string    `json:"currency"`
 	}
 	err := db.AdMetrics.Query().
-		Where(admetrics.TenantID(tenantID), admetrics.DateGTE(since), admetrics.DateLT(until)).
+		Where(admetrics.TenantID(tenantID), admetrics.CampaignIDNotNil(), admetrics.DateGTE(since), admetrics.DateLT(until)).
 		Modify(func(s *entsql.Selector) {
 			c := s.C(admetrics.FieldCampaignID)
 			s.Select(c).
@@ -146,6 +150,10 @@ func ComputeROI(ctx context.Context, db *ent.Client, tenantID uuid.UUID, since, 
 	for _, s := range spend {
 		c := row(s.CampaignID)
 		c.Spend, c.Currency = s.Spend, s.Currency
+	}
+
+	if out.Outside, err = adfigures.Outside(ctx, db, tenantID, since, until); err != nil {
+		return out, err
 	}
 
 	// Leads and converted leads per campaign.

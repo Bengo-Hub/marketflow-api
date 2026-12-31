@@ -101,7 +101,7 @@ func otherPlatforms(ctx context.Context, db *ent.Client, tenantID uuid.UUID, sin
 		Spend       float64   `json:"spend"`
 	}
 	err := db.AdMetrics.Query().
-		Where(admetrics.TenantID(tenantID), admetrics.DateGTE(since), admetrics.PlatformNEQ("meta")).
+		Where(admetrics.TenantID(tenantID), admetrics.CampaignIDNotNil(), admetrics.DateGTE(since), admetrics.PlatformNEQ("meta")).
 		Modify(func(s *entsql.Selector) {
 			sum := func(expr string) entsql.Querier { return entsql.Expr("COALESCE(SUM(" + expr + "), 0)") }
 			s.Select(s.C(admetrics.FieldCampaignID), s.C(admetrics.FieldPlatform), s.C(admetrics.FieldCurrency)).

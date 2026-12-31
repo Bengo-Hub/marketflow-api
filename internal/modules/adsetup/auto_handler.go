@@ -536,13 +536,24 @@ func (h *Handler) OptimiseNow(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "checked just now; try again in a minute", nil)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(accountBudget + 10*time.Second))
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
-	defer cancel()
 	// The owner's Check now re-reads Google and tries refused changes once more (CheckNow).
 	checked := time.Now().UTC().Format(time.RFC3339)
-	if err := h.Auto.CheckNow(ctx, a); err != nil {
-		h.Logger.Warn("auto-optimiser now", zap.String("account", a.ID.String()), zap.Error(err))
+	_, finished, err := inTime(h, w, r, a, "check now", func(ctx context.Context) (struct{}, error) {
+		err := h.Auto.CheckNow(ctx, a)
+		if err != nil {
+			h.Logger.Warn("auto-optimiser now", zap.String("account", a.ID.String()), zap.Error(err))
+		}
+		return struct{}{}, err
+	})
+	if !finished {
+		httpapi.JSON(w, http.StatusAccepted, map[string]any{"ran": true, "working": true, "checked_at": checked})
+		return
+	}
+	if errors.Is(err, errBusy) {
+		httpapi.Error(w, http.StatusConflict, "still_working", err.Error(), nil)
+		return
+	}
+	if err != nil {
 		httpapi.JSON(w, http.StatusOK, map[string]any{"ran": true, "checked_at": checked, "error": safeErr(err)})
 		return
 	}
@@ -600,23 +611,35 @@ func (h *Handler) OptimiseRetry(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "tried just now; try again in a moment", nil)
 		return
 	}
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(accountBudget + 10*time.Second))
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
-	defer cancel()
-	c, err := h.Auto.RetryOne(ctx, a, row)
-	if errors.Is(err, errNotNow) {
+	c, finished, err := inTime(h, w, r, a, "try again", func(ctx context.Context) (Change, error) {
+		c, err := h.Auto.RetryOne(ctx, a, row)
+		if err != nil && !errors.Is(err, errNotNow) {
+			h.Logger.Warn("auto-optimiser retry", zap.String("change", row.ID.String()), zap.Error(err))
+		}
+		return c, err
+	})
+	code := http.StatusOK
+	switch {
+	case !finished:
+		c, code = changeOf(row), http.StatusAccepted
+		c.Working = true
+	case errors.Is(err, errBusy):
+		httpapi.Error(w, http.StatusConflict, "still_working", err.Error(), nil)
+		return
+	case errors.Is(err, errNotNow):
 		httpapi.Error(w, http.StatusConflict, "not_now", "only a refused change or a step in Google Ads can be tried again", nil)
 		return
-	}
-	if err != nil {
-		h.Logger.Warn("auto-optimiser retry", zap.Error(err))
+	case err != nil && c.ID == "":
+		// Nothing was tried: the account could not be opened.
+		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Could not try again: "+safeErr(err), nil)
+		return
 	}
 	customer := ""
 	if a.AccountType == typeGoogle {
 		customer = a.ExternalID
 	}
 	h.show(&c, customer, tid)
-	httpapi.JSON(w, http.StatusOK, c)
+	httpapi.JSON(w, code, c)
 }
 
 // OptimiseDelete handles DELETE /api/v1/ads-setup/optimise/{id}: removes a refused, dismissed,

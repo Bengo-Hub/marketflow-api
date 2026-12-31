@@ -3103,9 +3103,22 @@ func (m *AdMetricsMutation) OldCampaignID(ctx context.Context) (v uuid.UUID, err
 	return oldValue.CampaignID, nil
 }
 
+// ClearCampaignID clears the value of the "campaign_id" field.
+func (m *AdMetricsMutation) ClearCampaignID() {
+	m.campaign = nil
+	m.clearedFields[admetrics.FieldCampaignID] = struct{}{}
+}
+
+// CampaignIDCleared returns if the "campaign_id" field was cleared in this mutation.
+func (m *AdMetricsMutation) CampaignIDCleared() bool {
+	_, ok := m.clearedFields[admetrics.FieldCampaignID]
+	return ok
+}
+
 // ResetCampaignID resets all changes to the "campaign_id" field.
 func (m *AdMetricsMutation) ResetCampaignID() {
 	m.campaign = nil
+	delete(m.clearedFields, admetrics.FieldCampaignID)
 }
 
 // SetPlatform sets the "platform" field.
@@ -3813,7 +3826,7 @@ func (m *AdMetricsMutation) ClearCampaign() {
 
 // CampaignCleared reports if the "campaign" edge to the Campaign entity was cleared.
 func (m *AdMetricsMutation) CampaignCleared() bool {
-	return m.clearedcampaign
+	return m.CampaignIDCleared() || m.clearedcampaign
 }
 
 // CampaignIDs returns the "campaign" edge IDs in the mutation.
@@ -4234,6 +4247,9 @@ func (m *AdMetricsMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *AdMetricsMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(admetrics.FieldCampaignID) {
+		fields = append(fields, admetrics.FieldCampaignID)
+	}
 	if m.FieldCleared(admetrics.FieldExternalCampaignID) {
 		fields = append(fields, admetrics.FieldExternalCampaignID)
 	}
@@ -4254,6 +4270,9 @@ func (m *AdMetricsMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *AdMetricsMutation) ClearField(name string) error {
 	switch name {
+	case admetrics.FieldCampaignID:
+		m.ClearCampaignID()
+		return nil
 	case admetrics.FieldExternalCampaignID:
 		m.ClearExternalCampaignID()
 		return nil

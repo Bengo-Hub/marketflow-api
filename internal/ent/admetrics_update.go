@@ -60,6 +60,12 @@ func (_u *AdMetricsUpdate) SetNillableCampaignID(v *uuid.UUID) *AdMetricsUpdate 
 	return _u
 }
 
+// ClearCampaignID clears the value of the "campaign_id" field.
+func (_u *AdMetricsUpdate) ClearCampaignID() *AdMetricsUpdate {
+	_u.mutation.ClearCampaignID()
+	return _u
+}
+
 // SetPlatform sets the "platform" field.
 func (_u *AdMetricsUpdate) SetPlatform(v string) *AdMetricsUpdate {
 	_u.mutation.SetPlatform(v)
@@ -369,9 +375,6 @@ func (_u *AdMetricsUpdate) check() error {
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "AdMetrics.tenant"`)
 	}
-	if _u.mutation.CampaignCleared() && len(_u.mutation.CampaignIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "AdMetrics.campaign"`)
-	}
 	return nil
 }
 
@@ -564,6 +567,12 @@ func (_u *AdMetricsUpdateOne) SetNillableCampaignID(v *uuid.UUID) *AdMetricsUpda
 	if v != nil {
 		_u.SetCampaignID(*v)
 	}
+	return _u
+}
+
+// ClearCampaignID clears the value of the "campaign_id" field.
+func (_u *AdMetricsUpdateOne) ClearCampaignID() *AdMetricsUpdateOne {
+	_u.mutation.ClearCampaignID()
 	return _u
 }
 
@@ -888,9 +897,6 @@ func (_u *AdMetricsUpdateOne) check() error {
 	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "AdMetrics.tenant"`)
-	}
-	if _u.mutation.CampaignCleared() && len(_u.mutation.CampaignIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "AdMetrics.campaign"`)
 	}
 	return nil
 }

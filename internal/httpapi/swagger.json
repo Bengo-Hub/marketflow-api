@@ -19990,6 +19990,42 @@
                 }
             }
         },
+        "adfigures.Campaign": {
+            "type": "object",
+            "properties": {
+                "clicks": {
+                    "type": "integer"
+                },
+                "cost_per_result": {
+                    "description": "CostPerResult is 0 without a result.",
+                    "type": "number"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "external_campaign_id": {
+                    "type": "string"
+                },
+                "impressions": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "integer"
+                },
+                "spend": {
+                    "type": "number"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "admin.SyncModelsRequest": {
             "type": "object",
             "properties": {
@@ -20299,6 +20335,10 @@
                 "units": {
                     "description": "Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).",
                     "type": "integer"
+                },
+                "working": {
+                    "description": "Working: the ad platform is still taking the change; the log shows the result once it is there.\nSet on an answer only, never saved.",
+                    "type": "boolean"
                 }
             }
         },
@@ -21465,6 +21505,13 @@
                 },
                 "generated_at": {
                     "type": "string"
+                },
+                "outside_campaigns": {
+                    "description": "Outside are the campaigns made on the ad platform itself, with the platform's own results.\nMarketFlow cannot tie a sale to them, so they have no return and stay out of the totals.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adfigures.Campaign"
+                    }
                 },
                 "totals": {
                     "$ref": "#/definitions/analytics.ROITotals"
@@ -24642,7 +24689,7 @@
             "type": "object",
             "properties": {
                 "campaign_id": {
-                    "description": "CampaignID holds the value of the \"campaign_id\" field.",
+                    "description": "Empty for a campaign made outside MarketFlow: external_campaign_id names it, raw holds its name.",
                     "type": "string"
                 },
                 "clicks": {

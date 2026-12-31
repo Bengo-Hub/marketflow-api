@@ -37,7 +37,7 @@ func TestGoogleAdsConnectFlow(t *testing.T) {
 		_ = admin.Close()
 		t.Skipf("local postgres unreachable: %v", err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after the schema is dropped, which a defer would not wait for
 	ctx := context.Background()
 	// Its own schema, so a developer database's platform google_ads row is never touched.
 	schemaName := "gads_" + uuid.NewString()[:8]

@@ -69,7 +69,7 @@ func TestYouTubeConnectFlow(t *testing.T) {
 		_ = admin.Close()
 		t.Skipf("local postgres unreachable: %v", err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after the schema is dropped, which a defer would not wait for
 	ctx := context.Background()
 	// Its own schema, so the shared platform youtube/oauth row of a developer database is never
 	// read or overwritten and the test always runs.

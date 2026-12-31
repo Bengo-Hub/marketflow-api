@@ -53,7 +53,7 @@ func TestTikTokConnectAllChain(t *testing.T) {
 		_ = admin.Close()
 		t.Skipf("local postgres unreachable: %v", err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after the schema is dropped, which a defer would not wait for
 	ctx := context.Background()
 	// Its own schema, so a developer database's platform TikTok rows are never touched.
 	schemaName := "ttchain_" + uuid.NewString()[:8]

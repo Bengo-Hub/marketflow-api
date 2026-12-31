@@ -302,6 +302,24 @@ func TestBriefMetricsMatchHandCount(t *testing.T) {
 	check("ad_spend", 900, 200)
 	check("cpl", 450, 200) // 900/2 yesterday; baseline 200 KES a day over 1 lead a day
 	check("orders", 0, 0)
+
+	// A Google campaign made outside MarketFlow and billed in dollars gets its own line. It is never
+	// added to the shillings.
+	if _, err := db.AdMetrics.Create().SetTenantID(tid).SetPlatform("google").SetExternalCampaignID("77").SetDate(day.AddDate(0, 0, -1)).
+		SetSpend(9.37).SetCurrency("USD").Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if m, err = svc.BriefMetrics(ctx, tid, day); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range m {
+		byKey[x.Key] = x
+	}
+	check("ad_spend", 900, 200)
+	check("ad_spend_usd", 9.37, 0)
+	if byKey["ad_spend_usd"].Unit != "USD" || byKey["ad_spend"].Unit != "KES" {
+		t.Fatalf("units %+v", byKey)
+	}
 	if !HasActivity(m) || HasActivity([]BriefMetric{{Key: "x"}}) {
 		t.Fatal("HasActivity wrong")
 	}

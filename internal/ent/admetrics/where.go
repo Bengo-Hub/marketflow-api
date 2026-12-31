@@ -171,6 +171,16 @@ func CampaignIDNotIn(vs ...uuid.UUID) predicate.AdMetrics {
 	return predicate.AdMetrics(sql.FieldNotIn(FieldCampaignID, vs...))
 }
 
+// CampaignIDIsNil applies the IsNil predicate on the "campaign_id" field.
+func CampaignIDIsNil() predicate.AdMetrics {
+	return predicate.AdMetrics(sql.FieldIsNull(FieldCampaignID))
+}
+
+// CampaignIDNotNil applies the NotNil predicate on the "campaign_id" field.
+func CampaignIDNotNil() predicate.AdMetrics {
+	return predicate.AdMetrics(sql.FieldNotNull(FieldCampaignID))
+}
+
 // PlatformEQ applies the EQ predicate on the "platform" field.
 func PlatformEQ(v string) predicate.AdMetrics {
 	return predicate.AdMetrics(sql.FieldEQ(FieldPlatform, v))

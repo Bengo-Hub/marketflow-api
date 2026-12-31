@@ -49,7 +49,7 @@ func TestPublicLinkFollowsTheBusiness(t *testing.T) {
 		_ = admin.Close()
 		t.Skipf("local postgres unreachable: %v", err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after the schema is dropped, which a defer would not wait for
 	ctx := context.Background()
 	schemaName := "plink_" + uuid.NewString()[:8]
 	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {
@@ -145,7 +145,7 @@ func TestReplyLinkOrder(t *testing.T) {
 	if err != nil || admin.Ping() != nil {
 		t.Skip("local postgres unavailable")
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after the schema is dropped, which a defer would not wait for
 	ctx := context.Background()
 	schemaName := "rlink_" + uuid.NewString()[:8]
 	if _, err := admin.ExecContext(ctx, "CREATE SCHEMA "+schemaName); err != nil {

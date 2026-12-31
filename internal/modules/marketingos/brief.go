@@ -2,6 +2,8 @@ package marketingos
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -60,14 +62,22 @@ func (s *Service) BriefMetrics(ctx context.Context, tenantID uuid.UUID, dayStart
 		return s.db.ScheduledMeeting.Query().Where(scheduledmeeting.TenantID(tenantID),
 			scheduledmeeting.ScheduledAtGTE(w.a), scheduledmeeting.ScheduledAtLT(w.b)).Count(ctx)
 	}
-	adWhere := func(w window) *ent.AdMetricsQuery {
-		return s.db.AdMetrics.Query().Where(admetrics.TenantID(tenantID), admetrics.DateGTE(w.a), admetrics.DateLT(w.b))
-	}
-	sumSpend := func(w window) (float64, error) {
-		return sumFloat(ctx, adWhere(w).Aggregate(coalesceSum(admetrics.FieldSpend)))
-	}
-	sumAdLeads := func(w window) (float64, error) {
-		return sumFloat(ctx, adWhere(w).Aggregate(coalesceSum(admetrics.FieldLeads)))
+	// Ad accounts bill in their own currency, so spend is summed per currency, never across them.
+	adSums := func(w window) (map[string]adSum, error) {
+		var rows []adSum
+		err := s.db.AdMetrics.Query().Where(admetrics.TenantID(tenantID), admetrics.DateGTE(w.a), admetrics.DateLT(w.b)).
+			Modify(func(sel *sql.Selector) {
+				c := sel.C(admetrics.FieldCurrency)
+				sel.Select(c).
+					AppendSelectExprAs(sql.Raw("COALESCE(SUM("+sel.C(admetrics.FieldSpend)+"), 0)"), "spend").
+					AppendSelectExprAs(sql.Raw("COALESCE(SUM("+sel.C(admetrics.FieldLeads)+"), 0)"), "leads").
+					GroupBy(c)
+			}).Scan(ctx, &rows)
+		out := make(map[string]adSum, len(rows))
+		for _, r := range rows {
+			out[r.Currency] = r
+		}
+		return out, err
 	}
 
 	var out []BriefMetric
@@ -114,22 +124,15 @@ func (s *Service) BriefMetrics(ctx context.Context, tenantID uuid.UUID, dayStart
 	if err := addCount("meetings", "Meetings booked", countMeetings); err != nil {
 		return nil, err
 	}
-	spendY, spendB, err := addSum("ad_spend", "Ad spend", "KES", sumSpend)
+	adY, err := adSums(yday)
 	if err != nil {
 		return nil, err
 	}
-	adLeadsY, err := sumAdLeads(yday)
+	adB, err := adSums(base)
 	if err != nil {
 		return nil, err
 	}
-	adLeadsB, err := sumAdLeads(base)
-	if err != nil {
-		return nil, err
-	}
-	// Cost per lead is computed here, never by a model; only when both days have leads.
-	if adLeadsY > 0 && adLeadsB > 0 {
-		out = append(out, BriefMetric{Key: "cpl", Label: "Cost per ad lead", Value: spendY / adLeadsY, Baseline: spendB / (adLeadsB / 7), Unit: "KES"})
-	}
+	out = append(out, adLines(adY, adB)...)
 	// Speed to lead (Sprint 23): the median minutes from a lead arriving to its first automated
 	// reply (lead.metadata.first_reply_at, written once by the nurture worker). Only shown when
 	// yesterday had replies; the baseline is the median of the seven days before, not an average.
@@ -145,6 +148,52 @@ func (s *Service) BriefMetrics(ctx context.Context, tenantID uuid.UUID, dayStart
 		out = append(out, BriefMetric{Key: "first_reply_minutes", Label: "Median time to first reply", Value: replyY, Baseline: replyB, Unit: "min"})
 	}
 	return out, nil
+}
+
+// adSum is what the ads billed in one currency cost and brought over a window.
+type adSum struct {
+	Currency string  `json:"currency"`
+	Spend    float64 `json:"spend"`
+	Leads    float64 `json:"leads"`
+}
+
+// adLines writes yesterday's ad spend and cost per lead against the seven days before (base holds
+// all seven), one pair a currency, KES first. A business without ads gets one line with KES 0.
+func adLines(yday, base map[string]adSum) []BriefMetric {
+	set := map[string]bool{}
+	for c := range yday {
+		set[c] = true
+	}
+	for c := range base {
+		set[c] = true
+	}
+	if len(set) == 0 {
+		set["KES"] = true
+	}
+	curs := make([]string, 0, len(set))
+	for c := range set {
+		curs = append(curs, c)
+	}
+	sort.Slice(curs, func(i, j int) bool {
+		if (curs[i] == "KES") != (curs[j] == "KES") {
+			return curs[i] == "KES"
+		}
+		return curs[i] < curs[j]
+	})
+	var out []BriefMetric
+	for i, c := range curs {
+		suffix := ""
+		if i > 0 {
+			suffix = "_" + strings.ToLower(c)
+		}
+		y, b := yday[c], base[c]
+		out = append(out, BriefMetric{Key: "ad_spend" + suffix, Label: "Ad spend", Value: y.Spend, Baseline: b.Spend / 7, Unit: c})
+		// Cost per lead is computed here, never by a model; only when both windows have leads.
+		if y.Leads > 0 && b.Leads > 0 {
+			out = append(out, BriefMetric{Key: "cpl" + suffix, Label: "Cost per ad lead", Value: y.Spend / y.Leads, Baseline: b.Spend / b.Leads, Unit: c})
+		}
+	}
+	return out
 }
 
 // medianFirstReplyMinutes is the median minutes from created_at to metadata.first_reply_at for

@@ -158,6 +158,9 @@ type Change struct {
 	RecType string `json:"rec_type,omitempty"`
 	// Units is the YouTube Data API quota a YouTube change spent (youtube_audit.go).
 	Units int `json:"units,omitempty"`
+	// Working: the ad platform is still taking the change; the log shows the result once it is there.
+	// Set on an answer only, never saved.
+	Working bool `json:"working,omitempty"`
 }
 
 // Media is one picture or video on a change's card.

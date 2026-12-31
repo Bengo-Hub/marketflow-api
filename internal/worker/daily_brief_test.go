@@ -20,6 +20,19 @@ import (
 	"github.com/bengobox/marketflow-api/internal/notifications"
 )
 
+// An ad account billed in dollars reads as dollars with cents, not as a bare number.
+func TestMetricCurrencies(t *testing.T) {
+	for _, c := range []struct {
+		v    float64
+		unit string
+		want string
+	}{{12500, "KES", "KES 12,500"}, {9.37, "USD", "USD 9.37"}, {1234.5, "USD", "USD 1,234.50"}, {2, "min", "2 min"}, {4, "", "4"}} {
+		if got := fmtMetric(c.v, c.unit); got != c.want {
+			t.Errorf("fmtMetric(%v, %q) = %q, want %q", c.v, c.unit, got, c.want)
+		}
+	}
+}
+
 func TestRenderBriefEscapesAndFormats(t *testing.T) {
 	body := renderBrief("Amani <Beauty>", []marketingos.BriefMetric{
 		{Key: "orders", Label: "Orders from CRM contacts", Value: 4, Baseline: 2},

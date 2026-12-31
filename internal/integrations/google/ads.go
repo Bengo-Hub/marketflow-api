@@ -418,8 +418,18 @@ func (a Ads) CampaignDays(ctx context.Context, customerID, resource string, from
 	if !campaignResource.MatchString(resource) {
 		return nil, fmt.Errorf("google ads: %q is not a campaign", resource)
 	}
+	return a.campaignDays(ctx, customerID, "campaign.resource_name = '"+resource+"'", from, to, "ORDER BY segments.date LIMIT 400")
+}
+
+// AccountDays reads the results per day of every campaign on the account, newest day first.
+// Removed campaigns are left out. Google answers at most 10,000 rows in one page.
+func (a Ads) AccountDays(ctx context.Context, customerID string, from, to time.Time) ([]CampaignDay, error) {
+	return a.campaignDays(ctx, customerID, "campaign.status != 'REMOVED'", from, to, "ORDER BY segments.date DESC LIMIT 10000")
+}
+
+func (a Ads) campaignDays(ctx context.Context, customerID, where string, from, to time.Time, tail string) ([]CampaignDay, error) {
 	rows, err := a.search(ctx, customerID, strings.Replace(campaignResultsQuery, "SELECT ", "SELECT segments.date, ", 1)+
-		"WHERE campaign.resource_name = '"+resource+"' AND segments.date BETWEEN '"+from.Format(time.DateOnly)+"' AND '"+to.Format(time.DateOnly)+"' ORDER BY segments.date LIMIT 400")
+		"WHERE "+where+" AND segments.date BETWEEN '"+from.Format(time.DateOnly)+"' AND '"+to.Format(time.DateOnly)+"' "+tail)
 	if err != nil {
 		return nil, err
 	}

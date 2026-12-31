@@ -39,7 +39,7 @@ func TestConnectedTokenHealthGoogleCalendar(t *testing.T) {
 		_ = admin.Close()
 		t.Skipf("local postgres unreachable: %v", err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after the schema is dropped, which a defer would not wait for
 	ctx := context.Background()
 	// Its own schema: the check reads every tenant's Calendar rows, so other tests' rows stay out.
 	schemaName := "gcal_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")

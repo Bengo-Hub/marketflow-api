@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
@@ -24,7 +25,9 @@ func (AdMetrics) Fields() []ent.Field {
 			Default(uuid.New).
 			Immutable(),
 		field.UUID("tenant_id", uuid.UUID{}),
-		field.UUID("campaign_id", uuid.UUID{}),
+		field.UUID("campaign_id", uuid.UUID{}).
+			Optional().
+			Comment("Empty for a campaign made outside MarketFlow: external_campaign_id names it, raw holds its name."),
 		field.String("platform").
 			MaxLen(32).
 			Comment("meta | google | tiktok | linkedin | x | manual"),
@@ -75,7 +78,6 @@ func (AdMetrics) Edges() []ent.Edge {
 		edge.From("campaign", Campaign.Type).
 			Ref("ad_metrics").
 			Field("campaign_id").
-			Required().
 			Unique(),
 	}
 }
@@ -84,6 +86,11 @@ func (AdMetrics) Indexes() []ent.Index {
 	return []ent.Index{
 		// Upsert key: one row per (campaign, date) ensures safe re-fetch.
 		index.Fields("campaign_id", "date").Unique(),
+		// The same for campaigns made outside MarketFlow, which have no campaign of ours.
+		index.Fields("tenant_id", "platform", "external_campaign_id", "date").
+			Unique().
+			StorageKey("admetrics_outside_campaign_day").
+			Annotations(entsql.IndexWhere("(campaign_id IS NULL)")),
 		index.Fields("tenant_id", "platform", "date"),
 		index.Fields("tenant_id", "date"),
 	}
