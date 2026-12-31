@@ -34,7 +34,7 @@ func TestAdsLaunchShapes(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"act_88"}`))
 		case "/v27.0/ad1":
 			if r.Method == http.MethodGet {
-				_, _ = w.Write([]byte(`{"effective_status":"DISAPPROVED","ad_review_feedback":{"global":{"facebook":{"policy":"Misleading claims"}}}}`))
+				_, _ = w.Write([]byte(`{"effective_status":"DISAPPROVED","ad_review_feedback":{"global":{"Misleading claims":"The ad promises a result."},"placement_specific":{"instagram":{"Misleading claims":"The ad promises a result.","Text":"Too small."}}}}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"success":true}`))
@@ -114,7 +114,7 @@ func TestAdsLaunchShapes(t *testing.T) {
 		t.Fatal("only ACTIVE or PAUSED")
 	}
 	rev, err := c.GetAdReview(ctx, "t", "ad1")
-	if err != nil || rev.EffectiveStatus != "DISAPPROVED" || len(rev.Reasons()) != 1 {
+	if err != nil || rev.EffectiveStatus != "DISAPPROVED" || strings.Join(rev.Reasons(), " ") != "The ad promises a result. Too small." {
 		t.Fatalf("review: %+v %v", rev, err)
 	}
 	if id, err := c.CreateKESAdAccount(ctx, "t", "biz1", "Boi KES", "pg1"); err != nil || id != "act_88" ||

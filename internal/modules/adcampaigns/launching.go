@@ -34,10 +34,12 @@ const (
 )
 
 // markLaunch shows a campaign whose MarketFlow launch is not finished for what it is: failed, being
-// set up, or stopped by the owner before it started. A campaign that runs keeps its status.
+// set up, or stopped by the owner before it started. A campaign that runs keeps its status, one that
+// was only switched on in Ads Manager with no running ad in it does not run (inside.go).
 func markLaunch(r *Row, c *ent.Campaign) {
 	left := adsmanager.Unfinished(c)
-	if left == nil || r.Status != StatusPaused && r.Status != StatusInReview && r.Status != StatusFailed {
+	hollow := r.Status == StatusNotDelivering && len(r.Fixes) > 0 && (r.Fixes[0].Code == codeNoAds || r.Fixes[0].Code == codeAdsOff)
+	if left == nil || r.Status != StatusPaused && r.Status != StatusInReview && r.Status != StatusFailed && !hollow {
 		return
 	}
 	why := strings.TrimSpace(left.Why)

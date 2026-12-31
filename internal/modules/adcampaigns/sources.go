@@ -162,25 +162,35 @@ func (s metaSource) List(ctx context.Context, acc *ent.ConnectedAccount, from, t
 	act := strings.TrimPrefix(acc.ExternalID, "act_")
 	out := make([]Row, 0, len(cs))
 	for _, c := range cs {
-		r := Row{Platform: Meta, ExternalID: c.ID, Name: c.Name, Status: metaStatus(c), PlatformStatus: c.EffectiveStatus,
-			Objective: humanWord(strings.TrimPrefix(c.Objective, "OUTCOME_")), DailyBudget: meta.Num(c.DailyBudget) / 100,
-			StartDate: dateOf(c.StartTime), EndDate: dateOf(c.StopTime),
-			ManageURL: "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=" + act + "&selected_campaign_ids=" + url.QueryEscape(c.ID),
-			CanToggle: c.Status == "ACTIVE" || c.Status == "PAUSED"}
-		for _, in := range c.Insights.Data {
-			r.Impressions += int64(meta.Num(in.Impressions))
-			r.Clicks += int64(meta.Num(in.Clicks))
-			r.Spend += meta.Num(in.Spend)
-			leads, conv := in.Results()
-			r.Conversions += float64(leads + conv)
-			if in.Currency != "" {
-				r.Currency = in.Currency
-			}
-		}
-		r.Fixes = statusFixes(metaStatusFixes, c.EffectiveStatus, r.ManageURL, "Meta Ads Manager")
-		out = append(out, r)
+		out = append(out, metaRow(act, c))
 	}
+	s.lookInside(ctx, tok, act, out)
 	return out, nil
+}
+
+// metaRow is one campaign of the ad account act as the list shows it, by its own status.
+func metaRow(act string, c meta.AccountCampaign) Row {
+	r := Row{Platform: Meta, ExternalID: c.ID, Name: c.Name, Status: metaStatus(c), PlatformStatus: c.EffectiveStatus,
+		Objective: humanWord(strings.TrimPrefix(c.Objective, "OUTCOME_")), DailyBudget: meta.Num(c.DailyBudget) / 100,
+		StartDate: dateOf(c.StartTime), EndDate: dateOf(c.StopTime),
+		ManageURL: "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=" + act + "&selected_campaign_ids=" + url.QueryEscape(c.ID),
+		CanToggle: c.Status == "ACTIVE" || c.Status == "PAUSED"}
+	for _, in := range c.Insights.Data {
+		r.Impressions += int64(meta.Num(in.Impressions))
+		r.Clicks += int64(meta.Num(in.Clicks))
+		r.Spend += meta.Num(in.Spend)
+		leads, conv := in.Results()
+		r.Conversions += float64(leads + conv)
+		if in.Currency != "" {
+			r.Currency = in.Currency
+		}
+	}
+	// One that has ended needs no advice to resume it.
+	if r.Status != StatusCompleted {
+		link, label := metaFixPage(c.EffectiveStatus, act, c.ID)
+		r.Fixes = statusFixes(metaStatusFixes, c.EffectiveStatus, link, label)
+	}
+	return r
 }
 
 func (s metaSource) Days(ctx context.Context, acc *ent.ConnectedAccount, externalID string, from, to time.Time) ([]Day, error) {
@@ -301,7 +311,7 @@ func (s tiktokSource) List(ctx context.Context, acc *ent.ConnectedAccount, from,
 			Impressions: m.impressions, Clicks: m.clicks, Conversions: m.conversions, Spend: m.spend,
 			ManageURL: "https://ads.tiktok.com/i18n/perf/campaign?aadvid=" + url.QueryEscape(acc.ExternalID) + "&keyword=" + url.QueryEscape(c.ID),
 			CanToggle: c.OperationStatus != "DELETE"}
-		r.Fixes = statusFixes(tiktokStatusFixes, c.SecondaryStatus, r.ManageURL, "TikTok Ads Manager")
+		r.Fixes = statusFixes(tiktokStatusFixes, c.SecondaryStatus, r.ManageURL, "Open in TikTok Ads Manager")
 		out = append(out, r)
 	}
 	return out, nil

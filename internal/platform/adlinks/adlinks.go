@@ -114,6 +114,11 @@ func MetaCampaign(adAccountID, campaignID string) string {
 	return u
 }
 
+// MetaAds lists the ads of one campaign in Meta Ads Manager.
+func MetaAds(adAccountID, campaignID string) string {
+	return strings.Replace(MetaCampaign(adAccountID, campaignID), "/manage/campaigns", "/manage/ads", 1)
+}
+
 // MetaEdit opens an ad set (or, without one, its campaign) for editing in Meta Ads Manager. Facebook
 // shows some of its messages only there. Without either it is the ad account's campaigns.
 func MetaEdit(adAccountID, campaignID, adSetID string) string {

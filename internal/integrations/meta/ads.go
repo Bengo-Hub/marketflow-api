@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -406,6 +408,29 @@ func (c *Client) CreateAd(ctx context.Context, token, actID, name, adSetID, crea
 	return id, nil
 }
 
+// TestAd asks Meta whether it would take an ad, and makes none: execution_options validate_only runs
+// the checks of a create and answers {"success": true} (Marketing API v27, Ad, creating, read
+// 2026-12-30). The error is the one a real create would give.
+func (c *Client) TestAd(ctx context.Context, token, actID, adSetID, creativeID string) error {
+	cj, _ := json.Marshal(map[string]string{"creative_id": creativeID})
+	form := url.Values{"name": {"MarketFlow test, never made"}, "adset_id": {adSetID}, "creative": {string(cj)}, "status": {"PAUSED"},
+		"execution_options": {`["validate_only"]`}, "access_token": {token}}
+	var raw json.RawMessage
+	if err := c.postJSON(ctx, "/"+url.PathEscape(actPrefix(actID))+"/ads", form, &raw); err != nil {
+		return fmt.Errorf("meta test ad: %w", err)
+	}
+	var out struct {
+		Success bool `json:"success"`
+	}
+	if json.Unmarshal(raw, &out) == nil && out.Success {
+		return nil
+	}
+	if err := answerErr(http.StatusOK, raw); err != nil {
+		return fmt.Errorf("meta test ad: %w", err)
+	}
+	return fmt.Errorf("meta test ad: Meta answered: %s", truncate(string(raw), 300))
+}
+
 // FindAd is the id of the ad with this name in an ad set, "" when it holds none (GET
 // /{ad_set_id}/ads, which leaves out deleted and archived ads).
 func (c *Client) FindAd(ctx context.Context, token, adSetID, name string) (string, error) {
@@ -445,22 +470,45 @@ func (c *Client) SetStatus(ctx context.Context, token, objectID, status string) 
 
 // AdReview is an ad's delivery and review state.
 type AdReview struct {
-	EffectiveStatus string `json:"effective_status"`
-	Feedback        struct {
-		Global map[string]map[string]string `json:"global"`
-	} `json:"ad_review_feedback"`
+	EffectiveStatus string         `json:"effective_status"`
+	Feedback        ReviewFeedback `json:"ad_review_feedback"`
 }
 
-// Reasons flattens the review feedback for the owner.
-func (r AdReview) Reasons() []string {
-	var out []string
-	for _, by := range r.Feedback.Global {
-		for _, desc := range by {
-			out = append(out, desc)
+// ReviewFeedback is why Meta refused an ad, in its own words. Meta sends an object: global, a map of
+// a policy's name to its text, and placement_specific, the same by platform (Marketing API v27,
+// Adgroup Review Feedback, read 2026-12-31). Every text in it is taken, at any depth: until that day
+// a level more was expected, so the whole answer for a refused ad failed to read.
+type ReviewFeedback []string
+
+func (f *ReviewFeedback) UnmarshalJSON(b []byte) error {
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*f = nil
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			if x = strings.TrimSpace(x); x != "" && !slices.Contains(*f, x) {
+				*f = append(*f, x)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(x)) {
+				walk(x[k])
+			}
 		}
 	}
-	return out
+	walk(v)
+	return nil
 }
+
+// Reasons are Meta's words for the owner.
+func (r AdReview) Reasons() []string { return slices.Clone(r.Feedback) }
 
 // GetAdReview reads an ad's effective status and review feedback.
 func (c *Client) GetAdReview(ctx context.Context, token, adID string) (*AdReview, error) {

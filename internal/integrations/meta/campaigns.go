@@ -98,6 +98,42 @@ func (c *Client) CampaignFrequency(ctx context.Context, token, campaignID string
 	return Num(out.Data[0].Frequency), nil
 }
 
+// CampaignAd is one ad of a campaign: whether it runs, and what Meta holds against it.
+type CampaignAd struct {
+	ID string `json:"id"`
+	AdReview
+	Issues []struct {
+		Summary string `json:"error_summary"`
+		Message string `json:"error_message"`
+	} `json:"issues_info"`
+}
+
+// Why is Meta's reasons for not running the ad.
+func (a CampaignAd) Why() []string {
+	out := a.Reasons()
+	for _, i := range a.Issues {
+		out = append(out, firstOr(i.Summary, i.Message))
+	}
+	return out
+}
+
+// CampaignAds reads the ads in a campaign with their own state. The campaign's effective_status does
+// not tell whether there is an ad in it. One page of 100 says enough.
+func (c *Client) CampaignAds(ctx context.Context, token, campaignID string) ([]CampaignAd, error) {
+	q := url.Values{
+		"access_token": {token},
+		"fields":       {"id,effective_status,issues_info,ad_review_feedback"},
+		"limit":        {"100"},
+	}
+	var out struct {
+		Data []CampaignAd `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/"+url.PathEscape(campaignID)+"/ads?"+q.Encode(), &out); err != nil {
+		return nil, fmt.Errorf("meta campaign ads: %w", err)
+	}
+	return out.Data, nil
+}
+
 // AdSetAds is how many running ads one running ad set of a campaign has. Mixed is true when an
 // ad there already mixes several creatives (a dynamic creative ad set, or an ad whose creative
 // carries an asset feed: Meta's flexible format), so a single ad still gives Meta a choice.

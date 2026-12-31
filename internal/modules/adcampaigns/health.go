@@ -115,7 +115,7 @@ func (s *Service) resultFixes(ctx context.Context, tid uuid.UUID, row Row, days 
 		if f.Severity != sevInfo && row.ManageURL != "" {
 			fix.Link, fix.LinkLabel = row.ManageURL, "Open in "+platformName(row.Platform)
 		}
-		out = append(out, fix)
+		out = append(out, guide(fix))
 	}
 	return out
 }

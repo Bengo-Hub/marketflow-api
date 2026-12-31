@@ -132,7 +132,7 @@ func (f *fakeGraph) GetAdReview(_ context.Context, _, adID string) (*meta.AdRevi
 		f.review = f.review[1:]
 	}
 	if r.EffectiveStatus == "DISAPPROVED" {
-		r.Feedback.Global = map[string]map[string]string{"facebook": {"p": "Misleading claims"}}
+		r.Feedback = meta.ReviewFeedback{"Misleading claims"}
 	}
 	return r, nil
 }

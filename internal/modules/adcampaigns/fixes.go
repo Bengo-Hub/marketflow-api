@@ -115,17 +115,17 @@ var tiktokStatusFixes = map[string]Fix{
 	"CAMPAIGN_STATUS_AWAITING_RELEASE":      {Severity: sevInfo, Title: "Waiting to start", Fix: "Nothing to do; it starts on its schedule."},
 }
 
-// statusFixes turns one platform status into a fix that opens the campaign on its platform.
-func statusFixes(table map[string]Fix, status, manageURL, platformName string) []Fix {
+// statusFixes turns one platform status into a fix with its steps and the page they are done on.
+func statusFixes(table map[string]Fix, status, link, label string) []Fix {
 	f, ok := table[status]
 	if !ok {
 		return nil
 	}
 	f.Code = status
-	if f.Severity != sevInfo && manageURL != "" {
-		f.Link, f.LinkLabel = manageURL, "Open in "+platformName
+	if f.Severity != sevInfo && link != "" {
+		f.Link, f.LinkLabel = link, label
 	}
-	return []Fix{f}
+	return []Fix{guide(f)}
 }
 
 func sortFixes(fs []Fix) {
@@ -239,6 +239,7 @@ func withGoogleLinks(fixes []Fix, customerID, campaignID string) []Fix {
 		default:
 			f.Link, f.LinkLabel = adlinks.GoogleCampaign(customerID, campaignID), "Open the campaign"
 		}
+		*f = guide(*f)
 	}
 	return fixes
 }

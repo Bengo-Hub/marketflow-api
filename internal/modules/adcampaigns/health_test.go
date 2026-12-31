@@ -15,8 +15,9 @@ import (
 
 // Meta's and TikTok's own statuses read as plain fixes that open the campaign there.
 func TestMetaAndTikTokStatusFixes(t *testing.T) {
-	got := statusFixes(metaStatusFixes, "PENDING_BILLING_INFO", "https://adsmanager.example/c1", "Meta Ads Manager")
-	if len(got) != 1 || got[0].Severity != sevBlocking || got[0].Link != "https://adsmanager.example/c1" || got[0].LinkLabel != "Open in Meta Ads Manager" {
+	got := statusFixes(metaStatusFixes, "PENDING_BILLING_INFO", "https://billing.example/c1", "Open Meta billing")
+	if len(got) != 1 || got[0].Severity != sevBlocking || len(got[0].Steps) == 0 || got[0].Link != "" || len(got[0].Links) != 1 ||
+		got[0].Links[0].URL != "https://billing.example/c1" || got[0].Links[0].Label != "Open Meta billing" {
 		t.Fatalf("billing: %+v", got)
 	}
 	if statusFixes(metaStatusFixes, "ACTIVE", "u", "Meta Ads Manager") != nil {
