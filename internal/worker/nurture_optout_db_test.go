@@ -22,20 +22,30 @@ func TestContactOptOutsNeedARecordedOptOut(t *testing.T) {
 		SetEmailNormalized(email).SetPhoneSubscriberDigits(lastNine(phone)).
 		SetSubscribedEmail(false).SetSubscribedSms(false).SaveX(ctx)
 
-	if e, p := contactOptOuts(ctx, db, tid, email, phone); e || p {
-		t.Fatalf("no consent is not an opt-out: email %v phone %v", e, p)
+	if e, p, err := contactOptOuts(ctx, db, tid, email, phone); err != nil || e || p {
+		t.Fatalf("no consent is not an opt-out: email %v phone %v, %v", e, p, err)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if err := contacts.MarkOptedOut(ctx, db, tid, "phone", lastNine(phone), now); err != nil {
 		t.Fatal(err)
 	}
-	if e, p := contactOptOuts(ctx, db, tid, email, phone); e || !p {
-		t.Fatalf("a STOP opts the phone out only: email %v phone %v", e, p)
+	if e, p, err := contactOptOuts(ctx, db, tid, email, phone); err != nil || e || !p {
+		t.Fatalf("a STOP opts the phone out only: email %v phone %v, %v", e, p, err)
 	}
 	if err := contacts.MarkOptedOut(ctx, db, tid, "email", email, now); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := contactOptOuts(ctx, db, tid, email, phone); !e {
-		t.Fatal("an unsubscribe link opts the email out")
+	if e, _, err := contactOptOuts(ctx, db, tid, email, phone); err != nil || !e {
+		t.Fatalf("an unsubscribe link opts the email out: %v, %v", e, err)
+	}
+
+	// The database does not answer: nobody is written to on a guess.
+	gone, stop := context.WithCancel(ctx)
+	stop()
+	if e, p, err := contactOptOuts(gone, db, tid, "other@example.com", ""); err == nil || !e || !p {
+		t.Fatalf("a failed read must stop the message: email %v phone %v, %v", e, p, err)
+	}
+	if _, _, err := contactOptOuts(gone, db, tid, "", phone); err == nil {
+		t.Fatal("a failed read of the phone must be an error too")
 	}
 }

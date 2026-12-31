@@ -65,7 +65,7 @@ func Transient(err error) bool {
 	if !errors.As(err, &ge) {
 		return err != nil
 	}
-	return ge.Status >= http.StatusInternalServerError || ge.RateLimited() || ge.Code == 1 || ge.Code == 2 || ge.Code == 4
+	return ge.Retryable()
 }
 
 // notReadable is Meta's one answer for "no such object", "no permission" and "not supported".

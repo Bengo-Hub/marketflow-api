@@ -93,8 +93,8 @@ func withMessage(why, message string) string {
 // leadForm is what the writer is told of a quiet lead, nil for one who opted out of messages. The
 // lead's number and email stay here.
 func (j *CRMFollowUps) leadForm(ctx context.Context, l *ent.Lead) map[string]string {
-	if _, out := contactOptOuts(ctx, j.db, l.TenantID, "", deref(l.Phone)); out {
-		return nil
+	if _, out, err := contactOptOuts(ctx, j.db, l.TenantID, "", deref(l.Phone)); out || err != nil {
+		return nil // the task still comes, without a message
 	}
 	form := map[string]string{"first_name": deref(l.FirstName), "source": leadSource(l),
 		"offer": strings.ReplaceAll(deref(l.Interest), "_", " ")}
@@ -119,7 +119,7 @@ func (j *CRMFollowUps) dealForm(ctx context.Context, d *ent.Deal) map[string]str
 		if err != nil {
 			break
 		}
-		if _, out := contactOptOuts(ctx, j.db, d.TenantID, "", deref(c.Phone)); out {
+		if _, out, err := contactOptOuts(ctx, j.db, d.TenantID, "", deref(c.Phone)); out || err != nil {
 			break
 		}
 		form = map[string]string{"first_name": deref(c.FirstName)}

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -36,21 +37,26 @@ func nurtureChannelAfterOptOut(channel, recipient, email string, emailOut, phone
 
 // contactOptOuts reports whether any of the tenant's contacts with this email or phone opted out
 // of email or of SMS/WhatsApp, matched the way ApplyUnsubscribe sets them (normalised email; a
-// phone's last nine digits).
-func contactOptOuts(ctx context.Context, db *ent.Client, tenantID uuid.UUID, email, phone string) (emailOut, phoneOut bool) {
+// phone's last nine digits). On an error nobody may be written to: a failed read counted as "not
+// opted out" until 2026-12-31, so a busy database could have sent a message to someone who said STOP.
+func contactOptOuts(ctx context.Context, db *ent.Client, tenantID uuid.UUID, email, phone string) (emailOut, phoneOut bool, err error) {
 	if e := strings.ToLower(strings.TrimSpace(email)); e != "" {
-		n, err := db.Contact.Query().
+		emailOut, err = db.Contact.Query().
 			Where(contact.TenantID(tenantID), contact.EmailNormalized(e), optedOut("email")).
-			Count(ctx)
-		emailOut = err == nil && n > 0
+			Exist(ctx)
+		if err != nil {
+			return true, true, fmt.Errorf("read the opt-outs: %w", err)
+		}
 	}
 	if d := lastNine(phone); len(d) == 9 {
-		n, err := db.Contact.Query().
+		phoneOut, err = db.Contact.Query().
 			Where(contact.TenantID(tenantID), contact.PhoneSubscriberDigits(d), optedOut("phone")).
-			Count(ctx)
-		phoneOut = err == nil && n > 0
+			Exist(ctx)
+		if err != nil {
+			return true, true, fmt.Errorf("read the opt-outs: %w", err)
+		}
 	}
-	return emailOut, phoneOut
+	return emailOut, phoneOut, nil
 }
 
 // optedOut matches a contact with a recorded opt-out on the channel (metadata.opted_out.{channel},

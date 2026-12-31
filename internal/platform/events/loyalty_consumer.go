@@ -9,6 +9,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/contact"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"go.uber.org/zap"
@@ -146,18 +147,12 @@ func (c *LoyaltyConsumer) handle(msg *nats.Msg) {
 		return
 	}
 
-	// Merge loyalty tier metadata — preserve any existing metadata fields.
-	meta := make(map[string]any)
-	if existing.Metadata != nil {
-		for k, v := range existing.Metadata {
-			meta[k] = v
-		}
+	set, err := metakeys.Set(map[string]any{
+		"loyalty_tier": p.NewTier, "loyalty_lifetime_points": p.LifetimePoints,
+		"loyalty_tier_updated_at": time.Now().UTC().Format(time.RFC3339)})
+	if err == nil {
+		err = c.db.Contact.UpdateOneID(existing.ID).Modify(set).Exec(ctx)
 	}
-	meta["loyalty_tier"] = p.NewTier
-	meta["loyalty_lifetime_points"] = p.LifetimePoints
-	meta["loyalty_tier_updated_at"] = time.Now().UTC().Format(time.RFC3339)
-
-	_, err = existing.Update().SetMetadata(meta).Save(ctx)
 	if err != nil {
 		c.logger.Error("loyalty.tier_upgraded: failed to update contact metadata",
 			zap.String("contact_id", existing.ID.String()),

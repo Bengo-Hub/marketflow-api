@@ -176,7 +176,9 @@ func contactHandedOff(c *ent.Contact, since time.Time) bool {
 // interest yet. They come back with new questions, so the reply cap and a hand-off last
 // leadReplyWindow, not for ever.
 func (h *WhatsAppAssistantHandler) answerContact(ctx context.Context, tenantID, contactID uuid.UUID, in waInbound, answer bool) error {
-	if _, phoneOut := contactOptOuts(ctx, h.db, tenantID, "", in.From); phoneOut {
+	if _, phoneOut, err := contactOptOuts(ctx, h.db, tenantID, "", in.From); err != nil {
+		return err
+	} else if phoneOut {
 		return nil
 	}
 	t, err := h.db.Tenant.Get(ctx, tenantID)

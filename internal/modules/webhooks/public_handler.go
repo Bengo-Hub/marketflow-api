@@ -543,11 +543,12 @@ func (h *PublicHandler) PublicCreateLead(w http.ResponseWriter, r *http.Request)
 		Metadata: map[string]any{
 			"captured_via": "public_endpoint",
 			"captured_at":  time.Now().UTC().Format(time.RFC3339),
-			"remote_addr":  r.RemoteAddr,
-			"user_agent":   r.UserAgent(),
-			"referer":      r.Referer(),
-			"tenant_slug":  slug,
-			"funnel_slug":  in.FunnelSlug,
+			// The visitor's address is not kept: nothing uses it, and the Data Protection Act 2019,
+			// section 25(d), allows only the data that is needed.
+			"user_agent":  r.UserAgent(),
+			"referer":     r.Referer(),
+			"tenant_slug": slug,
+			"funnel_slug": in.FunnelSlug,
 			// Recorded with when it was given, so the consent can be shown later.
 			"whatsapp_consent":    in.WhatsAppConsent,
 			"whatsapp_consent_at": consentAt(in.WhatsAppConsent),

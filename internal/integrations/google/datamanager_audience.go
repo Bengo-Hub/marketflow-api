@@ -118,7 +118,7 @@ func (d DataManager) dmDo(ctx context.Context, method, path string, body, out an
 	for i := 1; ; i++ {
 		err := d.do(ctx, method, path, body, out)
 		var de *DataManagerError
-		if err == nil || i == dmAttempts || ctx.Err() != nil || (errors.As(err, &de) && !de.retryable()) {
+		if err == nil || i == dmAttempts || ctx.Err() != nil || (errors.As(err, &de) && !de.Retryable()) {
 			return err
 		}
 		wait := time.Second << (i - 1)

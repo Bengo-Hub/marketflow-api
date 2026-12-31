@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // metaGraphBase is the Graph API root the enricher calls. Tests point it at a fake server.
@@ -240,14 +241,13 @@ func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFie
 		}
 		return &s
 	}
-	meta := map[string]any{}
-	for k, v := range l.Metadata {
-		meta[k] = v
-	}
-	meta["meta_enriched_at"] = time.Now().UTC().Format(time.RFC3339)
+	// Only these keys are written: lead.created also starts the scorer, the follow-up and the
+	// contact, which keep their own notes on the lead at the same moment.
+	at := time.Now().UTC().Format(time.RFC3339)
+	patch := map[string]any{"meta_enriched_at": at}
 	// The webhook stored the lead before its details: drop what the form has now filled in from
 	// missing_contact (leads.MetaMissingContact), so the lead stops showing as missing an email or phone.
-	if missing, ok := meta[leads.MetaMissingContact].([]any); ok {
+	if missing, ok := l.Metadata[leads.MetaMissingContact].([]any); ok {
 		keep := []any{}
 		for _, m := range missing {
 			if (m == "email" && f.Email != "") || (m == "phone" && f.Phone != "") {
@@ -255,21 +255,24 @@ func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFie
 			}
 			keep = append(keep, m)
 		}
-		if len(keep) == 0 {
-			delete(meta, leads.MetaMissingContact)
-		} else {
-			meta[leads.MetaMissingContact] = keep
+		patch[leads.MetaMissingContact] = nil
+		if len(keep) > 0 {
+			patch[leads.MetaMissingContact] = keep
 		}
 	}
 	if f.WhatsAppConsent {
 		// The person ticked Yes to WhatsApp contact on the instant form: the nurture step's
 		// instant WhatsApp follow-up may run for this lead.
-		meta["whatsapp_consent"] = true
-		meta["whatsapp_consent_source"] = "meta_lead_form"
-		meta["whatsapp_consent_at"] = meta["meta_enriched_at"]
+		patch["whatsapp_consent"] = true
+		patch["whatsapp_consent_source"] = "meta_lead_form"
+		patch["whatsapp_consent_at"] = at
+	}
+	set, err := metakeys.Set(patch)
+	if err != nil {
+		return fmt.Errorf("enrich lead: %w", err)
 	}
 
-	upd := h.db.Lead.UpdateOneID(l.ID).SetMetadata(meta)
+	upd := h.db.Lead.UpdateOneID(l.ID).Modify(set)
 	if p := str(f.Email); p != nil {
 		upd.SetEmail(*p)
 	}
@@ -313,7 +316,7 @@ func (h *MetaLeadEnricher) apply(ctx context.Context, l *ent.Lead, f metaLeadFie
 		TenantID: l.TenantID, Email: str(f.Email), Phone: str(f.Phone),
 		FirstName: str(f.FirstName), LastName: str(f.LastName),
 		ContactType: "prospect", LeadID: &leadID,
-		Metadata: metaContactMetadata(f.WhatsAppConsent, fmt.Sprint(meta["meta_enriched_at"])),
+		Metadata: metaContactMetadata(f.WhatsAppConsent, at),
 	}); err != nil {
 		h.logger.Warn("meta lead enriched but contact upsert failed", zap.String("lead", l.ID.String()), zap.Error(err))
 	}

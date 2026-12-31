@@ -691,6 +691,21 @@ definitions:
       title:
         type: string
     type: object
+  adsetup.LeadPageAnswer:
+    properties:
+      linked:
+        type: integer
+      page:
+        type: string
+      refused:
+        items:
+          type: string
+        type: array
+      working:
+        description: 'Working: Google takes longer than the page can wait, so the
+          work goes on by itself.'
+        type: boolean
+    type: object
   adsetup.Link:
     properties:
       label:
@@ -9437,8 +9452,11 @@ paths:
         "200":
           description: OK
           schema:
-            additionalProperties: true
-            type: object
+            $ref: '#/definitions/adsetup.LeadPageAnswer'
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/adsetup.LeadPageAnswer'
         "409":
           description: Conflict
           schema:
@@ -9561,6 +9579,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/adsetup.Change'
+        "202":
+          description: Accepted
           schema:
             $ref: '#/definitions/adsetup.Change'
         "400":

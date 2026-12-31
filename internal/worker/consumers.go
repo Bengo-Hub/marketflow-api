@@ -342,7 +342,10 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 		if leadRow.Phone != nil {
 			phone = *leadRow.Phone
 		}
-		emailOut, phoneOut := contactOptOuts(ctx, h.db, enrollment.TenantID, email, phone)
+		emailOut, phoneOut, err := contactOptOuts(ctx, h.db, enrollment.TenantID, email, phone)
+		if err != nil {
+			return err // tried again later, never sent on a guess
+		}
 		ch, to, ok := nurtureChannelAfterOptOut(channel, recipient, email, emailOut, phoneOut)
 		if optional && ok && ch != channel {
 			// An optional step never moves to another channel; the other steps cover it.

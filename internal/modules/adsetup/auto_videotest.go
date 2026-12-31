@@ -8,9 +8,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
 )
 
@@ -54,6 +55,7 @@ func videoTestGroup(name string) bool { return strings.Contains(name, "Google vi
 // @Param id path string true "Connected Google Ads account id"
 // @Param body body VideoTestInput true "The campaign"
 // @Success 200 {object} Change
+// @Success 202 {object} Change
 // @Failure 400 {object} httpapi.ErrorResponse
 // @Failure 403 {object} httpapi.ErrorResponse
 // @Failure 409 {object} httpapi.ErrorResponse
@@ -81,34 +83,44 @@ func (h *Handler) VideoTest(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusBadRequest, "google_only", "the video test runs on Google Ads accounts", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
-	defer cancel()
-	ads, err := h.googleAds(ctx, a)
+	ads, err := h.googleAds(r.Context(), a)
 	if err != nil {
 		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
 		return
 	}
-	groups, err := ads.AssetGroups(ctx, a.ExternalID)
-	if err != nil {
-		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not answer: "+safeErr(err), nil)
-		return
-	}
-	g, found := videoTestSource(groups, in.CampaignID)
-	if !found {
-		httpapi.Error(w, http.StatusConflict, "no_video_group", "this campaign has no running ad group with a video of yours to compare with", nil)
-		return
-	}
-	c, err := h.Auto.VideoTestGroup(ctx, ads, a, g)
-	if errors.Is(err, errNotNow) {
+	c, finished, err := inTime(h, w, r, a, "video test", func(ctx context.Context) (Change, error) {
+		groups, err := ads.AssetGroups(ctx, a.ExternalID)
+		if err != nil {
+			h.Logger.Warn("video test", zap.String("campaign", in.CampaignID), zap.Error(err))
+			return Change{}, err
+		}
+		g, found := videoTestSource(groups, in.CampaignID)
+		if !found {
+			return Change{}, errNoVideoGroup
+		}
+		c, err := h.Auto.VideoTestGroup(ctx, ads, a, g)
+		if err != nil && !errors.Is(err, errNotNow) {
+			h.Logger.Warn("video test", zap.String("campaign", in.CampaignID), zap.Error(err))
+		}
+		return c, err
+	})
+	switch {
+	case !finished:
+		httpapi.JSON(w, http.StatusAccepted, Change{CampaignID: in.CampaignID, Kind: KindVideoTest, Working: true})
+	case errors.Is(err, errBusy):
+		httpapi.Error(w, http.StatusConflict, "still_working", err.Error(), nil)
+	case errors.Is(err, errNoVideoGroup):
+		httpapi.Error(w, http.StatusConflict, "no_video_group", err.Error(), nil)
+	case errors.Is(err, errNotNow):
 		httpapi.Error(w, http.StatusConflict, "not_now", strings.TrimPrefix(err.Error(), errNotNow.Error()+": "), nil)
-		return
-	}
-	if err != nil {
+	case err != nil:
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google did not answer: "+safeErr(err), nil)
-		return
+	default:
+		httpapi.JSON(w, http.StatusOK, c)
 	}
-	httpapi.JSON(w, http.StatusOK, c)
 }
+
+var errNoVideoGroup = errors.New("this campaign has no running ad group with a video of yours to compare with")
 
 // VideoTestInput names the campaign of a video test.
 type VideoTestInput struct {

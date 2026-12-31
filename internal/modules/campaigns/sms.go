@@ -6,12 +6,13 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
+	"github.com/bengobox/marketflow-api/internal/platform/outletview"
 )
 
 // Broadcaster hands a bulk send to notifications-api's broadcast engine.
@@ -96,12 +97,11 @@ func (s *Service) handOff(ctx context.Context, tenantID, campaignID uuid.UUID, r
 		return nil, err
 	}
 
-	meta := map[string]any{}
-	for k, v := range camp.Metadata {
-		meta[k] = v
+	set, err := metakeys.Set(map[string]any{"broadcast_id": res.ID})
+	if err == nil {
+		err = s.client.Campaign.UpdateOneID(camp.ID).Modify(set).Exec(ctx)
 	}
-	meta["broadcast_id"] = res.ID
-	if err := s.client.Campaign.UpdateOneID(camp.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	if err != nil {
 		s.logger.Warn("campaign: could not record the broadcast id", zap.Error(err))
 	}
 	s.logger.Info("campaign send handed to the broadcast engine", zap.String("send", what),

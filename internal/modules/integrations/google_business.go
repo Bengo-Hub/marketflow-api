@@ -18,6 +18,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // Google Business Profile connection (owner 2026-12-20: MarketFlow owns it for every tenant;
@@ -300,8 +302,13 @@ func SaveGBPConnection(ctx context.Context, db *ent.Client, encrypt func(context
 	}
 	var saved *ent.ConnectedAccount
 	if keep != nil {
+		set, err := metakeys.Set(md)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
 		upd := keep.Update().SetExternalID(external).SetDisplayName(truncate(name, 255)).SetStatus("active").
-			SetRefreshCiphertext(refresh).SetMetadata(mergeMeta(keep.Metadata, md)).ClearExpiresAt()
+			SetRefreshCiphertext(refresh).ClearExpiresAt().Modify(set)
 		if access != "" {
 			upd.SetTokenCiphertext(access)
 		} else {
@@ -313,7 +320,10 @@ func SaveGBPConnection(ctx context.Context, db *ent.Client, encrypt func(context
 		if connectedBy != nil {
 			upd.SetConnectedBy(*connectedBy)
 		}
-		saved, err = upd.Save(ctx)
+		if saved, err = upd.Save(ctx); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
 	} else {
 		cr := tx.ConnectedAccount.Create().SetTenantID(tid).SetPlatform(gbp.Platform).SetAccountType(gbp.AccountType).
 			SetExternalID(external).SetDisplayName(truncate(name, 255)).SetStatus("active").
@@ -324,11 +334,10 @@ func SaveGBPConnection(ctx context.Context, db *ent.Client, encrypt func(context
 		if in.Scopes != nil {
 			cr.SetScopes(in.Scopes)
 		}
-		saved, err = cr.Save(ctx)
-	}
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
+		if saved, err = cr.Save(ctx); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
 	}
 	if _, err := tx.ConnectedAccount.Update().Where(connectedaccount.TenantIDEQ(tid),
 		connectedaccount.AccountTypeEQ(gbp.AccountType), connectedaccount.IDNEQ(saved.ID),
@@ -338,17 +347,6 @@ func SaveGBPConnection(ctx context.Context, db *ent.Client, encrypt func(context
 		return nil, err
 	}
 	return saved, tx.Commit()
-}
-
-func mergeMeta(old, add map[string]any) map[string]any {
-	out := make(map[string]any, len(old)+len(add))
-	for k, v := range old {
-		out[k] = v
-	}
-	for k, v := range add {
-		out[k] = v
-	}
-	return out
 }
 
 // afterLocation sets the review link in auth-api and switches on the review push for the
@@ -375,7 +373,7 @@ func (h *Handler) afterLocation(ctx context.Context, row *ent.ConnectedAccount, 
 		h.logger.Warn("google review push not switched on", zap.String("tenant", row.TenantID.String()), zap.Error(err))
 		return
 	}
-	if _, err := row.Update().SetMetadata(mergeMeta(row.Metadata, map[string]any{gbp.MetaNotify: topic})).Save(ctx); err != nil {
+	if err := googleads.PatchMetadata(ctx, h.db, row.ID, map[string]any{gbp.MetaNotify: topic}); err != nil {
 		h.logger.Warn("review push not recorded", zap.Error(err))
 	}
 }

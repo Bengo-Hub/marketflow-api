@@ -11,6 +11,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/creativebrief"
 	"github.com/bengobox/marketflow-api/internal/ent/creativeversion"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/zap"
@@ -175,22 +176,13 @@ func (b *BoostOps) ResumeAfterStock(ctx context.Context, c *ent.Campaign) error 
 }
 
 // setStatusMeta moves the campaign's status and merges metadata in one statement, only from the
-// expected status; a nil value removes the key's meaning (jsonb null reads as empty).
+// expected status; a nil value removes the key.
 func (b *BoostOps) setStatusMeta(ctx context.Context, c *ent.Campaign, from, to string, patch map[string]any) error {
-	raw, err := json.Marshal(patch)
+	set, err := metakeys.Set(patch)
 	if err != nil {
 		return err
 	}
-	value := entsql.ExprFunc(func(bd *entsql.Builder) {
-		bd.WriteString("(COALESCE(" + campaign.FieldMetadata + ", '{}'::jsonb) || ")
-		bd.Arg(string(raw))
-		bd.WriteString("::jsonb)")
-	})
-	_, err = b.db.Campaign.Update().
-		Where(campaign.IDEQ(c.ID), campaign.StatusEQ(from)).
-		SetStatus(to).
-		Modify(func(u *entsql.UpdateBuilder) { u.Set(campaign.FieldMetadata, value) }).
-		Save(ctx)
+	err = b.db.Campaign.Update().Where(campaign.IDEQ(c.ID), campaign.StatusEQ(from)).SetStatus(to).Modify(set).Exec(ctx)
 	if err != nil {
 		b.logger.Warn("boost status not saved", zap.String("campaign", c.ID.String()), zap.Error(err))
 	}

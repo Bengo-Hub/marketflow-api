@@ -12,6 +12,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/gbp"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -119,8 +120,8 @@ func (s *Reviews) SyncTenant(ctx context.Context, acc *ent.ConnectedAccount) (Sy
 	} else if full {
 		s.warn("the whole review list is longer than one run reads", tid, nil)
 	}
-	_, err := acc.Update().SetMetadata(mergeMeta(acc.Metadata, done)).Save(ctx)
-	return res, err
+	// The read can take a minute, and a token renewal or a new location may be saved meanwhile.
+	return res, googleads.PatchMetadata(ctx, s.DB, acc.ID, done)
 }
 
 // handle stores one review, drafts its reply, sends it when allowed and opens a follow-up for a

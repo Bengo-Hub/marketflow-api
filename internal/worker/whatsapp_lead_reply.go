@@ -21,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 )
 
 // Sprint 23 L25/L26 (away decision 25): a lead who replies on WhatsApp after the instant
@@ -125,7 +126,9 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 	if l.Phone != nil {
 		phone = *l.Phone
 	}
-	if _, phoneOut := contactOptOuts(ctx, h.db, l.TenantID, "", phone); phoneOut {
+	if _, phoneOut, err := contactOptOuts(ctx, h.db, l.TenantID, "", phone); err != nil {
+		return err
+	} else if phoneOut {
 		return nil // opted out: a lead's message, but never answered by the bot
 	}
 	t, err := h.db.Tenant.Get(ctx, l.TenantID)
@@ -275,17 +278,12 @@ func postLeadReply(ctx context.Context, hc *http.Client, aiURL, aiKey string, t 
 
 // handOff stops the bot for this lead and tells the business at once (Sprint 23 L26).
 func (h *WhatsAppAssistantHandler) handOff(ctx context.Context, t *ent.Tenant, l *ent.Lead, lastText, reason string) {
-	meta := map[string]any{}
-	for k, v := range l.Metadata {
-		meta[k] = v
-	}
-	meta["sales_handoff_at"] = time.Now().UTC().Format(time.RFC3339)
-	meta["sales_handoff_reason"] = reason
-	if err := h.db.Lead.UpdateOneID(l.ID).SetMetadata(meta).Exec(ctx); err != nil {
+	fresh, err := leadresponse.HandOff(ctx, h.db, l.ID, reason, time.Now())
+	if err != nil {
 		h.logger.Warn("hand-off not saved", zap.String("lead", l.ID.String()), zap.Error(err))
 	} else {
 		// Asking for a person or naming a big budget scores (the "handoff_reason" rule).
-		l.Metadata = meta
+		l.Metadata = fresh.Metadata
 		rescoreLead(ctx, h.db, l.TenantID, l.ID, h.logger)
 	}
 	h.emailHandOff(ctx, t, leadDisplayName(l), "/leads/"+l.ID.String(), lastText, reason, "sales-handoff-"+l.ID.String())

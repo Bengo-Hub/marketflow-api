@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -164,7 +165,12 @@ func (s *Service) resolveAdClicks(ctx context.Context, resolve ClickResolver, no
 		} else {
 			state["next_at"] = now.Add(clickBackoff(attempts, p.base, p.cap, jitter)).UTC().Format(time.RFC3339)
 		}
-		if err := s.client.Lead.UpdateOneID(l.ID).SetMetadata(mergeMetadata(l.Metadata, map[string]any{MetaClickLookup: state})).Exec(ctx); err != nil {
+		// The lead was read before the ad platform was asked, so only this key is written.
+		set, err := metakeys.Set(map[string]any{MetaClickLookup: state})
+		if err == nil {
+			err = s.client.Lead.UpdateOneID(l.ID).Modify(set).Exec(ctx)
+		}
+		if err != nil {
 			s.logger.Warn("ad click lookup state not saved", zap.String("lead", l.ID.String()), zap.Error(err))
 		}
 	}
@@ -176,7 +182,11 @@ func (s *Service) resolveAdClicks(ctx context.Context, resolve ClickResolver, no
 func (s *Service) applyAdClick(ctx context.Context, l *ent.Lead, c AdClick, now time.Time) error {
 	ac := map[string]any{"platform": c.Platform, "account_id": c.AccountID, "external_id": c.ExternalID,
 		"name": c.Name, "resolved_at": now.UTC().Format(time.RFC3339)}
-	u := s.client.Lead.UpdateOneID(l.ID).SetMetadata(mergeMetadata(l.Metadata, map[string]any{MetaAdCampaign: ac, MetaClickLookup: nil}))
+	set, err := metakeys.Set(map[string]any{MetaAdCampaign: ac, MetaClickLookup: nil})
+	if err != nil {
+		return err
+	}
+	u := s.client.Lead.UpdateOneID(l.ID).Modify(set)
 	if l.CampaignID == nil && c.CampaignID != uuid.Nil {
 		u.SetCampaignID(c.CampaignID)
 	}

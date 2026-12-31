@@ -130,7 +130,7 @@ func (s *Service) importOne(ctx context.Context, tenantID uuid.UUID, row ImportR
 	if in.CreatedAt != nil {
 		at = *in.CreatedAt
 	}
-	l, err := fillFrom(ctx, tx, existing, in, at, false)
+	l, err := fillFrom(ctx, tx, existing, in, at, false, nil)
 	if err != nil {
 		return fail(err)
 	}

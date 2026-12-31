@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // A nurture step whose send failed is tried again with backoff before an optional step is
@@ -44,12 +45,11 @@ func nurtureSendAttempts(e *ent.NurtureEnrollment) int {
 
 // scheduleSendRetry counts one more retry of the current step and sets when it runs.
 func (h *NurtureStepHandler) scheduleSendRetry(ctx context.Context, e *ent.NurtureEnrollment, at time.Time) error {
-	meta := map[string]any{}
-	for k, v := range e.Metadata {
-		meta[k] = v
+	set, err := metakeys.Set(map[string]any{nurtureSendRetryKey: map[string]any{"step": e.CurrentStep, "attempts": nurtureSendAttempts(e) + 1}})
+	if err == nil {
+		err = h.db.NurtureEnrollment.UpdateOneID(e.ID).SetNextStepAt(at).Modify(set).Exec(ctx)
 	}
-	meta[nurtureSendRetryKey] = map[string]any{"step": float64(e.CurrentStep), "attempts": float64(nurtureSendAttempts(e) + 1)}
-	if _, err := h.db.NurtureEnrollment.UpdateOneID(e.ID).SetMetadata(meta).SetNextStepAt(at).Save(ctx); err != nil {
+	if err != nil {
 		return fmt.Errorf("schedule nurture retry: %w", err)
 	}
 	return nil

@@ -11,8 +11,8 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/activity"
-	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // The assistant answers a lead on WhatsApp at most leadReplyCap times (owner, 8 December 2026:
@@ -139,20 +139,11 @@ func capReply(reply string, n, capN int, status string, t *ent.Tenant, ci closeI
 // countLeadReply adds one to the lead's WhatsApp message count and rescores the lead, so a lead
 // who answers the follow-up and keeps the conversation going climbs (owner, 8 December 2026).
 func countLeadReply(ctx context.Context, db *ent.Client, l *ent.Lead, logger *zap.Logger) {
-	fresh, err := db.Lead.Query().Where(lead.ID(l.ID)).Only(ctx)
+	fresh, err := db.Lead.UpdateOneID(l.ID).Modify(metakeys.Count(metaWAReplies, 1)).Save(ctx)
 	if err != nil {
 		return
 	}
-	meta := map[string]any{}
-	for k, v := range fresh.Metadata {
-		meta[k] = v
-	}
-	n, _ := meta[metaWAReplies].(float64)
-	meta[metaWAReplies] = n + 1
-	if err := db.Lead.UpdateOneID(l.ID).SetMetadata(meta).Exec(ctx); err != nil {
-		return
-	}
-	l.Metadata = meta
+	l.Metadata = fresh.Metadata
 	rescoreLead(ctx, db, l.TenantID, l.ID, logger)
 }
 

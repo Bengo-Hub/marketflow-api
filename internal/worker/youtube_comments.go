@@ -13,6 +13,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 	"github.com/bengobox/marketflow-api/internal/modules/inbox"
 	"github.com/bengobox/marketflow-api/internal/modules/webhooks"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
@@ -137,12 +138,7 @@ func (y *YouTubeComments) channel(ctx context.Context, acc *ent.ConnectedAccount
 		n = y.store.Store(ctx, items)
 	}
 	if newest.After(since) {
-		md := map[string]any{}
-		for k, v := range acc.Metadata {
-			md[k] = v
-		}
-		md[ytPolledKey] = newest.UTC().Format(time.RFC3339)
-		if err := y.db.ConnectedAccount.UpdateOneID(acc.ID).SetMetadata(md).Exec(ctx); err != nil {
+		if err := googleads.PatchMetadata(ctx, y.db, acc.ID, map[string]any{ytPolledKey: newest.UTC().Format(time.RFC3339)}); err != nil {
 			y.logger.Warn("youtube read mark not saved", zap.String("account", acc.ID.String()), zap.Error(err))
 		}
 	}

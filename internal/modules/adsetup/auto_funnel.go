@@ -463,7 +463,8 @@ func (o *AutoOptimiser) replaceFor(ctx context.Context, ads google.Ads, a *ent.C
 // @Param X-Tenant-ID header string true "Tenant UUID"
 // @Param id path string true "Connected Google Ads account id"
 // @Param campaign path string true "Google campaign id"
-// @Success 200 {object} map[string]interface{}
+// @Success 200 {object} LeadPageAnswer
+// @Success 202 {object} LeadPageAnswer
 // @Failure 409 {object} httpapi.ErrorResponse
 // @Security bearerAuth
 // @Router /ads-setup/{id}/campaigns/{campaign}/lead-page [post]
@@ -509,11 +510,22 @@ func (h *Handler) CampaignLeadPage(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, http.StatusTooManyRequests, "too_soon", "this is being done now; look again in a minute", nil)
 		return
 	}
-	httpapi.AllowLongWork(w, 100*time.Second)
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
-	defer cancel()
-	page, linked, refused, err := h.Auto.LinkLeadPage(ctx, ads, a, t, camp)
+	out, finished, err := inTime(h, w, r, a, "campaign lead page", func(ctx context.Context) (LeadPageAnswer, error) {
+		var out LeadPageAnswer
+		var err error
+		out.Page, out.Linked, out.Refused, err = h.Auto.LinkLeadPage(ctx, ads, a, t, camp)
+		if err != nil && !errors.Is(err, errNotNow) && !errors.Is(err, errNoOffering) {
+			h.Logger.Warn("campaign lead page", zap.String("campaign", camp), zap.Error(err))
+		}
+		return out, err
+	})
 	switch {
+	case !finished:
+		httpapi.JSON(w, http.StatusAccepted, LeadPageAnswer{Working: true})
+		return
+	case errors.Is(err, errBusy):
+		httpapi.Error(w, http.StatusConflict, "still_working", err.Error(), nil)
+		return
 	case errors.Is(err, errNoOffering):
 		httpapi.Error(w, http.StatusConflict, "no_offering", err.Error(), nil)
 		return
@@ -524,9 +536,18 @@ func (h *Handler) CampaignLeadPage(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	case err != nil:
-		h.Logger.Warn("campaign lead page", zap.String("campaign", camp), zap.Error(err))
 		httpapi.Error(w, http.StatusBadGateway, "platform_refused", "Google Ads did not accept it: "+safeErr(err), nil)
 		return
 	}
-	httpapi.JSON(w, http.StatusOK, map[string]any{"page": page, "linked": linked, "refused": refused})
+	httpapi.JSON(w, http.StatusOK, out)
+}
+
+// LeadPageAnswer is what "Make and link a lead page" did: the page, how many asset groups open it
+// and Google's reason for the rest.
+type LeadPageAnswer struct {
+	Page    string   `json:"page"`
+	Linked  int      `json:"linked"`
+	Refused []string `json:"refused"`
+	// Working: Google takes longer than the page can wait, so the work goes on by itself.
+	Working bool `json:"working,omitempty"`
 }

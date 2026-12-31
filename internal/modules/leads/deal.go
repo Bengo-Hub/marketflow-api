@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/modules/pipelines"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -127,7 +128,11 @@ func (s *Service) EnsureDeal(ctx context.Context, tenantID, leadID uuid.UUID) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Lead.UpdateOneID(leadID).SetMetadata(mergeMetadata(l.Metadata, map[string]any{metaDealID: d.ID.String()})).Exec(ctx); err != nil {
+	set, err := metakeys.Set(map[string]any{metaDealID: d.ID.String()})
+	if err == nil {
+		err = tx.Lead.UpdateOneID(leadID).Modify(set).Exec(ctx)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("lead deal: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

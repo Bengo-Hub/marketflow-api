@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -361,16 +362,12 @@ func (s *Service) move(ctx context.Context, tid uuid.UUID, loser, best *runPart)
 		}
 		return nil, err
 	}
-	at := s.now().UTC().Format(time.RFC3339)
-	for _, p := range []*runPart{loser, best} {
-		md := map[string]any{}
-		for k, v := range p.row.Metadata {
-			md[k] = v
-		}
-		md["rebalanced_at"] = at
-		if err := s.db.Campaign.UpdateOneID(p.row.ID).SetMetadata(md).Exec(ctx); err != nil {
-			s.logger.Warn("rebalance: time not saved", zap.Error(err))
-		}
+	mark, err := metakeys.Set(map[string]any{"rebalanced_at": s.now().UTC().Format(time.RFC3339)})
+	if err == nil {
+		err = s.db.Campaign.Update().Where(campaign.IDIn(loser.row.ID, best.row.ID)).Modify(mark).Exec(ctx)
+	}
+	if err != nil {
+		s.logger.Warn("rebalance: time not saved", zap.Error(err))
 	}
 	m := &Move{From: *from, To: *to, FromAmount: amount, ToAmount: gain}
 	if s.budget.Moved != nil {

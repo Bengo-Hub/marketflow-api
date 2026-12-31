@@ -595,6 +595,13 @@ func (e *GraphError) Error() string {
 // RateLimited reports Meta's ads rate limit errors.
 func (e *GraphError) RateLimited() bool { return e.Code == 613 || e.Code == 80004 || e.Code == 17 }
 
+// Retryable says the same request may work later: a server fault or a rate limit (codes 1, 2 and 4 are
+// Meta's unknown error, service unavailable and too many calls of the app).
+func (e *GraphError) Retryable() bool {
+	return e.Status >= http.StatusInternalServerError || e.Status == http.StatusTooManyRequests ||
+		e.RateLimited() || e.Code == 1 || e.Code == 2 || e.Code == 4
+}
+
 // NeedsPerson reports that Facebook waits for the account's owner to act on Facebook itself: code 31,
 // "This request requires the user to take a pending action", which it sent when it suspected somebody
 // else was using the ad account (2026-12-28). Every change is refused until then, so trying again
@@ -606,6 +613,9 @@ func NeedsPerson(err error) bool {
 	var ge *GraphError
 	return errors.As(err, &ge) && ge.NeedsPerson()
 }
+
+// AnswerError is answerErr for the callers that talk to the Graph API themselves.
+func AnswerError(status int, body []byte) error { return answerErr(status, body) }
 
 // answerErr is the error in Meta's answer, nil without one. Meta also sends errors with a success
 // status: on 2026-12-28 code 31 came back as HTTP 200 to deletes and to an ad's creation, and both

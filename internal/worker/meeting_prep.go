@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/deal"
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/notifications"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // meetingPrepTimeout sits above marketflow-ai's own 20s cap on the briefing.
@@ -155,13 +156,11 @@ func (a *MeetingPrepAgent) sendPrep(ctx context.Context, m *ent.ScheduledMeeting
 		delivered = true
 	}
 	if delivered {
-		meta := map[string]any{}
-		for k, v := range m.Metadata {
-			meta[k] = v
+		set, err := metakeys.Set(map[string]any{"prep_sent": true, "prep_sent_at": a.nowFn().UTC().Format(time.RFC3339)})
+		if err == nil {
+			err = a.db.ScheduledMeeting.UpdateOneID(m.ID).Modify(set).Exec(ctx)
 		}
-		meta["prep_sent"] = true
-		meta["prep_sent_at"] = a.nowFn().UTC().Format(time.RFC3339)
-		if _, err := a.db.ScheduledMeeting.UpdateOneID(m.ID).SetMetadata(meta).Save(ctx); err != nil {
+		if err != nil {
 			a.logger.Warn("meeting prep: could not mark sent", zap.String("meeting_id", m.ID.String()), zap.Error(err))
 		}
 	}

@@ -35,8 +35,7 @@ import (
 // platform of the tenant.
 type ConversionEvent = adconversions.Event
 
-// ConversionsHandler is the NATS consumer. Dispatches to Meta CAPI + Google
-// Ads in parallel; failures are logged but don't block each other.
+// ConversionsHandler is the NATS consumer: it tells Meta, Google and TikTok, one after another.
 type ConversionsHandler struct {
 	cfg    *Config
 	db     *ent.Client
@@ -80,22 +79,7 @@ func (h *ConversionsHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 	}
 	h.completePhone(ctx, &ev)
 
-	// Meta CAPI and Google Ads dispatches are independent: errors on one
-	// don't block the other. Both are rate-limit + back-off handled by the
-	// provider clients.
-	if err := h.dispatchMetaCAPI(ctx, &ev); err != nil {
-		h.logger.Warn("meta capi dispatch failed",
-			zap.String("tenant", ev.TenantID), zap.Error(err))
-	}
-	if err := h.dispatchGoogleAdsConversion(ctx, &ev); err != nil {
-		h.logger.Warn("google ads conversion dispatch failed",
-			zap.String("tenant", ev.TenantID), zap.Error(err))
-	}
-	if err := h.dispatchTikTokEvent(ctx, &ev); err != nil { // conversions_tiktok.go
-		h.logger.Warn("tiktok event dispatch failed",
-			zap.String("tenant", ev.TenantID), zap.Error(err))
-	}
-	return nil
+	return h.send(ctx, &ev) // conversions_retry.go
 }
 
 // completePhone puts the country code on a phone typed without one ("0757…"), from the business's
@@ -129,8 +113,11 @@ func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *Conversio
 		return nil
 	}
 	settings, err := h.loadTenantProvider(ctx, ev.TenantID, "meta_ads", "capi")
+	if errors.Is(err, errNoProvider) {
+		return nil // the business has no pixel set up
+	}
 	if err != nil {
-		return nil // tenant hasn't enabled Meta CAPI — not an error
+		return fmt.Errorf("meta capi settings: %w", err)
 	}
 	pixelID := settings["pixel_id"]
 	token, proof := settings["access_token"], ""
@@ -206,9 +193,12 @@ func (h *ConversionsHandler) dispatchMetaCAPI(ctx context.Context, ev *Conversio
 		return fmt.Errorf("meta capi: %w", meta.WithoutAddress(err))
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("meta capi %d: %s", resp.StatusCode, truncate(string(b), 200))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("meta capi: %w", err)
+	}
+	if err := meta.AnswerError(resp.StatusCode, b); err != nil {
+		return fmt.Errorf("meta capi: %w", err)
 	}
 	h.logger.Info("meta capi event sent",
 		zap.String("tenant", ev.TenantID),
@@ -375,6 +365,9 @@ func (h *ConversionsHandler) loadTenantProvider(ctx context.Context, tenantID, p
 	return loadProviderSettings(ctx, h.db, h.keys, tenantID, ptype, pname)
 }
 
+// errNoProvider: the tenant has no active settings for a provider.
+var errNoProvider = errors.New("no active settings")
+
 // loadProviderSettings returns one provider's active settings for a tenant (or "platform") as
 // key/value pairs, with secrets decrypted.
 func loadProviderSettings(ctx context.Context, db *ent.Client, keys *encryption.KeyProvider, tenantID, ptype, pname string) (map[string]string, error) {
@@ -389,7 +382,7 @@ func loadProviderSettings(ctx context.Context, db *ent.Client, keys *encryption.
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, fmt.Errorf("no active %s/%s for tenant %s", ptype, pname, tenantID)
+		return nil, fmt.Errorf("%w: %s/%s for tenant %s", errNoProvider, ptype, pname, tenantID)
 	}
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {

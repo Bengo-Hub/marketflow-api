@@ -9,6 +9,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // The scheduler clears an enrolment's next step before it sends the step event, and the handler
@@ -49,7 +50,7 @@ func (s *Scheduler) rescue(ctx context.Context, now time.Time) (back, ended int,
 			ended += n
 			continue
 		}
-		set, err := setKeys(map[string]any{nurtureRescueKey: map[string]any{"step": e.CurrentStep, "times": times}})
+		set, err := metakeys.Set(map[string]any{nurtureRescueKey: map[string]any{"step": e.CurrentStep, "times": times}})
 		if err != nil {
 			return back, ended, err
 		}

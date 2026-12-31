@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -641,20 +642,13 @@ func (h *Handler) load(w http.ResponseWriter, r *http.Request) (uuid.UUID, *ent.
 	return tid, a, true
 }
 
-// MergeMetadata writes patch into an Activity's metadata in one statement (jsonb ||).
+// MergeMetadata writes patch into an Activity's metadata in one statement.
 func MergeMetadata(ctx context.Context, db *ent.Client, id uuid.UUID, patch map[string]any) error {
-	b, err := json.Marshal(patch)
+	set, err := metakeys.Set(patch)
 	if err != nil {
 		return err
 	}
-	value := entsql.ExprFunc(func(bd *entsql.Builder) {
-		bd.WriteString("(COALESCE(" + activity.FieldMetadata + ", '{}'::jsonb) || ")
-		bd.Arg(string(b))
-		bd.WriteString("::jsonb)")
-	})
-	_, err = db.Activity.Update().Where(activity.IDEQ(id)).
-		Modify(func(u *entsql.UpdateBuilder) { u.Set(activity.FieldMetadata, value) }).Save(ctx)
-	return err
+	return db.Activity.Update().Where(activity.IDEQ(id)).Modify(set).Exec(ctx)
 }
 
 func str(m map[string]any, k string) string { v, _ := m[k].(string); return v }

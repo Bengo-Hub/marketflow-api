@@ -85,7 +85,10 @@ func FollowUpBacklog(ctx context.Context, db *ent.Client, logger *zap.Logger, te
 		if email == "" && phone == "" {
 			continue
 		}
-		emailOut, phoneOut := contactOptOuts(ctx, db, tenantID, email, phone)
+		emailOut, phoneOut, err := contactOptOuts(ctx, db, tenantID, email, phone)
+		if err != nil {
+			return out, err
+		}
 		if (email == "" || emailOut) && (phone == "" || phoneOut) {
 			continue
 		}

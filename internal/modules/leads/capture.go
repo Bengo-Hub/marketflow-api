@@ -18,6 +18,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 	"github.com/bengobox/marketflow-api/internal/outbox"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // One person is one lead per tenant (owner, 2026-11-24). A submission whose email or phone the
@@ -182,9 +183,6 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 	if known.IsCustomer {
 		in.Metadata = mergeMetadata(in.Metadata, known.Metadata())
 		in.Metadata["entry_source"] = in.Source
-		if existing != nil {
-			existing.Metadata = mergeMetadata(existing.Metadata, known.Metadata())
-		}
 	}
 	if existing == nil && known.IsCustomer {
 		now := time.Now().UTC()
@@ -239,7 +237,7 @@ func (s *Service) Capture(ctx context.Context, in CreateInput) (CaptureResult, e
 	}
 
 	now := time.Now().UTC()
-	l, err := fillFrom(ctx, tx, existing, in, now, !known.IsCustomer)
+	l, err := fillFrom(ctx, tx, existing, in, now, !known.IsCustomer, known.Metadata())
 	if err != nil {
 		return fail(err)
 	}
@@ -327,8 +325,8 @@ func (s *Service) insert(ctx context.Context, tx *ent.Tx, in CreateInput) (*ent.
 // fillFrom fills the known lead's empty fields from a new submission. Nothing the lead already
 // has is overwritten: the first source, funnel and UTM stay as the lead's origin, and the new
 // ones live on the submission activity. A WhatsApp consent given now is recorded; a lost lead
-// that comes back is new again.
-func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now time.Time, reopen bool) (*ent.Lead, error) {
+// that comes back is new again. marks are further metadata keys to set on the lead.
+func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now time.Time, reopen bool, marks map[string]any) (*ent.Lead, error) {
 	u := tx.Lead.UpdateOne(l)
 	empty := func(p *string) bool { return p == nil || strings.TrimSpace(*p) == "" }
 	if empty(l.Email) && !empty(in.Email) {
@@ -352,15 +350,8 @@ func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now 
 	if l.CampaignID == nil && in.CampaignID != nil {
 		u.SetCampaignID(*in.CampaignID)
 	}
-	meta := map[string]any{}
-	for k, v := range l.Metadata {
-		meta[k] = v
-	}
-	n, _ := meta["submission_count"].(float64)
-	if n == 0 {
-		n = 1
-	}
-	meta["submission_count"] = n + 1
+	n, _ := l.Metadata["submission_count"].(float64)
+	patch := mergeMetadata(marks, map[string]any{"submission_count": max(n, 1) + 1, "last_submitted_at": now.Format(time.RFC3339)})
 	email, phone := l.Email, l.Phone
 	if empty(email) {
 		email = in.Email
@@ -368,17 +359,19 @@ func fillFrom(ctx context.Context, tx *ent.Tx, l *ent.Lead, in CreateInput, now 
 	if empty(phone) {
 		phone = in.Phone
 	}
+	patch[MetaMissingContact] = nil
 	if miss := missingContact(email, phone); miss != nil {
-		meta[MetaMissingContact] = miss
-	} else {
-		delete(meta, MetaMissingContact)
+		patch[MetaMissingContact] = miss
 	}
-	meta["last_submitted_at"] = now.Format(time.RFC3339)
 	if c, _ := in.Metadata["whatsapp_consent"].(bool); c {
-		meta["whatsapp_consent"] = true
-		meta["whatsapp_consent_at"] = in.Metadata["whatsapp_consent_at"]
+		patch["whatsapp_consent"] = true
+		patch["whatsapp_consent_at"] = in.Metadata["whatsapp_consent_at"]
 	}
-	u.SetMetadata(meta)
+	set, err := metakeys.Set(patch)
+	if err != nil {
+		return nil, err
+	}
+	u.Modify(set)
 	if reopen && l.Status == "lost" {
 		u.SetStatus("new")
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/flp"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -274,7 +275,13 @@ func (s *Service) Update(ctx context.Context, tenantID, campaignID uuid.UUID, in
 		builder.SetMetrics(in.Metrics)
 	}
 	if in.Metadata != nil {
-		builder.SetMetadata(in.Metadata)
+		// Only the keys sent change (null removes one): the launch, the optimiser and the figures
+		// keep their notes on the same row.
+		set, err := metakeys.Set(in.Metadata)
+		if err != nil {
+			return nil, fmt.Errorf("update campaign: %w", err)
+		}
+		builder.Modify(set)
 	}
 
 	result, err := builder.Save(ctx)

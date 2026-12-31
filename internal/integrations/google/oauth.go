@@ -165,6 +165,11 @@ func (e *TokenError) Error() string {
 // a Testing-mode consent screen's 7-day limit). Only connecting again fixes it.
 func (e *TokenError) Revoked() bool { return e.Code == "invalid_grant" }
 
+// Retryable says Google was too busy to renew the token; every other answer is about the token.
+func (e *TokenError) Retryable() bool {
+	return e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError
+}
+
 // OAuth calls the token and revoke endpoints. The zero value uses Google's endpoints.
 type OAuth struct {
 	HTTP      *http.Client

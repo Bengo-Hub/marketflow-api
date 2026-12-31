@@ -11,6 +11,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/deals"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -276,7 +277,14 @@ func (s *Service) Update(ctx context.Context, tenantID, leadID uuid.UUID, in Upd
 		builder.SetQualificationAnswers(in.QualificationAnswers)
 	}
 	if in.Metadata != nil {
-		builder.SetMetadata(mergeMetadata(existing.Metadata, in.Metadata))
+		// Keys in the patch replace or add, a key set to null is removed, and every other key stays.
+		// Before this an update replaced the whole map, so editing a note wiped the consent record
+		// and the ad attribution.
+		set, err := metakeys.Set(in.Metadata)
+		if err != nil {
+			return nil, fmt.Errorf("update lead: %w", err)
+		}
+		builder.Modify(set)
 	}
 
 	// Handle status transitions with timestamp tracking
@@ -342,9 +350,8 @@ func MetaLeadID(tenantID uuid.UUID, leadgenID string) uuid.UUID {
 	return uuid.NewSHA1(metaLeadNamespace, []byte(tenantID.String()+"/"+leadgenID))
 }
 
-// mergeMetadata applies a metadata patch to a lead's metadata: keys in the patch replace or add,
-// a key set to null is removed, and every other key stays. Before this an update replaced the
-// whole map, so editing a note wiped the consent record and the ad attribution.
+// mergeMetadata puts patch on the metadata a submission comes with, before the lead is saved; a
+// key set to nil is removed. A saved lead's metadata is changed with metakeys.
 func mergeMetadata(current, patch map[string]any) map[string]any {
 	out := make(map[string]any, len(current)+len(patch))
 	for k, v := range current {

@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/campaign"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/modules/campaigns"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 )
 
@@ -189,6 +190,10 @@ func passing(err error) bool {
 // removes them with purge, and returns their ids.
 func (s *Service) closeRecords(ctx context.Context, tid uuid.UUID, platform, externalID, by string, purge bool) []string {
 	now := time.Now().UTC()
+	mark, err := metakeys.Set(map[string]any{"ended_at": now.Format(time.RFC3339), "ended_by": by})
+	if err != nil {
+		return nil
+	}
 	locals, _ := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.PlatformEQ(platform)).Limit(500).All(ctx)
 	var ended []string
 	for _, c := range locals {
@@ -203,12 +208,7 @@ func (s *Service) closeRecords(ctx context.Context, tid uuid.UUID, platform, ext
 			ended = append(ended, c.ID.String())
 			continue
 		}
-		m := map[string]any{}
-		for k, v := range c.Metadata {
-			m[k] = v
-		}
-		m["ended_at"], m["ended_by"] = now.Format(time.RFC3339), by
-		if err := s.db.Campaign.UpdateOneID(c.ID).SetStatus(StatusCompleted).SetMetadata(m).SetEndDate(now).Exec(ctx); err != nil {
+		if err := s.db.Campaign.UpdateOneID(c.ID).SetStatus(StatusCompleted).SetEndDate(now).Modify(mark).Exec(ctx); err != nil {
 			s.logger.Warn("ended campaign record not updated", zap.String("campaign", c.ID.String()), zap.Error(err))
 			continue
 		}

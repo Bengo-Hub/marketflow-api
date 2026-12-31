@@ -1,5 +1,5 @@
-// Package metastore writes tenant metadata keys atomically. It is a leaf package (ent and
-// uuid only) so every module that owns a metadata key (tenant profile, marketingos brand
+// Package metastore writes tenant metadata keys atomically. It is a leaf package (ent, uuid and
+// metakeys only) so every module that owns a metadata key (tenant profile, marketingos brand
 // context and switches, onboarding) can use it without import cycles.
 package metastore
 
@@ -13,6 +13,7 @@ import (
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	enttenant "github.com/bengobox/marketflow-api/internal/ent/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // SetKeys merges values into a tenant's metadata in one UPDATE (metadata || patch), so
@@ -23,37 +24,11 @@ func SetKeys(ctx context.Context, db *ent.Client, tenantID uuid.UUID, values map
 	if len(values) == 0 {
 		return nil
 	}
-	set := make(map[string]any, len(values))
-	var drop []string
-	for k, v := range values {
-		if v == nil {
-			drop = append(drop, k)
-			continue
-		}
-		set[k] = v
-	}
-	patch, err := json.Marshal(set)
+	set, err := metakeys.Set(values)
 	if err != nil {
-		return fmt.Errorf("encode metadata: %w", err)
+		return err
 	}
-	// ExprFunc with b.Arg so the builder numbers the placeholders ($1, $2...); a "?" inside
-	// sql.Expr is not rewritten in an UPDATE's SET clause.
-	value := sql.ExprFunc(func(b *sql.Builder) {
-		b.WriteString("((COALESCE(" + enttenant.FieldMetadata + ", '{}'::jsonb) || ")
-		b.Arg(string(patch))
-		b.WriteString("::jsonb)")
-		for _, k := range drop {
-			b.WriteString(" - ")
-			b.Arg(k)
-		}
-		b.WriteString(")")
-	})
-	n, err := db.Tenant.Update().
-		Where(enttenant.ID(tenantID)).
-		Modify(func(u *sql.UpdateBuilder) {
-			u.Set(enttenant.FieldMetadata, value)
-		}).
-		Save(ctx)
+	n, err := db.Tenant.Update().Where(enttenant.ID(tenantID)).Modify(set).Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update tenant metadata: %w", err)
 	}

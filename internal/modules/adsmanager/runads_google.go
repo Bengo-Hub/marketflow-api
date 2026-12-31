@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/googlevideos"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/platform/searchthemes"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -710,22 +712,15 @@ func (h *Handler) runRow(ctx context.Context, tid uuid.UUID, pc *planCtx, pp Pla
 
 // saveRunRow sets the row's status and merges detail into metadata[platform key].
 func (h *Handler) saveRunRow(ctx context.Context, id uuid.UUID, status string, detail map[string]any) {
-	row, err := h.DB.Campaign.Get(ctx, id)
+	row, err := h.DB.Campaign.Query().Where(campaign.ID(id)).Select(campaign.FieldPlatform).Only(ctx)
+	if err == nil {
+		var set func(*entsql.UpdateBuilder)
+		if set, err = metakeys.SetIn(row.Platform, detail); err == nil {
+			err = h.DB.Campaign.UpdateOneID(id).SetStatus(status).Modify(set).Exec(ctx)
+		}
+	}
 	if err != nil {
-		return
-	}
-	md := map[string]any{}
-	for k, v := range row.Metadata {
-		md[k] = v
-	}
-	key := row.Platform
-	cur := nested(md, key)
-	for k, v := range detail {
-		cur[k] = v
-	}
-	md[key] = cur
-	if err := h.DB.Campaign.UpdateOneID(id).SetStatus(status).SetMetadata(md).Exec(ctx); err != nil {
-		h.Logger.Warn("run ads row not saved", zap.Error(err))
+		h.Logger.Warn("run ads row not saved", zap.String("campaign", id.String()), zap.Error(err))
 	}
 }
 

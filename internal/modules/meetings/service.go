@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/scheduledmeeting"
 	"github.com/bengobox/marketflow-api/internal/platform/adconversions"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/search"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -395,7 +396,13 @@ func (s *Service) Update(ctx context.Context, tenantID, meetingID uuid.UUID, in 
 		builder.SetNillableNotes(in.Notes)
 	}
 	if in.Metadata != nil {
-		builder.SetMetadata(in.Metadata)
+		// Only the keys sent change (null removes one), so the reschedule history and the brief's
+		// sent mark stay.
+		set, err := metakeys.Set(in.Metadata)
+		if err != nil {
+			return nil, fmt.Errorf("update meeting: %w", err)
+		}
+		builder.Modify(set)
 	}
 
 	result, err := builder.Save(ctx)

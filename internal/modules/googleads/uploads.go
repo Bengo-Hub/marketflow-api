@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -126,17 +127,13 @@ func update(ctx context.Context, db *ent.Client, id uuid.UUID, expr func(b *ents
 
 const currentMeta = "COALESCE(" + connectedaccount.FieldMetadata + ", '{}'::jsonb)"
 
-// PatchMetadata merges keys into the account's metadata.
+// PatchMetadata merges keys into the account's metadata; a nil value removes its key.
 func PatchMetadata(ctx context.Context, db *ent.Client, id uuid.UUID, patch map[string]any) error {
-	raw, err := json.Marshal(patch)
+	set, err := metakeys.Set(patch)
 	if err != nil {
 		return err
 	}
-	return update(ctx, db, id, func(b *entsql.Builder) {
-		b.WriteString("(" + currentMeta + " || ")
-		b.Arg(string(raw))
-		b.WriteString("::jsonb)")
-	})
+	return db.ConnectedAccount.UpdateOneID(id).Modify(set).Exec(ctx)
 }
 
 // SaveUpload records the latest upload outcome.

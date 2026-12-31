@@ -2082,8 +2082,13 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/definitions/adsetup.LeadPageAnswer"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.LeadPageAnswer"
                         }
                     },
                     "409": {
@@ -2277,6 +2282,12 @@
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adsetup.Change"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/adsetup.Change"
                         }
@@ -20502,6 +20513,27 @@
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "adsetup.LeadPageAnswer": {
+            "type": "object",
+            "properties": {
+                "linked": {
+                    "type": "integer"
+                },
+                "page": {
+                    "type": "string"
+                },
+                "refused": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "working": {
+                    "description": "Working: Google takes longer than the page can wait, so the work goes on by itself.",
+                    "type": "boolean"
                 }
             }
         },

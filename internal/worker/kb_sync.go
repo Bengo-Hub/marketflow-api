@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
 	"github.com/bengobox/marketflow-api/internal/modules/knowledge"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/zap"
@@ -246,7 +247,7 @@ func (s *KBEmbedSweep) wait(ctx context.Context, e *ent.KnowledgeBaseEntry) {
 	now := s.now().UTC()
 	tries := last.Tries + 1
 	d := min(time.Duration(float64(time.Minute<<min(tries, 11))*(0.85+0.3*rand.Float64())), kbEmbedMaxWait)
-	set, err := setKeys(map[string]any{kbEmbedWaitKey: kbEmbedWait{Tries: tries, At: now, Next: now.Add(d)}})
+	set, err := metakeys.Set(map[string]any{kbEmbedWaitKey: kbEmbedWait{Tries: tries, At: now, Next: now.Add(d)}})
 	if err == nil {
 		err = s.db.KnowledgeBaseEntry.Update().
 			Where(knowledgebaseentry.ID(e.ID), knowledgebaseentry.UpdatedAtEQ(e.UpdatedAt)).

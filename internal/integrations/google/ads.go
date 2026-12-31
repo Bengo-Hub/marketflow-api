@@ -102,6 +102,11 @@ func (e *AdsError) Error() string {
 	return fmt.Sprintf("google ads %d: %s", e.Status, e.Message)
 }
 
+// Retryable says the same request may work later: a server fault or too many requests.
+func (e *AdsError) Retryable() bool {
+	return e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError
+}
+
 // ErrCustomerNotEnabled is Google's code for an account that is not set up yet (billing or the
 // first campaign unfinished) or was cancelled.
 const ErrCustomerNotEnabled = "CUSTOMER_NOT_ENABLED"

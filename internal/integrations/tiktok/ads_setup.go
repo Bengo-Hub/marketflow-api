@@ -20,9 +20,20 @@ import (
 type APIError struct {
 	Code    int
 	Message string
+	// Status is the HTTP status of an answer that was no TikTok envelope, 0 otherwise.
+	Status int
 }
 
 func (e *APIError) Error() string { return fmt.Sprintf("tiktok API error %d: %s", e.Code, e.Message) }
+
+// codeThrottled is TikTok's "requests made too frequently" (Business API, "Rate limits", read
+// 2026-12-31).
+const codeThrottled = 40100
+
+// Retryable says the same request may work later: too many requests, or a server that failed.
+func (e *APIError) Retryable() bool {
+	return e.Code == codeThrottled || e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError
+}
 
 // WithBase returns the client pointed at another host, for tests.
 func (c *Client) WithBase(base string, hc *http.Client) *Client {
@@ -173,6 +184,9 @@ func (c *Client) call(ctx context.Context, method, path, token string, q url.Val
 	defer resp.Body.Close()
 	var env tiktokResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&env); err != nil {
+		if resp.StatusCode >= http.StatusBadRequest {
+			return &APIError{Code: resp.StatusCode, Status: resp.StatusCode, Message: "TikTok answered with an error page"}
+		}
 		return fmt.Errorf("decode tiktok response: %w", err)
 	}
 	if env.Code != 0 {

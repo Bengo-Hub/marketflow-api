@@ -141,6 +141,10 @@ func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 		}
 		w.WriteHeader(status)
 		if status == http.StatusOK {
+			// The scorer works on the same lead.created event and saves its note while Meta answers.
+			if _, err := sqlDB.Exec(`UPDATE leads SET metadata = metadata || '{"scored_by":"rules"}' WHERE tenant_id = $1`, tid); err != nil {
+				t.Error(err)
+			}
 			_, _ = w.Write([]byte(`{"field_data":[{"name":"full_name","values":["Jane Doe"]},{"name":"email","values":["jane+` + tid.String()[:8] + `@example.com"]},{"name":"phone_number","values":["+254700000002"]},{"name":"course","values":["Python"]}]}`))
 		}
 	}))
@@ -198,6 +202,9 @@ func TestMetaLeadEnricherEndToEnd(t *testing.T) {
 		}
 		if _, ok := got.Metadata["meta_enriched_at"]; !ok || got.Metadata["meta_leadgen_id"] != "LG-1" {
 			t.Fatalf("metadata not kept or stamped: %+v", got.Metadata)
+		}
+		if got.Metadata["scored_by"] != "rules" {
+			t.Fatalf("a note saved while Meta answered is lost: %+v", got.Metadata)
 		}
 		if _, stale := got.Metadata["missing_contact"]; stale {
 			t.Fatalf("missing_contact must be cleared once the details are in: %+v", got.Metadata)

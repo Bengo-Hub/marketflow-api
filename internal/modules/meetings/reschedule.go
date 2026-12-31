@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // Errors a reschedule answers.
@@ -56,22 +58,21 @@ func (s *Service) Reschedule(ctx context.Context, tenantID, meetingID uuid.UUID,
 		return nil, ErrSlotTaken
 	}
 
-	meta := map[string]any{}
-	for k, v := range m.Metadata {
-		meta[k] = v
-	}
-	history, _ := meta["reschedules"].([]any)
-	history = append(history, map[string]any{
+	history, _ := m.Metadata["reschedules"].([]any)
+	history = append(history[:len(history):len(history)], map[string]any{
 		"from": m.ScheduledAt.UTC().Format(time.RFC3339), "to": moved.ScheduledAt.Format(time.RFC3339),
 		"reason": reason, "by": in.By, "at": time.Now().UTC().Format(time.RFC3339),
 	})
 	if len(history) > 20 {
 		history = history[len(history)-20:]
 	}
-	meta["reschedules"] = history
+	set, err := metakeys.Set(map[string]any{"reschedules": history})
+	if err != nil {
+		return nil, fmt.Errorf("reschedule meeting: %w", err)
+	}
 
 	saved, err := m.Update().SetScheduledAt(moved.ScheduledAt).SetDurationMinutes(moved.DurationMinutes).
-		SetMetadata(meta).Save(ctx)
+		Modify(set).Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("reschedule meeting: %w", err)
 	}

@@ -7,9 +7,10 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-api/internal/encryption"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
-	"github.com/bengobox/marketflow-api/internal/encryption"
+	"github.com/bengobox/marketflow-api/internal/modules/googleads"
 )
 
 // pageSubscriber subscribes a Facebook Page to the app's webhook fields (meta.Client).
@@ -97,11 +98,7 @@ func (p *PageSubscriptions) Tick(ctx context.Context) (checked, failed int) {
 
 // one subscribes one Page and records the outcome on the account.
 func (p *PageSubscriptions) one(ctx context.Context, acc *ent.ConnectedAccount) bool {
-	md := map[string]any{}
-	for k, v := range acc.Metadata {
-		md[k] = v
-	}
-	md["page_webhooks_at"] = time.Now().UTC().Format(time.RFC3339)
+	md := map[string]any{"page_webhooks_at": time.Now().UTC().Format(time.RFC3339), "page_webhooks": "on", "page_webhooks_error": nil}
 	ok := true
 	tok, err := p.decrypt(ctx, acc.TokenCiphertext)
 	if err == nil {
@@ -112,11 +109,8 @@ func (p *PageSubscriptions) one(ctx context.Context, acc *ent.ConnectedAccount) 
 		md["page_webhooks"] = "failed"
 		md["page_webhooks_error"] = err.Error()
 		p.logger.Warn("page not subscribed", zap.String("account", acc.ID.String()), zap.Error(err))
-	} else {
-		md["page_webhooks"] = "on"
-		delete(md, "page_webhooks_error")
 	}
-	if err := p.db.ConnectedAccount.UpdateOneID(acc.ID).SetMetadata(md).Exec(ctx); err != nil {
+	if err := googleads.PatchMetadata(ctx, p.db, acc.ID, md); err != nil {
 		p.logger.Warn("page subscription outcome not saved", zap.String("account", acc.ID.String()), zap.Error(err))
 	}
 	return ok

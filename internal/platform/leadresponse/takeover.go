@@ -10,6 +10,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/lead"
 	"github.com/bengobox/marketflow-api/internal/ent/nurtureenrollment"
+	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 )
 
 // A person on the team taking a lead over silences every automatic message to it (owner,
@@ -27,6 +28,17 @@ const (
 // ExitTeamTookOver is the exit reason of a follow-up a person stopped.
 const ExitTeamTookOver = "team_took_over"
 
+// HandOff marks the lead as waiting for a person, which stops the assistant from answering it, and
+// returns the lead as it is now.
+func HandOff(ctx context.Context, db *ent.Client, leadID uuid.UUID, reason string, at time.Time) (*ent.Lead, error) {
+	set, err := metakeys.Set(map[string]any{
+		"sales_handoff_at": at.UTC().Format(time.RFC3339), "sales_handoff_reason": reason})
+	if err != nil {
+		return nil, err
+	}
+	return db.Lead.UpdateOneID(leadID).Modify(set).Save(ctx)
+}
+
 // TeamTookOver stops every automatic message to the lead: its running follow-ups end now, and
 // the assistant stops answering it (sales_handoff_at, the same flag a hand-off sets). A lead
 // already handed off keeps its first time and reason. It reports how many follow-ups it stopped.
@@ -40,13 +52,7 @@ func TeamTookOver(ctx context.Context, db *ent.Client, tenantID, leadID uuid.UUI
 	}
 	at = at.UTC()
 	if _, set := l.Metadata["sales_handoff_at"].(string); !set {
-		meta := map[string]any{}
-		for k, v := range l.Metadata {
-			meta[k] = v
-		}
-		meta["sales_handoff_at"] = at.Format(time.RFC3339)
-		meta["sales_handoff_reason"] = reason
-		if err := db.Lead.UpdateOneID(l.ID).SetMetadata(meta).Exec(ctx); err != nil {
+		if _, err := HandOff(ctx, db, l.ID, reason, at); err != nil {
 			return 0, fmt.Errorf("team took over: %w", err)
 		}
 	}

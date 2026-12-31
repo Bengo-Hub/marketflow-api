@@ -112,7 +112,9 @@ func (e *DataManagerError) NeedsReconnect() bool {
 	return e.Status == http.StatusUnauthorized || e.Reason == "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
 }
 
-func (e *DataManagerError) retryable() bool {
+// Retryable says the same request may work later: a server fault, or a limit counted by the minute
+// (Google's "Understand API errors", read 2026-12-31).
+func (e *DataManagerError) Retryable() bool {
 	if e.Status == http.StatusTooManyRequests {
 		return !strings.Contains(e.QuotaLimit, "PerDay") // a daily quota comes back at midnight Pacific
 	}
@@ -275,7 +277,7 @@ func (d DataManager) SendConversion(ctx context.Context, c OfflineConversion) (r
 		}
 		// A lost answer is sent again too: the transaction id keeps it from counting twice.
 		var de *DataManagerError
-		if i == dmAttempts || ctx.Err() != nil || (errors.As(err, &de) && !de.retryable()) {
+		if i == dmAttempts || ctx.Err() != nil || (errors.As(err, &de) && !de.Retryable()) {
 			return "", nil, err
 		}
 		d.sleep(ctx, time.Second<<(i-1))
