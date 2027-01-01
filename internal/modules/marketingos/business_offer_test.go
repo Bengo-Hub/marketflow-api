@@ -22,6 +22,9 @@ func TestBusinessFactsCarryForeverProductsAndLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got.Assistant.Name == "" || !strings.HasPrefix(got.Assistant.Line, got.Assistant.Name) {
+		t.Errorf("who the chat speaks as is missing: %+v", got.Assistant)
+	}
 	if len(got.Offerings) < 5 || len(got.Offerings) > maxFactOfferings {
 		t.Fatalf("the featured products are missing: %d", len(got.Offerings))
 	}

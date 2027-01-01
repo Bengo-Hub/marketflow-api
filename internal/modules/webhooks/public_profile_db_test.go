@@ -67,6 +67,9 @@ func TestPublicProfileWhiteLabel(t *testing.T) {
 		}
 		var body map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if who, _ := body["assistant"].(map[string]any); who["name"] == "" || who["line"] == nil {
+			t.Fatalf("who the chat speaks as is missing: %v", body["assistant"])
+		}
 		wl, _ := body["white_label"].(bool)
 		return wl
 	}

@@ -1,6 +1,7 @@
 package tenant
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/learning"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/platform/adaccounts"
+	"github.com/bengobox/marketflow-api/internal/platform/assistant"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
 )
 
@@ -218,6 +220,10 @@ func ValidateBusinessAddress(meta map[string]any) error {
 		if len([]rune(strings.TrimSpace(s))) > limit {
 			return fmt.Errorf("%s is limited to %d characters", key, limit)
 		}
+	}
+	// The name the chat assistant goes by; empty goes back to the one worked out from the business.
+	if v := meta[assistant.MetaKey]; v != nil && v != "" && assistant.Chosen(v) == "" {
+		return errors.New("the name in your chat can be letters only, up to 40 of them")
 	}
 	return nil
 }

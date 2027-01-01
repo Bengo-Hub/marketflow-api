@@ -13,6 +13,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
 	"github.com/bengobox/marketflow-api/internal/modules/tenant/metastore"
+	"github.com/bengobox/marketflow-api/internal/platform/assistant"
 	"github.com/bengobox/marketflow-api/internal/platform/leadresponse"
 	"github.com/bengobox/marketflow-api/internal/platform/runads"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -367,6 +368,7 @@ func serializeTenant(t *ent.Tenant) map[string]any {
 		"slug":          t.Slug,
 		"status":        t.Status,
 		"business_type": t.BusinessType,
+		"assistant":     assistant.For(t.BusinessType, t.Name, t.Metadata[assistant.MetaKey]),
 	}
 	if t.WhatsappNumber != nil {
 		out["whatsapp_number"] = *t.WhatsappNumber

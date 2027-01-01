@@ -17,6 +17,7 @@ import (
 	sharedcache "github.com/Bengo-Hub/cache"
 	"github.com/google/uuid"
 
+	"github.com/bengobox/marketflow-api/internal/platform/assistant"
 	"github.com/bengobox/marketflow-api/internal/platform/publicweb"
 	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -94,6 +95,8 @@ type BusinessFacts struct {
 	ShopItems     []FactOffering  `json:"shop_items,omitempty"`
 	DeliveryAreas []FactArea      `json:"delivery_areas,omitempty"`
 	Sources       []string        `json:"sources"`
+	// Assistant is who the chat speaks as: "Herine from Health & Glow".
+	Assistant assistant.Intro `json:"assistant"`
 }
 
 // PageReader reads a page's main content as text (marketflow-crawler), capped at maxChars.
@@ -149,6 +152,7 @@ func (s *Service) BusinessFacts(ctx context.Context, tenantID uuid.UUID) (Busine
 			out.Website = firstNonEmpty(websiteOf(t, a), a.Storefront)
 		}
 	}
+	out.Assistant = assistant.For(t.BusinessType, out.Name, t.Metadata[assistant.MetaKey])
 	// A business that filled in its MarketFlow profile alone has its town there (as BusinessTown).
 	if out.City == "" {
 		out.City = firstNonEmpty(metaText(t.Metadata, "business_city", 80), townOf(out.Address), townOf(metaText(t.Metadata, "business_address", 300)))

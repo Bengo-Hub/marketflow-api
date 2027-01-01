@@ -21,6 +21,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/leads"
 	"github.com/bengobox/marketflow-api/internal/modules/meetings"
 	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
+	"github.com/bengobox/marketflow-api/internal/platform/assistant"
 	"github.com/bengobox/marketflow-api/internal/platform/metakeys"
 	"github.com/bengobox/marketflow-api/internal/platform/salesplay"
 	"github.com/bengobox/marketflow-api/internal/platform/shareddefaults"
@@ -178,6 +179,8 @@ func (h *PublicHandler) publicProfile(ctx context.Context, slug string) (map[str
 		"name":          t.Name,
 		"slug":          t.Slug,
 		"business_type": t.BusinessType,
+		// Who the chat window speaks as: "Herine from Health & Glow".
+		"assistant": assistant.For(t.BusinessType, t.Name, t.Metadata[assistant.MetaKey]),
 	}
 	if t.Country != nil {
 		profile["country"] = *t.Country

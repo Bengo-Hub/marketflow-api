@@ -177,7 +177,8 @@ func healthFixes(h google.CampaignHealth, impressions int64) []Fix {
 	return out
 }
 
-// Diagnoser is a Source that can read why one campaign is stuck (Google only for now).
+// Diagnoser is a Source that can read why one campaign is stuck or about to stop: Google below,
+// Meta in account_limit.go.
 type Diagnoser interface {
 	Diagnose(ctx context.Context, acc *ent.ConnectedAccount, externalID string, row Row) []Fix
 }
