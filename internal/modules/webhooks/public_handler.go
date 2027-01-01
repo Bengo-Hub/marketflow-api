@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/funnel"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
+	"github.com/bengobox/marketflow-api/internal/flp/shop"
 	"github.com/bengobox/marketflow-api/internal/integrations/gcal"
 	mfmiddleware "github.com/bengobox/marketflow-api/internal/middleware"
 	"github.com/bengobox/marketflow-api/internal/modules/funnels"
@@ -191,13 +192,16 @@ func (h *PublicHandler) publicProfile(ctx context.Context, slug string) (map[str
 	// The Forever shop links need the distributor ID, store and language. flp.ForTenant fills
 	// what is not stored (the slug as the distributor ID, the country's store, en), so the
 	// page links every seeded product to this distributor's own shop.
+	// Only allow-listed keys: metadata also holds private data such as the Marketing OS brand context.
+	meta := tenantmod.PublicMetadata(shareddefaults.Meta(t))
 	if b, ok := tenantmod.FLPLinks(t); ok {
 		profile["fbo_distrib_id"] = b.DistribID
 		profile["flp_store_code"] = b.StoreCode
 		profile["flp_language"] = b.Language
+		// Today's price of the distributor's own shop on each featured product, as Vera tells it.
+		meta["offerings"] = shop.Priced(meta["offerings"], shop.Load(ctx, h.entClient, b.StoreCode))
 	}
-	// Only allow-listed keys: metadata also holds private data such as the Marketing OS brand context.
-	profile["metadata"] = tenantmod.PublicMetadata(shareddefaults.Meta(t))
+	profile["metadata"] = meta
 	// White label (owner, 2026-11-12: the Business plan's white_label feature): the public pages
 	// hide "Powered by Codevertex". Checked fail closed, so an outage keeps the badge.
 	profile["white_label"] = h.hasFeature != nil && h.hasFeature(ctx, t.ID.String(), "white_label")

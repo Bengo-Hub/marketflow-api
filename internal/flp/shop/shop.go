@@ -77,6 +77,38 @@ func Load(ctx context.Context, db *ent.Client, store string) map[string]Item {
 	return out
 }
 
+// Priced is a business's featured products (tenant metadata "offerings") with the shop's price on
+// those that show none of their own, and out_of_stock where the shop has run out. The list may be
+// the shared default, so it is copied, never changed.
+func Priced(offerings any, prices map[string]Item) any {
+	list, ok := offerings.([]any)
+	if !ok || len(prices) == 0 {
+		return offerings
+	}
+	out := make([]any, len(list))
+	for i, raw := range list {
+		out[i] = raw
+		o, _ := raw.(map[string]any)
+		code, _ := o["flp_item_code"].(string)
+		it, known := prices[strings.TrimSpace(code)]
+		if !known {
+			continue
+		}
+		priced := make(map[string]any, len(o)+2)
+		for k, v := range o {
+			priced[k] = v
+		}
+		if own, _ := o["price_label"].(string); strings.TrimSpace(own) == "" {
+			priced["price_label"] = it.Label()
+		}
+		if it.OutOfStock {
+			priced["out_of_stock"] = true
+		}
+		out[i] = priced
+	}
+	return out
+}
+
 func stored(ctx context.Context, db *ent.Client, store string) []Item {
 	var items []Item
 	if raw := svcconfig.Value(ctx, db, uuid.Nil, keyPrefix+store); raw != "" {

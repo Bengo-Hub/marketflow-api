@@ -71,6 +71,29 @@ func testDB(t *testing.T) *ent.Client {
 
 // A run stores what it read; a category that fails is tried three times and keeps its earlier
 // prices; a store that answers with nothing changes nothing; old prices are not told to anyone.
+func TestPriced(t *testing.T) {
+	gel := map[string]any{"name": "Gel", "flp_item_code": "061"}
+	list := []any{gel, map[string]any{"name": "Lips", "flp_item_code": "022", "price_label": "KES 500 this week"},
+		map[string]any{"name": "Course"}, "odd"}
+	prices := map[string]Item{"061": {Price: 2374, Currency: "KES", OutOfStock: true}, "022": {Price: 563, Currency: "KES"}}
+	got := Priced(list, prices).([]any)
+	if first := got[0].(map[string]any); first["price_label"] != "KES 2,374" || first["out_of_stock"] != true {
+		t.Errorf("the shop's price: %v", first)
+	}
+	if own := got[1].(map[string]any); own["price_label"] != "KES 500 this week" || own["out_of_stock"] != nil {
+		t.Errorf("the business's own price stays: %v", own)
+	}
+	if other := got[2].(map[string]any); other["price_label"] != nil || got[3] != "odd" {
+		t.Errorf("what the shop does not sell stays as it is: %v, %v", other, got[3])
+	}
+	if gel["price_label"] != nil {
+		t.Error("the shared list was changed")
+	}
+	if Priced(nil, prices) != nil || len(Priced(list, nil).([]any)) != 4 {
+		t.Error("no list or no prices: nothing changes")
+	}
+}
+
 func TestRefreshKeepsWhatCouldNotBeRead(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
