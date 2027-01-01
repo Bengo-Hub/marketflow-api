@@ -17,12 +17,13 @@ func TestCampaignAssetsSource(t *testing.T) {
 		case strings.Contains(body.Query, "FROM asset_group_asset"):
 			// performance_label is gone from asset_group_asset: asking for it fails the whole read.
 			if !strings.Contains(body.Query, "asset_group_asset.source") || !strings.Contains(body.Query, "campaign.id = 24538030746") ||
-				strings.Contains(body.Query, "performance_label") || !strings.Contains(body.Query, "asset_group_asset.primary_status") {
+				strings.Contains(body.Query, "performance_label") || !strings.Contains(body.Query, "asset_group_asset.primary_status") ||
+				!strings.Contains(body.Query, "asset_group_asset.policy_summary.policy_topic_entries") {
 				t.Errorf("query %s", body.Query)
 			}
 			_, _ = w.Write([]byte(`{"results":[
-			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"YOUTUBE_VIDEO","source":"ADVERTISER","status":"ENABLED"},"asset":{"id":"1","type":"YOUTUBE_VIDEO","youtubeVideoAsset":{"youtubeVideoId":"abc"}}},
-			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"MARKETING_IMAGE","source":"AUTOMATICALLY_CREATED","status":"ENABLED","primaryStatus":"ELIGIBLE"},"asset":{"id":"2","type":"IMAGE","imageAsset":{"fullSize":{"url":"https://tpc.googlesyndication.com/x.jpg","widthPixels":"1200","heightPixels":"628"}}}}]}`))
+			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"YOUTUBE_VIDEO","source":"ADVERTISER","status":"ENABLED","primaryStatus":"NOT_ELIGIBLE","policySummary":{"approvalStatus":"APPROVED_LIMITED","policyTopicEntries":[{"topic":"HEALTH_IN_PERSONALIZED_ADS","type":"LIMITED"},{"topic":"BRAND_NAMES","type":"DESCRIPTIVE"}]}},"asset":{"id":"1","type":"YOUTUBE_VIDEO","youtubeVideoAsset":{"youtubeVideoId":"abc"}}},
+			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"MARKETING_IMAGE","source":"AUTOMATICALLY_CREATED","status":"ENABLED","primaryStatus":"ELIGIBLE","policySummary":{"approvalStatus":"APPROVED","policyTopicEntries":[{"topic":"BRAND_NAMES","type":"DESCRIPTIVE"}]}},"asset":{"id":"2","type":"IMAGE","imageAsset":{"fullSize":{"url":"https://tpc.googlesyndication.com/x.jpg","widthPixels":"1200","heightPixels":"628"}}}}]}`))
 		case strings.Contains(body.Query, "FROM asset_group "):
 			_, _ = w.Write([]byte(`{"results":[{"assetGroup":{"id":"6779714290","name":"Asset Group 1 (lead page)","adStrength":"AVERAGE","status":"ENABLED"}}]}`))
 		default:
@@ -39,6 +40,13 @@ func TestCampaignAssetsSource(t *testing.T) {
 	}
 	if a := g.Assets[1]; a.Source != SourceGoogle || a.ImageURL == "" || a.Width != 1200 || a.PrimaryStatus != "ELIGIBLE" {
 		t.Fatalf("google asset %+v", a)
+	}
+	// In a paused campaign every asset is NOT_ELIGIBLE: only the review says which one Google limits.
+	if a := g.Assets[0]; a.Approval != "APPROVED_LIMITED" || len(a.PolicyTopics) != 1 || a.PolicyTopics[0] != "HEALTH_IN_PERSONALIZED_ADS" {
+		t.Fatalf("limited asset %+v", a)
+	}
+	if a := g.Assets[1]; a.Approval != "" || a.PolicyTopics != nil {
+		t.Fatalf("an approved asset carries no reason: %+v", a)
 	}
 	if _, err := ads.CampaignAssets(context.Background(), "1", "1 OR 1=1"); err == nil {
 		t.Fatal("a campaign id that is not digits must be refused")

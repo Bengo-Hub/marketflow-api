@@ -312,14 +312,7 @@ func (a Ads) LimitedAds(ctx context.Context, customerID string) ([]LimitedAd, er
 	out := make([]LimitedAd, 0, len(rows))
 	for _, r := range rows {
 		ps := obj(obj(r, "adGroupAd"), "policySummary")
-		ad := LimitedAd{Campaign: text(obj(r, "campaign"), "name"), Approval: text(ps, "approvalStatus")}
-		ts, _ := ps["policyTopicEntries"].([]any)
-		for _, t := range ts {
-			if m, ok := t.(map[string]any); ok && text(m, "topic") != "" {
-				ad.Topics = append(ad.Topics, text(m, "topic"))
-			}
-		}
-		out = append(out, ad)
+		out = append(out, LimitedAd{Campaign: text(obj(r, "campaign"), "name"), Approval: text(ps, "approvalStatus"), Topics: policyTopics(ps)})
 	}
 	return out, nil
 }

@@ -213,11 +213,12 @@ var adsOffSteps = []string{
 	"Press Review and publish if Ads Manager shows it. Money is spent from then on.",
 }
 
-// policySteps is how a policy decision of Google is read, corrected or appealed.
+// policySteps is how a policy decision of Google is read, corrected or appealed (Google Ads help
+// 14107416 and 9338593, read 2027-01-01).
 func policySteps(page, one string) []string {
 	return []string{
-		"Open the " + page + " with the button below. Press the Columns icon above the table, open Attributes, tick Policy details and press Apply.",
-		"Read the reason in the new column. To follow it, edit the " + one + " and save: Google checks it again.",
+		"Open the " + page + " with the button below and point at the word in the Status column: Google shows its reason.",
+		"To follow it, edit the " + one + ", make all changes in one go and save. Google checks it again, usually within two working days, and shows it again after that.",
 		"Is Google wrong? Open Tools, Troubleshooting, Policy manager and press Appeal beside it. An ad can be appealed 3 times, a day apart.",
 	}
 }

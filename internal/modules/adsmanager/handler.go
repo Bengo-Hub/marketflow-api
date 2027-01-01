@@ -914,7 +914,10 @@ func view(c *ent.Campaign) map[string]any {
 	// What Change goal starts from (change_goal.go).
 	if g := goalOf(l.Plan.Objective); g != "" {
 		out["goal"], out["message"], out["link"], out["privacy_url"] = g, l.Plan.Message, l.Plan.Link, l.Plan.PrivacyURL
+		out["headline"] = l.Plan.Headline
 	}
+	// Change text shows while nothing of the ad has run (change_text.go).
+	out["text_changeable"] = canChangeText(c, l.State)
 	return out
 }
 
@@ -1129,7 +1132,7 @@ func retryable(status string, st State) error {
 	case st.FailedAt == StageReview && (st.Review == "DISAPPROVED" || st.Review == "WITH_ISSUES"):
 		// Meta read the ad and said no: the same ad gets the same answer. A review that could not be
 		// read is no such answer and is tried again.
-		return errNotResumable("Meta did not approve this ad: change what it names and start a new boost")
+		return errNotResumable("Meta did not approve this ad: change the text it names with Change text, or start a new boost with another video")
 	}
 	return nil
 }

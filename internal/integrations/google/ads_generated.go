@@ -43,6 +43,11 @@ type AssetRow struct {
 	// for it made the whole read fail with UNRECOGNIZED_FIELD.
 	PrimaryStatus string `json:"primary_status,omitempty"`
 	Status        string `json:"status"`
+	// Approval is set when Google's review limits or refuses the asset (APPROVED_LIMITED,
+	// AREA_OF_INTEREST_ONLY, DISAPPROVED), with the policies it names. PrimaryStatus alone hides
+	// it: in a paused campaign every asset is NOT_ELIGIBLE (v26 field reference, read 2027-01-01).
+	Approval     string   `json:"approval,omitempty"`
+	PolicyTopics []string `json:"policy_topics,omitempty"`
 }
 
 // GroupDetail is one asset group with every asset in it.
@@ -56,7 +61,8 @@ type GroupDetail struct {
 
 // assetRowsQuery reads asset group assets with their source; where narrows it.
 const assetRowsQuery = "SELECT asset_group.id, campaign.id, campaign.name, asset_group_asset.field_type, asset_group_asset.source, " +
-	"asset_group_asset.status, asset_group_asset.primary_status, asset.id, asset.type, asset.text_asset.text, " +
+	"asset_group_asset.status, asset_group_asset.primary_status, asset_group_asset.policy_summary.approval_status, " +
+	"asset_group_asset.policy_summary.policy_topic_entries, asset.id, asset.type, asset.text_asset.text, " +
 	"asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels, " +
 	"asset.youtube_video_asset.youtube_video_id FROM asset_group_asset WHERE "
 
@@ -71,7 +77,26 @@ func assetRowOf(r map[string]any) AssetRow {
 	if text(l, "source") == "AUTOMATICALLY_CREATED" {
 		row.Source = SourceGoogle
 	}
+	ps := obj(l, "policySummary")
+	switch s := text(ps, "approvalStatus"); s {
+	case "APPROVED_LIMITED", "AREA_OF_INTEREST_ONLY", "DISAPPROVED":
+		row.Approval, row.PolicyTopics = s, policyTopics(ps)
+	}
 	return row
+}
+
+// policyTopics names the policies that hold an item back. A DESCRIPTIVE or BROADENING entry limits
+// nothing (PolicyTopicEntryType, read 2027-01-01), so it is no reason.
+func policyTopics(summary map[string]any) []string {
+	var out []string
+	list, _ := summary["policyTopicEntries"].([]any)
+	for _, e := range list {
+		m, _ := e.(map[string]any)
+		if t := text(m, "topic"); t != "" && text(m, "type") != "DESCRIPTIVE" && text(m, "type") != "BROADENING" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // CampaignAssets reads every live asset group of a campaign with its assets, ours and Google's.

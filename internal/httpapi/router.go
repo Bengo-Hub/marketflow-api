@@ -848,6 +848,8 @@ type AdsHandlers struct {
 	Retry       http.HandlerFunc
 	// ChangeGoal is POST /ads/boosts/{id}/goal: the same ad for another goal (change_goal.go).
 	ChangeGoal http.HandlerFunc
+	// ChangeText is POST /ads/boosts/{id}/text: new words for an ad that has not started (change_text.go).
+	ChangeText http.HandlerFunc
 	Pause      http.HandlerFunc
 	Resume     http.HandlerFunc
 	// ResumeAd switches back on one ad the budget optimiser paused.
@@ -1828,6 +1830,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 					}
 					if deps.AdsHandlers.ChangeGoal != nil {
 						r.Post("/boosts/{id}/goal", deps.AdsHandlers.ChangeGoal)
+					}
+					if deps.AdsHandlers.ChangeText != nil {
+						r.Post("/boosts/{id}/text", deps.AdsHandlers.ChangeText)
 					}
 					r.Post("/boosts/{id}/pause", deps.AdsHandlers.Pause)
 					if deps.AdsHandlers.Resume != nil {

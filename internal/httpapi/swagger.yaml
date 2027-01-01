@@ -1044,6 +1044,10 @@ definitions:
         type: string
       otp_id:
         type: string
+      override_reason:
+        description: OverrideReason answers a compliance_review of a new message that
+          allows it.
+        type: string
       privacy_url:
         type: string
       start:
@@ -1423,6 +1427,18 @@ definitions:
         type: string
       trace_id:
         description: TraceID is what Meta's support asks for.
+        type: string
+    type: object
+  adsmanager.TextInput:
+    properties:
+      headline:
+        type: string
+      message:
+        type: string
+      override_reason:
+        description: |-
+          OverrideReason is why the words are right as they are, after a compliance_review answer that
+          allows it.
         type: string
     type: object
   adtier.Lock:
@@ -10334,6 +10350,48 @@ paths:
       security:
       - bearerAuth: []
       summary: Try a failed boost again
+      tags:
+      - Ads
+  /ads/boosts/{id}/text:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: header
+        name: X-Tenant-ID
+        required: true
+        type: string
+      - description: Campaign UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: The new words
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/adsmanager.TextInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/httpapi.ErrorResponse'
+      security:
+      - bearerAuth: []
+      summary: Change the words of a Meta ad that has not started
       tags:
       - Ads
   /ads/boosts/otp:

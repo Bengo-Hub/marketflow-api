@@ -212,7 +212,8 @@ func explain(st State, act, metaCampaign string, canRetry bool) *Remedy {
 			Steps: []string{
 				"Open the ad with the button below and read Meta's reason on it.",
 				"Is Meta wrong? Open Account Quality with the second button, choose the ad and press Request review.",
-				"Otherwise change what Meta names in the Studio and boost the new version.",
+				"Is it the text? Press Change text in MarketFlow, write it again without what Meta names, then press Try again.",
+				"Is it the video or the picture? Change it in the Studio and boost the new version.",
 			}, Links: []RemedyLink{{Label: "Open the ad", URL: adlinks.MetaCampaign(act, metaCampaign)}, quality}}
 	case budgetWords.MatchString(why):
 		return &Remedy{Code: RemedyBudget, Title: "The budget is too small for Meta", Text: clipWords(why, 300) + noCharge,

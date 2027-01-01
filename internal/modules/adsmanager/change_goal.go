@@ -46,6 +46,8 @@ type GoalInput struct {
 	WhatsAppNumber string `json:"whatsapp_number,omitempty"`
 	OTPID          string `json:"otp_id,omitempty"`
 	OTPCode        string `json:"otp_code,omitempty"`
+	// OverrideReason answers a compliance_review of a new message that allows it.
+	OverrideReason string `json:"override_reason,omitempty"`
 }
 
 // ChangeGoal handles POST /api/v1/ads/boosts/{id}/goal.
@@ -124,6 +126,10 @@ func (h *Handler) ChangeGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	if Unfinished(c) == nil {
 		h.boostAgain(w, r, c, l, p, in, tok)
+		return
+	}
+	// A new message is read like a new boost's; boostAgain goes through Boost, which does it itself.
+	if p.Message != l.Plan.Message && !h.wordsPass(w, r, tid, c, p, in.OverrideReason) {
 		return
 	}
 
@@ -281,6 +287,7 @@ func (h *Handler) boostAgain(w http.ResponseWriter, r *http.Request, c *ent.Camp
 		return
 	}
 	next.Objective, next.OTPID, next.OTPCode = in.Objective, strings.TrimSpace(in.OTPID), strings.TrimSpace(in.OTPCode)
+	next.OverrideReason = in.OverrideReason
 	body, err := json.Marshal(next)
 	if err != nil {
 		h.fail(w, err)

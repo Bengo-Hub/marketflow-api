@@ -3005,6 +3005,71 @@
                 }
             }
         },
+        "/ads/boosts/{id}/text": {
+            "post": {
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Ads"
+                ],
+                "summary": "Change the words of a Meta ad that has not started",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant UUID",
+                        "name": "X-Tenant-ID",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Campaign UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The new words",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/adsmanager.TextInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpapi.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ads/budget-check": {
             "post": {
                 "security": [
@@ -20957,6 +21022,10 @@
                 "otp_id": {
                     "type": "string"
                 },
+                "override_reason": {
+                    "description": "OverrideReason answers a compliance_review of a new message that allows it.",
+                    "type": "string"
+                },
                 "privacy_url": {
                     "type": "string"
                 },
@@ -21454,6 +21523,21 @@
                 },
                 "trace_id": {
                     "description": "TraceID is what Meta's support asks for.",
+                    "type": "string"
+                }
+            }
+        },
+        "adsmanager.TextInput": {
+            "type": "object",
+            "properties": {
+                "headline": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "override_reason": {
+                    "description": "OverrideReason is why the words are right as they are, after a compliance_review answer that\nallows it.",
                     "type": "string"
                 }
             }

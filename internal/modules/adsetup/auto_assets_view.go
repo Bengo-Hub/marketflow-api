@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/httpapi"
 	"github.com/bengobox/marketflow-api/internal/integrations/google"
+	"github.com/bengobox/marketflow-api/internal/platform/adlinks"
 	"github.com/bengobox/marketflow-api/internal/platform/adtier"
 	"github.com/bengobox/marketflow-api/internal/platform/googlefirst"
 	"github.com/bengobox/marketflow-api/internal/platform/library"
@@ -201,6 +202,8 @@ func (h *Handler) GoogleAssets(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{"campaign_id": camp, "groups": assetsView(groups, signals, brands[camp].Assets), "video_note": GoogleVideoNote,
 		"read_at":    time.Now().UTC(), // straight from Google, never from a copy
 		"share_mode": ShareMode(ctx, h.DB, tid), "locked": h.Gate.Locked(ctx, tid),
+		// Where the owner changes or appeals an item Google's review limits.
+		"groups_link": adlinks.GoogleAssetGroups(a.ExternalID, camp), "policy_link": adlinks.Google("policymanager", a.ExternalID),
 		// How many of our own YouTube videos each group links, and whose setting it is.
 		"videos":         h.campaignVideos(ctx, a, camp),
 		"want_sitelinks": svcconfig.Int(ctx, h.DB, tid, KeyWantSitelinks, 6, 2, 20)}
