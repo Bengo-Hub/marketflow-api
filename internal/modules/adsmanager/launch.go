@@ -296,6 +296,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			switch p.Objective {
 			case outcomeEngagement, outcomeSales:
 				in.OptimizationGoal, in.DestinationType, in.WhatsAppNumber = "CONVERSATIONS", "WHATSAPP", p.WhatsAppNumber
+				in.AllAudiences = p.Objective == outcomeSales
 			case outcomeLeads:
 				in.OptimizationGoal, in.DestinationType = "LEAD_GENERATION", "ON_AD"
 			default:

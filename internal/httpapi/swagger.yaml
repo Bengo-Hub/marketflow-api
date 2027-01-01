@@ -785,6 +785,12 @@ definitions:
         type: string
       funding:
         $ref: '#/definitions/adsmanager.Funding'
+      hold:
+        allOf:
+        - $ref: '#/definitions/adsmanager.Remedy'
+        description: |-
+          Hold is what the owner does about LockedAt, so the Boost window says it before a new ad is
+          refused as well.
       locked_at:
         description: |-
           LockedAt is when Facebook last refused every change until its owner confirms who they are
@@ -1270,6 +1276,38 @@ definitions:
         description: what to add on Meta, whole units
         type: integer
     type: object
+  adsmanager.Remedy:
+    properties:
+      code:
+        type: string
+      links:
+        description: Links open the pages of the steps, the one to start with first.
+        items:
+          $ref: '#/definitions/adsmanager.RemedyLink'
+        type: array
+      said:
+        allOf:
+        - $ref: '#/definitions/adsmanager.Said'
+        description: Said is the platform's own answer behind it, nil when MarketFlow
+          found the cause itself.
+      steps:
+        items:
+          type: string
+        type: array
+      text:
+        type: string
+      title:
+        type: string
+    type: object
+  adsmanager.RemedyLink:
+    properties:
+      label:
+        type: string
+      page:
+        type: string
+      url:
+        type: string
+    type: object
   adsmanager.RunInput:
     properties:
       area:
@@ -1360,6 +1398,31 @@ definitions:
       total_cap:
         type: integer
       version_id:
+        type: string
+    type: object
+  adsmanager.Said:
+    properties:
+      at:
+        type: string
+      by:
+        description: the platform that answered
+        type: string
+      code:
+        type: integer
+      message:
+        description: Message is the text Meta writes for people, or its text for developers
+          when it has no other.
+        type: string
+      step:
+        description: Step is what MarketFlow was doing, in plain words, "" when it
+          was not kept.
+        type: string
+      subcode:
+        type: integer
+      title:
+        type: string
+      trace_id:
+        description: TraceID is what Meta's support asks for.
         type: string
     type: object
   adtier.Lock:

@@ -74,23 +74,29 @@ func accountQuality(act string) string {
 // pipeboard.co, hermoso.ai). It is on the person whose login made the call, not on the goal: Meta takes
 // the campaign and the ad set and refuses the ad. The steps never send anybody to Create: on
 // 2026-12-31 an owner who was sent there ended up with three half-filled drafts that asked for a
-// conversion event, and took that for the cause.
+// conversion event, and took that for the cause. They name the page "Verifications and ad transparency"
+// because on 2027-01-01 two owners had done that check (who pays for an ad, for the countries that ask
+// for it) and took it for this one. They name English because Facebook in Swahili, translated back by
+// the browser, showed buttons that are not called what the steps say.
 func OwnerRemedy(act, campaignID, adSetID string) *Remedy {
 	text := "It is not about the goal or the words of your ad. Facebook often does this when a login is new to a tool, and until it is done it refuses every new ad from it. Ads that already run keep running."
-	edit, where := "Open the ad set", "Not there? Open this ad's ad set with the second button. Facebook shows Verifying your changes beside it, with the same button. Change nothing and publish nothing."
+	const beside = " Look for a red bar at the top of the page, or for Verifying your changes beside the ad: both have the same button. Change nothing, publish nothing, and discard changes that are not published."
+	edit, where := "Open the ad set", "Not there? Open this ad's ad set with the second button."+beside
 	if adSetID == "" {
-		edit, where = "Open Ads Manager", "Not there? Open Ads Manager and press Edit on an ad you already have. Facebook shows Verifying your changes beside it, with the same button. Change nothing and publish nothing."
+		edit, where = "Open Ads Manager", "Not there? Open Ads Manager and press Edit on an ad you already have."+beside
 	} else {
 		// The daily look (adsetup lookAtLock) needs the parts of a boost that is already there.
 		text += " MarketFlow asks Facebook once a day for up to a week whether it is over, and writes to you when it is."
 	}
 	return &Remedy{Code: RemedyOwner, Title: "Facebook wants the person who connected Meta to confirm it is them", Text: text,
 		Steps: []string{
-			"On a computer, sign in to Facebook as the person who connected Meta to MarketFlow. Turn off any VPN, ad blocker and page translation: they hide or rename Facebook's buttons.",
+			"On a computer, sign in to Facebook as the person who connected Meta to MarketFlow. Set Facebook's language to English, and turn off page translation, any VPN and any ad blocker: they hide or rename Facebook's buttons.",
 			"Open Meta billing with the button below and choose this ad account. Do you see Start authentication? Press it, type your email, press Send code and paste the code Facebook sends you.",
 			where,
+			"Still no button? Press the three dots at the top right of Ads Manager and choose Reset Ads Manager, or open the page in a private window, and look again.",
+			"The page Verifications and ad transparency, with Verify yourself or an organization, is another check: who stands behind an ad and who pays for it. Being verified there does not end this one.",
 			"Do not press Create in Ads Manager. That makes another ad with its own budget, and Facebook then asks for things this one does not need, such as a conversion event. Started one already? Press Discard drafts.",
-			"Come back here and press Try again, also when Facebook showed you nothing: it often ends by itself after 2 to 5 days. Your ad still gets its full number of days.",
+			"Then open the ad that failed in MarketFlow and press Try again, also when Facebook showed you nothing: it often ends by itself after 2 to 5 days. Do not make the ad a second time: Facebook refuses that one too. Your ad still gets its full number of days.",
 			"Refused again after the code? Connect Meta again with the same Facebook login, then press Try again.",
 		},
 		Links: []RemedyLink{{Label: "Open Meta billing", URL: BillingURL(act)}, {Label: edit, URL: adlinks.MetaEdit(act, campaignID, adSetID)},

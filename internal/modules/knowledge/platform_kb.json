@@ -289,7 +289,7 @@
     "scope": "platform",
     "category": "ordering_pos",
     "title": "How much does the Codevertex POS cost?",
-    "content": "The POS is sold as a PowerSuite plan for your type of business, which also includes Inventory, Ordering, Logistics, Books and Treasury (with KRA eTIMS), CRM and ERP features, more of each on higher tiers. Monthly list prices (November 2026), Basic / Professional / Gold: Retail (Duka) KES 2,500 / 4,000 / 8,500; Hospitality KES 2,500 / 4,000 / 6,500; Pharmacy (Dawa) KES 1,500 / 3,000 / 6,000. Each has a 14-day free trial and a one-time setup fee of KES 5,000 / 10,000 / 20,000. To own it outright instead: KES 45,000 / 90,000 / 150,000 one-time, with annual support optional. Current prices: https://codevertexafrica.com/pricing.",
+    "content": "The POS is sold as a PowerSuite plan for your type of business, which also includes Inventory, Ordering, Logistics, Books and Treasury (with KRA eTIMS), CRM and ERP features, more of each on higher tiers. Monthly list prices (November 2026), Basic / Professional / Gold: Retail (Duka) KES 2,500 / 4,000 / 8,500; Hospitality KES 2,500 / 4,000 / 6,500; Pharmacy (Dawa) KES 1,500 / 3,000 / 6,000. Each has a 14-day free trial and a one-time setup fee of KES 5,000 / 10,000 / 20,000. To own the software outright instead: a one-time software licence of KES 45,000 / 90,000 / 150,000, with annual support optional. That is the price of the software, not of hardware. Current prices: https://codevertexafrica.com/pricing.",
     "tags": ["pos", "pricing", "powersuite", "retail", "duka", "hospitality", "pharmacy", "dawa", "trial"],
     "metadata": {"source": "subscriptions-api/cmd/seed/plans_powersuite_usecase.go (useCaseFamilies)", "checked": "2026-11-17"}
   },

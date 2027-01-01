@@ -20645,6 +20645,14 @@
                 "funding": {
                     "$ref": "#/definitions/adsmanager.Funding"
                 },
+                "hold": {
+                    "description": "Hold is what the owner does about LockedAt, so the Boost window says it before a new ad is\nrefused as well.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/adsmanager.Remedy"
+                        }
+                    ]
+                },
                 "locked_at": {
                     "description": "LockedAt is when Facebook last refused every change until its owner confirms who they are\n(metalock). It is a warning: only the next change shows whether they have.",
                     "type": "string"
@@ -21250,6 +21258,55 @@
                 }
             }
         },
+        "adsmanager.Remedy": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "links": {
+                    "description": "Links open the pages of the steps, the one to start with first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adsmanager.RemedyLink"
+                    }
+                },
+                "said": {
+                    "description": "Said is the platform's own answer behind it, nil when MarketFlow found the cause itself.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/adsmanager.Said"
+                        }
+                    ]
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "text": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "adsmanager.RemedyLink": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "page": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "adsmanager.RunInput": {
             "type": "object",
             "properties": {
@@ -21364,6 +21421,39 @@
                     "type": "integer"
                 },
                 "version_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "adsmanager.Said": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "description": "the platform that answered",
+                    "type": "string"
+                },
+                "code": {
+                    "type": "integer"
+                },
+                "message": {
+                    "description": "Message is the text Meta writes for people, or its text for developers when it has no other.",
+                    "type": "string"
+                },
+                "step": {
+                    "description": "Step is what MarketFlow was doing, in plain words, \"\" when it was not kept.",
+                    "type": "string"
+                },
+                "subcode": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "trace_id": {
+                    "description": "TraceID is what Meta's support asks for.",
                     "type": "string"
                 }
             }

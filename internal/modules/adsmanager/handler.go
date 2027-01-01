@@ -108,7 +108,10 @@ type AccountView struct {
 	// LockedAt is when Facebook last refused every change until its owner confirms who they are
 	// (metalock). It is a warning: only the next change shows whether they have.
 	LockedAt *time.Time `json:"locked_at,omitempty"`
-	Funding  Funding    `json:"funding,omitempty"`
+	// Hold is what the owner does about LockedAt, so the Boost window says it before a new ad is
+	// refused as well.
+	Hold    *Remedy `json:"hold,omitempty"`
+	Funding Funding `json:"funding,omitempty"`
 	// Owner is portfolio, personal or unknown.
 	Owner string `json:"owner,omitempty"`
 }
@@ -139,7 +142,7 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	for _, a := range rows {
 		v := AccountView{ConnectedID: a.ID.String(), ID: a.ExternalID, Name: a.DisplayName, Owner: adaccounts.Owner(a)}
 		if at, locked := metalock.Since(a, time.Now()); locked {
-			v.LockedAt = &at
+			v.LockedAt, v.Hold = &at, OwnerRemedy(a.ExternalID, "", "")
 		}
 		tok, err := h.token(r.Context(), a)
 		if err != nil {

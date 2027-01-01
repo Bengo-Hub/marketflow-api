@@ -55,6 +55,7 @@ func TestEveryFailedAdHasARemedy(t *testing.T) {
 	steps := strings.Join(m.Steps, " ")
 	if len(m.Links) != 3 || !strings.Contains(m.Links[1].URL, "/adsets/edit?act=145054189170160&selected_campaign_ids=11&selected_adset_ids=22") || m.Links[2].Page != integrationsPage ||
 		!strings.Contains(steps, "Start authentication") || !strings.Contains(steps, "Do not press Create") || !strings.Contains(steps, "Discard drafts") ||
+		!strings.Contains(steps, "language to English") || !strings.Contains(steps, "Verifications and ad transparency") || !strings.Contains(steps, "does not end this one") ||
 		!strings.Contains(m.Text, "not about the goal") || !strings.Contains(m.Text, "writes to you") {
 		t.Errorf("a locked account: %+v", m)
 	}

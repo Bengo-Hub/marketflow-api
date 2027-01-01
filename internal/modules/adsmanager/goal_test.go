@@ -244,8 +244,13 @@ func TestLaunchSales(t *testing.T) {
 	p.Objective = outcomeSales
 	g := &fakeGraph{review: []string{"PENDING_REVIEW"}}
 	st, _ := Step(ctx, g, p, State{}, now, hasMoney, keep)
-	if st.Stage != StageReview || g.adSetInput.OptimizationGoal != "CONVERSATIONS" || g.adSetInput.DestinationType != "WHATSAPP" || g.creative.CTA != "WHATSAPP_MESSAGE" {
+	if st.Stage != StageReview || g.adSetInput.OptimizationGoal != "CONVERSATIONS" || g.adSetInput.DestinationType != "WHATSAPP" || !g.adSetInput.AllAudiences || g.creative.CTA != "WHATSAPP_MESSAGE" {
 		t.Fatalf("%+v ad set %+v creative %+v", st, g.adSetInput, g.creative)
+	}
+	// Meta takes the customer lifecycle answer on sales ad sets only.
+	chats := &fakeGraph{review: []string{"PENDING_REVIEW"}}
+	if _, err := Step(ctx, chats, plan(now), State{}, now, hasMoney, keep); err != nil || chats.adSetInput.AllAudiences {
+		t.Fatalf("an engagement ad set: %v %+v", err, chats.adSetInput)
 	}
 
 	locked := &meta.GraphError{Status: 200, Code: 31, Message: "confirm it is you"}

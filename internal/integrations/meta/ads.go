@@ -179,6 +179,17 @@ type AdSetInput struct {
 	// PixelID and CustomEventType make the promoted object a pixel event (OFFSITE_CONVERSIONS)
 	// instead of the Page.
 	PixelID, CustomEventType string
+	// AllAudiences answers Meta's "Customer lifecycle strategy" with "Get conversions from all
+	// audiences" (ad_set_goal type 0, read 2027-01-01). Only sales ad sets take it (error 1870252), and
+	// Ads Manager leaves the field open without it. The other answers leave out people who bought
+	// before, which Meta can only tell with a list of buyers.
+	AllAudiences bool
+}
+
+// goalRefused reports that Meta took no ad set because of its ad_set_goal (errors 1870250 to 1870299).
+func goalRefused(err error) bool {
+	var ge *GraphError
+	return errors.As(err, &ge) && (ge.Subcode >= 1870250 && ge.Subcode < 1870300 || strings.Contains(ge.Message, "ad_set_goal"))
 }
 
 // CreateAdSet creates a PAUSED ad set. lifetime_budget always travels with end_time; daily_budget
@@ -248,7 +259,16 @@ func (c *Client) CreateAdSet(ctx context.Context, token, actID string, in AdSetI
 	if in.DynamicCreative {
 		form.Set("is_dynamic_creative", "true")
 	}
-	id, err := c.create(ctx, "/"+url.PathEscape(actPrefix(actID))+"/adsets", form)
+	if in.AllAudiences {
+		form.Set("ad_set_goal", `{"type":0}`)
+	}
+	path := "/" + url.PathEscape(actPrefix(actID)) + "/adsets"
+	id, err := c.create(ctx, path, form)
+	if in.AllAudiences && goalRefused(err) {
+		// The answer is Meta's default as well, so an account that does not take it gets its ad without.
+		form.Del("ad_set_goal")
+		id, err = c.create(ctx, path, form)
+	}
 	if err != nil {
 		return "", fmt.Errorf("meta ad set: %w", err)
 	}
