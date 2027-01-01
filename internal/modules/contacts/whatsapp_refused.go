@@ -14,14 +14,21 @@ import (
 // WhatsApp. It says nothing about SMS or email, so it is no opt-out of the whole phone (OptedOutKey).
 const WhatsAppRefusedKey = "whatsapp_refused_at"
 
-// refusedWhatsApp are the numbers of a business's leads that said no to WhatsApp, by their last nine
-// digits. The lead owns the answer; a contact with the same number is found by it, whether it was
-// made from that lead or not.
+// WhatsAppOffersKey is the lead metadata key with the answer to "may I also send you offers here",
+// asked once in the chat (owner, 1 January 2027): {asked_at, answer: "yes" or "no", answered_at}. A
+// "no" keeps offers off WhatsApp; the business still answers this person there.
+const WhatsAppOffersKey = "whatsapp_offers"
+
+// refusedWhatsApp are the numbers of a business's leads that said no to WhatsApp or to offers on it,
+// by their last nine digits. The lead owns the answer; a contact with the same number is found by
+// it, whether it was made from that lead or not.
 func (s *Service) refusedWhatsApp(ctx context.Context, tenantID uuid.UUID) (map[string]bool, error) {
 	var phones []string
 	err := s.client.Lead.Query().
 		Where(lead.TenantID(tenantID), lead.PhoneNotNil(), func(q *sql.Selector) {
-			q.Where(sql.ExprP(q.C(lead.FieldMetadata) + "->>'" + WhatsAppRefusedKey + "' IS NOT NULL"))
+			meta := q.C(lead.FieldMetadata)
+			q.Where(sql.ExprP("(" + meta + "->>'" + WhatsAppRefusedKey + "' IS NOT NULL OR " +
+				meta + "->'" + WhatsAppOffersKey + "'->>'answer' = 'no')"))
 		}).
 		Select(lead.FieldPhone).Scan(ctx, &phones)
 	if err != nil {

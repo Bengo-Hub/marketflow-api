@@ -333,6 +333,14 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 			return err
 		}
 	}
+	// A box that was only left ticked allows answers, not offers: a selling step waits for the
+	// lead's own yes (whatsapp_offers.go) and goes by email until then.
+	if channel == "whatsapp" && leadRow != nil && sellingStep(seq, enrollment.CurrentStep) && !whatsAppOffers(leadRow) {
+		if optional || leadRow.Email == nil || *leadRow.Email == "" {
+			return h.skipStep(ctx, enrollment, seq, "no yes to offers on WhatsApp")
+		}
+		channel, recipient = "email", *leadRow.Email
+	}
 	// Opt-outs (STOP replies, unsubscribe links) are kept on contacts; honour them here too.
 	if leadRow != nil && recipient != "" {
 		email, phone := "", ""

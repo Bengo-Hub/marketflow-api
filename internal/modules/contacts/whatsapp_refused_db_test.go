@@ -45,7 +45,15 @@ func TestReachNamesWhoRefusedWhatsApp(t *testing.T) {
 	mkLead(tid, "+254712345002", map[string]any{"whatsapp_consent": true})
 	mkLead(tid, "+254712345003", map[string]any{WhatsAppRefusedKey: nil})
 	mkLead(other, "+254712345004", no) // another business's answer
-	for _, p := range []string{"+254712345001", "+254712345002", "+254712345003", "+254712345004"} {
+	// Answers to "may I also send you offers here": a no counts for broadcasts, a yes and an open
+	// question do not.
+	offers := func(answer string) map[string]any {
+		return map[string]any{"whatsapp_consent": true, WhatsAppOffersKey: map[string]any{"asked_at": "2027-01-01T10:00:00Z", "answer": answer}}
+	}
+	mkLead(tid, "+254712345005", offers("no"))
+	mkLead(tid, "+254712345006", offers("yes"))
+	mkLead(tid, "+254712345007", map[string]any{"whatsapp_consent": true, WhatsAppOffersKey: map[string]any{"asked_at": "2027-01-01T10:00:00Z"}})
+	for _, p := range []string{"+254712345001", "+254712345002", "+254712345003", "+254712345004", "+254712345005", "+254712345006", "+254712345007"} {
 		mkContact(p)
 	}
 
@@ -78,7 +86,8 @@ func TestReachNamesWhoRefusedWhatsApp(t *testing.T) {
 		return got
 	}
 	got := list()
-	if len(got) != 4 || !got["+254712345001"] || got["+254712345002"] || got["+254712345003"] || got["+254712345004"] {
+	if len(got) != 7 || !got["+254712345001"] || got["+254712345002"] || got["+254712345003"] || got["+254712345004"] ||
+		!got["+254712345005"] || got["+254712345006"] || got["+254712345007"] {
 		t.Fatalf("refused WhatsApp: %v", got)
 	}
 	if err := client.Lead.UpdateOneID(refused).SetMetadata(map[string]any{"whatsapp_consent": true}).Exec(ctx); err != nil {

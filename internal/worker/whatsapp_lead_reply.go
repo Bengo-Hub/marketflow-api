@@ -105,6 +105,12 @@ type leadReplyAnswer struct {
 
 // handleLeadReply answers a lead's WhatsApp message. It reports whether the message was a lead's.
 func (h *WhatsAppAssistantHandler) handleLeadReply(ctx context.Context, in waInbound) (bool, error) {
+	// A tapped offers button names its lead, also one the team has taken over.
+	if l, err := h.tappedLead(ctx, in); err != nil {
+		return false, err
+	} else if l != nil {
+		return true, h.answerLead(ctx, in, l, false)
+	}
 	l, err := followUpLead(ctx, h.db, in.From, time.Now())
 	if errors.Is(err, errLeadAmbiguous) {
 		// Never answered for a guessed tenant; a person replies from the timeline.
@@ -142,11 +148,21 @@ func (h *WhatsAppAssistantHandler) answerLead(ctx context.Context, in waInbound,
 		// Each message the lead sends counts towards their score (the "replies" scoring field).
 		countLeadReply(ctx, h.db, l, h.logger)
 	}
+	// Their answer to "may I also send you offers" is kept as it is; the assistant says nothing to it.
+	if said := h.offersAnswer(ctx, in, l); said != "" {
+		return h.recordOffers(ctx, in, l, said)
+	}
 	if !answer {
 		return nil
 	}
 	return h.answerChat(ctx, t, in, waChat{
 		timeline: leadTimeline(l), conversation: l.ID.String(), status: l.Status,
+		offersLine: h.offersLine(ctx, l),
+		offersAsked: func() {
+			if err := saveOffersAsked(ctx, h.db, l); err != nil {
+				h.logger.Warn("whatsapp offers question not noted", zap.String("lead", l.ID.String()), zap.Error(err))
+			}
+		},
 		sales: func(n, capN int) map[string]any {
 			// The campaign the lead answered, and where this reply sits under the cap.
 			return leadSalesPayload(ctx, h.db, l, "whatsapp", n, capN, n >= capN)
@@ -170,6 +186,10 @@ type waChat struct {
 	closing func() closeInfo
 	// handOff stops the assistant in this chat and tells the business why.
 	handOff func(reason string)
+	// offersLine asks once whether offers may come here too (whatsapp_offers.go), "" when it is not
+	// asked. offersAsked notes that it was.
+	offersLine  string
+	offersAsked func()
 }
 
 // answerChat lets the business's assistant answer one message, up to its reply cap.
@@ -216,14 +236,22 @@ func (h *WhatsAppAssistantHandler) answerChat(ctx context.Context, t *ent.Tenant
 		}
 	}
 	if ans.Reply != "" && h.notif != nil {
-		if err := h.notif.Send(ctx, c.TenantID.String(), notifications.Message{
+		msg := notifications.Message{
 			Channel: "whatsapp", Recipient: "+" + strings.TrimPrefix(in.From, "+"), Body: ans.Reply,
 			Metadata:       map[string]string{"source": "marketflow-worker", "kind": "sales_follow_up", c.Entity + "_id": c.ID.String()},
 			IdempotencyKey: "wa-lead-reply-" + in.WaMessageID,
-		}); err != nil {
+		}
+		asked := false
+		if !ans.Handoff {
+			msg, asked = withOffersQuestion(msg, c.offersLine, c.ID)
+		}
+		if err := h.notif.Send(ctx, c.TenantID.String(), msg); err != nil {
 			return err
 		}
-		_ = logWhatsAppActivity(ctx, h.db, c.timeline, "outbound", ans.Reply, "wa-out-"+in.WaMessageID, ans.ReviewNotes)
+		_ = logWhatsAppActivity(ctx, h.db, c.timeline, "outbound", msg.Body, "wa-out-"+in.WaMessageID, ans.ReviewNotes)
+		if asked {
+			c.offersAsked()
+		}
 	}
 	if ans.Handoff {
 		c.handOff(ans.HandoffReason)
