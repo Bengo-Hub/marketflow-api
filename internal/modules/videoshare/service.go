@@ -27,13 +27,17 @@ var (
 	// ErrNotAvailable answers an unknown username or code, the caller's own business, a business
 	// with sharing off, a pair the platform does not allow and a plan without the feature alike,
 	// so nobody can find out which businesses exist by asking.
-	ErrNotAvailable = errors.New("no business with that username or share code is taking video requests from you")
-	ErrOff          = errors.New("sharing videos between businesses is not switched on for your business")
-	ErrRateLimited  = errors.New("too many share requests today; try again tomorrow")
-	ErrTooPending   = errors.New("too many share requests are waiting for an answer; wait for one or cancel it first")
-	ErrInvalid      = errors.New("invalid request")
-	ErrConflict     = errors.New("conflict")
-	ErrWrongSide    = errors.New("the other business decides this one")
+	// The text names the rule, because a right username was refused and read as a wrong one (owner,
+	// 2027-01-01).
+	ErrNotAvailable = errors.New("This username or share code is not open to your business. Businesses can share videos only with others of a similar kind, for example two Forever Living distributors. Check the spelling, or ask that business whether its video sharing is on")
+	// ErrNoType answers every refusal of a business that has not said what kind it is, whoever it named.
+	ErrNoType      = errors.New("Your type of business is still \"Other business\", so MarketFlow cannot tell which businesses are like yours. Choose your type under Settings, Public profile, then ask again")
+	ErrOff         = errors.New("sharing videos between businesses is not switched on for your business")
+	ErrRateLimited = errors.New("too many share requests today; try again tomorrow")
+	ErrTooPending  = errors.New("too many share requests are waiting for an answer; wait for one or cancel it first")
+	ErrInvalid     = errors.New("invalid request")
+	ErrConflict    = errors.New("conflict")
+	ErrWrongSide   = errors.New("the other business decides this one")
 )
 
 // Audit events. The asking side and the other side get their own event, so the daily limit
@@ -164,7 +168,7 @@ func (s *Service) allowed(ctx context.Context, src, dst *ent.Tenant) bool {
 		return false
 	}
 	ps, pt := s.Policy(ctx, src.ID), s.Policy(ctx, dst.ID)
-	if !ps.Enabled || !pt.Enabled || !ps.PairAllowed(src.Slug, dst.Slug) {
+	if !ps.Enabled || !pt.Enabled || !ps.PairAllowed(src, dst) {
 		return false
 	}
 	if f := ps.RequiredFeature; f != "" && s.HasFeature != nil {
@@ -213,8 +217,11 @@ func (s *Service) tenantBySlug(ctx context.Context, slug string) *ent.Tenant {
 	return t
 }
 
-func (s *Service) refuse(ctx context.Context, asker uuid.UUID, what string) error {
-	audit.Tenant(ctx, s.DB, s.log(), asker, EvRefused, "creative_share", nil, map[string]any{"asked_for": what})
+func (s *Service) refuse(ctx context.Context, p Policy, asker *ent.Tenant, what string) error {
+	audit.Tenant(ctx, s.DB, s.log(), asker.ID, EvRefused, "creative_share", nil, map[string]any{"asked_for": what})
+	if p.Mode == ModeSimilar && !typed(asker.BusinessType) {
+		return ErrNoType
+	}
 	return ErrNotAvailable
 }
 
@@ -251,7 +258,7 @@ func (s *Service) Request(ctx context.Context, target uuid.UUID, business, note 
 				creativeshare.ExpiresAtGT(s.now())).
 			Only(ctx)
 		if err != nil {
-			return nil, s.refuse(ctx, target, "code")
+			return nil, s.refuse(ctx, p, dst, "code")
 		}
 		src, _ = s.DB.Tenant.Get(ctx, codeRow.SourceTenantID)
 		version = codeRow.VersionID
@@ -259,11 +266,11 @@ func (s *Service) Request(ctx context.Context, target uuid.UUID, business, note 
 		src = s.tenantBySlug(ctx, business)
 	}
 	if src == nil || !s.allowed(ctx, src, dst) {
-		return nil, s.refuse(ctx, target, business)
+		return nil, s.refuse(ctx, p, dst, business)
 	}
 	if version != nil {
 		if _, _, err := s.shareableVideo(ctx, src.ID, *version); err != nil {
-			return nil, s.refuse(ctx, target, business)
+			return nil, s.refuse(ctx, p, dst, business)
 		}
 	}
 	// One open request or share per video (or per business, for a request by username).
@@ -333,7 +340,7 @@ func (s *Service) Offer(ctx context.Context, source, versionID uuid.UUID, busine
 	}
 	dst := s.tenantBySlug(ctx, business)
 	if dst == nil || !s.allowed(ctx, src, dst) {
-		return nil, s.refuse(ctx, source, business)
+		return nil, s.refuse(ctx, p, src, business)
 	}
 	row, err := s.DB.CreativeShare.Create().
 		SetSourceTenantID(source).SetTargetTenantID(dst.ID).SetVersionID(versionID).

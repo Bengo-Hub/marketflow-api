@@ -70,6 +70,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNotAvailable):
 		httpapi.Error(w, http.StatusNotFound, "not_available", ErrNotAvailable.Error(), nil)
+	case errors.Is(err, ErrNoType):
+		httpapi.Error(w, http.StatusConflict, "business_type_needed", ErrNoType.Error(), nil)
 	case errors.Is(err, ErrOff):
 		httpapi.Error(w, http.StatusForbidden, "sharing_off", ErrOff.Error(), nil)
 	case errors.Is(err, ErrRateLimited):

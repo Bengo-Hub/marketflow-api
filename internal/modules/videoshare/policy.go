@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
+	tenantmod "github.com/bengobox/marketflow-api/internal/modules/tenant"
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
@@ -30,16 +31,20 @@ import (
 // business ("enabled": false) and set its own limits.
 const PolicyKey = "creative.video_sharing"
 
-// DefaultPolicy is the documented fallback while the platform row is unset: sharing on, only
-// between the listed pairs (Codevertex to the public Codevertex Demo business, for app reviews),
-// five pending at a time, ten requests or offers a day, a share lasts 30 days, a request waits
-// 14 days and a share code 7 days, no plan feature required.
-const DefaultPolicy = `{"enabled":true,"mode":"pairs","pairs":["codevertex>codevertex-demo"],"max_pending":5,"requests_per_day":10,"share_days":30,"pending_days":14,"code_days":7,"required_feature":""}`
+// DefaultPolicy is the documented fallback while the platform row is unset: sharing on between
+// businesses of a similar kind (owner, 2027-01-01: "only businesses with similar use cases should
+// share videos") and the listed pairs (Codevertex to the public Codevertex Demo business, for app
+// reviews), five pending at a time, ten requests or offers a day, a share lasts 30 days, a request
+// waits 14 days and a share code 7 days, no plan feature required.
+const DefaultPolicy = `{"enabled":true,"mode":"similar","pairs":["codevertex>codevertex-demo"],"similar":["retail,ecommerce","restaurant,hospitality"],"max_pending":5,"requests_per_day":10,"share_days":30,"pending_days":14,"code_days":7,"required_feature":""}`
 
 // Modes.
 const (
 	// ModePairs allows only the listed source>target pairs ("*" on either side matches any slug).
 	ModePairs = "pairs"
+	// ModeSimilar allows the listed pairs and any two businesses of the same type, or of types that
+	// stand in one Similar entry. "Other business" says nothing about a business, so it is like none.
+	ModeSimilar = "similar"
 	// ModeOpen allows any two businesses, still with the request, consent and limits.
 	ModeOpen = "open"
 )
@@ -48,8 +53,10 @@ const (
 type Policy struct {
 	Enabled bool   `json:"enabled"`
 	Mode    string `json:"mode"`
-	// Pairs are "source-slug>target-slug" entries for ModePairs.
+	// Pairs are "source-slug>target-slug" entries for ModePairs and ModeSimilar.
 	Pairs []string `json:"pairs"`
+	// Similar are groups of business types that may share with each other ("retail,ecommerce").
+	Similar []string `json:"similar"`
 	// MaxPending caps a business's requests and offers waiting for an answer.
 	MaxPending int `json:"max_pending"`
 	// RequestsPerDay caps a business's requests, offers and share codes, refused ones included,
@@ -99,7 +106,7 @@ func (p Policy) normalise() Policy {
 	p.ShareDays = clamp(p.ShareDays, 1, 365, d.ShareDays)
 	p.PendingDays = clamp(p.PendingDays, 1, 60, d.PendingDays)
 	p.CodeDays = clamp(p.CodeDays, 1, 60, d.CodeDays)
-	if p.Mode != ModeOpen {
+	if p.Mode != ModeOpen && p.Mode != ModeSimilar {
 		p.Mode = ModePairs
 	}
 	p.RequiredFeature = strings.TrimSpace(p.RequiredFeature)
@@ -116,17 +123,33 @@ func LoadPolicy(ctx context.Context, db *ent.Client, tenantID uuid.UUID) Policy 
 	}
 	mine := overlay(defaults(), svcconfig.Object(ctx, db, tenantID, PolicyKey)).normalise()
 	mine.Enabled = platform.Enabled && mine.Enabled
-	mine.Mode, mine.Pairs, mine.RequiredFeature = platform.Mode, platform.Pairs, platform.RequiredFeature
+	mine.Mode, mine.Pairs, mine.Similar, mine.RequiredFeature = platform.Mode, platform.Pairs, platform.Similar, platform.RequiredFeature
 	return mine
 }
 
-// PairAllowed reports whether the platform's rules let source share with target (slugs).
-func (p Policy) PairAllowed(source, target string) bool {
-	source, target = strings.ToLower(source), strings.ToLower(target)
+// typed reports whether a business says what kind it is.
+func typed(businessType string) bool {
+	return businessType != "" && businessType != tenantmod.BusinessTypeGeneric
+}
+
+// alike reports whether two business types may share under ModeSimilar.
+func (p Policy) alike(a, b string) bool {
+	if !typed(a) || !typed(b) {
+		return false
+	}
+	return a == b || slices.ContainsFunc(p.Similar, func(group string) bool {
+		kinds := strings.Split(strings.ReplaceAll(strings.ToLower(group), " ", ""), ",")
+		return slices.Contains(kinds, a) && slices.Contains(kinds, b)
+	})
+}
+
+// PairAllowed reports whether the platform's rules let source share with target.
+func (p Policy) PairAllowed(src, dst *ent.Tenant) bool {
+	source, target := strings.ToLower(src.Slug), strings.ToLower(dst.Slug)
 	if source == "" || target == "" || source == target {
 		return false
 	}
-	if p.Mode == ModeOpen {
+	if p.Mode == ModeOpen || p.Mode == ModeSimilar && p.alike(src.BusinessType, dst.BusinessType) {
 		return true
 	}
 	return slices.ContainsFunc(p.Pairs, func(pair string) bool {

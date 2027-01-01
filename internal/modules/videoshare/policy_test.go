@@ -1,25 +1,63 @@
 package videoshare
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/bengobox/marketflow-api/internal/ent"
+)
+
+func shop(slug, kind string) *ent.Tenant { return &ent.Tenant{Slug: slug, BusinessType: kind} }
 
 func TestPairAllowed(t *testing.T) {
 	p := defaults().normalise()
-	if !p.PairAllowed("codevertex", "codevertex-demo") {
+	p.Mode = ModePairs
+	pair := func(a, b string) bool { return p.PairAllowed(shop(a, "flp"), shop(b, "flp")) }
+	if !pair("codevertex", "codevertex-demo") {
 		t.Fatal("the default pair must share")
 	}
-	if p.PairAllowed("codevertex-demo", "codevertex") || p.PairAllowed("acme", "codevertex-demo") {
+	if pair("codevertex-demo", "codevertex") || pair("acme", "codevertex-demo") {
 		t.Fatal("only the listed direction and pair")
 	}
-	if p.PairAllowed("codevertex", "codevertex") {
+	if pair("codevertex", "codevertex") {
 		t.Fatal("never with itself")
 	}
 	p.Pairs = []string{"codevertex>*", " *>Partner "}
-	if !p.PairAllowed("Codevertex", "anyone") || !p.PairAllowed("acme", "partner") || p.PairAllowed("acme", "other") {
+	if !pair("Codevertex", "anyone") || !pair("acme", "partner") || pair("acme", "other") {
 		t.Fatal("wildcards")
 	}
 	p.Mode = ModeOpen
-	if !p.PairAllowed("a", "b") || p.PairAllowed("", "b") {
+	if !pair("a", "b") || pair("", "b") {
 		t.Fatal("open mode")
+	}
+}
+
+// Owner, 2027-01-01: "only businesses with similar use cases should share videos".
+func TestSimilarBusinessesShare(t *testing.T) {
+	p := defaults().normalise()
+	if p.Mode != ModeSimilar {
+		t.Fatalf("default mode %q", p.Mode)
+	}
+	for _, c := range []struct {
+		why, a, b string
+		want      bool
+	}{
+		{"two Forever distributors", "flp", "flp", true},
+		{"shop and online shop", "retail", "ecommerce", true},
+		{"hotel and restaurant", "hospitality", "restaurant", true},
+		{"distributor and software", "saas", "flp", false},
+		{"restaurant and shop, each in another group", "restaurant", "retail", false},
+		{"two that say nothing about themselves", "generic", "generic", false},
+		{"no type at all", "", "", false},
+	} {
+		if got := p.PairAllowed(shop("a", c.a), shop("b", c.b)); got != c.want {
+			t.Errorf("%s: %v", c.why, got)
+		}
+	}
+	if !p.PairAllowed(shop("codevertex", "saas"), shop("codevertex-demo", "generic")) {
+		t.Error("a listed pair shares whatever its types")
+	}
+	if p.PairAllowed(shop("a", "flp"), shop("a", "flp")) {
+		t.Error("never with itself")
 	}
 }
 

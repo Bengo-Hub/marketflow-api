@@ -114,8 +114,31 @@ func (m *sentMail) Send(_ context.Context, _ string, msg notifications.Message) 
 func pairs(list ...string) func(context.Context, uuid.UUID) Policy {
 	return func(context.Context, uuid.UUID) Policy {
 		p := defaults()
-		p.Pairs = list
+		p.Mode, p.Pairs = ModePairs, list
 		return p.normalise()
+	}
+}
+
+// Owner, 2027-01-01: two distributors ask each other, a business of no known kind is told to say
+// what it is, whoever it asks for.
+func TestSimilarKindsAsk(t *testing.T) {
+	db := openDB(t)
+	ctx := context.Background()
+	kind := func(name, k string) *ent.Tenant {
+		return newBusiness(t, db, name).Update().SetBusinessType(k).SaveX(ctx)
+	}
+	one, two, other, soft := kind("One", "flp"), kind("Two", "flp"), kind("Other", "generic"), kind("Soft", "saas")
+	s := &Service{DB: db, Logger: zap.NewNop(), PolicyFor: func(context.Context, uuid.UUID) Policy { return defaults().normalise() }}
+	if sh, err := s.Request(ctx, one.ID, two.Slug, ""); err != nil || sh.Status != StatusPending {
+		t.Fatalf("one of its own kind: %v %v", sh, err)
+	}
+	if _, err := s.Request(ctx, one.ID, soft.Slug, ""); !errors.Is(err, ErrNotAvailable) {
+		t.Fatalf("another kind: %v", err)
+	}
+	for _, name := range []string{one.Slug, "no-such-" + uuid.NewString()} {
+		if _, err := s.Request(ctx, other.ID, name, ""); !errors.Is(err, ErrNoType) {
+			t.Fatalf("no kind, %s: %v", name, err)
+		}
 	}
 }
 
@@ -231,7 +254,7 @@ func TestNoEnumerationAndRateLimit(t *testing.T) {
 	stranger := newBusiness(t, db, "Stranger")
 	s := &Service{DB: db, Logger: zap.NewNop(), PolicyFor: func(context.Context, uuid.UUID) Policy {
 		p := defaults()
-		p.Pairs = []string{src.Slug + ">" + dst.Slug}
+		p.Mode, p.Pairs = ModePairs, []string{src.Slug + ">" + dst.Slug}
 		p.RequestsPerDay = 4
 		return p.normalise()
 	}}
