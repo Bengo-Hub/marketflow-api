@@ -186,8 +186,8 @@ func birthdayView(c *ent.Contact) *BirthdayView {
 }
 
 // ContactView is a contact as the API returns it: every contact field plus "birthday". The two
-// subscribed fields say what the person gets now, the default included (marketing.go), so a switch
-// on screen that is on can be turned off; MarketingBasis says why.
+// subscribed fields say whether the person gets news and offers (marketing.go). MarketingBasis says
+// why, and tells a customer who only gets greetings ("default") from one who gets nothing.
 type ContactView struct {
 	*ent.Contact
 	Birthday        *BirthdayView     `json:"birthday"`
@@ -198,7 +198,7 @@ type ContactView struct {
 
 func contactView(c *ent.Contact, defaultOn bool) ContactView {
 	mail, phone := MarketingOf(c, defaultOn)
-	return ContactView{Contact: c, Birthday: birthdayView(c), SubscribedEmail: mail.On, SubscribedSMS: phone.On,
+	return ContactView{Contact: c, Birthday: birthdayView(c), SubscribedEmail: mail.Offers, SubscribedSMS: phone.Offers,
 		MarketingBasis: map[string]string{"email": mail.Basis, "phone": phone.Basis}}
 }
 

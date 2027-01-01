@@ -153,7 +153,7 @@ func TestBirthdaysPagination(t *testing.T) {
 	}
 	mk(tid, 3, 15, true, map[string]any{})                                                         // another day
 	mk(other, 3, 14, true, map[string]any{})                                                       // another tenant
-	want[mk(tid, 3, 14, false, map[string]any{}).ID] = true                                        // never asked: on by default
+	want[mk(tid, 3, 14, false, map[string]any{}).ID] = true                                        // never asked: greeted by default
 	mk(tid, 3, 14, false, map[string]any{OptedOutKey: map[string]any{"email": "x", "phone": "x"}}) // turned it off
 	mk(tid, 3, 14, true, map[string]any{"erased_at": "2026-12-01T00:00:00Z"})                      // erased
 	want[mk(tid, 3, 14, false, map[string]any{"consent_source": "meta_lead_form"}).ID] = true      // lead form

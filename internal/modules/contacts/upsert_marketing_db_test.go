@@ -66,7 +66,7 @@ func TestUpsertFillsDetailsAndKeepsOptOut(t *testing.T) {
 	}
 	// Terms acceptance never undoes it; a fresh tick does.
 	post(map[string]any{"subscribed_email": true, "subscribed_sms": true})
-	if _, mail, sms, _ := get(); mail.On || sms.On {
+	if _, mail, sms, _ := get(); mail.Greetings || sms.Greetings {
 		t.Fatal("terms acceptance undid an opt-out")
 	}
 	post(map[string]any{"subscribed_email": true, "subscribed_sms": true, "explicit_opt_in": true})

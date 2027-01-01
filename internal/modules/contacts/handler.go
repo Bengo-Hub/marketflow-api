@@ -92,6 +92,8 @@ type updateContactRequest struct {
 	SubscribedEmail  *bool          `json:"subscribed_email"`
 	SubscribedSMS    *bool          `json:"subscribed_sms"`
 	Metadata         map[string]any `json:"metadata"`
+	// OptedOut says the person asked for no messages at all: no offers and no greetings.
+	OptedOut bool `json:"opted_out"`
 	// Birthday as on create; null or "" removes it, leaving the key out keeps it.
 	Birthday BirthdayField `json:"birthday" swaggertype:"object"`
 }
@@ -297,14 +299,10 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bday, clearBday := birthdayUpdate(req.Birthday)
-	if req.SubscribedEmail != nil || req.SubscribedSMS != nil {
-		// The edit form sends both switches back as shown. A switch that is on by default and was
-		// not touched is not the person agreeing, so it must not be recorded as consent.
-		if cur, gerr := h.service.Get(r.Context(), tenantID, contactID); gerr == nil {
-			mail, phone := MarketingOf(cur, h.defaultOn(r, tenantID))
-			req.SubscribedEmail = dropEcho(req.SubscribedEmail, mail)
-			req.SubscribedSMS = dropEcho(req.SubscribedSMS, phone)
-		}
+	if req.OptedOut {
+		// The person asked for no messages at all: both switches go off, whatever the form shows.
+		off := false
+		req.SubscribedEmail, req.SubscribedSMS = &off, &off
 	}
 
 	result, err := h.service.Update(r.Context(), tenantID, contactID, UpdateInput{
@@ -319,6 +317,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		ProductInterests: req.ProductInterests,
 		SubscribedEmail:  req.SubscribedEmail,
 		SubscribedSMS:    req.SubscribedSMS,
+		OptedOut:         req.OptedOut,
 		Metadata:         req.Metadata,
 		Birthday:         bday,
 		ClearBirthday:    clearBday,
@@ -335,14 +334,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 // defaultOn is the business's marketing default (marketing.go).
 func (h *Handler) defaultOn(r *http.Request, tenantID uuid.UUID) bool {
 	return MarketingDefaultOn(r.Context(), h.service.client, tenantID)
-}
-
-// dropEcho drops a switch sent back as "on" when it is on only by default.
-func dropEcho(v *bool, cur ChannelMarketing) *bool {
-	if v != nil && *v && cur.Basis == BasisDefault {
-		return nil
-	}
-	return v
 }
 
 type mergeContactsRequest struct {
@@ -514,7 +505,7 @@ func (h *Handler) UpsertByPhone(w http.ResponseWriter, r *http.Request) {
 		// "By placing this order you agree...") never re-subscribes them. See keepOptOuts.
 		ExplicitOptIn bool `json:"explicit_opt_in"`
 		// OptedOut says the person turned marketing off in the calling service: both channels go
-		// off and the opt-out is recorded, so marketing on by default never reaches them again.
+		// off and the opt-out is recorded, so greetings by default never reach them again either.
 		OptedOut bool `json:"opted_out"`
 		// FillMissing says the service checked these details itself (a verified sign-in): they are
 		// added to an existing contact where it has none, or only a placeholder email.

@@ -35,7 +35,7 @@ func TestReachNamesWhoRefusedWhatsApp(t *testing.T) {
 		return l.ID
 	}
 	mkContact := func(phone string) {
-		if _, err := client.Contact.Create().SetTenantID(tid).SetContactType("customer").SetLifecycleStage("lead").SetPhone(phone).
+		if _, err := client.Contact.Create().SetTenantID(tid).SetContactType("customer").SetLifecycleStage("lead").SetPhone(phone).SetSubscribedSms(true).
 			SetPhoneSubscriberDigits(nationalSubscriberDigits(phone)).SetMetadata(map[string]any{}).Save(ctx); err != nil {
 			t.Fatal(err)
 		}

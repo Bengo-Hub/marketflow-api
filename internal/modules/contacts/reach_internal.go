@@ -204,14 +204,16 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 		country, _ := c.Metadata["country"].(string)
 		mail, phone := MarketingOf(c, defaultOn)
 		row := map[string]any{
-			"id":               c.ID,
-			"first_name":       deref(c.FirstName),
-			"last_name":        deref(c.LastName),
-			"email":            deref(c.Email),
-			"phone":            deref(c.Phone),
-			"country":          country,
-			"subscribed_email": mail.On,
-			"subscribed_sms":   phone.On,
+			"id":         c.ID,
+			"first_name": deref(c.FirstName),
+			"last_name":  deref(c.LastName),
+			"email":      deref(c.Email),
+			"phone":      deref(c.Phone),
+			"country":    country,
+			// News and offers; "greetings" is who may get a holiday or birthday greeting.
+			"subscribed_email": mail.Offers,
+			"subscribed_sms":   phone.Offers,
+			"greetings":        map[string]bool{"email": mail.Greetings, "phone": phone.Greetings},
 			"contact_type":     c.ContactType,
 			"consent_recorded": consentRecorded(c),
 			// Why each channel is on or off, so a sender tells "turned off" from "never asked".

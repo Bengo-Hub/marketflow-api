@@ -883,7 +883,7 @@ var runAdsDefaults = []configDefault{
 	{"contacts.consent_reconfirm", `{"enabled":true,"daily_cap":200,"batch":25,"pause_seconds":2,"max_attempts":3,"link_days":30,"every_minutes":10}`,
 		"json", "Consent check: asks contacts whose marketing opt-in has no recorded source to confirm it, started by an admin from Settings. daily_cap a business a UTC day (1 to 5000), batch a turn (1 to 200), pause_seconds between sends, max_attempts per contact (1 to 10; waits 15, 30, 60 minutes), link_days the link works (1 to 90), every_minutes between turns (5 to 240)."},
 	// Mirrors contacts.MarketingDefaultKey (contacts/marketing.go).
-	{"contacts.marketing_default_on", "true", "bool", "Customers get greetings, news and offers until they turn them off. false goes back to messaging only people who agreed. Whoever turned marketing off is left out either way. A tenant row may set its own."},
+	{"contacts.marketing_default_on", "true", "bool", "Customers get holiday and birthday greetings until they turn messages off. News and offers always need the person's agreement. false keeps greetings too for people who agreed. Whoever turned messages off is left out either way. A tenant row may set its own."},
 	{"storage.daily_write_cap", "20000", "int", "Platform-wide cap on files MarketFlow adds to storage in one UTC day (Brand images, Google-made pictures), a backstop over the plans' limits; 0 or off turns it off."},
 	{runads.KeyGoogleBillingURL, runads.DefaultGoogleBillingURL, "string", "Google Ads billing page; {customer_id} is filled in where the link holds it."},
 	{runads.KeyGoogleStatus, "ENABLED", "string", "Status a Google Ads campaign is created in after the owner confirms: ENABLED or PAUSED."},

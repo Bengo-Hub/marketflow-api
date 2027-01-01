@@ -15,26 +15,28 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
-// Marketing on by default (owner, 31 December 2026): a customer gets greetings, news and offers
-// until they turn them off. It is worked out here and never written on the contact, so the
-// subscribed flags and consent_source keep saying only what the person really agreed to: ad
-// audiences (adsetup) still take recorded consent alone, and switching the default off brings the
-// earlier rule back at once. A person who turned marketing off stays out, whatever the default says.
+// Greetings by default, offers after a yes (owner, 1 January 2027). A customer gets holiday and
+// birthday greetings until they turn messages off. News and offers need the person's agreement:
+// Kenya's Data Protection (General) Regulations, 2021, regulation 15(4), make marketing without
+// consent an offence, and regulation 14(2)(c) defines it as a message about a sale or advertising
+// for one. The default is worked out here and never written on the contact, so the subscribed flags
+// and consent_source keep saying only what the person really agreed to. A person who turned
+// messages off stays out of both, whatever the default says.
 
 // MarketingDefaultKey is the setting (platform row, a tenant row may override): "false" or "off"
-// goes back to marketing only for people who agreed.
+// keeps greetings too for people who agreed.
 const MarketingDefaultKey = "contacts.marketing_default_on"
 
-// Why a contact may or may not get marketing on a channel (consent_basis on the reach rows).
+// Why a contact may or may not get messages on a channel (consent_basis on the reach rows).
 const (
 	BasisAgreed     = "agreed"     // the person agreed and the record says how
-	BasisUnrecorded = "unrecorded" // switched on, with no record of how (default off only)
-	BasisDefault    = "default"    // on because the person never turned it off
+	BasisUnrecorded = "unrecorded" // switched on, with no record of how
+	BasisDefault    = "default"    // greetings only: never asked, or never answered
 	BasisTurnedOff  = "turned_off"
-	BasisNotAgreed  = "not_agreed" // never asked or never answered (default off only)
+	BasisNotAgreed  = "not_agreed" // never asked or never answered, and no greetings by default
 )
 
-// MarketingDefaultOn reads the setting; without a row marketing is on.
+// MarketingDefaultOn reads the setting; without a row greetings are on.
 func MarketingDefaultOn(ctx context.Context, db *ent.Client, tenantID uuid.UUID) bool {
 	switch strings.ToLower(strings.TrimSpace(svcconfig.Value(ctx, db, tenantID, MarketingDefaultKey))) {
 	case "false", "off", "0", "no":
@@ -43,10 +45,11 @@ func MarketingDefaultOn(ctx context.Context, db *ent.Client, tenantID uuid.UUID)
 	return true
 }
 
-// ChannelMarketing is whether one channel may carry marketing, and why.
+// ChannelMarketing is what one channel may carry, and why. Whoever may get offers may be greeted.
 type ChannelMarketing struct {
-	On    bool
-	Basis string
+	Offers    bool
+	Greetings bool
+	Basis     string
 }
 
 // MarketingOf works out both channels of a contact; phone covers SMS and WhatsApp.
@@ -55,15 +58,15 @@ func MarketingOf(c *ent.Contact, defaultOn bool) (email, phone ChannelMarketing)
 	of := func(flag, off bool) ChannelMarketing {
 		switch {
 		case off:
-			return ChannelMarketing{false, BasisTurnedOff}
+			return ChannelMarketing{Basis: BasisTurnedOff}
 		case fromLeadForm(c) || (flag && consentRecorded(c)):
-			return ChannelMarketing{true, BasisAgreed}
-		case defaultOn && c.ContactType == "customer":
-			return ChannelMarketing{true, BasisDefault}
+			return ChannelMarketing{Offers: true, Greetings: true, Basis: BasisAgreed}
 		case flag:
-			return ChannelMarketing{true, BasisUnrecorded}
+			return ChannelMarketing{Offers: true, Greetings: true, Basis: BasisUnrecorded}
+		case defaultOn && c.ContactType == "customer":
+			return ChannelMarketing{Greetings: true, Basis: BasisDefault}
 		}
-		return ChannelMarketing{false, BasisNotAgreed}
+		return ChannelMarketing{Basis: BasisNotAgreed}
 	}
 	return of(c.SubscribedEmail, emailOff), of(c.SubscribedSms, phoneOff)
 }
@@ -78,9 +81,10 @@ func turnedOff(c *ent.Contact) (email, phone bool) {
 	return !c.SubscribedEmail && (out["email"] != nil || legacy), !c.SubscribedSms && (out["phone"] != nil || legacy)
 }
 
-// newlyOff lists the channels ("email", "phone") an update turns off: one that is on now and is
-// switched off by staff, or every channel not already off when the person said no themselves
-// (in.OptedOut). An edit form sending an "off" back unchanged turns nothing off.
+// newlyOff lists the channels ("email", "phone") an update turns off: one that carries offers now
+// and is switched off by staff, or every channel not already off when the person said no themselves
+// (in.OptedOut). An edit form sending an "off" back unchanged turns nothing off, so a customer who
+// only gets greetings keeps them.
 func newlyOff(c *ent.Contact, in UpdateInput, defaultOn bool) []string {
 	mail, phone := MarketingOf(c, defaultOn)
 	var out []string
@@ -89,7 +93,7 @@ func newlyOff(c *ent.Contact, in UpdateInput, defaultOn bool) []string {
 		cur  ChannelMarketing
 		want *bool
 	}{{"email", mail, in.SubscribedEmail}, {"phone", phone, in.SubscribedSMS}} {
-		if (in.OptedOut && ch.cur.Basis != BasisTurnedOff) || (ch.want != nil && !*ch.want && ch.cur.On) {
+		if (in.OptedOut && ch.cur.Basis != BasisTurnedOff) || (ch.want != nil && !*ch.want && ch.cur.Offers) {
 			out = append(out, ch.name)
 		}
 	}
@@ -115,9 +119,9 @@ func withOptOut(meta map[string]any, channels []string, at time.Time) map[string
 	return next
 }
 
-// mayReceiveMarketing keeps contacts that may get marketing on at least one channel, as far as SQL
-// can tell; MarketingOf decides per channel afterwards.
-func mayReceiveMarketing(defaultOn bool) predicate.Contact {
+// mayBeGreeted keeps contacts that may be greeted on at least one channel, as far as SQL can tell;
+// MarketingOf decides per channel afterwards.
+func mayBeGreeted(defaultOn bool) predicate.Contact {
 	any := []predicate.Contact{
 		contact.SubscribedEmail(true),
 		contact.SubscribedSms(true),

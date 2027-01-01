@@ -83,16 +83,16 @@ func TestReachFiltersAndLeadFormConsent(t *testing.T) {
 		t.Fatalf("a malformed birthday filter must match no one: %v", got)
 	}
 
-	if e, _ := MarketingOf(fresh, false); !e.On || !consentRecorded(fresh) {
+	if e, _ := MarketingOf(fresh, false); !e.Offers || !consentRecorded(fresh) {
 		t.Fatal("a lead-form contact counts as consenting")
 	}
-	if e, s := MarketingOf(optedOut, false); e.On || !s.On {
+	if e, s := MarketingOf(optedOut, false); e.Offers || !s.Offers {
 		t.Fatalf("an email opt-out must hold (email %v, sms %v)", e, s)
 	}
-	if e, _ := MarketingOf(plain, false); e.On || consentRecorded(plain) {
+	if e, _ := MarketingOf(plain, false); e.Offers || e.Greetings || consentRecorded(plain) {
 		t.Fatal("a contact with no lead and no consent stays without consent")
 	}
-	if e, _ := MarketingOf(customer, false); !e.On {
+	if e, _ := MarketingOf(customer, false); !e.Offers {
 		t.Fatal("a subscribed customer keeps consent")
 	}
 }

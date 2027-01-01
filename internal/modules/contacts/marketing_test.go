@@ -9,7 +9,8 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent"
 )
 
-// Who gets marketing with the default on and off, and why (owner, 31 December 2026).
+// Who gets offers and who gets greetings, with the default on and off, and why (owner, 1 January
+// 2027: greetings until the person turns them off, offers only after a yes).
 func TestMarketingOf(t *testing.T) {
 	lead := uuid.New()
 	meta := func(kv ...any) map[string]any {
@@ -21,29 +22,30 @@ func TestMarketingOf(t *testing.T) {
 	}
 	stop := map[string]any{"phone": "2026-12-24T06:18:29Z"}
 	cases := []struct {
-		name                string
-		c                   *ent.Contact
-		emailOn, phoneOn    string // basis with the default on
-		emailOff, phoneOff  string // basis with the default off
-		wantPhoneOn, wantPh bool   // phone allowed with the default on, off
+		name               string
+		c                  *ent.Contact
+		emailOn, phoneOn   string // basis with the default on
+		emailOff, phoneOff string // basis with the default off
+		offers             bool   // offers by phone, whatever the default
+		greetOn, greetOff  bool   // greetings by phone with the default on, off
 	}{
-		{"never asked", &ent.Contact{ContactType: "customer"}, BasisDefault, BasisDefault, BasisNotAgreed, BasisNotAgreed, true, false},
+		{"never asked", &ent.Contact{ContactType: "customer"}, BasisDefault, BasisDefault, BasisNotAgreed, BasisNotAgreed, false, true, false},
 		{"agreed", &ent.Contact{ContactType: "customer", SubscribedEmail: true, SubscribedSms: true, Metadata: meta("consent_source", "hadia_consent")},
-			BasisAgreed, BasisAgreed, BasisAgreed, BasisAgreed, true, true},
-		{"on with no record", &ent.Contact{ContactType: "customer", SubscribedSms: true}, BasisDefault, BasisDefault, BasisNotAgreed, BasisUnrecorded, true, true},
-		{"replied STOP", &ent.Contact{ContactType: "customer", Metadata: meta(OptedOutKey, stop)}, BasisDefault, BasisTurnedOff, BasisNotAgreed, BasisTurnedOff, false, false},
+			BasisAgreed, BasisAgreed, BasisAgreed, BasisAgreed, true, true, true},
+		{"on with no record", &ent.Contact{ContactType: "customer", SubscribedSms: true}, BasisDefault, BasisUnrecorded, BasisNotAgreed, BasisUnrecorded, true, true, true},
+		{"replied STOP", &ent.Contact{ContactType: "customer", Metadata: meta(OptedOutKey, stop)}, BasisDefault, BasisTurnedOff, BasisNotAgreed, BasisTurnedOff, false, false, false},
 		{"agreed, then off everywhere", &ent.Contact{ContactType: "customer", Metadata: meta("consent_source", "checkout_opt_in")},
-			BasisTurnedOff, BasisTurnedOff, BasisTurnedOff, BasisTurnedOff, false, false},
-		{"prospect never asked", &ent.Contact{ContactType: "prospect"}, BasisNotAgreed, BasisNotAgreed, BasisNotAgreed, BasisNotAgreed, false, false},
-		{"lead form", &ent.Contact{ContactType: "prospect", LeadID: &lead}, BasisAgreed, BasisAgreed, BasisAgreed, BasisAgreed, true, true},
+			BasisTurnedOff, BasisTurnedOff, BasisTurnedOff, BasisTurnedOff, false, false, false},
+		{"prospect never asked", &ent.Contact{ContactType: "prospect"}, BasisNotAgreed, BasisNotAgreed, BasisNotAgreed, BasisNotAgreed, false, false, false},
+		{"lead form", &ent.Contact{ContactType: "prospect", LeadID: &lead}, BasisAgreed, BasisAgreed, BasisAgreed, BasisAgreed, true, true, true},
 	}
 	for _, tc := range cases {
 		e, p := MarketingOf(tc.c, true)
-		if e.Basis != tc.emailOn || p.Basis != tc.phoneOn || p.On != tc.wantPhoneOn {
+		if e.Basis != tc.emailOn || p.Basis != tc.phoneOn || p.Offers != tc.offers || p.Greetings != tc.greetOn {
 			t.Errorf("%s, default on: email %+v phone %+v", tc.name, e, p)
 		}
 		e, p = MarketingOf(tc.c, false)
-		if e.Basis != tc.emailOff || p.Basis != tc.phoneOff || p.On != tc.wantPh {
+		if e.Basis != tc.emailOff || p.Basis != tc.phoneOff || p.Offers != tc.offers || p.Greetings != tc.greetOff {
 			t.Errorf("%s, default off: email %+v phone %+v", tc.name, e, p)
 		}
 	}
@@ -53,11 +55,14 @@ func TestMarketingOf(t *testing.T) {
 func TestTurningOffIsRecorded(t *testing.T) {
 	off, on := false, true
 	c := &ent.Contact{ContactType: "customer", Metadata: map[string]any{"source": "hadia"}}
-	if got := newlyOff(c, UpdateInput{SubscribedSMS: &off}, true); len(got) != 1 || got[0] != "phone" {
+	agreed := &ent.Contact{ContactType: "customer", SubscribedSms: true, Metadata: map[string]any{"consent_source": "hadia_consent"}}
+	if got := newlyOff(agreed, UpdateInput{SubscribedEmail: &off, SubscribedSMS: &off}, true); len(got) != 1 || got[0] != "phone" {
 		t.Fatalf("staff turned SMS and WhatsApp off: %v", got)
 	}
-	if got := newlyOff(c, UpdateInput{SubscribedEmail: &off, SubscribedSMS: &off}, false); len(got) != 0 {
-		t.Fatalf("with the default off an unchanged form turns nothing off: %v", got)
+	for _, def := range []bool{true, false} {
+		if got := newlyOff(c, UpdateInput{SubscribedEmail: &off, SubscribedSMS: &off}, def); len(got) != 0 {
+			t.Fatalf("an unchanged form turns nothing off, greetings included (default %v): %v", def, got)
+		}
 	}
 	if got := newlyOff(c, UpdateInput{SubscribedEmail: &on}, true); len(got) != 0 {
 		t.Fatalf("turning on records no opt-out: %v", got)
@@ -68,8 +73,8 @@ func TestTurningOffIsRecorded(t *testing.T) {
 			t.Fatalf("the person said no themselves (default %v): %v", def, got)
 		}
 		after := &ent.Contact{ContactType: "customer", Metadata: withOptOut(c.Metadata, got, time.Now())}
-		if e, p := MarketingOf(after, true); e.On || p.On {
-			t.Fatal("a person who turned it off is never switched on by the default")
+		if e, p := MarketingOf(after, true); e.Offers || p.Offers || e.Greetings || p.Greetings {
+			t.Fatal("a person who turned it off is never offered anything or greeted by default")
 		}
 		if after.Metadata["source"] != "hadia" || c.Metadata[OptedOutKey] != nil {
 			t.Fatal("the other metadata stays, and the row read is not changed in place")
@@ -80,15 +85,12 @@ func TestTurningOffIsRecorded(t *testing.T) {
 	}
 }
 
-// The edit form sends both switches back: one that is on by default is not a new consent.
-func TestDropEcho(t *testing.T) {
-	on, off := true, false
-	def := ChannelMarketing{true, BasisDefault}
-	if dropEcho(&on, def) != nil {
-		t.Fatal("an untouched default switch must not be saved as consent")
-	}
-	if dropEcho(&off, def) == nil || dropEcho(&on, ChannelMarketing{false, BasisTurnedOff}) == nil || dropEcho(nil, def) != nil {
-		t.Fatal("a real change passes")
+// The contact screen shows the offers switch off for a customer who only gets greetings, so staff can
+// switch it on once the person agrees, and saving the form unchanged records nothing.
+func TestContactViewOffersNeedAYes(t *testing.T) {
+	v := contactView(&ent.Contact{ContactType: "customer"}, true)
+	if v.SubscribedEmail || v.SubscribedSMS || v.MarketingBasis["email"] != BasisDefault {
+		t.Fatalf("never asked: %+v", v)
 	}
 }
 

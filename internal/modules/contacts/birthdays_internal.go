@@ -49,7 +49,7 @@ func (s *Service) Birthdays(ctx context.Context, tenantID uuid.UUID, month, day 
 		contact.BirthMonth(month),
 		contact.BirthDay(day),
 		notErased(),
-		mayReceiveMarketing(defaultOn),
+		mayBeGreeted(defaultOn),
 	)
 	if after != nil {
 		q = q.Where(contact.IDGT(*after))
@@ -64,7 +64,7 @@ func (s *Service) Birthdays(ctx context.Context, tenantID uuid.UUID, month, day 
 	}
 	out := rows[:0]
 	for _, c := range rows {
-		if e, p := MarketingOf(c, defaultOn); e.On || p.On {
+		if e, p := MarketingOf(c, defaultOn); e.Greetings || p.Greetings {
 			out = append(out, c)
 		}
 	}
@@ -74,8 +74,9 @@ func (s *Service) Birthdays(ctx context.Context, tenantID uuid.UUID, month, day 
 // BirthdaysInternal handles GET /api/v1/internal/contacts/birthdays?tenant_id=&month=&day=&cursor=&limit=
 // S2S only (X-API-Key). notifications-api pages through the contacts whose birthday is on month
 // and day for its birthday greetings. limit defaults to 200, at most 500; next is "" on the last
-// page. Each row: id, first_name, last_name, phone, email, subscribed_email, subscribed_sms,
-// contact_type and birthday {month, day, year?, display}.
+// page. Each row: id, first_name, last_name, phone, email, subscribed_email and subscribed_sms (the
+// person may be greeted there; offers need more, see the reach rows), contact_type and birthday
+// {month, day, year?, display}.
 func (h *Handler) BirthdaysInternal(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	tenantID, err := uuid.Parse(q.Get("tenant_id"))
@@ -122,8 +123,8 @@ func (h *Handler) BirthdaysInternal(w http.ResponseWriter, r *http.Request) {
 			"last_name":        deref(c.LastName),
 			"phone":            deref(c.Phone),
 			"email":            deref(c.Email),
-			"subscribed_email": mail.On,
-			"subscribed_sms":   phone.On,
+			"subscribed_email": mail.Greetings,
+			"subscribed_sms":   phone.Greetings,
 			"contact_type":     c.ContactType,
 			"birthday":         birthdayView(c),
 		})
