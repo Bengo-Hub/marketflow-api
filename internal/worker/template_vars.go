@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Bengo-Hub/httpware/personname"
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/ent/tenant"
 	"github.com/bengobox/marketflow-api/internal/modules/marketingos"
@@ -60,8 +61,11 @@ func resolveNurtureVariables(
 			last = strings.TrimSpace(*ld.LastName)
 		}
 		full := strings.TrimSpace(first + " " + last)
-		putIfEmpty(vars, "first_name", first)
+		putIfEmpty(vars, "first_name", personname.Of(first, full))
 		putIfEmpty(vars, "last_name", last)
+		if full != "" {
+			full = personname.Full(full)
+		}
 		putIfEmpty(vars, "full_name", full)
 		putIfEmpty(vars, "lead_id", ld.ID.String())
 		if ld.Email != nil {

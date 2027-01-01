@@ -56,6 +56,12 @@ func TestEmailTextSaysWhyAndHowToStop(t *testing.T) {
 	if wa := WhatsAppText("Jua Kali Salon", "", time.Now()); strings.Contains(wa, "http") || !strings.Contains(wa, "STOP") {
 		t.Fatalf("WhatsApp text has no link and says how to stop: %q", wa)
 	}
+	// Lists hold what a till typed, so only a real name is greeted (owner, 2027-01-01).
+	for first, want := range map[string]string{"AMINA WANJIKU": "Hello Amina,", "Customer 00": "Hello,", "": "Hello,"} {
+		if got := hello(first); got != want {
+			t.Errorf("%q is greeted %q", first, got)
+		}
+	}
 	if SourceFor(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)) != "reconfirmed_2026_12" {
 		t.Fatal("source name")
 	}

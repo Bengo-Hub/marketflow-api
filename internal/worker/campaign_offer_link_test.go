@@ -26,6 +26,13 @@ func TestCampaignOfferLink(t *testing.T) {
 	if vars["profile_link"] != "https://example.com/digitika?category=kids#courses" || vars["offer_link"] == nil {
 		t.Fatalf("follow-up links: profile %v offer %v", vars["profile_link"], vars["offer_link"])
 	}
+	// The greeting: a real first name, "there" when the field holds none (owner, 2027-01-01).
+	for first, want := range map[string]string{"NJERI": "Njeri", "Customer 00": "there", "": "there"} {
+		ld.FirstName = &first
+		if vars := resolveNurtureVariables(ctx, db, nil, ld, tid); vars["first_name"] != want {
+			t.Errorf("%q is greeted %v", first, vars["first_name"])
+		}
+	}
 	other := db.Lead.Create().SetTenantID(tid).SetSource("website").SetLeadType("customer").SaveX(ctx)
 	if got := campaignOfferLink(ctx, db, other); got != "" {
 		t.Fatalf("a lead from no boost has no offer link: %q", got)

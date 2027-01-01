@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bengo-Hub/httpware/personname"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -204,7 +205,7 @@ func (h *WhatsAppAssistantHandler) answerContact(ctx context.Context, tenantID, 
 		timeline: chat, conversation: "contact:" + c.ID.String(), since: since,
 		sales: func(n, capN int) map[string]any {
 			return map[string]any{
-				"lead_name": strings.TrimSpace(deref(c.FirstName)), "channel": "whatsapp", "source": source,
+				"lead_name": personname.Of(deref(c.FirstName), deref(c.FirstName)+" "+deref(c.LastName)), "channel": "whatsapp", "source": source,
 				"reply_number": n, "reply_cap": capN, "closing": n >= capN, "sent_links": sentLinks(ctx, h.db, chat),
 			}
 		},

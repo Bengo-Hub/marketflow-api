@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/Bengo-Hub/httpware/personname"
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -137,12 +138,8 @@ func leadSource(l *ent.Lead) string {
 
 // leadSalesPayload is the sales context sent with a lead reply (marketflow-ai leadReplyRequest).
 func leadSalesPayload(ctx context.Context, db *ent.Client, l *ent.Lead, channel string, reply, capN int, closing bool) map[string]any {
-	name := ""
-	if l.FirstName != nil {
-		name = strings.TrimSpace(*l.FirstName)
-	}
 	out := map[string]any{
-		"lead_name": name, "channel": channel, "source": leadSource(l),
+		"lead_name": personname.Of(deref(l.FirstName), deref(l.FirstName)+" "+deref(l.LastName)), "channel": channel, "source": leadSource(l),
 		"reply_number": reply, "reply_cap": capN, "closing": closing,
 		"sent_links": sentLinks(ctx, db, leadTimeline(l)),
 	}

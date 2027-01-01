@@ -31,6 +31,7 @@ import (
 	"time"
 
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/Bengo-Hub/httpware/personname"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -472,6 +473,14 @@ func (s *Service) patch(ctx context.Context, tid, id uuid.UUID, fields map[strin
 	return n > 0, nil
 }
 
+// hello greets by the first name, when the field holds one ("Customer 00" and "Registry owner" do not).
+func hello(firstName string) string {
+	if n := personname.Of(firstName, ""); n != "" {
+		return "Hello " + n + ","
+	}
+	return "Hello,"
+}
+
 // EmailText is the request email. It says who asks, why (the Act), what each answer does and how
 // to stop at any time; the link is the person's own.
 func EmailText(business, firstName, what, link string, expires time.Time) (subject, body string) {
@@ -479,12 +488,8 @@ func EmailText(business, firstName, what, link string, expires time.Time) (subje
 	if business == "" {
 		business = "This business"
 	}
-	hello := "Hello,"
-	if n := strings.TrimSpace(firstName); n != "" {
-		hello = "Hello " + n + ","
-	}
 	subject = business + ": do you want to keep hearing from us?"
-	body = hello + "\n\n" +
+	body = hello(firstName) + "\n\n" +
 		business + " has " + what + " on its list for news and offers, but has no record of when you agreed to that. " +
 		"Kenya's Data Protection Act 2019 asks a business to be able to show that you agreed before it sends you marketing " +
 		"or uses your details to show you its ads online (for example on Google).\n\n" +
@@ -500,11 +505,7 @@ func EmailText(business, firstName, what, link string, expires time.Time) (subje
 
 // WhatsAppText is the in-window WhatsApp request; its link is a button, never in the text.
 func WhatsAppText(business, firstName string, expires time.Time) string {
-	hello := "Hello,"
-	if n := strings.TrimSpace(firstName); n != "" {
-		hello = "Hello " + n + ","
-	}
-	return hello + "\n\n" + business + " has your number on its list for news and offers but no record of when you agreed. " +
+	return hello(firstName) + "\n\n" + business + " has your number on its list for news and offers but no record of when you agreed. " +
 		"Under Kenya's Data Protection Act we need your choice before we keep sending marketing or use your details for our ads online.\n\n" +
 		"Tap the button to choose Yes or No. If you do not answer, your details are not used for ads. " +
 		"Reply STOP at any time to stop marketing. The button works until " + expires.Format("2 January 2006") + "."
