@@ -61,7 +61,7 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 		"stopped": {StatusPaused, codeLaunchStopped, "Resume it"},
 		"live":    {StatusPaused, "PAUSED", "Resume it here"},
 		"nowa":    {StatusFailed, adsmanager.RemedyWhatsApp, "Website visits"},
-		"locked":  {StatusFailed, adsmanager.RemedyOwner, "Do you see Start authentication? Press it"},
+		"locked":  {StatusFailed, adsmanager.RemedyOwner, "Press Start authentication in it"},
 	} {
 		r := rows[ext]
 		if r.Status != want.status || len(r.Fixes) != 1 || r.Fixes[0].Code != want.code ||

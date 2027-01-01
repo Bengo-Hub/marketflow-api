@@ -102,14 +102,14 @@ func (in metaInput) lockItem() []Item {
 	if in.LockedAt.IsZero() {
 		return nil
 	}
-	how := adsmanager.OwnerRemedy(in.ActID, "", "")
+	how := adsmanager.OwnerRemedy(in.ActID, false)
 	if in.TestedAt.After(in.LockedAt) {
 		return []Item{{Key: "meta.lock", Title: "Facebook passed MarketFlow's test ad", Status: StatusInfo,
 			Detail: "Facebook refused a new ad on " + in.LockedAt.Format("2 January") + ", and passed a test on " + in.TestedAt.Format("2 January") + ". Now open the ad that failed and press Try again. If Facebook refuses it once more, the steps come back here."}}
 	}
 	return []Item{{Key: "meta.lock", Title: how.Title, Status: StatusAction,
 		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused a new ad on this ad account. " + how.Text + " Press Check again when you have done it: MarketFlow then asks Facebook with a test that makes no ad and costs nothing.",
-		Steps:  how.Steps, Link: in.Cfg.link("meta_billing", "Open Meta billing", in.ActID)}}
+		Steps:  how.Steps, Link: &Link{Label: how.Links[0].Label, URL: how.Links[0].URL}}}
 }
 
 // may reports whether the person granted a permission; unknown scopes are left to Meta to judge.

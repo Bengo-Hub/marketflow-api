@@ -142,7 +142,7 @@ func (h *Handler) Accounts(w http.ResponseWriter, r *http.Request) {
 	for _, a := range rows {
 		v := AccountView{ConnectedID: a.ID.String(), ID: a.ExternalID, Name: a.DisplayName, Owner: adaccounts.Owner(a)}
 		if at, locked := metalock.Since(a, time.Now()); locked {
-			v.LockedAt, v.Hold = &at, OwnerRemedy(a.ExternalID, "", "")
+			v.LockedAt, v.Hold = &at, OwnerRemedy(a.ExternalID, false)
 		}
 		tok, err := h.token(r.Context(), a)
 		if err != nil {

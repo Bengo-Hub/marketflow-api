@@ -119,19 +119,6 @@ func MetaAds(adAccountID, campaignID string) string {
 	return strings.Replace(MetaCampaign(adAccountID, campaignID), "/manage/campaigns", "/manage/ads", 1)
 }
 
-// MetaEdit opens an ad set (or, without one, its campaign) for editing in Meta Ads Manager. Facebook
-// shows some of its messages only there. Without either it is the ad account's campaigns.
-func MetaEdit(adAccountID, campaignID, adSetID string) string {
-	u := MetaCampaign(adAccountID, campaignID)
-	if digits(campaignID) == "" {
-		return u
-	}
-	if id := digits(adSetID); id != "" {
-		return strings.Replace(u, "/manage/campaigns?", "/manage/adsets/edit?", 1) + "&selected_adset_ids=" + id
-	}
-	return strings.Replace(u, "/manage/campaigns?", "/manage/campaigns/edit?", 1)
-}
-
 // TikTokCampaign is a campaign in TikTok Ads Manager for one advertiser.
 func TikTokCampaign(advertiserID, campaignID string) string {
 	u := "https://ads.tiktok.com/i18n/perf/campaign"

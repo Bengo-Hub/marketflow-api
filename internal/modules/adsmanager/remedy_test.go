@@ -11,10 +11,11 @@ import (
 // page". Every refusal gets steps and a page, the known ones their own.
 func TestEveryFailedAdHasARemedy(t *testing.T) {
 	const act = "act_145054189170160"
+	const manager = "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=145054189170160"
 	for why, want := range map[string]struct{ code, url, page string }{
-		needsOwner + "meta ad: 200 (code 31): This request requires the user to take a pending action: Tunadhani huenda mtu": {RemedyOwner, BillingURL(act), ""},
-		"gave up after 5 tries: meta ad: 200 (code 31): pending action":                                                      {RemedyOwner, BillingURL(act), ""},
-		holdLifted:               {RemedyLifted, "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=145054189170160", ""},
+		needsOwner + "meta ad: 200 (code 31): This request requires the user to take a pending action: Tunadhani huenda mtu": {RemedyOwner, manager, ""},
+		"gave up after 5 tries: meta ad: 200 (code 31): pending action":                                                      {RemedyOwner, manager, ""},
+		holdLifted:               {RemedyLifted, manager, ""},
 		needsWhatsApp + noNumber: {RemedyWhatsApp, WhatsAppLinkURL, ""},
 		"Meta did not accept the lead form: You must accept the Lead Generation Terms of Service":            {RemedyLeadTerms, LeadTermsURL, ""},
 		"the ad account is no longer connected; reconnect it":                                                {RemedyReconnect, "", integrationsPage},
@@ -49,24 +50,30 @@ func TestEveryFailedAdHasARemedy(t *testing.T) {
 		t.Errorf("a rejected ad: %+v", m)
 	}
 
-	// Facebook's button stands in billing or beside the ad set Meta already made. Nobody is sent to
-	// Create: on 2026-12-31 that step ended in three drafts that asked for a conversion event.
+	// Facebook's button stands on an ad only, and a refused boost has none: on 2027-01-01 an owner
+	// searched the ad set for it. The draft is Traffic, because one for Sales asks for a conversion event.
 	m = remedyFor(State{Stage: StageFailed, FailedAt: StageAd, CampaignID: "11", AdSetID: "22", Error: needsOwner}, act, "11", true)
 	steps := strings.Join(m.Steps, " ")
-	if len(m.Links) != 3 || !strings.Contains(m.Links[1].URL, "/adsets/edit?act=145054189170160&selected_campaign_ids=11&selected_adset_ids=22") || m.Links[2].Page != integrationsPage ||
-		!strings.Contains(steps, "Start authentication") || !strings.Contains(steps, "Do not press Create") || !strings.Contains(steps, "Discard drafts") ||
-		!strings.Contains(steps, "language to English") || !strings.Contains(steps, "Verifications and ad transparency") || !strings.Contains(steps, "does not end this one") ||
-		!strings.Contains(m.Text, "not about the goal") || !strings.Contains(m.Text, "writes to you") {
-		t.Errorf("a locked account: %+v", m)
+	if len(m.Links) != 4 || m.Links[1].URL != authenticationVideo || m.Links[2].URL != BillingURL(act) || m.Links[3].Page != integrationsPage {
+		t.Errorf("the links of a locked account: %+v", m.Links)
+	}
+	for _, want := range []string{"choose Traffic", "New Traffic Ad", "not on an ad set", "publish nothing", "Start authentication", "No email to choose", "Discard drafts",
+		"two-factor authentication", "language to English", "Verifications and ad transparency", "does not end this one"} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("the steps of a locked account miss %q", want)
+		}
+	}
+	if !strings.Contains(m.Text, "not about the goal") || !strings.Contains(m.Text, "writes to you") {
+		t.Errorf("a locked account: %s", m.Text)
 	}
 	// Without an ad set there is nothing to test with, so no daily look is promised.
-	if m = OwnerRemedy(act, "", ""); strings.Contains(m.Text, "writes to you") || strings.Contains(strings.Join(m.Steps, " "), "second button") {
+	if m = OwnerRemedy(act, false); strings.Contains(m.Text, "writes to you") {
 		t.Errorf("a locked account without a boost: %+v", m)
 	}
 
 	c := &ent.Campaign{Status: CampaignFailed, Metadata: map[string]any{"quote": Quote{AccountID: act},
 		"launch": stored{State: State{Stage: StageFailed, FailedAt: StageAd, Error: needsOwner + "x"}}}}
-	if m := RemedyOf(c); m == nil || !strings.HasSuffix(m.Links[0].URL, "?asset_id=145054189170160") {
+	if m := RemedyOf(c); m == nil || m.Links[0].URL != manager {
 		t.Errorf("the ad account of the boost is not in the link: %+v", m)
 	}
 	if u := BillingURL(""); strings.Contains(u, "asset_id") {
