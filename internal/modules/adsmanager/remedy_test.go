@@ -1,6 +1,7 @@
 package adsmanager
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,8 +55,18 @@ func TestEveryFailedAdHasARemedy(t *testing.T) {
 	// searched the ad set for it. The draft is Traffic, because one for Sales asks for a conversion event.
 	m = remedyFor(State{Stage: StageFailed, FailedAt: StageAd, CampaignID: "11", AdSetID: "22", Error: needsOwner}, act, "11", true)
 	steps := strings.Join(m.Steps, " ")
-	if len(m.Links) != 4 || m.Links[1].URL != authenticationVideo || m.Links[2].URL != BillingURL(act) || m.Links[3].Page != integrationsPage {
-		t.Errorf("the links of a locked account: %+v", m.Links)
+	// Every page is the button of the step that needs it (owner, 2027-01-01: "ready buttons and direct links").
+	for _, want := range []struct{ url, step string }{
+		{manager, "Press Create"}, {facebookLanguageURL, "language to English"}, {authenticationVideo, "New Traffic Ad"}, {facebookEmailURL, "No email to choose"},
+		{BillingURL(act), "in Meta billing"}, {facebookTwoFactorURL, "two-factor"}, {"", "Connect Meta again"},
+	} {
+		i := slices.IndexFunc(m.Links, func(l RemedyLink) bool { return l.URL == want.url })
+		if i < 0 || m.Links[i].Step < 1 || m.Links[i].Step > len(m.Steps) || !strings.Contains(m.Steps[m.Links[i].Step-1], want.step) {
+			t.Errorf("no button %q under the step %q: %+v", want.url, want.step, m.Links)
+		}
+	}
+	if m.Links[0].URL != manager {
+		t.Errorf("the page to start with is not first: %+v", m.Links[0])
 	}
 	for _, want := range []string{"choose Traffic", "New Traffic Ad", "not on an ad set", "publish nothing", "Start authentication", "No email to choose", "Discard drafts",
 		"two-factor authentication", "language to English", "Verifications and ad transparency", "does not end this one"} {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -31,12 +32,46 @@ const (
 	codeLaunchFailed  = adsmanager.RemedyOther
 	codeLaunchStopped = "LAUNCH_STOPPED"
 	codeLaunchRunning = "LAUNCH_RUNNING"
+	codeLaunchStarted = "LAUNCH_STARTED"
 )
+
+// launchSettles is how long Meta may go on calling a campaign paused after MarketFlow switched it on.
+// On 2027-01-01 Ads Manager still did a minute later.
+const launchSettles = 5 * time.Minute
+
+// outrun reports that a stored read of an ad account is older than the last launch that went live in
+// it. Such a copy called a running ad "paused" and told its owner to press Resume, for up to half an
+// hour (owner, 2027-01-01: "why does the ad always start paused??"). While Meta settles, a copy counts
+// for a minute.
+func outrun(readAt, live, now time.Time) bool {
+	if live.IsZero() || readAt.IsZero() {
+		return false
+	}
+	return readAt.Before(live) || readAt.Before(live.Add(launchSettles)) && now.Sub(readAt) > time.Minute
+}
+
+// lastLive is when the newest boost among the records was switched on.
+func lastLive(locals []*ent.Campaign) time.Time {
+	var last time.Time
+	for _, c := range locals {
+		if at := adsmanager.WentLive(c); at.After(last) {
+			last = at
+		}
+	}
+	return last
+}
 
 // markLaunch shows a campaign whose MarketFlow launch is not finished for what it is: failed, being
 // set up, or stopped by the owner before it started. A campaign that runs keeps its status, one that
 // was only switched on in Ads Manager with no running ad in it does not run (inside.go).
-func markLaunch(r *Row, c *ent.Campaign) {
+func markLaunch(r *Row, c *ent.Campaign, now time.Time) {
+	// Switched on a moment ago, and Meta does not show it yet. One the owner paused since is paused.
+	if at := adsmanager.WentLive(c); !at.IsZero() && now.Sub(at) < launchSettles && r.Status == StatusPaused && c.Status == "active" {
+		f := Fix{Code: codeLaunchStarted, Severity: sevInfo, Title: "MarketFlow has just switched the ad on",
+			Fix: "Meta needs a few minutes to show that. There is nothing to press."}
+		r.Status, r.Fixes, r.StatusReasons, r.StatusCodes = StatusActive, []Fix{f}, []string{f.Title}, []string{f.Code}
+		return
+	}
 	left := adsmanager.Unfinished(c)
 	hollow := r.Status == StatusNotDelivering && len(r.Fixes) > 0 && (r.Fixes[0].Code == codeNoAds || r.Fixes[0].Code == codeAdsOff)
 	if left == nil || r.Status != StatusPaused && r.Status != StatusInReview && r.Status != StatusFailed && !hollow {
@@ -82,7 +117,7 @@ func launchFailed(left *adsmanager.LaunchLeft) Fix {
 func launchStep(stage string) Fix {
 	switch stage {
 	case adsmanager.StageReview:
-		return Fix{Severity: sevInfo, Title: "Meta is reviewing the ad", Fix: "This usually takes less than a day. The ad starts by itself once Meta approves it."}
+		return Fix{Severity: sevInfo, Title: "Meta is reviewing the ad", Fix: "This usually takes less than a day. Until then the ad stands switched off in Ads Manager, so it spends nothing. MarketFlow switches it on once Meta approves it: there is nothing to press."}
 	case adsmanager.StageFunding:
 		return Fix{Severity: sevBlocking, Title: "Approved, waiting for the ad money",
 			Fix: "Add the money on Meta, or raise the ad account's spending limit when that is what is used up. The ad then starts by itself."}

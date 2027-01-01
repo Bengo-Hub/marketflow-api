@@ -109,7 +109,7 @@ func (in metaInput) lockItem() []Item {
 	}
 	return []Item{{Key: "meta.lock", Title: how.Title, Status: StatusAction,
 		Detail: "On " + in.LockedAt.Format("2 January") + " Facebook refused a new ad on this ad account. " + how.Text + " Press Check again when you have done it: MarketFlow then asks Facebook with a test that makes no ad and costs nothing.",
-		Steps:  how.Steps, Link: &Link{Label: how.Links[0].Label, URL: how.Links[0].URL}}}
+		Steps:  how.Steps, Links: how.Links, Link: &Link{Label: how.Links[0].Label, URL: how.Links[0].URL}}}
 }
 
 // may reports whether the person granted a permission; unknown scopes are left to Meta to judge.

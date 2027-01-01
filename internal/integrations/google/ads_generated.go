@@ -52,16 +52,36 @@ type AssetRow struct {
 
 // GroupDetail is one asset group with every asset in it.
 type GroupDetail struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	AdStrength string     `json:"ad_strength"`
-	Status     string     `json:"status"`
-	Assets     []AssetRow `json:"assets"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	AdStrength string `json:"ad_strength"`
+	Status     string `json:"status"`
+	// Approval is Google's review of the group as a whole (APPROVED_LIMITED or DISAPPROVED). A
+	// campaign can be "limited by policy" while no single asset is (read live, 2027-01-01).
+	Approval string     `json:"approval,omitempty"`
+	Assets   []AssetRow `json:"assets"`
+}
+
+// heldBack turns Google's reasons of a group or an asset in it into an approval status: "approved
+// but limited by policies" and "refused" (AssetGroupPrimaryStatusReason and
+// AssetLinkPrimaryStatusReason, v26, read 2027-01-01).
+func heldBack(m map[string]any) string {
+	out := ""
+	list, _ := m["primaryStatusReasons"].([]any)
+	for _, r := range list {
+		switch r {
+		case "ASSET_GROUP_DISAPPROVED", "ASSET_DISAPPROVED":
+			return "DISAPPROVED"
+		case "ASSET_GROUP_LIMITED", "ASSET_APPROVED_LABELED":
+			out = "APPROVED_LIMITED"
+		}
+	}
+	return out
 }
 
 // assetRowsQuery reads asset group assets with their source; where narrows it.
 const assetRowsQuery = "SELECT asset_group.id, campaign.id, campaign.name, asset_group_asset.field_type, asset_group_asset.source, " +
-	"asset_group_asset.status, asset_group_asset.primary_status, asset_group_asset.policy_summary.approval_status, " +
+	"asset_group_asset.status, asset_group_asset.primary_status, asset_group_asset.primary_status_reasons, asset_group_asset.policy_summary.approval_status, " +
 	"asset_group_asset.policy_summary.policy_topic_entries, asset.id, asset.type, asset.text_asset.text, " +
 	"asset.image_asset.full_size.url, asset.image_asset.full_size.width_pixels, asset.image_asset.full_size.height_pixels, " +
 	"asset.youtube_video_asset.youtube_video_id FROM asset_group_asset WHERE "
@@ -81,6 +101,8 @@ func assetRowOf(r map[string]any) AssetRow {
 	switch s := text(ps, "approvalStatus"); s {
 	case "APPROVED_LIMITED", "AREA_OF_INTEREST_ONLY", "DISAPPROVED":
 		row.Approval, row.PolicyTopics = s, policyTopics(ps)
+	default:
+		row.Approval = heldBack(l)
 	}
 	return row
 }
@@ -104,7 +126,7 @@ func (a Ads) CampaignAssets(ctx context.Context, customerID, campaignID string) 
 	if !digitsOnly.MatchString(campaignID) {
 		return nil, fmt.Errorf("google ads: %q is not a campaign id", campaignID)
 	}
-	rows, err := a.search(ctx, customerID, "SELECT campaign.id, asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status FROM asset_group "+
+	rows, err := a.search(ctx, customerID, "SELECT campaign.id, asset_group.id, asset_group.name, asset_group.ad_strength, asset_group.status, asset_group.primary_status_reasons FROM asset_group "+
 		"WHERE campaign.id = "+campaignID+" AND asset_group.status != 'REMOVED' LIMIT 50")
 	if err != nil {
 		return nil, err
@@ -114,7 +136,7 @@ func (a Ads) CampaignAssets(ctx context.Context, customerID, campaignID string) 
 	for _, r := range rows {
 		g := obj(r, "assetGroup")
 		at[idText(g["id"])] = len(out)
-		out = append(out, GroupDetail{ID: idText(g["id"]), Name: text(g, "name"), AdStrength: text(g, "adStrength"), Status: text(g, "status"), Assets: []AssetRow{}})
+		out = append(out, GroupDetail{ID: idText(g["id"]), Name: text(g, "name"), AdStrength: text(g, "adStrength"), Status: text(g, "status"), Approval: heldBack(g), Assets: []AssetRow{}})
 	}
 	if len(out) == 0 {
 		return out, nil

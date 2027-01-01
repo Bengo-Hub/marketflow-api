@@ -155,12 +155,10 @@ func BuildQuote(a *meta.AdAccount, budget int64, days, launchCredits int) Quote 
 // reached (2026-12-30: KES 431 left for a boost of KES 4,550). It stops no launch: the
 // owner may raise the limit while the ad is in review.
 func limitNote(a *meta.AdAccount, budget int64) string {
-	limit, _ := strconv.ParseInt(strings.TrimSpace(a.SpendCap), 10, 64)
-	spent, _ := strconv.ParseInt(strings.TrimSpace(a.AmountSpent), 10, 64)
-	if limit <= 0 || budget <= 0 {
+	left, limited := LimitLeft(a)
+	if !limited || budget <= 0 {
 		return ""
 	}
-	left := FromMinor(strconv.FormatInt(max(limit-spent, 0), 10), a.Currency)
 	switch {
 	case left <= 0:
 		return "This ad account has reached its own spending limit on Meta, so none of its ads run. Raise the limit on Meta's billing page."
@@ -169,6 +167,17 @@ func limitNote(a *meta.AdAccount, budget int64) string {
 			money(left, a.Currency), money(budget, a.Currency))
 	}
 	return ""
+}
+
+// LimitLeft is what an ad account's own spending limit on Meta leaves, in whole units; limited is
+// false for an account without one.
+func LimitLeft(a *meta.AdAccount) (left int64, limited bool) {
+	limit, _ := strconv.ParseInt(strings.TrimSpace(a.SpendCap), 10, 64)
+	spent, _ := strconv.ParseInt(strings.TrimSpace(a.AmountSpent), 10, 64)
+	if limit <= 0 {
+		return 0, false
+	}
+	return FromMinor(strconv.FormatInt(max(limit-spent, 0), 10), a.Currency), true
 }
 
 // parseAmount reads funding_source_details.amount, which Meta returns as display text such as

@@ -26,10 +26,12 @@ type Remedy struct {
 }
 
 // RemedyLink is a page the owner opens. Page is one of MarketFlow's own, under the business's slug.
+// Step is the number of the step it belongs to, whose button it then is; 0 stands below all steps.
 type RemedyLink struct {
 	Label string `json:"label"`
 	URL   string `json:"url,omitempty"`
 	Page  string `json:"page,omitempty"`
+	Step  int    `json:"step,omitempty"`
 }
 
 // Remedy codes.
@@ -72,6 +74,14 @@ func accountQuality(act string) string {
 // number (Kyrios Systems, 2 minutes, looked at on 2027-01-01; the button comes at 0:38).
 const authenticationVideo = "https://www.youtube.com/watch?v=xZ8rcWJcrjE"
 
+// Pages of a person's own Facebook login. Facebook answers 404 for an Accounts Center page that does not
+// exist, and these two asked for a sign-in (2027-01-01).
+const (
+	facebookLanguageURL  = "https://www.facebook.com/settings/?tab=language"
+	facebookEmailURL     = "https://accountscenter.facebook.com/personal_info/contact_points"
+	facebookTwoFactorURL = "https://accountscenter.facebook.com/password_and_security/two_factor"
+)
+
 // OwnerRemedy clears Facebook's hold on an ad account's new ads (error 31, subcode 3858385). watched
 // says that the daily look (adsetup lookAtLock) runs for it, which needs the parts of a boost that is
 // already there. Meta has no page about the hold: what clears it was read on 2026-12-30 and 2027-01-01
@@ -82,6 +92,7 @@ const authenticationVideo = "https://www.youtube.com/watch?v=xZ8rcWJcrjE"
 // Facebook shows its button on an ad only, and a refused boost has none. On 2027-01-01 an owner whom
 // the steps sent to the ad set searched there for nothing, so a draft ad is made. Traffic, because on
 // 2026-12-31 drafts with the goal Sales asked for a conversion event and that was taken for the cause.
+// The same day that owner did these steps, and Facebook took the next ad after two days of refusals.
 // The steps name the page "Verifications and ad transparency" because two owners had done that check
 // (who pays for an ad) and took it for this one, and English because Facebook in Swahili, translated
 // back by the browser, showed buttons that are not called what the steps say.
@@ -93,16 +104,23 @@ func OwnerRemedy(act string, watched bool) *Remedy {
 	return &Remedy{Code: RemedyOwner, Title: "Facebook wants the person who connected Meta to confirm it is them", Text: text,
 		Steps: []string{
 			"On a computer, sign in to Facebook as the person who connected Meta to MarketFlow, in a private window. Set Facebook's language to English, and turn off page translation, any VPN and browser add-ons: they hide or rename Facebook's buttons.",
-			"Open Ads Manager with the button below. Press Create, choose Traffic and press Continue. If it asks, choose Manual traffic campaign. This is only a draft: fill in nothing, publish nothing, and it costs nothing.",
+			"Open Ads Manager. Press Create, choose Traffic and press Continue. If it asks, choose Manual traffic campaign. This is only a draft: fill in nothing, publish nothing, and it costs nothing.",
 			"In the list on the left click the third line, New Traffic Ad. Facebook shows its button only on an ad, not on a campaign and not on an ad set.",
-			"On the right stands a red box, Review 1 error or Verifying your changes. Press Start authentication in it, choose your email, press Send email and paste the code. No email to choose? Add one to this Facebook login in Accounts Center first.",
+			"On the right stands a red box, Review 1 error or Verifying your changes. Press Start authentication in it, choose your email, press Send email and paste the code. No email to choose? Add one to this Facebook login first, under Contact info.",
 			"Close the draft and press Discard drafts. Then open the ad that failed in MarketFlow and press Try again. Do not boost the video a second time: Facebook refuses that one too. Your ad still gets its full number of days.",
-			"No red box? Look for Start authentication in Meta billing too. Not there either: turn on two-factor authentication for this Facebook login in Accounts Center, leave the ad alone for two days, then press Try again. The check often ends by itself after 2 to 5 days.",
+			"No red box? Look for Start authentication in Meta billing too. Not there either: turn on two-factor authentication for this Facebook login, leave the ad alone for two days, then press Try again. The check often ends by itself after 2 to 5 days.",
 			"The page Verifications and ad transparency, with Verify yourself or an organization, is another check: who stands behind an ad and who pays for it. Being verified there does not end this one.",
 			"Refused again after the code? Connect Meta again with the same Facebook login, then press Try again.",
 		},
-		Links: []RemedyLink{{Label: "Open Ads Manager", URL: adlinks.MetaCampaign(act, "")}, {Label: "Watch it done (2 minutes)", URL: authenticationVideo},
-			{Label: "Open Meta billing", URL: BillingURL(act)}, {Label: "Connect Meta again", Page: integrationsPage}}}
+		Links: []RemedyLink{
+			{Label: "Open Ads Manager", URL: adlinks.MetaCampaign(act, ""), Step: 2},
+			{Label: "Set the language", URL: facebookLanguageURL, Step: 1},
+			{Label: "Watch it done (2 minutes)", URL: authenticationVideo, Step: 3},
+			{Label: "Add an email", URL: facebookEmailURL, Step: 4},
+			{Label: "Open Meta billing", URL: BillingURL(act), Step: 6},
+			{Label: "Turn on two-factor", URL: facebookTwoFactorURL, Step: 6},
+			{Label: "Connect Meta again", Page: integrationsPage, Step: 8},
+		}}
 }
 
 // holdLifted stands in place of Facebook's refusal once Facebook passed a test ad on the account

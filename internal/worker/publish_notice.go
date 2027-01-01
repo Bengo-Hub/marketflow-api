@@ -74,14 +74,20 @@ func whatToDo(f adsmanager.FailedLaunch) string {
 		}
 	}
 	b.WriteString("\n\nWhat to do:")
-	for i, s := range f.Remedy.Steps {
-		fmt.Fprintf(&b, "\n%d. %s", i+1, s)
-	}
-	for _, l := range f.Remedy.Links {
-		if l.URL != "" { // MarketFlow's own pages are reached from the ad's page below
-			b.WriteString("\n\n" + l.Label + ": " + l.URL)
+	// A link stands under its step, one of no step below them all. MarketFlow's own pages are reached
+	// from the ad's page at the end of the mail.
+	links := func(step int, before string) {
+		for _, l := range f.Remedy.Links {
+			if l.URL != "" && l.Step == step {
+				b.WriteString(before + l.Label + ": " + l.URL)
+			}
 		}
 	}
+	for i, s := range f.Remedy.Steps {
+		fmt.Fprintf(&b, "\n%d. %s", i+1, s)
+		links(i+1, "\n   ")
+	}
+	links(0, "\n\n")
 	return b.String()
 }
 

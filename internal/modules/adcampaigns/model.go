@@ -57,15 +57,35 @@ type Row struct {
 	Impressions int64    `json:"impressions"`
 	Clicks      int64    `json:"clicks"`
 	Conversions float64  `json:"conversions"`
-	Spend       float64  `json:"spend"`
-	Leads       int      `json:"leads"` // MarketFlow leads attributed to the campaign
-	StartDate   string   `json:"start_date,omitempty"`
-	EndDate     string   `json:"end_date,omitempty"`
+	// ResultsAre says what the conversions are ("WhatsApp chats"), for a boost MarketFlow launched.
+	ResultsAre string  `json:"results_are,omitempty"`
+	Spend      float64 `json:"spend"`
+	Leads      int     `json:"leads"` // MarketFlow leads attributed to the campaign
+	StartDate  string  `json:"start_date,omitempty"`
+	EndDate    string  `json:"end_date,omitempty"`
 	// ManageURL opens the campaign in the platform's owner console; ViewURL is the public page
 	// people can see (ad library, transparency centre), safe to share.
 	ManageURL string `json:"manage_url,omitempty"`
 	ViewURL   string `json:"view_url,omitempty"`
 	CanToggle bool   `json:"can_toggle"`
+}
+
+// addUp makes the row's totals the sum of its days, read just now, while the row comes from a stored
+// read up to half an hour old: the page then showed 17 clicks above and 20 below (owner, 2027-01-01).
+// Views, clicks, results and spend add up over days; reach would not, and is not here. No days leave
+// the row as it was.
+func (r *Row) addUp(days []Day) bool {
+	if len(days) == 0 {
+		return false
+	}
+	r.Impressions, r.Clicks, r.Conversions, r.Spend = 0, 0, 0, 0
+	for _, d := range days {
+		r.Impressions += d.Impressions
+		r.Clicks += d.Clicks
+		r.Conversions += d.Conversions
+		r.Spend += d.Spend
+	}
+	return true
 }
 
 // Day is one day's results.

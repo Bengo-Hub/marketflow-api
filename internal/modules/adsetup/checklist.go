@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 )
 
 // Item statuses.
@@ -71,7 +73,9 @@ type Item struct {
 	// Support is the provider's own words, for MarketFlow support, not shown as an explanation.
 	Support string `json:"support,omitempty"`
 	Link    *Link  `json:"link,omitempty"`
-	Fix     *Fix   `json:"fix,omitempty"`
+	// Links are the pages of the steps, when more than one is needed; Link is then the first of them.
+	Links []adsmanager.RemedyLink `json:"links,omitempty"`
+	Fix   *Fix                    `json:"fix,omitempty"`
 	// Auto is what MarketFlow did or is doing here by itself (auto_setup.go).
 	Auto *AutoNote `json:"auto,omitempty"`
 	// Confirm marks a point no platform lets MarketFlow read: the owner may tick it as done, and

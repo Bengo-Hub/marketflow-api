@@ -319,7 +319,8 @@ func fewAds(in Input, t Thresholds) (Finding, bool) {
 	if short > 1 {
 		sets = fmt.Sprintf("%d ad sets have", short)
 	}
-	return Finding{Code: CodeFewAds, Severity: Limiting, Title: "Too few ads to compare",
+	// A tip: an ad set with one ad runs fully (owner, 2027-01-01, on a boost that ran well).
+	return Finding{Code: CodeFewAds, Severity: Info, Title: "More ads would show which one works best",
 		Fix: fmt.Sprintf("%s fewer than %d ads running, so %s has nothing to rotate and the ad tires sooner. Add 2 or 3 more from the Studio to the same ad set, each with a different opening, picture or offer, and %s will show the one that works best.",
 			sets, t.MinAdsPerSet, in.Platform, in.Platform)}, true
 }

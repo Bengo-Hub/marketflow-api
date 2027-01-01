@@ -159,6 +159,12 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 	if err != nil {
 		return nil, err
 	}
+	locals, err := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.ScopeEQ("tenant")).
+		Order(ent.Desc(campaign.FieldCreatedAt)).Limit(500).All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read campaigns: %w", err)
+	}
+	live := lastLive(locals)
 	res := &Result{Days: days, CacheMinutes: int(s.CacheTTL(ctx) / time.Minute), Data: []Row{}, Sources: []SourceState{}}
 	var (
 		mu  sync.Mutex
@@ -183,6 +189,9 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 			rctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 			defer cancel()
 			read, err := s.readAccount(rctx, acc, days, refresh)
+			if err == nil && !refresh && platform == Meta && outrun(read.ReadAt, live, s.now()) {
+				read, err = s.readAccount(rctx, acc, days, true)
+			}
 			st := SourceState{Platform: platform, AccountID: acc.ID.String(), AccountName: acc.DisplayName, ReadAt: read.ReadAt}
 			if err != nil {
 				st.Error = readError(err)
@@ -206,9 +215,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 	}
 	wg.Wait()
 	sort.Strings(res.Platforms)
-	if err := s.merge(ctx, tid, res); err != nil {
-		return nil, err
-	}
+	s.merge(ctx, tid, res, locals)
 	s.viewLinks(ctx, tid, res.Data)
 	sort.SliceStable(res.Data, func(i, j int) bool {
 		a, b := statusRank(res.Data[i].Status), statusRank(res.Data[j].Status)
@@ -223,12 +230,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 
 // merge links platform rows to the MarketFlow records that launched them (one row each, with the
 // record's leads) and adds the records that run on no platform yet (drafts, organic, manual).
-func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
-	locals, err := s.db.Campaign.Query().Where(campaign.TenantID(tid), campaign.ScopeEQ("tenant")).
-		Order(ent.Desc(campaign.FieldCreatedAt)).Limit(500).All(ctx)
-	if err != nil {
-		return fmt.Errorf("read campaigns: %w", err)
-	}
+func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result, locals []*ent.Campaign) {
 	ids := make([]uuid.UUID, 0, len(locals))
 	byExt := map[string]*ent.Campaign{}
 	for _, c := range locals {
@@ -247,7 +249,10 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 		if c, ok := byExt[r.Platform+":"+r.ExternalID]; ok {
 			id := c.ID
 			r.CampaignID, r.MadeInMF, r.Leads = &id, true, leads[c.ID]+r.Leads
-			markLaunch(r, c)
+			// The goal as the owner chose it: Meta calls "WhatsApp chats" Engagement (owner, 2027-01-01:
+			// "why did the add change to engagement").
+			r.Objective, r.ResultsAre = cmp.Or(adsmanager.GoalName(c), r.Objective), adsmanager.ResultName(c)
+			markLaunch(r, c, s.now())
 			used[c.ID] = true
 		}
 	}
@@ -262,10 +267,10 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 		}
 		r := Row{Key: MarketFlow + ":" + c.ID.String(), Platform: p, CampaignID: &id, MadeInMF: true, Name: c.Name,
 			Status: localStatus(c.Status), PlatformStatus: c.Status, Objective: cmp.Or(adsmanager.GoalName(c), humanWord(c.CampaignType)), Leads: leads[c.ID],
-			ExternalID: externalIDOf(c)}
+			ResultsAre: adsmanager.ResultName(c), ExternalID: externalIDOf(c)}
 		r.Currency = c.Currency
 		linkLaunchAccount(&r, c)
-		markLaunch(&r, c)
+		markLaunch(&r, c, s.now())
 		if c.BudgetDaily != nil {
 			r.DailyBudget = *c.BudgetDaily
 		}
@@ -277,7 +282,6 @@ func (s *Service) merge(ctx context.Context, tid uuid.UUID, res *Result) error {
 		}
 		res.Data = append(res.Data, r)
 	}
-	return nil
 }
 
 // externalIDOf is the platform's campaign id of a MarketFlow record that launched one.
@@ -422,6 +426,9 @@ func (s *Service) Get(ctx context.Context, tid uuid.UUID, platform, accountID, e
 		return d, nil
 	}
 	d.Days = dayRows
+	if d.Row.addUp(dayRows) {
+		d.Source.ReadAt = s.now().UTC()
+	}
 	// What the daily results show that no status names (adhealth, every platform).
 	addFixes(&d.Row, s.resultFixes(ctx, tid, d.Row, dayRows, from, s.readLive(ctx, src, acc, d.Row)))
 	return d, nil

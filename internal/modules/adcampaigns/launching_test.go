@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -21,7 +22,7 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 		SetExternalID("act_1").SetDisplayName("Shop Meta").SetStatus("active").SaveX(ctx)
 	launch := func(ext, status string, state map[string]any) uuid.UUID {
 		return db.Campaign.Create().SetTenantID(tid).SetName("Boost " + ext).SetPlatform("meta").SetStatus(status).SetMetaCampaignID(ext).
-			SetMetadata(map[string]any{"launch": map[string]any{"state": state}}).SaveX(ctx).ID
+			SetMetadata(map[string]any{"launch": map[string]any{"state": state, "plan": map[string]any{"objective": "OUTCOME_ENGAGEMENT"}}}).SaveX(ctx).ID
 	}
 	ids := map[string]uuid.UUID{
 		"failed":   launch("failed", "failed", map[string]any{"stage": "failed", "failed_at": "ad", "error": "gave up after 5 tries: Meta gave no id"}),
@@ -30,6 +31,8 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 		"funding":  launch("funding", "launching", map[string]any{"stage": "funding"}),
 		"stopped":  launch("stopped", "paused", map[string]any{"stage": "review"}),
 		"live":     launch("live", "paused", map[string]any{"stage": "live"}),
+		"started":  launch("started", "active", map[string]any{"stage": "live", "live_at": time.Now().Add(-time.Minute)}),
+		"held":     launch("held", "paused", map[string]any{"stage": "live", "live_at": time.Now().Add(-time.Minute)}),
 		"spending": launch("spending", "failed", map[string]any{"stage": "failed", "failed_at": "ad"}),
 		"nowa": launch("nowa", "failed", map[string]any{"stage": "failed", "failed_at": "adset",
 			"error": "Meta did not accept the audience, budget or goal of this ad: Invalid parameter: Your Page is not linked to a WhatsApp account."}),
@@ -38,7 +41,7 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 	}
 	src := &fakeSource{platform: Meta, accType: "meta_ad_account"}
 	for ext := range ids {
-		r := Row{Platform: Meta, ExternalID: ext, Status: StatusPaused, CanToggle: true, Fixes: statusFixes(metaStatusFixes, "PAUSED", "", "Meta")}
+		r := Row{Platform: Meta, ExternalID: ext, Status: StatusPaused, Objective: "Engagement", CanToggle: true, Fixes: statusFixes(metaStatusFixes, "PAUSED", "", "Meta")}
 		if ext == "spending" { // switched on by hand in Ads Manager
 			r.Status, r.Fixes = StatusActive, nil
 		}
@@ -60,6 +63,8 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 		"funding": {StatusInReview, codeLaunchRunning, "spending limit"},
 		"stopped": {StatusPaused, codeLaunchStopped, "Resume it"},
 		"live":    {StatusPaused, "PAUSED", "Resume it here"},
+		"started": {StatusActive, codeLaunchStarted, "nothing to press"}, // switched on a minute ago, Meta still says paused
+		"held":    {StatusPaused, "PAUSED", "Resume it here"},            // and paused by the owner since
 		"nowa":    {StatusFailed, adsmanager.RemedyWhatsApp, "Website visits"},
 		"locked":  {StatusFailed, adsmanager.RemedyOwner, "Press Start authentication in it"},
 	} {
@@ -68,6 +73,10 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 			!strings.Contains(r.Fixes[0].Fix+" "+strings.Join(r.Fixes[0].Steps, " "), want.says) {
 			t.Errorf("%s: %s %+v", ext, r.Status, r.Fixes)
 		}
+	}
+	// The goal reads as the owner chose it, not as Meta files it.
+	if r := rows["started"]; r.Objective != "WhatsApp chats" || r.ResultsAre != "WhatsApp chats" {
+		t.Errorf("the goal of a boost for chats: %q, results %q", r.Objective, r.ResultsAre)
 	}
 	// The cause comes first, in the list as well.
 	if r := rows["failed"]; !strings.HasPrefix(r.Fixes[0].Fix, "gave up after 5 tries: Meta gave no id. ") || !strings.Contains(r.StatusReasons[0], "Meta gave no id") {

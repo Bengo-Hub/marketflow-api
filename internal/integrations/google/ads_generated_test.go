@@ -25,7 +25,7 @@ func TestCampaignAssetsSource(t *testing.T) {
 			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"YOUTUBE_VIDEO","source":"ADVERTISER","status":"ENABLED","primaryStatus":"NOT_ELIGIBLE","policySummary":{"approvalStatus":"APPROVED_LIMITED","policyTopicEntries":[{"topic":"HEALTH_IN_PERSONALIZED_ADS","type":"LIMITED"},{"topic":"BRAND_NAMES","type":"DESCRIPTIVE"}]}},"asset":{"id":"1","type":"YOUTUBE_VIDEO","youtubeVideoAsset":{"youtubeVideoId":"abc"}}},
 			{"assetGroup":{"id":"6779714290"},"assetGroupAsset":{"fieldType":"MARKETING_IMAGE","source":"AUTOMATICALLY_CREATED","status":"ENABLED","primaryStatus":"ELIGIBLE","policySummary":{"approvalStatus":"APPROVED","policyTopicEntries":[{"topic":"BRAND_NAMES","type":"DESCRIPTIVE"}]}},"asset":{"id":"2","type":"IMAGE","imageAsset":{"fullSize":{"url":"https://tpc.googlesyndication.com/x.jpg","widthPixels":"1200","heightPixels":"628"}}}}]}`))
 		case strings.Contains(body.Query, "FROM asset_group "):
-			_, _ = w.Write([]byte(`{"results":[{"assetGroup":{"id":"6779714290","name":"Asset Group 1 (lead page)","adStrength":"AVERAGE","status":"ENABLED"}}]}`))
+			_, _ = w.Write([]byte(`{"results":[{"assetGroup":{"id":"6779714290","name":"Asset Group 1 (lead page)","adStrength":"AVERAGE","status":"ENABLED","primaryStatusReasons":["ASSET_GROUP_LIMITED","CAMPAIGN_PAUSED"]}}]}`))
 		default:
 			t.Errorf("unexpected query %s", body.Query)
 		}
@@ -47,6 +47,15 @@ func TestCampaignAssetsSource(t *testing.T) {
 	}
 	if a := g.Assets[1]; a.Approval != "" || a.PolicyTopics != nil {
 		t.Fatalf("an approved asset carries no reason: %+v", a)
+	}
+	// The group can be limited although no asset is, and an asset's reason can stand outside its review.
+	if g.Approval != "APPROVED_LIMITED" {
+		t.Fatalf("limited group %+v", g)
+	}
+	for reason, want := range map[string]string{"ASSET_APPROVED_LABELED": "APPROVED_LIMITED", "ASSET_DISAPPROVED": "DISAPPROVED", "ASSET_LINK_PAUSED": ""} {
+		if a := assetRowOf(map[string]any{"assetGroupAsset": map[string]any{"primaryStatusReasons": []any{reason}}}); a.Approval != want {
+			t.Errorf("%s: %q", reason, a.Approval)
+		}
 	}
 	if _, err := ads.CampaignAssets(context.Background(), "1", "1 OR 1=1"); err == nil {
 		t.Fatal("a campaign id that is not digits must be refused")

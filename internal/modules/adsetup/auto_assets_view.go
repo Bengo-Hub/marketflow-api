@@ -79,8 +79,9 @@ type GroupAssetsView struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
 	AdStrength      string            `json:"ad_strength"`
-	Status          string            `json:"status"`  // ENABLED or PAUSED
-	Missing         []Need            `json:"missing"` // for Google's "Excellent"
+	Status          string            `json:"status"`             // ENABLED or PAUSED
+	Approval        string            `json:"approval,omitempty"` // Google's review of the whole group, when it holds it back
+	Missing         []Need            `json:"missing"`            // for Google's "Excellent"
 	Counts          map[string]Count  `json:"counts"`
 	Assets          []google.AssetRow `json:"assets"`
 	SearchThemes    SearchThemesView  `json:"search_themes"`
@@ -100,7 +101,7 @@ func assetsView(groups []google.GroupDetail, signals []google.Signal, brand []go
 	out := make([]GroupAssetsView, 0, len(groups))
 	for _, g := range groups {
 		g.Assets = append(append([]google.AssetRow{}, g.Assets...), brand...)
-		v := GroupAssetsView{ID: g.ID, Name: g.Name, AdStrength: g.AdStrength, Status: g.Status, Counts: map[string]Count{}, Assets: g.Assets,
+		v := GroupAssetsView{ID: g.ID, Name: g.Name, AdStrength: g.AdStrength, Status: g.Status, Approval: g.Approval, Counts: map[string]Count{}, Assets: g.Assets,
 			SearchThemes: SearchThemesView{Limit: google.MaxSearchThemes, Items: []ThemeView{}}}
 		for f, l := range assetLimits {
 			v.Counts[f] = Count{Limit: l}

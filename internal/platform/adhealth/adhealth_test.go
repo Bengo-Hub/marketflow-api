@@ -189,7 +189,7 @@ func TestFewAds(t *testing.T) {
 	days := series(5, func(int) Day { return Day{Impressions: 900, Clicks: 9, Results: 1} })
 	in := Input{Platform: "Meta", Active: true, Days: days, Now: now, AdSets: []AdSet{{Ads: 1}, {Ads: 1}, {Ads: 3}}}
 	f, ok := has(Check(in, Defaults), CodeFewAds)
-	if !ok || !strings.HasPrefix(f.Fix, "2 ad sets have fewer than 2 ads") || f.Severity != Limiting {
+	if !ok || !strings.HasPrefix(f.Fix, "2 ad sets have fewer than 2 ads") || f.Severity != Info {
 		t.Fatalf("two single-ad sets: %+v", Check(in, Defaults))
 	}
 	in.AdSets = []AdSet{{Ads: 1, Mixed: true}, {Ads: 2}}
