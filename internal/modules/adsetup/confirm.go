@@ -33,9 +33,14 @@ const (
 	metaLockTry    = "facebook_lock_try_at"    // the test was last sent
 )
 
-// lockTestEvery keeps an owner who presses Check again from sending test after test to an account
-// Facebook already looks at closely.
-const lockTestEvery = 10 * time.Minute
+const (
+	// lockTestEvery keeps an owner who presses Check again from sending test after test to an account
+	// Facebook already looks at closely.
+	lockTestEvery = 10 * time.Minute
+	// lockLookEvery is the least time between Facebook's last refusal or test and MarketFlow's own
+	// next question: once a day, with room for the set-up run not to come at the same minute.
+	lockLookEvery = 20 * time.Hour
+)
 
 func stampOf(a *ent.ConnectedAccount, key string) time.Time {
 	s, _ := a.Metadata[key].(string)
@@ -62,13 +67,44 @@ func (h *Handler) launches(ctx context.Context, tid uuid.UUID) []adsmanager.Laun
 	return out
 }
 
-// testLock asks Facebook, when it refused this account's last change until its owner confirms who they
-// are, whether it would take an ad now. It uses the parts of a boost that is already there. No ad is
-// made. It answers the account as it stands afterwards.
+// testLock asks Facebook for an owner who pressed Check again, when it refused this account's last
+// change until its owner confirms who they are. It answers the account as it stands afterwards.
 func (h *Handler) testLock(ctx context.Context, a *ent.ConnectedAccount) *ent.ConnectedAccount {
 	now := time.Now()
 	at, locked := metalock.Since(a, now)
-	if a.AccountType != typeMeta || h.Meta == nil || !locked || lockTestedAt(a).After(at) || now.Sub(stampOf(a, metaLockTry)) < lockTestEvery {
+	if !locked || lockTestedAt(a).After(at) || now.Sub(stampOf(a, metaLockTry)) < lockTestEvery {
+		return a
+	}
+	return h.askAboutLock(ctx, a, at, true)
+}
+
+// lookAtLock is MarketFlow's own question once a day, for as many days after Facebook's last refusal as
+// the settings say: the hold often ends by itself, and nothing tells the owner (2026-12-31, an ad that
+// could have run waited until somebody looked). It reports whether to come back in a day.
+func (h *Handler) lookAtLock(ctx context.Context, a *ent.ConnectedAccount, days int) bool {
+	now := time.Now()
+	at, locked := metalock.Since(a, now)
+	tested, last := lockTestedAt(a), at
+	if t := stampOf(a, metaLockTry); t.After(last) {
+		last = t
+	}
+	switch {
+	case !locked || tested.After(at) || now.Sub(at) > time.Duration(days)*24*time.Hour:
+		return false
+	case at.Sub(tested) < 7*24*time.Hour:
+		return false // Facebook passed a test and refused the real ad after it: the test does not see this hold
+	case now.Sub(last) < lockLookEvery:
+		return true
+	}
+	return !lockTestedAt(h.askAboutLock(ctx, a, at, false)).After(at)
+}
+
+// askAboutLock asks Facebook whether it would take an ad now, with the parts of a boost that is already
+// there. No ad is made. at is the refusal it is about. A refusal counts as a new one only when the owner
+// asked: MarketFlow's own question must not keep itself going.
+func (h *Handler) askAboutLock(ctx context.Context, a *ent.ConnectedAccount, at time.Time, byOwner bool) *ent.ConnectedAccount {
+	now := time.Now()
+	if a.AccountType != typeMeta || h.Meta == nil {
 		return a
 	}
 	tok, err := h.token(ctx, a)
@@ -85,8 +121,21 @@ func (h *Handler) testLock(ctx context.Context, a *ent.ConnectedAccount) *ent.Co
 		patch := map[string]any{metaLockTry: now.UTC().Format(time.RFC3339)}
 		switch {
 		case err == nil:
+			held, err := adsmanager.HoldLifted(ctx, h.DB, a, now)
+			if err != nil { // left without the stamp, so the next look does it
+				h.Logger.Warn("ads set-up: the ads that waited for Facebook not marked", zap.String("account", a.ID.String()), zap.Error(err))
+				break
+			}
 			patch[metaLockTested] = time.Now().UTC().Format(time.RFC3339)
+			for _, f := range held {
+				if f.At = at; h.OnLifted != nil {
+					h.OnLifted(ctx, f)
+				}
+			}
 		case meta.NeedsPerson(err):
+			if !byOwner {
+				break
+			}
 			if err := metalock.Set(ctx, h.DB, a.ID); err != nil {
 				h.Logger.Warn("ads set-up: lock not kept", zap.Error(err))
 			}

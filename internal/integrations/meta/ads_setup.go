@@ -176,7 +176,7 @@ type ProblemAd struct {
 // ProblemAds lists disapproved ads and ads with issues.
 func (c *Client) ProblemAds(ctx context.Context, token, actID string) ([]ProblemAd, error) {
 	f, _ := json.Marshal([]map[string]any{{"field": "effective_status", "operator": "IN", "value": []string{"DISAPPROVED", "WITH_ISSUES"}}})
-	q := url.Values{"fields": {"name,effective_status,issues_info"}, "filtering": {string(f)}, "limit": {"25"}, "access_token": {token}}
+	q := url.Values{"fields": {"name,effective_status,issues_info"}, "filtering": {string(f)}, "limit": {"25"}, "locale": {answerLocale}, "access_token": {token}}
 	var out struct {
 		Data []ProblemAd `json:"data"`
 	}

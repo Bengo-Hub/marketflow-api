@@ -360,9 +360,12 @@ func (h *Handler) setupOne(ctx context.Context, a *ent.ConnectedAccount) {
 	if t, err := h.DB.Tenant.Get(ctx, a.TenantID); err == nil && !adaccounts.Read(t.Metadata).Hidden(adaccounts.PlatformOf(a.AccountType), a.ExternalID) {
 		ctx, cancel := context.WithTimeout(ctx, setupBudget)
 		defer cancel()
-		made := 0
+		made, held := 0, h.lookAtLock(ctx, a, LoadConfig(ctx, h.DB, a.TenantID).LockDays)
 		if made, wait, err = h.ApplySetup(ctx, a.ID); err != nil {
 			h.Logger.Warn("ads set-up: account not finished", zap.String("account", a.ID.String()), zap.String("error", safeErr(err)))
+		}
+		if held {
+			wait = min(wait, 24*time.Hour) // whatever the interval of the set-up
 		}
 		if made > 0 {
 			h.Logger.Info("ads set-up: applied", zap.String("account", a.ID.String()), zap.Int("fixes", made))

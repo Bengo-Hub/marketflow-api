@@ -907,6 +907,7 @@ var adsSetupDefaults = []configDefault{
 	{adsetup.KeyAutoFix, "on", "string", "Whether MarketFlow makes the free set-up fixes of a connected ad account by itself (on or off); a tenant's row wins."},
 	{adsetup.KeyAutoFixEvery, "24h", "string", "How often a set-up ad account is looked at again."},
 	{adsetup.KeyAnswerWait, "40s", "string", "How long Try again and Check now hold the page before the work goes on in the background (1s to 50s; the page is cut off after 60 seconds)."},
+	{adsetup.KeyLockDays, "7", "int", "Days after Facebook refused an ad until its owner confirms who they are in which MarketFlow asks once a day, with a test that makes no ad, whether it is over (1 to 7)."},
 	{adsetup.KeyAutoLeads, "on", "string", "Whether those fixes include sending the business's leads to its own Meta pixel (on or off); a tenant's row wins. Off leaves a button for the business."},
 	{adsetup.KeyAutoLeadsNotFor, "pharmacy", "string", "Business types that keep that button all the same, comma separated, or none: Meta's terms forbid data that tells of a person's health."},
 	{adconversions.KeyVisits, "off", "string", "Whether a visit to a public page that came from a Meta or TikTok ad is told to the business's own pixel (on or off); a tenant's row wins. Turn it on only when the privacy and cookie policies say so."},

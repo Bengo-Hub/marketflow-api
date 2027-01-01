@@ -22,7 +22,9 @@ import (
 	"github.com/bengobox/marketflow-api/internal/ent/connectedaccount"
 	"github.com/bengobox/marketflow-api/internal/ent/providersetting"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/modules/googleads"
+	"github.com/bengobox/marketflow-api/internal/platform/metalock"
 )
 
 const (
@@ -409,6 +411,60 @@ func TestFacebooksLockAndTheTestAd(t *testing.T) {
 	f.write = `{"id":"55"}`
 	if made, _, err := h.ApplySetup(ctx, a.ID); err != nil || made != 2 {
 		t.Fatalf("after the lock: made %d, err %v, writes %v", made, err, f.writes)
+	}
+}
+
+// MarketFlow asks by itself once a day whether Facebook's lock is over, for a week after the last
+// refusal at most, and tells the owner once. It starts no ad.
+func TestTheDailyLookAtFacebooksLock(t *testing.T) {
+	h, f, a := setupFixture(t)
+	ctx := context.Background()
+	h.DB.Campaign.Create().SetTenantID(a.TenantID).SetName("Boost").SetPlatform("meta").SetStatus("failed").SetMetadata(map[string]any{"launch": map[string]any{
+		"plan":  map[string]any{"ad_account_connected_id": a.ID.String(), "objective": "OUTCOME_SALES"},
+		"state": map[string]any{"stage": "failed", "failed_at": "ad", "meta_adset_id": "as1", "meta_creative_id": "cr1", "error": "meta ad: 200 (code 31): pending"},
+	}}).ExecX(ctx)
+	var told []adsmanager.FailedLaunch
+	h.OnLifted = func(_ context.Context, l adsmanager.FailedLaunch) { told = append(told, l) }
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	look := func(what string, lock, try, tested time.Duration, open bool, tests int) {
+		t.Helper()
+		stamps := map[string]any{"facebook_lock_at": ago(lock), metaLockTry: nil, metaLockTested: nil}
+		if try > 0 {
+			stamps[metaLockTry] = ago(try)
+		}
+		if tested > 0 {
+			stamps[metaLockTested] = ago(tested)
+		}
+		if err := googleads.PatchMetadata(ctx, h.DB, a.ID, stamps); err != nil {
+			t.Fatal(err)
+		}
+		before := len(f.writes)
+		if got := h.lookAtLock(ctx, fresh(t, h, a), 7); got != open || len(f.writes)-before != tests {
+			t.Errorf("%s: come back %v, %d tests", what, got, len(f.writes)-before)
+		}
+	}
+	const day = 24 * time.Hour
+
+	f.fail = map[string]string{"act_77/ads": lockedBody}
+	look("refused an hour ago", time.Hour, 0, 0, true, 0)
+	look("asked an hour ago", 2*day, time.Hour, 0, true, 0)
+	look("still locked", 2*day, day, 0, true, 1)
+	if at, _ := metalock.Since(fresh(t, h, a), time.Now()); time.Since(at) < 47*time.Hour {
+		t.Errorf("the look renewed the lock, and would go on for ever: %v", at)
+	}
+	look("a week ago", 8*day, 0, 0, false, 0)
+	look("a test that did not see the lock", day, 0, 3*day, false, 0)
+	if len(told) != 0 {
+		t.Fatalf("told too early: %+v", told)
+	}
+
+	f.fail, f.write = nil, `{"success":true}`
+	look("over", 2*day, day, 0, false, 1)
+	if len(told) != 1 || told[0].Remedy == nil || told[0].Remedy.Code != adsmanager.RemedyLifted || time.Since(told[0].At) < 47*time.Hour {
+		t.Fatalf("told: %+v", told)
+	}
+	if c := h.DB.Campaign.Query().Where(campaign.TenantIDEQ(a.TenantID)).OnlyX(ctx); c.Status != "failed" {
+		t.Errorf("the ad was started: %s", c.Status)
 	}
 }
 

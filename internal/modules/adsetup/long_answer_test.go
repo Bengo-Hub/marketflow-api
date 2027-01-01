@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +87,46 @@ func TestInTimeTakesOnePressAtATime(t *testing.T) {
 	}
 	if n, _, err := inTime(h, httptest.NewRecorder(), r, a, "no lock", func(context.Context) (int, error) { return 7, nil }); n != 7 || err != nil {
 		t.Fatalf("without Redis the press still works: %d %v", n, err)
+	}
+}
+
+// Approve that Meta refuses after the page was told to wait: the change says so, and can be decided
+// again.
+func TestALateRefusalIsOnTheChange(t *testing.T) {
+	h, a := slowFixture(t)
+	ctx := context.Background()
+	h.Auto = &AutoOptimiser{H: h, Logger: zap.NewNop()}
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(1500 * time.Millisecond)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"The ad set is archived","code":100}}`))
+	}))
+	t.Cleanup(slow.Close)
+	h.Meta = h.Meta.WithBase(slow.URL, slow.Client())
+	h.Auto.log(ctx, a, Change{Kind: KindMetaPlacements, Key: "meta_placements:s1", Title: "Added placements", Status: ChangeApplied,
+		Undo: map[string]any{"adset_id": "s1", "before": map[string]any{"publisher_platforms": []string{"facebook"}}}})
+	row := h.DB.AuditLog.Query().Where(auditlog.SubjectIDEQ(a.ID)).OnlyX(ctx)
+
+	r := httptest.NewRequest(http.MethodPost, "/x", nil)
+	r.Header.Set("X-Tenant-ID", a.TenantID.String())
+	rc := chi.NewRouteContext()
+	rc.URLParams.Add("id", row.ID.String())
+	w := httptest.NewRecorder()
+	h.act(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rc)), "undo")
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"working":true`) {
+		t.Fatalf("slow undo: %d %s", w.Code, w.Body)
+	}
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		c := changeOf(h.DB.AuditLog.GetX(ctx, row.ID))
+		if len(c.Points) > 0 {
+			if !strings.Contains(c.Points[0], "undo on ") || !strings.Contains(c.Points[0], "did not work: ") || c.Status != ChangeApplied || !c.CanUndo {
+				t.Fatalf("the change: %+v", c)
+			}
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the refusal never reached the change")
+		}
 	}
 }
 

@@ -26,6 +26,7 @@ type Graph interface {
 	CreateLeadForm(ctx context.Context, pageToken, pageID string, in meta.LeadFormInput) (string, error)
 	GetAdReview(ctx context.Context, token, adID string) (*meta.AdReview, error)
 	SetStatus(ctx context.Context, token, objectID, status string) error
+	UpdateBudget(ctx context.Context, token, objectID string, u meta.BudgetUpdate) error
 }
 
 // Launch stages, kept in Campaign.metadata.launch.stage. Each Meta object id is saved the moment
@@ -127,12 +128,16 @@ type State struct {
 	Review     string   `json:"review_status,omitempty"`
 	Reasons    []string `json:"review_reasons,omitempty"`
 	Error      string   `json:"error,omitempty"`
+	// Said is Meta's own answer behind Error, nil when Error is not from Meta.
+	Said *Said `json:"said,omitempty"`
 	// FailedAt is the stage a failed launch stopped at, so Try again resumes there with what Meta
 	// already made (the campaign, ad set and video are not made twice).
 	FailedAt string    `json:"failed_at,omitempty"`
 	Attempts int       `json:"attempts,omitempty"`
 	NextAt   time.Time `json:"next_at,omitempty"`
-	PaidOK   bool      `json:"paid_confirmed,omitempty"`
+	// MoveEnd: Try again moved the days (resumed), and the ad set on Meta still has the old end.
+	MoveEnd bool `json:"move_end,omitempty"`
+	PaidOK  bool `json:"paid_confirmed,omitempty"`
 	// FundingSince is when the boost first waited for funds (Sprint 18 L29).
 	FundingSince time.Time `json:"funding_since,omitempty"`
 	// FundingSeen is what the last funding check read on Meta, for the Add funds step (L62).
@@ -214,7 +219,13 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		st.Stage, st.Error = StageFailed, msg
 		return st, save(ctx, st)
 	}
+	// refusal is refusedField, with Meta's answer kept for the owner.
+	refusal := func(err error) (string, bool) {
+		st.Said = saidBy(err, st.Stage, now)
+		return refusedField(err)
+	}
 	retry := func(err error) (State, error) {
+		st.Said = saidBy(err, st.Stage, now)
 		if meta.NeedsPerson(err) {
 			return fail(needsOwner + err.Error())
 		}
@@ -238,7 +249,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 		return st, save(ctx, st)
 	}
 	advance := func(next string) error {
-		st.Stage, st.Attempts, st.Error = next, 0, ""
+		st.Stage, st.Attempts, st.Error, st.Said = next, 0, "", nil
 		return save(ctx, st)
 	}
 	budget, err := ToMinor(p.Budget, p.Currency)
@@ -251,13 +262,22 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			return fail("a daily boost needs a daily budget")
 		}
 	}
+	if st.MoveEnd && st.AdSetID != "" && st.Stage != StageFailed {
+		if err := g.UpdateBudget(ctx, p.Token, st.AdSetID, meta.BudgetUpdate{EndTime: p.End.UTC().Format(time.RFC3339)}); err != nil {
+			return retry(err)
+		}
+		st.MoveEnd = false
+		if err := save(ctx, st); err != nil {
+			return st, err
+		}
+	}
 
 	for {
 		switch st.Stage {
 		case StageCampaign:
 			c, err := g.CreateCampaign(ctx, p.Token, p.AdAccountID, meta.CampaignInput{Name: p.Name, Objective: p.Objective, Status: "PAUSED"})
 			if err != nil {
-				if why, ok := refusedField(err); ok {
+				if why, ok := refusal(err); ok {
 					return fail("Meta did not accept the campaign: " + why)
 				}
 				return retry(err)
@@ -293,7 +313,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			}
 			id, err := g.CreateAdSet(ctx, p.Token, p.AdAccountID, in)
 			if err != nil {
-				if why, ok := refusedField(err); ok && !whatsAppMissing(why) {
+				if why, ok := refusal(err); ok && !whatsAppMissing(why) {
 					return fail("Meta did not accept the audience, budget or goal of this ad: " + why)
 				}
 				return retry(err)
@@ -353,7 +373,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 					Name: formName(p.Name, st.CampaignID), PrivacyURL: p.PrivacyURL, Questions: []string{"FULL_NAME", "PHONE", "EMAIL"},
 					AskWhatsAppConsent: true, FollowUpURL: followUpURL(p)})
 				if err != nil {
-					if why, ok := refusedField(err); ok {
+					if why, ok := refusal(err); ok {
 						return fail("Meta did not accept the lead form: " + why)
 					}
 					return retry(err)
@@ -472,7 +492,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				x.Review = r.EffectiveStatus
 				// Meta answered: earlier failed reads no longer count towards giving up. A review can
 				// take a day of polls, and five faults spread over it are not five in a row.
-				st.Attempts, st.Error = 0, ""
+				st.Attempts, st.Error, st.Said = 0, "", nil
 				switch r.EffectiveStatus {
 				case "PENDING_REVIEW", "IN_PROCESS", "PENDING_BILLING_INFO", "":
 					st.NextAt = now.Add(ReviewPoll)
@@ -483,15 +503,18 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 			if err != nil {
 				return retry(err)
 			}
-			st.Review, st.Attempts, st.Error = r.EffectiveStatus, 0, ""
+			st.Review, st.Attempts, st.Error, st.Said = r.EffectiveStatus, 0, "", nil
 			switch r.EffectiveStatus {
 			case "DISAPPROVED":
-				st.Reasons = r.Reasons()
+				st.Reasons, st.Said = r.Why(), saidInReview(r, now)
 				return fail("Meta did not approve the ad: " + strings.Join(st.Reasons, "; "))
 			case "PENDING_REVIEW", "IN_PROCESS", "PENDING_BILLING_INFO", "":
 				st.NextAt = now.Add(ReviewPoll)
 				return st, save(ctx, st)
 			case "WITH_ISSUES":
+				if st.Reasons, st.Said = r.Why(), saidInReview(r, now); len(st.Reasons) > 0 {
+					return fail("Meta reports issues with the ad: " + strings.Join(st.Reasons, "; "))
+				}
 				return fail("Meta reports issues with the ad; open it in Ads Manager to see them")
 			}
 			// Back to the status it was created with (PAUSED), or PREAPPROVED: approved.
@@ -508,7 +531,7 @@ func Step(ctx context.Context, g Graph, p Plan, st State, now time.Time, funded 
 				return retry(err)
 			}
 			if !ok && !st.PaidOK {
-				st.Attempts, st.Error = 0, "" // the account was read: earlier failed reads do not add up
+				st.Attempts, st.Error, st.Said = 0, "", nil // the account was read: earlier failed reads do not add up
 				if st.FundingSince.IsZero() {
 					st.FundingSince = now
 				}

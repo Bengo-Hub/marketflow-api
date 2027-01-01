@@ -21,6 +21,8 @@ type Remedy struct {
 	Steps []string `json:"steps,omitempty"`
 	// Links open the pages of the steps, the one to start with first.
 	Links []RemedyLink `json:"links,omitempty"`
+	// Said is the platform's own answer behind it, nil when MarketFlow found the cause itself.
+	Said *Said `json:"said,omitempty"`
 }
 
 // RemedyLink is a page the owner opens. Page is one of MarketFlow's own, under the business's slug.
@@ -33,6 +35,7 @@ type RemedyLink struct {
 // Remedy codes.
 const (
 	RemedyOwner      = "FACEBOOK_NEEDS_YOU"
+	RemedyLifted     = "FACEBOOK_LETS_YOU_AGAIN"
 	RemedyWhatsApp   = "PAGE_WITHOUT_WHATSAPP"
 	RemedyLeadTerms  = "LEAD_TERMS_NOT_ACCEPTED"
 	RemedyReconnect  = "META_CONNECTION_ENDED"
@@ -67,24 +70,68 @@ func accountQuality(act string) string {
 
 // OwnerRemedy clears Facebook's hold on an ad account's new ads (error 31, subcode 3858385); campaign
 // and ad set are what Meta made before it, "" without any. Meta has no page about the hold: what clears
-// it was read on 2026-12-30 from other ad tools (pipeboard.co, easyadsapp.com, hermoso.ai). It is on the
-// person whose login made the call, and its button shows only while an ad is edited, on a computer.
+// it was read on 2026-12-30 and 2027-01-01 from other ad tools (adkit.so, easyadsapp.com, larven.ai,
+// pipeboard.co, hermoso.ai). It is on the person whose login made the call, not on the goal: Meta takes
+// the campaign and the ad set and refuses the ad. The steps never send anybody to Create: on
+// 2026-12-31 an owner who was sent there ended up with three half-filled drafts that asked for a
+// conversion event, and took that for the cause.
 func OwnerRemedy(act, campaignID, adSetID string) *Remedy {
-	return &Remedy{Code: RemedyOwner, Title: "Facebook wants the person who connected Meta to confirm it is them",
-		Text: "Facebook does this when ads are made from a new place. Until it is done it refuses every new ad, whichever tool makes it. Ads that already run keep running.",
+	text := "It is not about the goal or the words of your ad. Facebook often does this when a login is new to a tool, and until it is done it refuses every new ad from it. Ads that already run keep running."
+	edit, where := "Open the ad set", "Not there? Open this ad's ad set with the second button. Facebook shows Verifying your changes beside it, with the same button. Change nothing and publish nothing."
+	if adSetID == "" {
+		edit, where = "Open Ads Manager", "Not there? Open Ads Manager and press Edit on an ad you already have. Facebook shows Verifying your changes beside it, with the same button. Change nothing and publish nothing."
+	} else {
+		// The daily look (adsetup lookAtLock) needs the parts of a boost that is already there.
+		text += " MarketFlow asks Facebook once a day for up to a week whether it is over, and writes to you when it is."
+	}
+	return &Remedy{Code: RemedyOwner, Title: "Facebook wants the person who connected Meta to confirm it is them", Text: text,
 		Steps: []string{
-			"On a computer, not in the Facebook app, sign in to Facebook as the person who connected Meta to MarketFlow. Turn off any VPN.",
-			"Open Ads Manager with the button below. If no ad opens for editing, press Create and go on to the ad step: Facebook shows its message only there.",
-			"Press Start authentication, type your email, press Send code and paste the code Facebook sends you.",
-			"Close the ad there without publishing it, come back here and press Try again.",
-			"No such button? Open the same page in a private window, then open Account Quality. Otherwise Facebook usually lifts it by itself in 2 to 5 days.",
+			"On a computer, sign in to Facebook as the person who connected Meta to MarketFlow. Turn off any VPN, ad blocker and page translation: they hide or rename Facebook's buttons.",
+			"Open Meta billing with the button below and choose this ad account. Do you see Start authentication? Press it, type your email, press Send code and paste the code Facebook sends you.",
+			where,
+			"Do not press Create in Ads Manager. That makes another ad with its own budget, and Facebook then asks for things this one does not need, such as a conversion event. Started one already? Press Discard drafts.",
+			"Come back here and press Try again, also when Facebook showed you nothing: it often ends by itself after 2 to 5 days. Your ad still gets its full number of days.",
+			"Refused again after the code? Connect Meta again with the same Facebook login, then press Try again.",
 		},
-		Links: []RemedyLink{{Label: "Open Ads Manager", URL: adlinks.MetaEdit(act, campaignID, adSetID)}, {Label: "Open Account Quality", URL: accountQuality(act)}}}
+		Links: []RemedyLink{{Label: "Open Meta billing", URL: BillingURL(act)}, {Label: edit, URL: adlinks.MetaEdit(act, campaignID, adSetID)},
+			{Label: "Connect Meta again", Page: integrationsPage}}}
+}
+
+// holdLifted stands in place of Facebook's refusal once Facebook passed a test ad on the account
+// (HoldLifted).
+const holdLifted = "Facebook lets this ad account make ads again. Press Try again and MarketFlow finishes this ad."
+
+// liftedRemedy is the one step left then. MarketFlow does not take it by itself: the owner may have
+// made the same ad by hand in the meantime, and would pay for both.
+func liftedRemedy(act, campaign string) *Remedy {
+	return &Remedy{Code: RemedyLifted, Title: "Facebook lets you make ads again. One press is left",
+		Text: "MarketFlow asked Facebook with a test that makes no ad, and it passed. Nothing was spent.",
+		Steps: []string{
+			"Press Try again. MarketFlow carries on from where it stopped, and your ad gets its full number of days.",
+			"Did you make the same ad by hand in Ads Manager meanwhile? Then leave this one, so you do not pay for both.",
+		},
+		Links: []RemedyLink{{Label: "Open Ads Manager", URL: adlinks.MetaCampaign(act, campaign)}}}
+}
+
+// heldByFacebook reports a launch that stopped on Facebook's hold.
+func heldByFacebook(why string) bool {
+	return strings.HasPrefix(why, needsOwner) || strings.Contains(why, "(code 31)")
 }
 
 // remedyFor reads why a launch failed. act is the ad account ("" when unknown: the links then open
 // Meta's page without choosing the account), metaCampaign the campaign Meta made for it.
 func remedyFor(st State, act, metaCampaign string, canRetry bool) *Remedy {
+	m := explain(st, act, metaCampaign, canRetry)
+	if m.Code != RemedyLifted { // that refusal is over
+		if m.Said = st.Said; m.Said == nil {
+			m.Said = saidIn(st.Error)
+		}
+	}
+	return m
+}
+
+// explain is remedyFor without Meta's own words.
+func explain(st State, act, metaCampaign string, canRetry bool) *Remedy {
 	const (
 		again    = "Come back here and press Try again: MarketFlow carries on from where it stopped."
 		noCharge = " Nothing was spent."
@@ -97,7 +144,9 @@ func remedyFor(st State, act, metaCampaign string, canRetry bool) *Remedy {
 	billing := RemedyLink{Label: openBill, URL: BillingURL(act)}
 	integrations := RemedyLink{Label: "Connect Meta again", Page: integrationsPage}
 	switch {
-	case strings.HasPrefix(why, needsOwner) || strings.Contains(why, "(code 31)"):
+	case why == holdLifted:
+		return liftedRemedy(act, st.CampaignID)
+	case heldByFacebook(why):
 		return OwnerRemedy(act, st.CampaignID, st.AdSetID)
 	case whatsAppMissing(why):
 		return &Remedy{Code: RemedyWhatsApp, Title: "Your Facebook Page has no WhatsApp number linked",

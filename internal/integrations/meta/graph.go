@@ -61,11 +61,32 @@ func (c *Client) WithSecret(secret SecretSource) *Client {
 }
 
 func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodGet {
+		inEnglish(req.URL)
+	}
 	resp, err := c.httpClient.Do(req)
 	if req.Method != http.MethodGet {
 		c.edits.answered(path.Base(req.URL.Path))
 	}
 	return resp, WithoutAddress(err)
+}
+
+// answerLocale is the language Meta's reasons are asked in.
+const answerLocale = "en_US"
+
+// inEnglish asks for the answer to a change in English. Meta writes its reasons in the language of the
+// request ("locale", Graph API, Handle errors, read 2027-01-01), and without one in that of the person
+// who connected the account: on 2026-12-30 a refusal came in Swahili, while several refusals are known
+// only by their words (adsmanager remedyFor). On a lead form the same parameter is the language of the
+// form itself, so it is left alone there.
+func inEnglish(u *url.URL) {
+	if path.Base(u.Path) == "leadgen_forms" || strings.Contains(u.RawQuery, "locale=") {
+		return
+	}
+	if u.RawQuery != "" {
+		u.RawQuery += "&"
+	}
+	u.RawQuery += "locale=" + answerLocale
 }
 
 // WithoutAddress is the reason a Graph request failed. Go puts the whole address in a failed

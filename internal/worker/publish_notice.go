@@ -50,6 +50,15 @@ func (n *PublishFailureNotice) Launch(ctx context.Context, f adsmanager.FailedLa
 		fmt.Sprintf("MarketFlow could not finish setting up your ad \"%s\". It is not running and nothing was spent.\n\n%s\n\n%s", f.Name, whatToDo(f), next))
 }
 
+// Lifted tells the owner that Facebook takes their ads again, once for each ad that waited and each
+// refusal (f.At). MarketFlow does not start the ad: they may have made it by hand meanwhile.
+func (n *PublishFailureNotice) Lifted(ctx context.Context, f adsmanager.FailedLaunch) {
+	n.tell(ctx, f.TenantID, "ad_hold_lifted", fmt.Sprintf("ad-hold-lifted-%s-%d", f.CampaignID, f.At.Unix()), "Facebook lets you make ads again", "/campaigns/"+f.CampaignID.String(),
+		fmt.Sprintf("Your ad \"%s\" can start now. MarketFlow asked Facebook with a test that makes no ad, and it passed. Nothing was spent.\n\n"+
+			"Open the ad and press Try again. It carries on from where it stopped and gets its full number of days.\n\n"+
+			"Did you make the same ad by hand in Ads Manager meanwhile? Then leave this one, so you do not pay for both.\n\nYour ad: ", f.Name))
+}
+
 // whatToDo is the reason of a failed ad with its steps and the pages they are done on; the provider's
 // own words only when nothing better is known.
 func whatToDo(f adsmanager.FailedLaunch) string {
@@ -57,7 +66,14 @@ func whatToDo(f adsmanager.FailedLaunch) string {
 		return "Reason: " + f.Reason
 	}
 	var b strings.Builder
-	b.WriteString("Reason: " + f.Remedy.Title + ". " + f.Remedy.Text + "\n\nWhat to do:")
+	b.WriteString("Reason: " + f.Remedy.Title + ". " + f.Remedy.Text)
+	if s := f.Remedy.Said; s != nil {
+		b.WriteString("\n\n" + s.By + "'s own words: " + s.Message)
+		if s.Code != 0 {
+			fmt.Fprintf(&b, " (error %d)", s.Code)
+		}
+	}
+	b.WriteString("\n\nWhat to do:")
 	for i, s := range f.Remedy.Steps {
 		fmt.Fprintf(&b, "\n%d. %s", i+1, s)
 	}

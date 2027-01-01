@@ -138,7 +138,7 @@ func (h *Handler) ChangeGoal(w http.ResponseWriter, r *http.Request) {
 			if meta.NeedsPerson(err) {
 				h.noteLock(ctx, acc.ID, err)
 				httpapi.Error(w, http.StatusConflict, "facebook_needs_you", needsOwner+err.Error(),
-					map[string]any{"remedy": remedyFor(State{Error: needsOwner}, acc.ExternalID, "", true)})
+					map[string]any{"remedy": remedyFor(State{Error: needsOwner, Said: saidBy(err, "", time.Now())}, acc.ExternalID, "", true)})
 				return
 			}
 			h.Logger.Warn("change goal: old campaign left on Meta, paused", zap.String("campaign", c.ID.String()),

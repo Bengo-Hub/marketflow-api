@@ -32,6 +32,8 @@ type AdInsights struct {
 	// optimiserOn turns on the budget optimiser; optimiserNotice tells the owner of each pause.
 	optimiserOn     bool
 	optimiserNotice OptimiserNotice
+	// accountToken turns on the days of campaigns made in Ads Manager itself (meta_ad_outside.go).
+	accountToken func(ctx context.Context, acc *ent.ConnectedAccount) (string, bool)
 }
 
 // WithBoosts reads boosts with their ad-account token and turns on auto-pause.
@@ -90,6 +92,11 @@ func (a *AdInsights) tick(ctx context.Context) {
 	if !sharedcache.ClaimPeriod(ctx, "marketflow:ad-insights", a.interval) {
 		return
 	}
+	a.syncOwn(ctx)
+	a.syncOutside(ctx)
+}
+
+func (a *AdInsights) syncOwn(ctx context.Context) {
 	// Campaigns on Meta that run, or that changed in the last days: one that was paused or deleted
 	// still gets its last hours and late leads. Ended ones are read a few days longer.
 	settled := time.Now().Add(-metaMetricsAfter)

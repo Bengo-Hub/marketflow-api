@@ -35,9 +35,8 @@ func TestGoogleCampaignsMadeOutside(t *testing.T) {
 	})
 	now := time.Now().UTC()
 	d1, d2 := now.AddDate(0, 0, -2).Format(time.DateOnly), now.AddDate(0, 0, -1).Format(time.DateOnly)
-	cost, status, asked := "9370000", "ENABLED", 0
+	cost, status := "9370000", "ENABLED"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked++
 		b, _ := io.ReadAll(r.Body)
 		if q := string(b); !strings.Contains(q, "campaign.status != 'REMOVED'") || strings.Contains(q, "resource_name = ") {
 			t.Errorf("query %s", q)
@@ -103,8 +102,13 @@ func TestGoogleCampaignsMadeOutside(t *testing.T) {
 	// An account the business hid is not read at all.
 	db.Tenant.UpdateOneID(tid).SetMetadata(map[string]any{adaccounts.TenantKey: map[string]any{
 		adaccounts.Google: map[string]any{"hidden": []any{"55"}}}}).ExecX(ctx)
-	before := asked
-	if err := j.syncAccount(ctx, acc, nil); err != nil || asked != before {
-		t.Fatalf("hidden account read: %v, %d requests", err, asked-before)
+	if hidden, err := accountHidden(ctx, db, acc); err != nil || !hidden {
+		t.Fatalf("hidden %v: %v", hidden, err)
 	}
+	eachAdAccount(ctx, db, googleads.AccountType, zap.NewNop(), func(a *ent.ConnectedAccount) error {
+		if a.ID == acc.ID {
+			t.Error("the hidden account was read")
+		}
+		return nil
+	})
 }

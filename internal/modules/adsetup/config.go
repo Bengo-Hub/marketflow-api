@@ -52,6 +52,9 @@ const (
 	// KeyAnswerWait: how long a button that waits for an ad platform holds the page before the work
 	// goes on by itself (long_answer.go). The page is cut off after 60 seconds.
 	KeyAnswerWait = "ads_setup.answer_wait"
+	// KeyLockDays: for how many days after Facebook refused an ad until its owner confirms who they
+	// are MarketFlow asks once a day whether it is over (confirm.go). The refusal is kept for 7 days.
+	KeyLockDays = "ads_setup.facebook_hold_days"
 )
 
 // Config is the effective configuration.
@@ -70,6 +73,7 @@ type Config struct {
 	LeadsByHand                []string // business types whose leads go to Meta only by the button
 	AutoEvery                  time.Duration
 	AnswerWait                 time.Duration
+	LockDays                   int
 }
 
 // sendsLeads reports whether a business of this type has its leads sent to Meta without a tap.
@@ -111,7 +115,7 @@ func defaults() Config {
 		MinSitelinks: 4, MinCallouts: 2, ListMin: 1000, MatchMin: 6, PixelQuiet: 7 * 24 * time.Hour,
 		FormQuestions: []string{"FULL_NAME", "PHONE", "EMAIL"}, Cache: 5 * time.Minute, Links: DefaultLinks(),
 		AutoFix: true, AutoLeads: true, LeadsByHand: []string{"pharmacy"}, AutoEvery: 24 * time.Hour,
-		AnswerWait: 40 * time.Second}
+		AnswerWait: 40 * time.Second, LockDays: 7}
 }
 
 // LoadConfig reads the tenant's configuration over the platform's over the code fallbacks.
@@ -139,6 +143,7 @@ func parseConfig(val func(string) string) Config {
 	number(KeyMinSitelinks, 0, 20, func(n int) { c.MinSitelinks = n })
 	number(KeyMinCallouts, 0, 20, func(n int) { c.MinCallouts = n })
 	number(KeyListMin, 1, 10_000_000, func(n int) { c.ListMin = int64(n) })
+	number(KeyLockDays, 1, 7, func(n int) { c.LockDays = n })
 	if f, err := strconv.ParseFloat(val(KeyMatchMin), 64); err == nil && f >= 0 && f <= 10 {
 		c.MatchMin = f
 	}

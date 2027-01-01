@@ -75,7 +75,7 @@ func launchFailed(left *adsmanager.LaunchLeft) Fix {
 		return Fix{Code: codeLaunchFailed, Severity: sevBlocking, Title: "This ad never started", Fix: "Nothing was spent. Start a new boost from the Studio."}
 	}
 	return Fix{Code: m.Code, Severity: sevBlocking, Title: "This ad never started. " + m.Title,
-		Fix: m.Text, Steps: m.Steps, Links: m.Links}
+		Fix: m.Text, Steps: m.Steps, Links: m.Links, Said: m.Said}
 }
 
 // launchStep says what a running launch waits for.

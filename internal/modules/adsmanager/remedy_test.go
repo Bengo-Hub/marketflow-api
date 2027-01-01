@@ -12,10 +12,9 @@ import (
 func TestEveryFailedAdHasARemedy(t *testing.T) {
 	const act = "act_145054189170160"
 	for why, want := range map[string]struct{ code, url, page string }{
-		needsOwner + "meta ad: 200 (code 31): This request requires the user to take a pending action: Tunadhani huenda mtu": {RemedyOwner,
-			"https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=145054189170160", ""},
-		"gave up after 5 tries: meta ad: 200 (code 31): pending action": {RemedyOwner,
-			"https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=145054189170160", ""},
+		needsOwner + "meta ad: 200 (code 31): This request requires the user to take a pending action: Tunadhani huenda mtu": {RemedyOwner, BillingURL(act), ""},
+		"gave up after 5 tries: meta ad: 200 (code 31): pending action":                                                      {RemedyOwner, BillingURL(act), ""},
+		holdLifted:               {RemedyLifted, "https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=145054189170160", ""},
 		needsWhatsApp + noNumber: {RemedyWhatsApp, WhatsAppLinkURL, ""},
 		"Meta did not accept the lead form: You must accept the Lead Generation Terms of Service":            {RemedyLeadTerms, LeadTermsURL, ""},
 		"the ad account is no longer connected; reconnect it":                                                {RemedyReconnect, "", integrationsPage},
@@ -50,17 +49,27 @@ func TestEveryFailedAdHasARemedy(t *testing.T) {
 		t.Errorf("a rejected ad: %+v", m)
 	}
 
-	// Facebook shows its button only while an ad is edited, so the link opens what Meta already made.
+	// Facebook's button stands in billing or beside the ad set Meta already made. Nobody is sent to
+	// Create: on 2026-12-31 that step ended in three drafts that asked for a conversion event.
 	m = remedyFor(State{Stage: StageFailed, FailedAt: StageAd, CampaignID: "11", AdSetID: "22", Error: needsOwner}, act, "11", true)
-	if !strings.Contains(m.Links[0].URL, "/adsets/edit?act=145054189170160&selected_campaign_ids=11&selected_adset_ids=22") ||
-		!strings.Contains(strings.Join(m.Steps, " "), "Start authentication") {
+	steps := strings.Join(m.Steps, " ")
+	if len(m.Links) != 3 || !strings.Contains(m.Links[1].URL, "/adsets/edit?act=145054189170160&selected_campaign_ids=11&selected_adset_ids=22") || m.Links[2].Page != integrationsPage ||
+		!strings.Contains(steps, "Start authentication") || !strings.Contains(steps, "Do not press Create") || !strings.Contains(steps, "Discard drafts") ||
+		!strings.Contains(m.Text, "not about the goal") || !strings.Contains(m.Text, "writes to you") {
 		t.Errorf("a locked account: %+v", m)
+	}
+	// Without an ad set there is nothing to test with, so no daily look is promised.
+	if m = OwnerRemedy(act, "", ""); strings.Contains(m.Text, "writes to you") || strings.Contains(strings.Join(m.Steps, " "), "second button") {
+		t.Errorf("a locked account without a boost: %+v", m)
 	}
 
 	c := &ent.Campaign{Status: CampaignFailed, Metadata: map[string]any{"quote": Quote{AccountID: act},
 		"launch": stored{State: State{Stage: StageFailed, FailedAt: StageAd, Error: needsOwner + "x"}}}}
-	if m := RemedyOf(c); m == nil || !strings.Contains(m.Links[0].URL, "act=145054189170160") {
+	if m := RemedyOf(c); m == nil || !strings.HasSuffix(m.Links[0].URL, "?asset_id=145054189170160") {
 		t.Errorf("the ad account of the boost is not in the link: %+v", m)
+	}
+	if u := BillingURL(""); strings.Contains(u, "asset_id") {
+		t.Errorf("without an account the billing page opens by itself: %s", u)
 	}
 	c.Metadata["launch"] = stored{State: State{Stage: StageReview}}
 	if m := RemedyOf(c); m != nil {

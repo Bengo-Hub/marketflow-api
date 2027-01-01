@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 	"github.com/bengobox/marketflow-api/internal/integrations/tiktok"
 	"github.com/bengobox/marketflow-api/internal/modules/adinterests"
+	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 	"github.com/bengobox/marketflow-api/internal/modules/audit"
 	"github.com/bengobox/marketflow-api/internal/modules/brandimages"
 	"github.com/bengobox/marketflow-api/internal/modules/creative"
@@ -112,6 +113,9 @@ type Handler struct {
 	// Lock takes a key over all replicas (sharedcache.TryLock), so the automatic set-up and a tap on
 	// a fix never make the same thing twice; nil takes none. See hold (auto_setup.go).
 	Lock func(ctx context.Context, key string, ttl time.Duration) (release func(), held bool, err error)
+	// OnLifted hears of each ad that waited for Facebook's hold once a test ad passes, so its owner is
+	// told. Only the worker sets it: whoever presses Check again sees it on the page.
+	OnLifted func(ctx context.Context, f adsmanager.FailedLaunch)
 
 	mu    sync.Mutex
 	cache map[uuid.UUID]cached

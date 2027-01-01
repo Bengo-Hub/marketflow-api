@@ -94,7 +94,12 @@ func (f AccountFunds) PaidRunReady() (bool, string) {
 // BillingURL is Meta's billing hub for an ad account, where Meta offers M-Pesa on KES accounts.
 // The same link is built in marketflow-ui (lib/api/ads.ts metaBillingURL); it is not in Meta's
 // API docs, so both change together if Meta moves it.
+// Without an account it opens the hub itself, where the person chooses one.
 func BillingURL(adAccountID string) string {
-	return "https://business.facebook.com/billing_hub/payment_settings/?asset_id=" +
-		url.QueryEscape(strings.TrimPrefix(adAccountID, "act_"))
+	const hub = "https://business.facebook.com/billing_hub/payment_settings/"
+	id := strings.TrimPrefix(adAccountID, "act_")
+	if id == "" {
+		return hub
+	}
+	return hub + "?asset_id=" + url.QueryEscape(id)
 }

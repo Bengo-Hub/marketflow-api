@@ -50,7 +50,15 @@ func (b *BoostOps) AdToken(ctx context.Context, c *ent.Campaign) (string, bool) 
 	a, err := b.db.ConnectedAccount.Query().
 		Where(connectedaccount.IDEQ(*c.ConnectedAccountID), connectedaccount.TenantIDEQ(c.TenantID), connectedaccount.StatusEQ("active")).
 		Only(ctx)
-	if err != nil || a.TokenCiphertext == "" {
+	if err != nil {
+		return "", false
+	}
+	return b.AccountToken(ctx, a)
+}
+
+// AccountToken decrypts a connected ad account's own token.
+func (b *BoostOps) AccountToken(ctx context.Context, a *ent.ConnectedAccount) (string, bool) {
+	if b.keys == nil || a.TokenCiphertext == "" {
 		return "", false
 	}
 	tok, err := b.keys.Decrypt(ctx, a.TokenCiphertext)

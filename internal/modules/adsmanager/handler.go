@@ -1077,11 +1077,20 @@ func (h *Handler) Retry(w http.ResponseWriter, r *http.Request) {
 		h.get(w, r, c.ID)
 		return
 	}
-	l.State.Stage, l.State.FailedAt, l.State.Error, l.State.Attempts = l.State.FailedAt, "", "", 0
-	l.State.NextAt = time.Now().UTC()
-	if _, err := h.DB.Campaign.Update().Where(campaign.IDEQ(c.ID), campaign.StatusEQ(CampaignFailed)).
-		SetStatus(CampaignLaunching).Save(r.Context()); err != nil {
+	l = resumed(l, time.Now().UTC())
+	u := h.DB.Campaign.Update().Where(campaign.IDEQ(c.ID), campaign.StatusEQ(CampaignFailed)).SetStatus(CampaignLaunching).SetStartDate(l.Plan.Start)
+	if !l.Plan.End.IsZero() {
+		u.SetEndDate(l.Plan.End)
+	}
+	n, err := u.Save(r.Context())
+	if err != nil {
 		h.fail(w, err)
+		return
+	}
+	if n == 0 {
+		// A second press: the first one's launch may have made the ad by now, and this older copy of
+		// its progress must not be written over that.
+		httpapi.Error(w, http.StatusConflict, "not_retryable", "this boost changed in the meantime: open it again", nil)
 		return
 	}
 	if err := SaveLaunch(r.Context(), h.DB, c.ID, l, CampaignLaunching); err != nil {
@@ -1089,6 +1098,22 @@ func (h *Handler) Retry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.get(w, r, c.ID)
+}
+
+// resumed is a failed launch that carries on at the step it stopped at. Nothing of it ran yet, so its
+// days count from now: an ad for 7 days that waited 5 days for its owner would otherwise spend the
+// whole budget in the last 2, or find that its end has passed.
+func resumed(l stored, now time.Time) stored {
+	l.State.Stage, l.State.FailedAt, l.State.Error, l.State.Said, l.State.Attempts = l.State.FailedAt, "", "", nil, 0
+	l.State.NextAt = now
+	if late := now.Sub(l.Plan.Start); late > 0 && !l.Plan.Start.IsZero() {
+		l.Plan.Start = now
+		if !l.Plan.End.IsZero() {
+			l.Plan.End = l.Plan.End.Add(late)
+			l.State.MoveEnd = l.State.AdSetID != ""
+		}
+	}
+	return l
 }
 
 // retryable reports whether a failed launch can start again where it stopped.

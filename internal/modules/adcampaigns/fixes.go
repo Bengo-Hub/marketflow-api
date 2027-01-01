@@ -23,6 +23,8 @@ type Fix struct {
 	// Steps are what the owner does, in order, and Links the pages they do it on (adsmanager.Remedy).
 	Steps []string                `json:"steps,omitempty"`
 	Links []adsmanager.RemedyLink `json:"links,omitempty"`
+	// Said is the platform's own answer, word for word, when there is one.
+	Said *adsmanager.Said `json:"said,omitempty"`
 }
 
 const (

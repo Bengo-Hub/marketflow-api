@@ -472,6 +472,40 @@ func (c *Client) SetStatus(ctx context.Context, token, objectID, status string) 
 type AdReview struct {
 	EffectiveStatus string         `json:"effective_status"`
 	Feedback        ReviewFeedback `json:"ad_review_feedback"`
+	// Issues are Meta's reasons for WITH_ISSUES (Marketing API, Adgroup Issues Info, read 2027-01-01):
+	// of the ad itself, or of its ad set or campaign.
+	Issues []AdIssue `json:"issues_info"`
+}
+
+// AdIssue is one thing that stops an ad, in Meta's words.
+type AdIssue struct {
+	Code    int    `json:"error_code"`
+	Summary string `json:"error_summary"`
+	Message string `json:"error_message"`
+	Level   string `json:"level"` // AD, AD_SET or CAMPAIGN
+}
+
+// String is the issue as Meta words it: the summary and, when it says more, the message.
+func (i AdIssue) String() string {
+	s, m := strings.TrimSpace(i.Summary), strings.TrimSpace(i.Message)
+	switch {
+	case s == "" || strings.HasPrefix(m, s):
+		return m
+	case m == "":
+		return s
+	}
+	return strings.TrimRight(s, ".") + ". " + m
+}
+
+// Why is Meta's reasons for not running the ad: those of its review and the issues it names.
+func (r AdReview) Why() []string {
+	out := r.Reasons()
+	for _, i := range r.Issues {
+		if s := i.String(); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // ReviewFeedback is why Meta refused an ad, in its own words. Meta sends an object: global, a map of
@@ -510,9 +544,9 @@ func (f *ReviewFeedback) UnmarshalJSON(b []byte) error {
 // Reasons are Meta's words for the owner.
 func (r AdReview) Reasons() []string { return slices.Clone(r.Feedback) }
 
-// GetAdReview reads an ad's effective status and review feedback.
+// GetAdReview reads an ad's effective status and why Meta does not run it.
 func (c *Client) GetAdReview(ctx context.Context, token, adID string) (*AdReview, error) {
-	q := url.Values{"fields": {"effective_status,ad_review_feedback"}, "access_token": {token}}
+	q := url.Values{"fields": {"effective_status,ad_review_feedback,issues_info"}, "locale": {answerLocale}, "access_token": {token}}
 	var r AdReview
 	if err := c.getJSON(ctx, "/"+url.PathEscape(adID)+"?"+q.Encode(), &r); err != nil {
 		return nil, fmt.Errorf("meta ad review: %w", err)
@@ -580,12 +614,17 @@ func madeID(raw []byte) (string, error) {
 	return "", fmt.Errorf("Meta gave no id for it and answered: %s", truncate(string(raw), 300)) //nolint:staticcheck // shown to the owner
 }
 
-// GraphError is a Graph API error; Code lets callers react (613 and 80004 are rate limits).
+// GraphError is a Graph API error; Code lets callers react (613 and 80004 are rate limits). Message is
+// Meta's text for developers with its text for people behind it; Title, ForPeople and TraceID are kept
+// apart so the owner can read, and hand to Meta's support, exactly what Meta answered.
 type GraphError struct {
-	Status  int
-	Code    int
-	Subcode int
-	Message string
+	Status    int
+	Code      int
+	Subcode   int
+	Message   string
+	Title     string // error_user_title
+	ForPeople string // error_user_msg
+	TraceID   string // fbtrace_id, which Meta's support asks for; it expires soon
 }
 
 func (e *GraphError) Error() string {
@@ -639,6 +678,7 @@ func graphErr(status int, b []byte) error {
 			Subcode   int    `json:"error_subcode"`
 			UserTitle string `json:"error_user_title"`
 			UserMsg   string `json:"error_user_msg"`
+			TraceID   string `json:"fbtrace_id"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(b, &ge) == nil && ge.Error.Message != "" {
@@ -647,7 +687,8 @@ func graphErr(status int, b []byte) error {
 		if why := firstOr(strings.TrimSpace(ge.Error.UserMsg), strings.TrimSpace(ge.Error.UserTitle)); why != "" && !strings.Contains(msg, why) {
 			msg += ": " + truncate(why, 600)
 		}
-		return &GraphError{Status: status, Code: ge.Error.Code, Subcode: ge.Error.Subcode, Message: msg}
+		return &GraphError{Status: status, Code: ge.Error.Code, Subcode: ge.Error.Subcode, Message: msg,
+			Title: strings.TrimSpace(ge.Error.UserTitle), ForPeople: truncate(strings.TrimSpace(ge.Error.UserMsg), 1000), TraceID: ge.Error.TraceID}
 	}
 	return &GraphError{Status: status, Message: truncate(string(b), 200)}
 }

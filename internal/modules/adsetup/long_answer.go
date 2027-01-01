@@ -7,6 +7,7 @@ import (
 	"time"
 
 	sharedcache "github.com/Bengo-Hub/cache"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -17,7 +18,7 @@ var (
 	// errStopped is the answer of work that ended without a result.
 	errStopped = errors.New("the work stopped before it was finished")
 	// errBusy: an earlier press is still being worked on, and a second one would send everything twice.
-	errBusy = errors.New("MarketFlow is still working on this account. The result shows here by itself, usually within a few minutes")
+	errBusy = errors.New("MarketFlow is still working on this. The result shows here by itself, usually within a few minutes")
 )
 
 // inTime runs work that waits for an ad platform, and waits for it no longer than the setting
@@ -28,13 +29,20 @@ var (
 // at a time (errBusy).
 func inTime[T any](h *Handler, w http.ResponseWriter, r *http.Request, a *ent.ConnectedAccount, name string,
 	work func(ctx context.Context) (T, error)) (out T, finished bool, err error) {
+	return inTimeFor(h, w, r, a.TenantID, "marketflow:ads-by-hand:"+a.ID.String(), name, work, nil)
+}
+
+// inTimeFor is inTime with its own lock, for work that does not have to wait for the whole account.
+// late hears of a refusal that came after the page had its answer; nil for work that keeps its own.
+func inTimeFor[T any](h *Handler, w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, lock, name string,
+	work func(ctx context.Context) (T, error), late func(ctx context.Context, err error)) (out T, finished bool, err error) {
 	type result struct {
 		out T
 		err error
 	}
 	release := func() {}
 	if h.Lock != nil {
-		free, held, lockErr := h.Lock(r.Context(), "marketflow:ads-by-hand:"+a.ID.String(), accountBudget+time.Minute)
+		free, held, lockErr := h.Lock(r.Context(), lock, accountBudget+time.Minute)
 		switch {
 		case lockErr != nil:
 			h.Logger.Warn("ads set-up: no lock, going on without", zap.String("work", name), zap.Error(lockErr))
@@ -44,7 +52,7 @@ func inTime[T any](h *Handler, w http.ResponseWriter, r *http.Request, a *ent.Co
 			release = free
 		}
 	}
-	wait := LoadConfig(r.Context(), h.DB, a.TenantID).AnswerWait
+	wait := LoadConfig(r.Context(), h.DB, tenantID).AnswerWait
 	httpapi.AllowLongWork(w, wait+10*time.Second)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), accountBudget)
 	done := make(chan result, 1)
@@ -63,6 +71,16 @@ func inTime[T any](h *Handler, w http.ResponseWriter, r *http.Request, a *ent.Co
 	case res := <-done:
 		return res.out, true, res.err
 	case <-t.C:
+		if late != nil {
+			go func() {
+				defer sharedcache.Recover(h.Logger, name)
+				if res := <-done; res.err != nil {
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+					defer cancel()
+					late(ctx, res.err)
+				}
+			}()
+		}
 		return out, false, nil
 	}
 }

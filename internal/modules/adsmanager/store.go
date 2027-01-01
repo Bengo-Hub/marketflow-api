@@ -216,9 +216,9 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 		}
 		return w.save(ctx, c.ID, l, status)
 	}
-	before, stage, hadSet := l.State.Attempts, l.State.Stage, l.State.AdSetID != ""
+	before, hadAd, hadSet := l.State.Attempts, l.State.AdID != "", l.State.AdSetID != ""
 	st, err := Step(ctx, w.Meta, plan, l.State, w.Now().UTC(), funded, save)
-	w.noteLock(ctx, l.Plan.AdAccountConnID, stage, st)
+	w.noteLock(ctx, l.Plan.AdAccountConnID, hadAd, st)
 	w.noteWhatsApp(ctx, l.Plan, hadSet, st)
 	switch {
 	case err != nil:
@@ -234,8 +234,9 @@ func (w *Worker) step(ctx context.Context, c *ent.Campaign) error {
 }
 
 // noteLock keeps what this step showed about Facebook's lock on the ad account: it stopped on it, or
-// Meta made the campaign, which it does not while the lock is on.
-func (w *Worker) noteLock(ctx context.Context, account, stage string, st State) {
+// Meta made the ad. A campaign or an ad set proves nothing: on 2026-12-30 Meta took both and refused
+// only the ad.
+func (w *Worker) noteLock(ctx context.Context, account string, hadAd bool, st State) {
 	id, err := uuid.Parse(account)
 	if err != nil {
 		return
@@ -243,7 +244,7 @@ func (w *Worker) noteLock(ctx context.Context, account, stage string, st State) 
 	switch {
 	case st.Stage == StageFailed && strings.HasPrefix(st.Error, needsOwner):
 		err = metalock.Set(ctx, w.DB, id)
-	case (stage == "" || stage == StageCampaign) && st.CampaignID != "":
+	case !hadAd && st.AdID != "":
 		err = metalock.Clear(ctx, w.DB, id)
 	}
 	if err != nil {

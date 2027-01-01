@@ -467,6 +467,7 @@ func main() {
 		insights := worker.NewAdInsights(entClient, time.Hour, tokenResolver.Resolve, logger).
 			WithMetaSecret(metaSecret).
 			WithBoosts(boostOps.AdToken, boostOps.Pause).
+			WithAccounts(boostOps.AccountToken).
 			WithOptimiser(boostOps.OptimiserNotice)
 		jobs.Go("ad-insights", insights.Run)
 
@@ -735,6 +736,7 @@ func main() {
 		jobs.Go("ads-auto-optimiser", autoSetup.Auto.Run)
 		// The free set-up fixes of every connected ad account, straight after it is connected and once
 		// a day (owner, 2026-12-30).
+		autoSetup.OnLifted = worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Lifted
 		jobs.Go("ads-auto-setup", autoSetup.RunSetup)
 
 		// Meta Graph API: a weekly check that emails the platform owner when a newer version than

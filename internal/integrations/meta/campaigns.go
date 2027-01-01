@@ -102,19 +102,6 @@ func (c *Client) CampaignFrequency(ctx context.Context, token, campaignID string
 type CampaignAd struct {
 	ID string `json:"id"`
 	AdReview
-	Issues []struct {
-		Summary string `json:"error_summary"`
-		Message string `json:"error_message"`
-	} `json:"issues_info"`
-}
-
-// Why is Meta's reasons for not running the ad.
-func (a CampaignAd) Why() []string {
-	out := a.Reasons()
-	for _, i := range a.Issues {
-		out = append(out, firstOr(i.Summary, i.Message))
-	}
-	return out
 }
 
 // CampaignAds reads the ads in a campaign with their own state. The campaign's effective_status does
@@ -123,6 +110,7 @@ func (c *Client) CampaignAds(ctx context.Context, token, campaignID string) ([]C
 	q := url.Values{
 		"access_token": {token},
 		"fields":       {"id,effective_status,issues_info,ad_review_feedback"},
+		"locale":       {answerLocale},
 		"limit":        {"100"},
 	}
 	var out struct {

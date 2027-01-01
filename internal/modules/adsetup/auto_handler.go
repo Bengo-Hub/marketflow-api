@@ -202,7 +202,20 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 			return
 		}
 	}
-	c, err := h.Decide(ctx, tid, id, action, userOf(r))
+	// Approve can send pictures or a video, and an undo can take several calls: longer than a page may
+	// wait. Other changes of the account can be decided meanwhile, so the lock is on this one.
+	who := userOf(r)
+	c, finished, err := inTimeFor(h, w, r, tid, "marketflow:ads-decide:"+id.String(), "decide on a change",
+		func(ctx context.Context) (Change, error) { return h.Decide(ctx, tid, id, action, who) },
+		func(ctx context.Context, err error) { h.refusedLate(ctx, tid, id, action, err) })
+	if !finished {
+		httpapi.JSON(w, http.StatusAccepted, Change{ID: id.String(), Working: true})
+		return
+	}
+	if errors.Is(err, errBusy) {
+		httpapi.Error(w, http.StatusConflict, "still_working", err.Error(), nil)
+		return
+	}
 	if errors.Is(err, errChangeNotFound) {
 		httpapi.Error(w, http.StatusNotFound, "not_found", "change not found", nil)
 		return
@@ -245,6 +258,22 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 	}
 	c.Undo = nil
 	httpapi.JSON(w, http.StatusOK, c)
+}
+
+// refusedLate writes on the change that approve, undo or dismiss did not work, when that came after
+// the page was told to wait: the page reads the change again and would otherwise show nothing new.
+func (h *Handler) refusedLate(ctx context.Context, tid, id uuid.UUID, action string, cause error) {
+	log := h.Logger.With(zap.String("change", id.String()), zap.String("action", action))
+	log.Warn("auto-optimiser action, after the page had its answer", zap.Error(cause))
+	row, err := h.DB.AuditLog.Query().Where(auditlog.IDEQ(id), auditlog.TenantIDEQ(tid), auditlog.EventEQ(EventOptimise)).Only(ctx)
+	if err == nil {
+		c := changeOf(row)
+		c.Points = append(c.Points, action+" on "+time.Now().UTC().Format("2 Jan 2006 15:04")+" UTC did not work: "+plainAnswer(safeErr(cause)))
+		err = row.Update().SetPayload(c.payload()).Exec(ctx)
+	}
+	if err != nil {
+		log.Error("the refusal is not on the change", zap.Error(err))
+	}
 }
 
 var (

@@ -31,6 +31,19 @@ type fakeGraph struct {
 	held   map[string]string
 	// reviewErrs fails that many review reads.
 	reviewErrs int
+	// ends are the end times set on an ad set later, endErr the refusal of the next one.
+	ends   []string
+	endErr error
+}
+
+func (f *fakeGraph) UpdateBudget(_ context.Context, _, id string, u meta.BudgetUpdate) error {
+	if err := f.endErr; err != nil {
+		f.endErr = nil
+		return err
+	}
+	f.calls = append(f.calls, "end")
+	f.ends = append(f.ends, id+" "+u.EndTime)
+	return nil
 }
 
 // Owner 2026-11-10: a leads boost uses a Meta instant form. One form per boost, made with the
