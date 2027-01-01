@@ -132,8 +132,9 @@ func TestResultFixes(t *testing.T) {
 	if f, ok := byCode[adhealth.CodeFrequency]; !ok || !strings.Contains(f.Fix, "about 4.2 times") {
 		t.Fatalf("4.2 views a person a week is too often: %+v", got)
 	}
-	// One single-ad ad set; the dynamic one already mixes creatives.
-	if f, ok := byCode[adhealth.CodeFewAds]; !ok || !strings.HasPrefix(f.Fix, "One ad set has") || f.Link != row.ManageURL {
+	// One single-ad ad set; the dynamic one already mixes creatives. A tip, answered in the Studio, so
+	// without a button to the platform.
+	if f, ok := byCode[adhealth.CodeFewAds]; !ok || !strings.HasPrefix(f.Fix, "One ad set has") || f.Severity != sevInfo || f.Link != "" {
 		t.Fatalf("one ad set short of ads: %+v", got)
 	}
 	// Google reports its own learning.

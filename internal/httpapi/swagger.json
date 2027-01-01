@@ -20556,6 +20556,13 @@
                 "link": {
                     "$ref": "#/definitions/adsetup.Link"
                 },
+                "links": {
+                    "description": "Links are the pages of the steps, when more than one is needed; Link is then the first of them.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/adsmanager.RemedyLink"
+                    }
+                },
                 "points": {
                     "type": "array",
                     "items": {
@@ -21370,6 +21377,9 @@
                 },
                 "page": {
                     "type": "string"
+                },
+                "step": {
+                    "type": "integer"
                 },
                 "url": {
                     "type": "string"
@@ -22672,6 +22682,10 @@
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "opted_out": {
+                    "description": "OptedOut says the person asked for no messages at all: no offers and no greetings.",
+                    "type": "boolean"
                 },
                 "phone": {
                     "type": "string"

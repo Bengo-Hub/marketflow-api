@@ -179,7 +179,7 @@ func tidy(name string) string {
 	}
 	for i, s := range w {
 		k := key(s)
-		if len([]rune(k)) <= 3 && !trade[k] {
+		if len([]rune(k)) <= 3 && (!trade[k] || k == "fbo") {
 			continue
 		}
 		r := []rune(strings.ToLower(s))
