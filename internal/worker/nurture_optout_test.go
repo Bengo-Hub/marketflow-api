@@ -2,6 +2,28 @@ package worker
 
 import "testing"
 
+// Every follow-up on the phone says how to end them; an email has its link and an approved
+// template its own wording.
+func TestWithStopLine(t *testing.T) {
+	const body = "Hi Jane, any questions?"
+	for _, c := range []struct {
+		channel, body string
+		template      bool
+		want          string
+	}{
+		{"whatsapp", body + "\n", false, body + "\n\n" + stopLine},
+		{"sms", body, false, body + "\n\n" + stopLine},
+		{"sms", body + " Reply STOP to opt out.", false, body + " Reply STOP to opt out."},
+		{"whatsapp", body, true, body},
+		{"email", body, false, body},
+		{"sms", "", false, ""},
+	} {
+		if got := withStopLine(c.channel, c.body, c.template); got != c.want {
+			t.Errorf("%s %q: %q", c.channel, c.body, got)
+		}
+	}
+}
+
 // Sprint 23 flag (2026-11-10): nurture never read the contact opt-outs that STOP and unsubscribe
 // links set, so an opted-out person kept getting sequence messages. A step on an opted-out
 // channel falls back to email when email is still allowed; otherwise nothing is sent.

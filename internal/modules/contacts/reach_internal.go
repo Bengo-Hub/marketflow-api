@@ -191,6 +191,13 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 			rows = dec.Keep
 		}
 	}
+	noWhatsApp, err := h.service.refusedWhatsApp(r.Context(), tenantID)
+	if err != nil {
+		// Never a list that leaves out who said no.
+		h.logger.Error("s2s contact reach: WhatsApp answers not read", zap.Error(err))
+		httpapi.Error(w, http.StatusInternalServerError, "reach_failed", "failed to list contacts", nil)
+		return
+	}
 	defaultOn := MarketingDefaultOn(r.Context(), h.service.client, tenantID)
 	out := make([]map[string]any, 0, len(rows))
 	for _, c := range rows {
@@ -209,6 +216,8 @@ func (h *Handler) ReachInternal(w http.ResponseWriter, r *http.Request) {
 			"consent_recorded": consentRecorded(c),
 			// Why each channel is on or off, so a sender tells "turned off" from "never asked".
 			"consent_basis": map[string]string{"email": mail.Basis, "phone": phone.Basis},
+			// They emptied the WhatsApp box of a form: SMS may still reach them, WhatsApp not.
+			"whatsapp_refused": noWhatsApp[nationalSubscriberDigits(deref(c.Phone))],
 		}
 		if dec != nil {
 			for k, v := range dec.Extra[c.ID] {

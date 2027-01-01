@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	entsql "entgo.io/ent/dialect/sql"
@@ -33,6 +34,22 @@ func nurtureChannelAfterOptOut(channel, recipient, email string, emailOut, phone
 		}
 		return channel, recipient, true
 	}
+}
+
+// stopLine tells the reader of a follow-up how to end them, at no cost. An email has its own
+// unsubscribe link; a text on the phone had nothing (Kenya's Data Protection (General) Regulations
+// 2021, 15 to 17, read 2026-12-31). notifications-api takes the reply.
+const stopLine = "Reply STOP and I won't message you again."
+
+var namesStop = regexp.MustCompile(`(?i)\bstop\b`)
+
+// withStopLine adds the line to a phone message that does not name STOP itself. An approved WhatsApp
+// template goes out as Meta approved it, so its wording is left alone.
+func withStopLine(channel, body string, template bool) string {
+	if (channel != "whatsapp" && channel != "sms") || template || strings.TrimSpace(body) == "" || namesStop.MatchString(body) {
+		return body
+	}
+	return strings.TrimRight(body, " \n") + "\n\n" + stopLine
 }
 
 // contactOptOuts reports whether any of the tenant's contacts with this email or phone opted out

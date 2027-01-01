@@ -394,7 +394,7 @@ func (h *NurtureStepHandler) Handle(ctx context.Context, msg jetstream.Msg) erro
 			delete(vars, k)
 		}
 	}
-	renderedBody := renderTemplate(asString(stepDef, "body"), vars)
+	renderedBody := withStopLine(channel, renderTemplate(asString(stepDef, "body"), vars), strings.TrimSpace(asString(stepDef, "wa_template")) != "" && channel == "whatsapp")
 	renderedSubject := renderTemplate(asString(stepDef, "subject"), vars)
 
 	idemKey := fmt.Sprintf("nurture-%s-%d", enrollmentID, enrollment.CurrentStep)

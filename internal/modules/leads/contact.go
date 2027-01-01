@@ -3,6 +3,8 @@ package leads
 import (
 	"net/mail"
 	"strings"
+
+	"github.com/bengobox/marketflow-api/internal/modules/contacts"
 )
 
 // Phone number AND email are required on every sign-up a person fills in (owner, 2026-12-01):
@@ -21,7 +23,7 @@ const MetaMissingContact = "missing_contact"
 // that box: their own "no" to WhatsApp.
 const (
 	MetaWhatsAppPreselected = "whatsapp_consent_preselected"
-	MetaWhatsAppRefusedAt   = "whatsapp_refused_at"
+	MetaWhatsAppRefusedAt   = contacts.WhatsAppRefusedKey
 )
 
 // ContactError is a sign-up refused for its contact details. Code is the API error code.
