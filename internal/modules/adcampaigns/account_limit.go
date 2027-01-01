@@ -3,6 +3,8 @@ package adcampaigns
 import (
 	"context"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
 	"github.com/bengobox/marketflow-api/internal/integrations/meta"
@@ -41,28 +43,66 @@ func (s metaSource) limitFixes(ctx context.Context, tok, act, campaignID string,
 	if !limited {
 		return nil
 	}
-	f := Fix{Code: codeLimitUsed, Severity: sevBlocking, Title: "The ad account's own spending limit is used up",
-		Fix: "Meta shows no ad of this account until the limit is higher. It is a limit on the account, not the budget of this ad."}
-	if left > 0 {
-		cb, err := s.client.ReadCampaignBudget(ctx, tok, campaignID)
-		if err != nil {
-			return nil
-		}
-		ahead := budgetAhead(cb, meta.Offset(a.Currency), spent)
-		if float64(left) >= ahead {
-			return nil
-		}
-		f = Fix{Code: codeLimitNear, Severity: sevLimiting, Title: "Meta will stop this ad early",
-			Fix: fmt.Sprintf("The ad account's own spending limit leaves %s %d, and this ad still has %s %.0f to spend. Meta stops every ad of the account once the limit is reached.",
-				a.Currency, left, a.Currency, ahead)}
+	if left == 0 {
+		return []Fix{limitUsed(act)}
 	}
-	f.Steps = []string{
-		"Open Meta billing and choose this ad account.",
-		"Find Account spending limit, press Edit, and raise or remove it.",
-		"The ad goes on once the limit is higher. Its own budget stays as it is.",
+	cb, err := s.client.ReadCampaignBudget(ctx, tok, campaignID)
+	if err != nil {
+		return nil
 	}
-	f.Links = []adsmanager.RemedyLink{{Label: "Open Meta billing", URL: adsmanager.BillingURL(act), Step: 1}}
-	return []Fix{f}
+	ahead := budgetAhead(cb, meta.Offset(a.Currency), spent)
+	if float64(left) >= ahead {
+		return nil
+	}
+	return []Fix{{Code: codeLimitNear, Severity: sevLimiting, Title: "Meta will stop this ad early",
+		Fix: fmt.Sprintf("The ad account's own spending limit leaves %s %d, and this ad still has %s %.0f to spend. Meta stops every ad of the account once the limit is reached.",
+			a.Currency, left, a.Currency, ahead),
+		Steps: limitSteps, Links: adsmanager.RaiseLimitLinks(act)}}
+}
+
+var limitSteps = append(slices.Clone(adsmanager.RaiseLimitSteps),
+	"Meta needs about 15 minutes for a change. Then it shows the ads again. The budget of each ad stays as it is.")
+
+func limitUsed(act string) Fix {
+	return Fix{Code: codeLimitUsed, Severity: sevBlocking, Title: "The ad account's own spending limit is used up",
+		Fix:   "Meta shows no ad of this account until the limit is higher. It is a limit on the account, not the budget of this ad.",
+		Steps: limitSteps, Links: adsmanager.RaiseLimitLinks(act)}
+}
+
+// stopAtLimit marks the running campaigns of an account whose own limit is used up. Meta goes on
+// calling them active, so on 2027-01-01 the list said "Active" about three ads nobody saw any more.
+func (s metaSource) stopAtLimit(ctx context.Context, tok, act string, rows []Row) {
+	if !slices.ContainsFunc(rows, func(r Row) bool { return r.Status == StatusActive }) {
+		return
+	}
+	a, err := s.client.AdAccountHealth(ctx, tok, act)
+	if err != nil {
+		return
+	}
+	if left, limited := adsmanager.LimitLeft(a); !limited || left > 0 {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Status != StatusActive {
+			continue
+		}
+		f := limitUsed(act)
+		r.Status = StatusNotDelivering
+		r.Fixes = append([]Fix{f}, r.Fixes...)
+		r.StatusReasons = append([]string{f.Title}, r.StatusReasons...)
+		r.StatusCodes = append([]string{f.Code}, r.StatusCodes...)
+	}
+}
+
+// limitRecheck is how long a stored read that says "limit used up" counts. Whoever has just raised
+// the limit sees their ads running again on the next look, not half an hour later.
+const limitRecheck = 2 * time.Minute
+
+func (c cachedRead) limitStale(now time.Time) bool {
+	return now.Sub(c.ReadAt) > limitRecheck && slices.ContainsFunc(c.Rows, func(r Row) bool {
+		return r.Platform == Meta && slices.Contains(r.StatusCodes, codeLimitUsed)
+	})
 }
 
 // budgetAhead is what a campaign may still spend: the rest of a total budget, or limitDays of a daily

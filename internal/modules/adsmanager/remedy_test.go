@@ -22,7 +22,7 @@ func TestEveryFailedAdHasARemedy(t *testing.T) {
 		"the ad account is no longer connected; reconnect it":                                                {RemedyReconnect, "", integrationsPage},
 		"gave up after 5 tries: meta adset: 400 (code 190): Error validating access token":                   {RemedyReconnect, "", integrationsPage},
 		"Meta did not accept the campaign: Your ad account has been disabled":                                {RemedyRestricted, "https://www.facebook.com/accountquality/145054189170160", ""},
-		"meta ad: 400 (code 100): The account spending limit was reached":                                    {RemedySpendLimit, BillingURL(act), ""},
+		"meta ad: 400 (code 100): The account spending limit was reached":                                    {RemedySpendLimit, "", AdsSetupPage},
 		"meta ad: 400 (code 100): No payment method: update your payment method":                             {RemedyPayment, BillingURL(act), ""},
 		"Meta did not accept the audience, budget or goal of this ad: Your budget is too low":                {RemedyBudget, "", ""},
 		"meta campaign: 403 (code 200): Ad account owner has NOT granted ads_management":                     {RemedyPermission, "https://business.facebook.com/settings/pages", ""},

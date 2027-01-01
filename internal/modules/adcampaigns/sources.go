@@ -165,6 +165,7 @@ func (s metaSource) List(ctx context.Context, acc *ent.ConnectedAccount, from, t
 		out = append(out, metaRow(act, c))
 	}
 	s.lookInside(ctx, tok, act, out)
+	s.stopAtLimit(ctx, tok, acc.ExternalID, out)
 	return out, nil
 }
 

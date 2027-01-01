@@ -34,6 +34,8 @@ type AdInsights struct {
 	optimiserNotice OptimiserNotice
 	// accountToken turns on the days of campaigns made in Ads Manager itself (meta_ad_outside.go).
 	accountToken func(ctx context.Context, acc *ent.ConnectedAccount) (string, bool)
+	// onLimit hears of an ad account whose own limit stopped its ads (ad_limit.go); nil watches none.
+	onLimit func(ctx context.Context, s LimitStop)
 }
 
 // WithBoosts reads boosts with their ad-account token and turns on auto-pause.
@@ -92,6 +94,7 @@ func (a *AdInsights) tick(ctx context.Context) {
 	if !sharedcache.ClaimPeriod(ctx, "marketflow:ad-insights", a.interval) {
 		return
 	}
+	a.watchLimits(ctx)
 	a.syncOwn(ctx)
 	a.syncOutside(ctx)
 }

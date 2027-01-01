@@ -189,7 +189,7 @@ func (s *Service) List(ctx context.Context, tid uuid.UUID, days int, refresh boo
 			rctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 			defer cancel()
 			read, err := s.readAccount(rctx, acc, days, refresh)
-			if err == nil && !refresh && platform == Meta && outrun(read.ReadAt, live, s.now()) {
+			if err == nil && !refresh && platform == Meta && (outrun(read.ReadAt, live, s.now()) || read.limitStale(s.now())) {
 				read, err = s.readAccount(rctx, acc, days, true)
 			}
 			st := SourceState{Platform: platform, AccountID: acc.ID.String(), AccountName: acc.DisplayName, ReadAt: read.ReadAt}

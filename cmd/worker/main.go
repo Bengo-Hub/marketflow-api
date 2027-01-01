@@ -468,6 +468,7 @@ func main() {
 			WithMetaSecret(metaSecret).
 			WithBoosts(boostOps.AdToken, boostOps.Pause).
 			WithAccounts(boostOps.AccountToken).
+			WithLimitNotice(worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Limit).
 			WithOptimiser(boostOps.OptimiserNotice)
 		jobs.Go("ad-insights", insights.Run)
 

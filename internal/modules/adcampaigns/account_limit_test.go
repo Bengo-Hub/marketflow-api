@@ -42,8 +42,57 @@ func TestAccountLimitEndsTheAdEarly(t *testing.T) {
 			continue
 		}
 		if len(got) != 1 || got[0].Code != c.code || !strings.Contains(got[0].Fix, c.says) || len(got[0].Steps) != 3 ||
-			len(got[0].Links) != 1 || !strings.HasSuffix(got[0].Links[0].URL, "asset_id=77") {
+			len(got[0].Links) != 2 || got[0].Links[0].Page != "settings/ads-setup" || !strings.HasSuffix(got[0].Links[1].URL, "asset_id=77") {
 			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// 2027-01-02: three ads had used up the KES 431 the account's limit left, and the list still said
+// "Active", because Meta does.
+func TestListSaysWhenTheAccountsLimitStoppedTheAds(t *testing.T) {
+	for name, c := range map[string]struct {
+		cap, spent, want string
+	}{
+		"used up":     {"100000", "100003", StatusNotDelivering},
+		"cents left":  {"100000", "99950", StatusNotDelivering},
+		"some left":   {"100000", "56900", StatusActive},
+		"no limit":    {"0", "100003", StatusActive},
+		"not read":    {"", "", StatusActive},
+		"none active": {"100000", "100003", ""},
+	} {
+		reads := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			if c.cap == "" {
+				http.Error(w, `{"error":{"message":"down","code":2}}`, http.StatusInternalServerError)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"id":"act_77","currency":"KES","spend_cap":"%s","amount_spent":"%s"}`, c.cap, c.spent)
+		}))
+		rows := []Row{{Platform: Meta, Status: StatusPaused}, {Platform: Meta, Status: StatusActive, StatusCodes: []string{"DISAPPROVED"}, Fixes: []Fix{{Code: "DISAPPROVED"}}}}
+		if c.want == "" {
+			rows = rows[:1]
+		}
+		metaSource{client: meta.NewClient("").WithBase(srv.URL, srv.Client())}.stopAtLimit(context.Background(), "tok", "act_77", rows)
+		srv.Close()
+		if rows[0].Status != StatusPaused || len(rows[0].Fixes) != 0 {
+			t.Errorf("%s: a paused ad changed: %+v", name, rows[0])
+		}
+		if c.want == "" {
+			if reads != 0 {
+				t.Errorf("%s: %d reads for an account with nothing running", name, reads)
+			}
+			continue
+		}
+		r, at := rows[1], time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+		stopped := c.want == StatusNotDelivering
+		if r.Status != c.want || (r.StatusCodes[0] == codeLimitUsed) != stopped || (len(r.Fixes) == 2) != stopped {
+			t.Errorf("%s: %+v", name, r)
+		}
+		read := cachedRead{Rows: rows, ReadAt: at}
+		if read.limitStale(at.Add(time.Minute)) || read.limitStale(at.Add(3*time.Minute)) != stopped {
+			t.Errorf("%s: a stored read counts for the wrong time", name)
 		}
 	}
 }

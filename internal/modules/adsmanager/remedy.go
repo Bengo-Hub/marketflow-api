@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bengobox/marketflow-api/internal/ent"
@@ -51,8 +52,28 @@ const (
 	RemedyOther      = "LAUNCH_FAILED"
 )
 
-// integrationsPage is where a business connects its accounts again.
-const integrationsPage = "settings/integrations"
+const (
+	// integrationsPage is where a business connects its accounts again.
+	integrationsPage = "settings/integrations"
+	// AdsSetupPage lists what each ad account needs, with its spending limit.
+	AdsSetupPage = "settings/ads-setup"
+)
+
+// RaiseLimitSteps raise an ad account's own spending limit: in MarketFlow (adsetup, "meta.spend_cap")
+// or on Meta. Meta takes about 15 minutes for a change
+// (https://www.facebook.com/business/help/1892523930869907, read 2027-01-02).
+var RaiseLimitSteps = []string{
+	"Open Ads setup, choose Meta and this ad account, find \"Account spending limit\" and press \"Raise the limit\".",
+	"Or do it on Meta: open billing, choose this ad account, find \"Account spending limit\" and press Edit.",
+}
+
+// RaiseLimitLinks are the buttons of RaiseLimitSteps.
+func RaiseLimitLinks(act string) []RemedyLink {
+	return []RemedyLink{
+		{Label: "Raise the limit", Page: AdsSetupPage, Step: 1},
+		{Label: "Open Meta billing", URL: BillingURL(act), Step: 2},
+	}
+}
 
 // Meta's words for a refusal, where its code alone does not tell what to do.
 var (
@@ -213,12 +234,8 @@ func explain(st State, act, metaCampaign string, canRetry bool) *Remedy {
 			}, Links: []RemedyLink{quality, ads}}
 	case limitWords.MatchString(why):
 		return &Remedy{Code: RemedySpendLimit, Title: "The ad account's own spending limit is used up",
-			Text: "Meta stops every ad once the account has spent that much." + noCharge,
-			Steps: []string{
-				"Open Meta billing with the button below and choose this ad account.",
-				"Find Account spending limit, press Edit, and raise or remove it.",
-				again,
-			}, Links: []RemedyLink{billing}}
+			Text:  "Meta stops every ad once the account has spent that much." + noCharge,
+			Steps: append(slices.Clone(RaiseLimitSteps), again), Links: RaiseLimitLinks(act)}
 	case paymentWords.MatchString(why):
 		return &Remedy{Code: RemedyPayment, Title: "Meta needs a way to pay for this ad account",
 			Text: "Ads start once a card is there, or money is added." + noCharge,
