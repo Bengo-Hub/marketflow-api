@@ -83,10 +83,16 @@ func TestAutoOptimiserFreeFixesUndoAndNoRepeat(t *testing.T) {
 	f := &fake{reads: autoReads(), write: autoWrite}
 	srv := f.server(t)
 	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Field string }
+		var in struct {
+			Field string
+			Form  map[string]string
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
+		if strings.HasPrefix(in.Field, "ad_") && in.Form["products"] != "School ERP: Fees, exams and reports in one place" {
+			t.Errorf("%s: the writer has to read what each product is, got %q", in.Field, in.Form["products"])
+		}
 		items := map[string][]string{"ad_headline": {"Fees paid on time", "School fees system", "Reports in a click"},
-			"ad_long_headline": {"One system for fees, exams and reports"}, "ad_description": {"Parents pay by M-Pesa and you see it at once."}}[in.Field]
+			"ad_long_headline": {"One system for fees, exams and reports"}, "ad_description": {"Parents pay by M-Pesa and you see it at once.\u201d"}}[in.Field]
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 	}))
 	defer ai.Close()
@@ -110,6 +116,9 @@ func TestAutoOptimiserFreeFixesUndoAndNoRepeat(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("no write with %s", want)
 		}
+	}
+	if strings.Contains(all, "\u201d") {
+		t.Error("a stray quote mark went to Google")
 	}
 	if strings.Contains(all, "recommendations/9") {
 		t.Error("the budget recommendation was applied without approval")

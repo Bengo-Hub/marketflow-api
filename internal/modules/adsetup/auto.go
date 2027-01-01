@@ -637,7 +637,7 @@ func (o *AutoOptimiser) texts(ctx context.Context, tid uuid.UUID, k materialKind
 	var out []string
 	seen := map[string]bool{}
 	for _, s := range cands {
-		s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), "\"!"))
+		s = strings.TrimSpace(strings.Trim(strings.TrimSpace(s), "\"!\u201c\u201d"))
 		low := strings.ToLower(s)
 		if s == "" || utf8.RuneCountInString(s) > k.Limit || have[low] || seen[low] {
 			continue
@@ -653,7 +653,29 @@ func (o *AutoOptimiser) texts(ctx context.Context, tid uuid.UUID, k materialKind
 
 // suggest asks marketflow-ai's free writer for one field; nil when it is not reachable.
 func (o *AutoOptimiser) suggest(ctx context.Context, tid uuid.UUID, field string, p Profile) []string {
-	return o.suggestForm(ctx, tid, field, map[string]string{"offer": clip(strings.Join(p.Services, "; "), 500), "ad_name": p.Name, "goal": "leads"})
+	return o.suggestForm(ctx, tid, field, map[string]string{"offer": clip(strings.Join(p.Services, "; "), 500), "products": productLines(p.Offers),
+		"ad_name": p.Name, "goal": "leads"})
+}
+
+// maxProductLines is what marketflow-ai reads of the form's products (team/field_suggest.go).
+const maxProductLines = 1500
+
+// productLines says what each product is, one "Name: description" a line. From the names alone the
+// writer guessed, and live Google texts called omega-3 softgels "a refreshing aloe drink" (2026-12-27).
+func productLines(offers []ProfileOffer) string {
+	var b strings.Builder
+	for _, of := range offers {
+		d := strings.Join(strings.Fields(of.Description), " ")
+		if of.Hidden || d == "" {
+			continue
+		}
+		line := of.Name + ": " + clip(d, 200) + "\n"
+		if b.Len()+len(line) > maxProductLines {
+			break
+		}
+		b.WriteString(line)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // suggestForm asks the writer for one field with the given form (data the writer reads, never
