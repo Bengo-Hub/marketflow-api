@@ -544,6 +544,7 @@ func (h *Handler) meta(ctx context.Context, t *ent.Tenant, a *ent.ConnectedAccou
 		StartSending: func(ctx context.Context, pixel string) error {
 			return h.saveSettings(ctx, t.ID, map[string]string{capiPixel: pixel, CAPIAccountKey: a.ExternalID})
 		}}
+	in.Tax = func(acc *meta.AdAccount) float64 { return adsmanager.PrepaidTax(ctx, h.DB, acc) }
 	in.LockedAt, _ = metalock.Since(a, in.Now)
 	in.TestedAt = lockTestedAt(a)
 	in.Privacy = creative.TenantPrivacyURL(t)

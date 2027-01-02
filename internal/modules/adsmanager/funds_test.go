@@ -29,7 +29,7 @@ func TestPaidRunReady(t *testing.T) {
 	}{
 		{"card", acct(false, "fs1", nil), true, ""},
 		{"covered", acct(true, "", stored("KES 6,200.00")), true, ""},
-		{"short", acct(true, "", stored("KES 1,500.00")), false, "add KES 3500 on Meta"},
+		{"short", acct(true, "", stored("KES 1,500.00")), false, "add KES 3,500 on Meta"},
 		{"unknown balance", acct(true, "", nil), true, ""},
 	}
 	for _, c := range cases {

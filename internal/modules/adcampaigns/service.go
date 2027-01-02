@@ -68,7 +68,7 @@ func New(db *ent.Client, keys *encryption.KeyProvider, metaClient *meta.Client, 
 	hc := &http.Client{Timeout: 30 * time.Second}
 	return NewWithSources(db, cache, logger,
 		googleSource{db: db, keys: keys, tokens: google.NewTokensFor(db, keys, google.ProviderGoogleAds, google.ProviderGoogleAdsName), hc: hc},
-		metaSource{keys: keys, client: metaClient},
+		metaSource{db: db, keys: keys, client: metaClient},
 		tiktokSource{db: db, keys: keys, client: tiktokClient})
 }
 

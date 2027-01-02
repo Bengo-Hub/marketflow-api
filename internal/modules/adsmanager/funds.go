@@ -71,6 +71,9 @@ func CheckFunds(ctx context.Context, db *ent.Client, keys *encryption.KeyProvide
 		return out, err
 	}
 	out.Quote = BuildQuote(health, budget, days, 0)
+	if out.Quote.Shortfall > 0 {
+		out.Quote.TaxPercent = PrepaidTax(ctx, db, health)
+	}
 	return out, nil
 }
 
@@ -85,8 +88,8 @@ func (f AccountFunds) PaidRunReady() (bool, string) {
 		return false, q.Blockers[0]
 	}
 	if q.Funding == FundingNeeded {
-		return false, fmt.Sprintf("each ad needs %s %d and the ad account has %s %d; add %s %d on Meta",
-			q.Currency, q.Budget, q.Currency, q.Balance, q.Currency, q.Shortfall)
+		return false, fmt.Sprintf("each ad needs %s and the ad account has %s; %s",
+			money(q.Budget, q.Currency), money(q.Balance, q.Currency), q.topUp())
 	}
 	return true, ""
 }

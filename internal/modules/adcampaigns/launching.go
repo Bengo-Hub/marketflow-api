@@ -120,7 +120,7 @@ func launchStep(stage string) Fix {
 		return Fix{Severity: sevInfo, Title: "Meta is reviewing the ad", Fix: "This usually takes less than a day. Until then the ad stands switched off in Ads Manager, so it spends nothing. MarketFlow switches it on once Meta approves it: there is nothing to press."}
 	case adsmanager.StageFunding:
 		return Fix{Severity: sevBlocking, Title: "Approved, waiting for the ad money",
-			Fix: "Add the money on Meta, or raise the ad account's spending limit when that is what is used up. The ad then starts by itself."}
+			Fix: "You pay Meta before this ad runs. Open Meta billing for the ad account, press Add funds and pay. The ad then starts by itself."}
 	}
 	return Fix{Severity: sevInfo, Title: "MarketFlow is setting up the ad", Fix: "This takes a few minutes. The ad then goes to Meta's review and starts by itself."}
 }

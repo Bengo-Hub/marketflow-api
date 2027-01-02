@@ -1283,8 +1283,13 @@ definitions:
       recommended_budget:
         type: integer
       shortfall:
-        description: what to add on Meta, whole units
+        description: what has to arrive on Meta, whole units
         type: integer
+      tax_percent:
+        description: |-
+          TaxPercent is what Meta takes off money loaded on this prepaid account, so the client pays
+          Shortfall and this much on top (KeyPrepaidTax). 0 when there is none or it is not known.
+        type: number
     type: object
   adsmanager.Remedy:
     properties:

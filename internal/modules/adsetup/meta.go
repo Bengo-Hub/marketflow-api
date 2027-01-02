@@ -54,6 +54,9 @@ type metaInput struct {
 	// AdsRunOn names the account this business's ads run on when that is another one (adaccounts):
 	// the pixel and the events belong there, so nothing is set up by itself here.
 	AdsRunOn string
+	// Tax is what Meta takes off money loaded on this account, in percent (adsmanager.PrepaidTax); nil
+	// when it is not known.
+	Tax func(a *meta.AdAccount) float64
 	// Privacy is the business's own privacy policy, or the platform's when it has none (OwnPrivacy
 	// false; creative.TenantPrivacyURL). Portal is where MarketFlow's public pages are served.
 	Privacy    string
@@ -168,7 +171,11 @@ func metaChecklist(ctx context.Context, in metaInput) []Item {
 	if eAcc != nil {
 		items = append(items, unread("meta.account", "Ad account active", "Meta", eAcc, cfg.link("meta_quality", "Open account quality", in.ActID)))
 	} else {
-		items = append(items, in.accountItem(acc), in.fundingItem(acc), in.capItem(acc), in.contactItem(acc))
+		items = append(items, in.accountItem(acc), in.fundingItem(acc))
+		if !acc.IsPrepayAccount { // a prepaid account has money on it, not a limit (adsmanager.AccountMoney)
+			items = append(items, in.capItem(acc))
+		}
+		items = append(items, in.contactItem(acc))
 	}
 	pixel, capi := in.pixelItem(ctx, pixels, ePix), in.capiItem(pixels, ePix, quality, eQuality)
 	if acc != nil && acc.AccountStatus != meta.AccountActive {
@@ -237,7 +244,21 @@ func amount(minor, currency string) string {
 func (in metaInput) fundingItem(a *meta.AdAccount) Item {
 	it := Item{Key: "meta.funding", Title: "Payment method"}
 	l := in.Cfg.link("meta_billing", "Open Meta billing", in.ActID)
+	m, known := adsmanager.MoneyLeft(a)
 	switch {
+	case known && m.Prepaid:
+		it.Title = "Money on the ad account"
+		if m.Left > 0 {
+			it.Status, it.Detail = StatusOK, fmt.Sprintf("You pay Meta before ads run. %s %d of the money you loaded is left.", m.Currency, m.Left)
+			return it
+		}
+		it.Status, it.Link = StatusAction, in.Cfg.link("meta_billing", "Add money on Meta", in.ActID)
+		it.Detail = "You pay Meta before ads run. The " + amount(a.SpendCap, a.Currency) + " you loaded so far is spent, so Meta has stopped your ads. Add money and they go on."
+		tax := 0.0
+		if in.Tax != nil {
+			tax = in.Tax(a)
+		}
+		it.Steps = append(adsmanager.AddMoneySteps(a.Currency, 0, tax), "Come back here and press Check again.")
 	case a.FundingSource == "" && a.FundingDetails == nil:
 		it.Status, it.Link = StatusAction, l
 		it.Detail = "Meta shows no payment method on this ad account. Add one before you run ads. If you already have, ask a person with full control of the ad account to connect it."

@@ -13,14 +13,15 @@ import (
 	"github.com/bengobox/marketflow-api/internal/modules/adsmanager"
 )
 
-// LimitStop is an ad account on Meta whose own spending limit has stopped the ads MarketFlow started.
+// LimitStop is an ad account on Meta that can spend nothing more, so the ads MarketFlow started have
+// stopped: its own limit is reached, or on a prepaid account the money is used up.
 type LimitStop struct {
 	TenantID uuid.UUID
 	Account  *ent.ConnectedAccount
-	Limit    int64 // whole units
-	Currency string
-	Ads      []string
-	At       time.Time
+	adsmanager.AccountMoney
+	Tax float64 // percent Meta takes off money loaded, 0 when not known
+	Ads []string
+	At  time.Time
 }
 
 // WithLimitNotice tells the owner when an ad account's own spending limit stops their ads. Meta shows
@@ -76,7 +77,7 @@ func (a *AdInsights) watchLimit(ctx context.Context, acc *ent.ConnectedAccount, 
 		a.logger.Info("the limit of an ad account was not read", zap.String("account", acc.ID.String()), zap.Error(err))
 		return
 	}
-	if left, limited := adsmanager.LimitLeft(h); limited && left == 0 {
-		a.onLimit(ctx, LimitStop{TenantID: acc.TenantID, Account: acc, Limit: adsmanager.FromMinor(h.SpendCap, h.Currency), Currency: h.Currency, Ads: ads, At: now})
+	if m, known := adsmanager.MoneyLeft(h); known && m.Left == 0 {
+		a.onLimit(ctx, LimitStop{TenantID: acc.TenantID, Account: acc, AccountMoney: m, Tax: adsmanager.PrepaidTax(ctx, a.db, h), Ads: ads, At: now})
 	}
 }

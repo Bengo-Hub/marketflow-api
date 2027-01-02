@@ -56,11 +56,14 @@ const (
 
 // Quote is gate G7: what the boost costs and what must happen before launch.
 type Quote struct {
-	Currency      string   `json:"currency"`
-	Budget        int64    `json:"budget"` // whole units, paid to Meta by the client
-	Days          int      `json:"days"`
-	Balance       int64    `json:"balance"`   // prepaid stored balance seen, whole units
-	Shortfall     int64    `json:"shortfall"` // what to add on Meta, whole units
+	Currency  string `json:"currency"`
+	Budget    int64  `json:"budget"` // whole units, paid to Meta by the client
+	Days      int    `json:"days"`
+	Balance   int64  `json:"balance"`   // prepaid stored balance seen, whole units
+	Shortfall int64  `json:"shortfall"` // what has to arrive on Meta, whole units
+	// TaxPercent is what Meta takes off money loaded on this prepaid account, so the client pays
+	// Shortfall and this much on top (KeyPrepaidTax). 0 when there is none or it is not known.
+	TaxPercent    float64  `json:"tax_percent,omitempty"`
 	Funding       Funding  `json:"funding"`
 	LaunchCredits int      `json:"launch_credits"` // MarketFlow's charge, credits
 	Blockers      []string `json:"blockers,omitempty"`
@@ -133,51 +136,54 @@ func BuildQuote(a *meta.AdAccount, budget int64, days, launchCredits int) Quote 
 		q.Blockers = append(q.Blockers, fmt.Sprintf("Meta needs at least %s %d for %d days on this account", a.Currency, q.MinBudget, days))
 	}
 	q.RecommendedBudget = max(budget, q.MinBudget)
-	q.LimitNote = limitNote(a, budget)
+	m, known := MoneyLeft(a)
 	switch {
 	case !a.IsPrepayAccount && a.FundingSource != "":
 		q.Funding = FundingCard
-	case a.FundingDetails != nil && a.FundingDetails.Type == meta.FundingStoredBalance && a.FundingDetails.Amount != "":
-		q.Balance = parseAmount(a.FundingDetails.Amount)
-		if q.Balance >= budget {
-			q.Funding = FundingPrepaid
-		} else {
-			q.Funding, q.Shortfall = FundingNeeded, budget-q.Balance
+		if known {
+			q.LimitNote = limitNote(m, budget)
 		}
+	case known && m.Prepaid:
+		q.fund(m.Left)
+	case a.FundingDetails != nil && a.FundingDetails.Type == meta.FundingStoredBalance && a.FundingDetails.Amount != "":
+		q.fund(parseAmount(a.FundingDetails.Amount))
 	default:
 		q.Funding, q.Shortfall = FundingUnknown, budget
 	}
 	return q
 }
 
-// limitNote compares the budget with what the account's own spending limit leaves ("" when it fits, or
-// there is no limit). Meta takes such an ad and stops it, with every other ad, once the limit is
-// reached (2026-12-30: KES 431 left for a boost of KES 4,550). It stops no launch: the
-// owner may raise the limit while the ad is in review.
-func limitNote(a *meta.AdAccount, budget int64) string {
-	left, limited := LimitLeft(a)
-	if !limited || budget <= 0 {
-		return ""
+// fund compares the budget with the money on a prepaid account.
+func (q *Quote) fund(balance int64) {
+	if q.Balance = balance; balance >= q.Budget {
+		q.Funding = FundingPrepaid
+		return
 	}
+	q.Funding, q.Shortfall = FundingNeeded, q.Budget-balance
+}
+
+// limitNote compares the budget with what the account's own spending limit leaves ("" when it fits).
+// Meta takes such an ad and stops it, with every other ad, once the limit is reached. It stops no
+// launch: the owner may raise the limit while the ad is in review.
+func limitNote(m AccountMoney, budget int64) string {
 	switch {
-	case left <= 0:
+	case budget <= 0:
+	case m.Left <= 0:
 		return "This ad account has reached its own spending limit on Meta, so none of its ads run. Raise the limit on Meta's billing page."
-	case left < budget:
+	case m.Left < budget:
 		return fmt.Sprintf("This ad account's own spending limit on Meta leaves %s, less than this budget of %s, so Meta would stop the ad early. Raise the limit on Meta's billing page.",
-			money(left, a.Currency), money(budget, a.Currency))
+			money(m.Left, m.Currency), money(budget, m.Currency))
 	}
 	return ""
 }
 
-// LimitLeft is what an ad account's own spending limit on Meta leaves, in whole units; limited is
-// false for an account without one.
-func LimitLeft(a *meta.AdAccount) (left int64, limited bool) {
-	limit, _ := strconv.ParseInt(strings.TrimSpace(a.SpendCap), 10, 64)
-	spent, _ := strconv.ParseInt(strings.TrimSpace(a.AmountSpent), 10, 64)
-	if limit <= 0 {
-		return 0, false
+// topUp says what to pay on Meta so that the shortfall arrives.
+func (q Quote) topUp() string {
+	if q.TaxPercent <= 0 {
+		return "add " + money(q.Shortfall, q.Currency) + " on Meta"
 	}
-	return FromMinor(strconv.FormatInt(max(limit-spent, 0), 10), a.Currency), true
+	return fmt.Sprintf("pay %s on Meta: it takes %s%% tax (VAT) off first, and %s arrives", money(toPay(q.Shortfall, q.TaxPercent), q.Currency),
+		strconv.FormatFloat(q.TaxPercent, 'f', -1, 64), money(q.Shortfall, q.Currency))
 }
 
 // parseAmount reads funding_source_details.amount, which Meta returns as display text such as

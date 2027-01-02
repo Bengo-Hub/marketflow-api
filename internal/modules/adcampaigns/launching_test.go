@@ -60,7 +60,7 @@ func TestUnfinishedLaunchIsNotJustPaused(t *testing.T) {
 		"failed":  {StatusFailed, codeLaunchFailed, "Press Try again"},
 		"refused": {StatusFailed, adsmanager.RemedyRejected, "press Request review"},
 		"review":  {StatusInReview, codeLaunchRunning, "once Meta approves it"},
-		"funding": {StatusInReview, codeLaunchRunning, "spending limit"},
+		"funding": {StatusInReview, codeLaunchRunning, "press Add funds"},
 		"stopped": {StatusPaused, codeLaunchStopped, "Resume it"},
 		"live":    {StatusPaused, "PAUSED", "Resume it here"},
 		"started": {StatusActive, codeLaunchStarted, "nothing to press"}, // switched on a minute ago, Meta still says paused

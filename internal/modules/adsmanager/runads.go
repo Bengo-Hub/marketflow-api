@@ -821,7 +821,7 @@ func metaFunding(q Quote) FundingView {
 		return FundingView{CanSpend: &yes, Status: string(q.Funding), Detail: fmt.Sprintf("The prepaid balance (%s %d) covers this budget.", q.Currency, q.Balance), Link: link}
 	case FundingNeeded:
 		return FundingView{CanSpend: &no, Status: string(q.Funding), Shortfall: q.Shortfall, Link: link,
-			Detail: fmt.Sprintf("Add %s %d on Meta (M-Pesa or card) before the ad can run.", q.Currency, q.Shortfall)}
+			Detail: fmt.Sprintf("The ad account has %s. Before the ad can run, %s.", money(q.Balance, q.Currency), q.topUp())}
 	}
 	return FundingView{Status: string(FundingUnknown), Shortfall: q.Shortfall, Link: link,
 		Detail: "Meta does not show this account's balance. If it is prepaid, add the budget on Meta; the ad waits for your \"I've paid\"."}

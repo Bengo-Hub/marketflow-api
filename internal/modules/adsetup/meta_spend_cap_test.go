@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/bengobox/marketflow-api/internal/integrations/meta"
 )
 
 // An account with no spending limit gets one set through the API, in the account's currency; a
@@ -34,6 +36,26 @@ func TestMetaSpendCapIsSetThroughTheAPI(t *testing.T) {
 	}
 	if len(f.writes) != 1 || !strings.HasPrefix(f.writes[0], "/v27.0/act_77 ") || !strings.Contains(f.writes[0], "spend_cap=50") || strings.Contains(f.writes[0], "spend_cap=5000") {
 		t.Fatalf("write %v", f.writes)
+	}
+	// A prepaid account has money on it instead, and Meta refuses a limit there (2027-01-02).
+	for spent, want := range map[string]struct{ status, says, step string }{
+		"43103": {StatusAction, "The KES 431.03 you loaded so far is spent", "KES 1,160 leaves KES 1,000 for ads"},
+		"13103": {StatusOK, "KES 300 of the money you loaded is left", ""},
+	} {
+		r := metaReads()
+		r["/v27.0/act_77?"+actFields] = `{"account_status":1,"currency":"KES","is_prepay_account":true,"spend_cap":"43103","amount_spent":"` + spent + `"}`
+		pre := metaIn((&fake{reads: r}).server(t))
+		pre.Tax = func(*meta.AdAccount) float64 { return 16 }
+		list := metaChecklist(context.Background(), pre)
+		it := find(t, list, "meta.funding")
+		if it.Status != want.status || !strings.Contains(it.Detail, want.says) || !strings.Contains(strings.Join(it.Steps, " "), want.step) || it.Fix != nil {
+			t.Errorf("spent %s: %+v", spent, it)
+		}
+		for _, x := range list {
+			if x.Key == "meta.spend_cap" {
+				t.Errorf("spent %s: a limit is offered: %+v", spent, x)
+			}
+		}
 	}
 	// Without the permission the fix is not offered.
 	in.Scopes = []string{"ads_read"}

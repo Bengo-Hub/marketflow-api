@@ -60,7 +60,7 @@ const (
 )
 
 // RaiseLimitSteps raise an ad account's own spending limit: in MarketFlow (adsetup, "meta.spend_cap")
-// or on Meta. Meta takes about 15 minutes for a change
+// or on Meta. A prepaid account has none (AccountMoney). Meta takes about 15 minutes for a change
 // (https://www.facebook.com/business/help/1892523930869907, read 2027-01-02).
 var RaiseLimitSteps = []string{
 	"Open Ads setup, choose Meta and this ad account, find \"Account spending limit\" and press \"Raise the limit\".",
@@ -235,7 +235,8 @@ func explain(st State, act, metaCampaign string, canRetry bool) *Remedy {
 	case limitWords.MatchString(why):
 		return &Remedy{Code: RemedySpendLimit, Title: "The ad account's own spending limit is used up",
 			Text:  "Meta stops every ad once the account has spent that much." + noCharge,
-			Steps: append(slices.Clone(RaiseLimitSteps), again), Links: RaiseLimitLinks(act)}
+			Steps: append(slices.Clone(RaiseLimitSteps), "Do you load money before your ads run? Then there is no limit to raise: the money is used up. Open billing and press Add funds.", again),
+			Links: RaiseLimitLinks(act)}
 	case paymentWords.MatchString(why):
 		return &Remedy{Code: RemedyPayment, Title: "Meta needs a way to pay for this ad account",
 			Text: "Ads start once a card is there, or money is added." + noCharge,

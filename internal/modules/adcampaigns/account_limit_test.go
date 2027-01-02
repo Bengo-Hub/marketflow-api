@@ -97,6 +97,51 @@ func TestListSaysWhenTheAccountsLimitStoppedTheAds(t *testing.T) {
 	}
 }
 
+// 2027-01-02: the steps said "Raise the limit" for a prepaid account, where the same figure is the money
+// loaded on it, and Meta refused.
+func TestPrepaidAccountNeedsMoneyNotALimit(t *testing.T) {
+	spent := "43103"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "act_77") {
+			_, _ = fmt.Fprintf(w, `{"id":"act_77","currency":"KES","is_prepay_account":true,"spend_cap":"43103","amount_spent":"%s"}`, spent)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"id":"9","lifetime_budget":"260000"}`)
+	}))
+	t.Cleanup(srv.Close)
+	s := metaSource{client: meta.NewClient("").WithBase(srv.URL, srv.Client())}
+	check := func(f Fix, code, says, pay string) {
+		t.Helper()
+		all := f.Title + " " + f.Fix + " " + strings.Join(f.Steps, " ")
+		if f.Code != code || !strings.Contains(f.Fix, says) || !strings.Contains(all, pay) || strings.Contains(all, "limit") ||
+			len(f.Steps) != 3 || len(f.Links) != 1 || !strings.HasSuffix(f.Links[0].URL, "asset_id=77") {
+			t.Errorf("%s: %+v", code, f)
+		}
+	}
+	got := s.limitFixes(context.Background(), "tok", "act_77", "9", 100)
+	if len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	check(got[0], codeMoneyUsed, "The KES 431 you loaded so far is spent", "type KES 2,900 and pay with M-Pesa")
+
+	rows := []Row{{Platform: Meta, Status: StatusActive}}
+	s.stopAtLimit(context.Background(), "tok", "act_77", rows)
+	if rows[0].Status != StatusNotDelivering || len(rows[0].Fixes) != 1 {
+		t.Fatalf("%+v", rows[0])
+	}
+	check(rows[0].Fixes[0], codeMoneyUsed, "until you add money", "KES 1,160 leaves KES 1,000")
+	at := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	if !(cachedRead{Rows: rows, ReadAt: at}).limitStale(at.Add(3 * time.Minute)) {
+		t.Error("money added now would show half an hour later")
+	}
+
+	spent = "13103"
+	if got = s.limitFixes(context.Background(), "tok", "act_77", "9", 100); len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	check(got[0], codeMoneyNear, "KES 300 is left on the ad account, and this ad still has KES 2500 to spend", "type KES 2,552")
+}
+
 // The page showed 17 clicks above and 20 in the only day below it.
 func TestTotalsAreTheSumOfTheDays(t *testing.T) {
 	r := Row{Impressions: 817, Clicks: 17, Conversions: 2, Spend: 71.04}

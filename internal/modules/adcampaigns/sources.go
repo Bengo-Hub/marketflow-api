@@ -136,6 +136,7 @@ func googleStatus(status, primary string) string {
 // --- Meta ---
 
 type metaSource struct {
+	db     *ent.Client // settings only; nil in tests
 	keys   *encryption.KeyProvider
 	client *meta.Client
 }

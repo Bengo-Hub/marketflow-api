@@ -59,22 +59,34 @@ func (n *PublishFailureNotice) Lifted(ctx context.Context, f adsmanager.FailedLa
 			"Did you make the same ad by hand in Ads Manager meanwhile? Then leave this one, so you do not pay for both.\n\nYour ad: ", f.Name))
 }
 
-// Limit tells the owner that an ad account's own spending limit has stopped their ads: once a week for
-// each limit, as long as an ad waits behind it.
+// Limit tells the owner that an ad account can spend nothing more and their ads have stopped: once a
+// week for each limit, or each amount of money loaded, as long as an ad waits for it.
 func (n *PublishFailureNotice) Limit(ctx context.Context, s LimitStop) {
 	names := make([]string, len(s.Ads))
 	for i, a := range s.Ads {
 		names[i] = "\"" + a + "\""
 	}
 	year, week := s.At.ISOWeek()
-	n.tell(ctx, s.TenantID, "ad_account_limit", fmt.Sprintf("ad-limit-%s-%d-%d-%d", s.Account.ID, s.Limit, year, week),
+	if s.Prepaid {
+		steps := adsmanager.AddMoneySteps(s.Currency, 0, s.Tax)
+		n.tell(ctx, s.TenantID, "ad_account_money", fmt.Sprintf("ad-money-%s-%d-%d-%d", s.Account.ID, s.Total, year, week),
+			"Your ads have stopped: add money on Meta", "/campaigns",
+			fmt.Sprintf("You pay Meta before your ads run. The %s %d loaded so far on the ad account \"%s\" is spent, so Meta shows none of these ads:\n%s\n\n"+
+				"Nothing is wrong with the ads.\n\nWhat to do:\n"+
+				"1. Open Meta billing and check that this ad account is chosen: %s\n"+
+				"2. %s\n\n"+
+				"There is no limit to raise on this account, only money to add. Once it is there, Meta shows the ads again, each with the budget you gave it.\n\nYour ads: ",
+				s.Currency, s.Total, s.Account.DisplayName, strings.Join(names, "\n"), adsmanager.BillingURL(s.Account.ExternalID), steps[1]))
+		return
+	}
+	n.tell(ctx, s.TenantID, "ad_account_limit", fmt.Sprintf("ad-limit-%s-%d-%d-%d", s.Account.ID, s.Total, year, week),
 		"Meta has stopped your ads: the account's limit is used up", "/settings/ads-setup",
 		fmt.Sprintf("The ad account \"%s\" has its own spending limit on Meta, %s %d, and it is used up. Meta shows none of these ads until the limit is higher:\n%s\n\n"+
 			"Nothing is wrong with the ads, and nothing more is spent.\n\nWhat to do:\n"+
 			"1. Open the page below, choose Meta and this ad account, find \"Account spending limit\" and press \"Raise the limit\".\n"+
 			"2. Or do it on Meta: find \"Account spending limit\" and press Edit.\n   Meta billing: %s\n\n"+
 			"Meta needs about 15 minutes for a change. Then it shows the ads again, each with the budget you gave it.\n\nRaise it in MarketFlow: ",
-			s.Account.DisplayName, s.Currency, s.Limit, strings.Join(names, "\n"), adsmanager.BillingURL(s.Account.ExternalID)))
+			s.Account.DisplayName, s.Currency, s.Total, strings.Join(names, "\n"), adsmanager.BillingURL(s.Account.ExternalID)))
 }
 
 // whatToDo is the reason of a failed ad with its steps and the pages they are done on; the provider's

@@ -333,6 +333,9 @@ func (h *Handler) quote(ctx context.Context, tid uuid.UUID, in QuoteInput) (Quot
 		credits = 0
 	}
 	q := BuildQuote(health, in.total(), in.Days, credits)
+	if q.Shortfall > 0 {
+		q.TaxPercent = PrepaidTax(ctx, h.DB, health)
+	}
 	q.BudgetMode = in.mode()
 	if q.BudgetMode == BudgetDaily {
 		q.DailyBudget, q.NoEndDate = in.Budget, in.NoEndDate

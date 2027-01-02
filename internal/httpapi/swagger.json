@@ -21329,8 +21329,12 @@
                     "type": "integer"
                 },
                 "shortfall": {
-                    "description": "what to add on Meta, whole units",
+                    "description": "what has to arrive on Meta, whole units",
                     "type": "integer"
+                },
+                "tax_percent": {
+                    "description": "TaxPercent is what Meta takes off money loaded on this prepaid account, so the client pays\nShortfall and this much on top (KeyPrepaidTax). 0 when there is none or it is not known.",
+                    "type": "number"
                 }
             }
         },

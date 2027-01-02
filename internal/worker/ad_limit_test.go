@@ -29,10 +29,10 @@ func TestOwnerHearsWhenTheAccountsLimitStopsTheAds(t *testing.T) {
 		SetExternalID("act_92").SetDisplayName("Amani Ads").SaveX(ctx)
 	c.Update().SetConnectedAccountID(acc.ID).ExecX(ctx)
 
-	spent, reads := "56900", 0
+	spent, reads, prepaid := "56900", 0, false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reads++
-		_, _ = fmt.Fprintf(w, `{"id":"act_92","currency":"KES","spend_cap":"100000","amount_spent":"%s"}`, spent)
+		_, _ = fmt.Fprintf(w, `{"id":"act_92","currency":"KES","is_prepay_account":%v,"spend_cap":"100000","amount_spent":"%s"}`, prepaid, spent)
 	}))
 	t.Cleanup(srv.Close)
 	notif, sent := captureNotifications(t)
@@ -61,10 +61,25 @@ func TestOwnerHearsWhenTheAccountsLimitStopsTheAds(t *testing.T) {
 			t.Errorf("the mail lacks %q: %v", w, got[0])
 		}
 	}
+	// Money loaded before the ads run has no limit to raise (2027-01-02: this mail said "Raise the limit").
+	prepaid = true
+	a.watchLimit(ctx, acc, now)
+	if got = sent(); len(got) != 3 {
+		t.Fatalf("%d sends", len(got))
+	}
+	mail := fmt.Sprint(got[2])
+	for _, w := range []string{"add money on Meta", "Amani Ads", "KES 1000 loaded", "\"Leads\"", "Press Add funds", "KES 1,160 leaves KES 1,000", "asset_id=92"} {
+		if !strings.Contains(mail, w) {
+			t.Errorf("the mail lacks %q: %v", w, mail)
+		}
+	}
+	if strings.Contains(mail, "Raise the limit") {
+		t.Errorf("the mail still asks for a limit: %v", mail)
+	}
 	// Nothing waits behind the limit any more.
 	c.Update().SetStatus("paused").ExecX(ctx)
 	a.watchLimit(ctx, acc, now)
-	if len(sent()) != 2 || reads != 3 {
+	if len(sent()) != 3 || reads != 4 {
 		t.Errorf("an account with nothing running was read: %d mails, %d reads", len(sent()), reads)
 	}
 }

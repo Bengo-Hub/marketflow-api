@@ -848,6 +848,8 @@ var runAdsDefaults = []configDefault{
 	{"ads.auto_optimise.crm_signals", "on", "string", "The audience signals the auto-optimiser adds also use the CRM (what leads asked about, deals won) on a plan that includes it (on or off)."},
 	{adsetup.KeyAutoAudience, "on", "string", "The auto-optimiser adds an audience signal to running asset groups without one: people who search for the group's own search themes and the business's services, or browse its website (on or off)."},
 	{adinterests.Key, "on", "string", "Meta ads with Advantage+ audience start from interests that fit the ad's offering, found in Meta's own interest list; Meta goes beyond them when it expects better results (on or off)."},
+	// adsmanager.KeyPrepaidTax and DefaultPrepaidTax.
+	{"ads.meta.prepaid_tax", `{"KE":16}`, "json", "Tax Meta takes off money loaded on a prepaid ad account, in percent by country of the account. MarketFlow tells people to pay that much more, so that the whole budget arrives. Add a country once its rate is seen on a real account."},
 	{"ads.meta.advantage_creative", "on", "string", "Meta Advantage+ creative features on new Meta ads (on or off); a plan without the automatic improvements opts out."},
 	{"ads.meta.advantage_audience", "on", "string", "Meta Advantage+ audience on new Meta ad sets (on: ages become suggestions, 18 to 25 minimum, up to 65; off: the ages hold)."},
 	{"ads.meta.dynamic_creative", "off", "string", "Test my hooks and videos (on or off): a website boost of a business with a Meta pixel and the plan feature runs as one Meta dynamic creative ad mixing its hooks and videos, and the winner is read back. Off keeps every boost as it is."},
