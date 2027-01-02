@@ -31,7 +31,7 @@ var (
 	// 2027-01-01).
 	ErrNotAvailable = errors.New("This username or share code is not open to your business. Businesses can share videos only with others of a similar kind, for example two Forever Living distributors. Check the spelling, or ask that business whether its video sharing is on")
 	// ErrNoType answers every refusal of a business that has not said what kind it is, whoever it named.
-	ErrNoType      = errors.New("Your type of business is still \"Other business\", so MarketFlow cannot tell which businesses are like yours. Choose your type under Settings, Public profile, then ask again")
+	ErrNoType      = errors.New("Your type of business is still \"Other business\", so MarketFlow cannot tell which businesses are like yours. Choose your type under Your public page, then ask again")
 	ErrOff         = errors.New("sharing videos between businesses is not switched on for your business")
 	ErrRateLimited = errors.New("too many share requests today; try again tomorrow")
 	ErrTooPending  = errors.New("too many share requests are waiting for an answer; wait for one or cancel it first")

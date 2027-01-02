@@ -101,7 +101,7 @@ func (h *Handler) planGoogle(ctx context.Context, tid uuid.UUID, pc *planCtx, pp
 		gt.currency, gt.timeZone = strings.ToUpper(str(acc.Metadata["currency"])), str(acc.Metadata["time_zone"])
 		pp.Account = &PlanAccount{ConnectedID: acc.ID.String(), ExternalID: acc.ExternalID, Name: acc.DisplayName, Currency: gt.currency}
 		if googleads.MappingOf(acc)["Lead"] == "" {
-			pp.Notes = append(pp.Notes, "Google optimises for the account's own conversion goals. Map Lead to a conversion action in Settings, Integrations, Google Ads so it counts MarketFlow leads too.")
+			pp.Notes = append(pp.Notes, "Google optimises for the account's own conversion goals. Map Lead to a conversion action under Connected accounts, Google Ads so it counts MarketFlow leads too.")
 		}
 	}
 	// The video must be on the business's YouTube channel: Google Ads plays it from there. The ad's

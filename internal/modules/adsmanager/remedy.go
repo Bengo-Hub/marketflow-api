@@ -220,7 +220,7 @@ func explain(st State, act, metaCampaign string, canRetry bool) *Remedy {
 		return &Remedy{Code: RemedyReconnect, Title: "The connection to Meta has ended",
 			Text: "Facebook ends a connection after a password change or some months." + noCharge,
 			Steps: []string{
-				"Open Integrations with the button below and press Connect on Meta.",
+				"Open Connected accounts with the button below and press Connect on Meta.",
 				"On Facebook's screen leave every permission ticked and choose the same Page and ad account.",
 				again,
 			}, Links: []RemedyLink{integrations}}
@@ -261,7 +261,7 @@ func explain(st State, act, metaCampaign string, canRetry bool) *Remedy {
 			Text: "The Facebook login that connected Meta may not advertise with this Page or ad account." + noCharge,
 			Steps: []string{
 				"In Meta Business settings give that person Ads on the Page and Manage campaigns on the ad account.",
-				"Open Integrations with the second button, connect Meta again and leave every permission ticked.",
+				"Open Connected accounts with the second button, connect Meta again and leave every permission ticked.",
 				again,
 			}, Links: []RemedyLink{{Label: "Open Business settings", URL: "https://business.facebook.com/settings/pages"}, integrations}}
 	}

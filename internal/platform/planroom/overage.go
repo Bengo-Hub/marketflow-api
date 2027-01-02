@@ -41,8 +41,10 @@ type Overage struct {
 	PeriodStart PeriodStart
 	Count       map[string]middleware.PlanCounter
 	// Claim takes a fleet-wide one-time key (sharedcache.ClaimOnce); nil sends every time.
-	Claim  func(ctx context.Context, key string, ttl time.Duration) bool
-	Notif  interface{ Send(ctx context.Context, tenantID string, msg notifications.Message) error }
+	Claim func(ctx context.Context, key string, ttl time.Duration) bool
+	Notif interface {
+		Send(ctx context.Context, tenantID string, msg notifications.Message) error
+	}
 	Logger *zap.Logger
 	Now    func() time.Time
 }
@@ -130,7 +132,7 @@ func AlertText(key string, limit int, kept string) (subject, body string) {
 	if kept != "" {
 		b.WriteString(kept + "\n\n")
 	}
-	b.WriteString("Upgrade your plan in MarketFlow under Settings, Billing for more room.")
+	b.WriteString("Upgrade your plan in MarketFlow under Plan and credits for more room.")
 	if key == MaxLeads {
 		b.WriteString(" The lead count starts again when your next billing period begins.")
 	}

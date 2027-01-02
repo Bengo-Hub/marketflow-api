@@ -16,7 +16,7 @@ import (
 // when Google says the sign-in is over the answer says what to do.
 
 // ErrSignInEnded means Google no longer accepts the account's stored sign-in.
-var ErrSignInEnded = errors.New("Google ended MarketFlow's access. Connect Google Ads again in Settings, Integrations")
+var ErrSignInEnded = errors.New("Google ended MarketFlow's access. Connect Google Ads again under Connected accounts")
 
 // signInError is ErrSignInEnded with Google's refusal behind it.
 type signInError struct{ cause error }

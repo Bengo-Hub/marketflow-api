@@ -69,7 +69,7 @@ func settingSources(db *ent.Client, rates *fxrate.Rates, syncer *tenant.Syncer, 
 				at, _ := rates.ReadAt(ctx, cur)
 				return tenant.SourceState{Detail: fmt.Sprintf("1 %s is KES %.4g", cur, v), LastSync: at}, nil
 			}},
-		{Key: "plan", Name: "Plan and features", From: "Billing",
+		{Key: "plan", Name: "Plan and features", From: "Plan and credits",
 			Updates: "Plan changes apply within a minute.",
 			State: func(ctx context.Context, t *ent.Tenant, fresh bool) (tenant.SourceState, error) {
 				e, at := subs.Snapshot(ctx, t.ID.String(), fresh)

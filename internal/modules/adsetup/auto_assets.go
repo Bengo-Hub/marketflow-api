@@ -201,7 +201,7 @@ func (o *AutoOptimiser) shareImages(ctx context.Context, ads google.Ads, a *ent.
 	c := Change{CampaignID: fresh[0].CampaignID, CampaignName: fresh[0].CampaignName, Kind: KindGoogleImages,
 		Key: KindGoogleImages + ":" + fingerprint(ids), Media: media,
 		Title:  fmt.Sprintf("Google made %d pictures for your campaigns", n),
-		Points: []string{"Copied into Settings, Marketing context, Brand images, tagged Made by Google with the campaign they came from."},
+		Points: []string{"Copied into About your business, Brand images, tagged Made by Google with the campaign they came from."},
 		Undo:   map[string]any{"assets": list}}
 	if ShareMode(ctx, o.H.DB, a.TenantID) == ShareAuto {
 		c = o.copyImages(ctx, a, c)

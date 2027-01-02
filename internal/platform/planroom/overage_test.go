@@ -64,12 +64,11 @@ func TestLeadLimitWarnPublic(t *testing.T) {
 	}
 }
 
-
 // The alert names the limit, says what was kept and how to get more room.
 func TestAlertText(t *testing.T) {
 	subject, body := AlertText(MaxLeads, 50, "kept")
 	if !strings.Contains(subject, "50 leads this billing period") || !strings.Contains(body, "kept") ||
-		!strings.Contains(body, "Settings, Billing") || !strings.Contains(body, "next billing period") {
+		!strings.Contains(body, "Plan and credits") || !strings.Contains(body, "next billing period") {
 		t.Fatalf("lead alert: %q %q", subject, body)
 	}
 	subject, body = AlertText(MaxContacts, 200, "")

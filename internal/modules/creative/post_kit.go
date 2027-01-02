@@ -79,7 +79,7 @@ type PostPreset struct {
 }
 
 // PrivacyPrompt is shown while a business has no privacy policy link.
-const PrivacyPrompt = "Add your own privacy policy link in Settings, Public profile. Meta shows it on lead forms and needs your business's own policy."
+const PrivacyPrompt = "Add your own privacy policy link under Your public page. Meta shows it on lead forms and needs your business's own policy."
 
 // Preset prepares a version's post.
 func (k *PostKit) Preset(ctx context.Context, tenantID, versionID uuid.UUID) (PostPreset, error) {

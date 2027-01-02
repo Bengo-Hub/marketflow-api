@@ -85,7 +85,7 @@ func (h *Handler) VideoTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ads, err := h.googleAds(r.Context(), a)
 	if err != nil {
-		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
+		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again under Connected accounts", nil)
 		return
 	}
 	c, finished, err := inTime(h, w, r, a, "video test", func(ctx context.Context) (Change, error) {

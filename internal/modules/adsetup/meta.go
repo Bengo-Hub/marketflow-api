@@ -505,7 +505,7 @@ func (in metaInput) pageLinkItem(promote []string, err error, tasks map[string][
 	l := in.Cfg.link("meta_pages", "Open Page settings", in.ActID)
 	if len(in.Pages) == 0 {
 		it.Status, it.Detail = StatusAction, "No Facebook Page is connected to MarketFlow. Ads need one: connect Meta again and tick your Page."
-		it.Link = &Link{Label: "Open Integrations", URL: in.ReconnectURL}
+		it.Link = &Link{Label: "Open Connected accounts", URL: in.ReconnectURL}
 		return it
 	}
 	if err != nil {
@@ -543,7 +543,7 @@ func (in metaInput) pageLinkItem(promote []string, err error, tasks map[string][
 	it.Steps = []string{
 		"Meta Business settings, Accounts, Pages: choose your Page, Assign people, pick the person who connected MarketFlow and turn on Ads.",
 		"Accounts, Ad accounts: choose this ad account, Assign people, and give the same person Manage campaigns.",
-		"In MarketFlow, Settings, Integrations: connect Meta again and tick this Page and this ad account.",
+		"In MarketFlow open Connected accounts: connect Meta again and tick this Page and this ad account.",
 	}
 	return it
 }

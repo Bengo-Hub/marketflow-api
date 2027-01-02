@@ -101,7 +101,7 @@ func (in googleInput) materialItems(groups []google.AssetGroup, p Profile, err e
 		if it.Fix == nil {
 			it.Steps = []string{"Open this campaign in Google Ads and go to Asset groups.", "Press Edit on the ad group named here.", "Add the pictures listed above from your brand library and save."}
 		} else if low["MARKETING_IMAGE"]+low["SQUARE_MARKETING_IMAGE"]+low["PORTRAIT_MARKETING_IMAGE"] > 0 && !it.Fix.hasPictures() {
-			it.Detail += " MarketFlow has no picture of yours in the right size: add photos under Settings, Brand, or add them in Google Ads (Asset groups, Edit)."
+			it.Detail += " MarketFlow has no picture of yours in the right size: add photos under About your business, or add them in Google Ads (Asset groups, Edit)."
 		}
 		out = append(out, it)
 	}

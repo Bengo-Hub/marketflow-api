@@ -274,7 +274,7 @@ func renderBrief(tenantName string, metrics []marketingos.BriefMetric, w briefWo
 		parts = append(parts, "Next actions:\n"+strings.Join(numbered, "\n"))
 	}
 	parts = append(parts, "Open your dashboard: "+link,
-		"To stop these emails, switch off the morning brief in MarketFlow under Settings, Brand context.")
+		"To stop these emails, switch off the morning brief in MarketFlow under About your business.")
 	return strings.Join(parts, "\n\n")
 }
 

@@ -225,7 +225,7 @@ func (h *Handler) act(w http.ResponseWriter, r *http.Request, action string) {
 		return
 	}
 	if errors.Is(err, errAdsClient) {
-		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
+		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again under Connected accounts", nil)
 		return
 	}
 	var ce *CapError

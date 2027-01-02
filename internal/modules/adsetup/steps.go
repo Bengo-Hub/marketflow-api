@@ -72,7 +72,7 @@ var manualSteps = map[string][]string{
 	"meta.instagram": {
 		"Open the page with the Facebook login that manages your Page.",
 		"Press Connect account and sign in to your Instagram professional account.",
-		"In MarketFlow, Settings, Integrations, connect Meta again and tick it.",
+		"In MarketFlow open Connected accounts, connect Meta again and tick it.",
 	},
 	"meta.whatsapp": {
 		"Open the page with the Facebook login that manages your Page.",

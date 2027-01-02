@@ -488,7 +488,7 @@ func (o *AutoOptimiser) ApproveRec(ctx context.Context, ads google.Ads, a *ent.C
 		undo, points, err := applyWithUndo(ctx, ads, a.ExternalID, r, prof)
 		if errors.Is(err, errNoUndo) {
 			if r.Type == "CALL_ASSET" {
-				return c, errors.New("add your business phone number in Settings, Business profile first: Google's call asset suggestion carries no number")
+				return c, errors.New("add your business phone number under Your public page first: Google's call asset suggestion carries no number")
 			}
 			err = ads.ApplyRecommendation(ctx, a.ExternalID, r.ResourceName)
 			if err != nil {

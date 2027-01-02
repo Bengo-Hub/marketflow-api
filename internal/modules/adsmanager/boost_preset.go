@@ -61,7 +61,7 @@ type BoostPreset struct {
 const adultAge = 18
 
 // privacyPrompt is shown while the business has no privacy policy link of its own.
-const privacyPrompt = "Add your own privacy policy link in Settings, Public profile. Meta shows it on lead forms and needs your business's own policy."
+const privacyPrompt = "Add your own privacy policy link under Your public page. Meta shows it on lead forms and needs your business's own policy."
 
 // adLink is the ad's lead page link for a paid ad on a platform ("" without one).
 func (h *Handler) adLink(ctx context.Context, v *ent.CreativeVersion, source string) string {

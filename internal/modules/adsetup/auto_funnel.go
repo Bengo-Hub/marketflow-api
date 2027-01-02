@@ -58,7 +58,7 @@ type FunnelMaker interface {
 }
 
 var (
-	errNoOffering = errors.New("MarketFlow cannot tell which of your products this campaign sells. Add them in Settings, Public profile, or publish a lead page about it in Funnels")
+	errNoOffering = errors.New("MarketFlow cannot tell which of your products this campaign sells. Add them under Your public page, or publish a page about it under Lead pages")
 	errPageInUse  = fmt.Errorf("%w: your ads open this page, so first undo the change that sends them there", errNotNow)
 )
 
@@ -502,7 +502,7 @@ func (h *Handler) CampaignLeadPage(w http.ResponseWriter, r *http.Request) {
 	}
 	ads, err := h.googleAds(r.Context(), a)
 	if err != nil {
-		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
+		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again under Connected accounts", nil)
 		return
 	}
 	// Two presses at once would make two asset groups.

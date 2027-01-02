@@ -95,4 +95,4 @@ func LoginEnded(err error) bool {
 }
 
 // LoginEndedText is what people read for LoginEnded.
-const LoginEndedText = "Meta ended this login (a changed password or a security check does that). Connect Meta again in Settings, Integrations."
+const LoginEndedText = "Meta ended this login (a changed password or a security check does that). Connect Meta again under Connected accounts."

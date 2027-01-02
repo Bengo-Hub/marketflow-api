@@ -167,7 +167,7 @@ func (h *Handler) GoogleAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	ads, err := h.googleAds(ctx, a)
 	if err != nil {
-		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again in Settings, Integrations", nil)
+		httpapi.Error(w, http.StatusConflict, "reconnect", "connect the Google Ads account again under Connected accounts", nil)
 		return
 	}
 	httpapi.AllowLongWork(w, 55*time.Second)

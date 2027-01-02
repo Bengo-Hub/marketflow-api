@@ -66,7 +66,7 @@ func readProfile(ctx context.Context, c GBP, tid uuid.UUID) (ProfileStatus, gbp.
 	case err == nil && st.Status == gbp.StateReconnect:
 		ps.State, ps.Message = ProfileNotConnected, "Google access ended. Connect your Business Profile again."
 	case gbp.NotConnected(err), err == nil && !st.Connected:
-		ps.State, ps.Message = ProfileNotConnected, "Connect your Google Business Profile here or in Settings, Integrations, then pick your location."
+		ps.State, ps.Message = ProfileNotConnected, "Connect your Google Business Profile here or under Connected accounts, then pick your location."
 	case err != nil:
 		ps.State, ps.Message = ProfileUnavailable, "The Business Profile could not be read just now. It is checked again on your next visit."
 	default:

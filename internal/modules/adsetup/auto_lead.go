@@ -386,7 +386,7 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 			// Google needs the business's own privacy policy: say so once, on the campaign page.
 			o.log(ctx, a, Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: KindLeadForm + ":" + g.CampaignID,
 				Status: ChangePending, Title: "Add your privacy policy link to get a Google lead form",
-				Points: []string{"Settings, Public profile, Privacy policy link. MarketFlow then adds the form."}})
+				Points: []string{"Your public page, Privacy policy link. MarketFlow then adds the form."}})
 		}
 		return nil
 	}
@@ -423,7 +423,7 @@ func (o *AutoOptimiser) leadForm(ctx context.Context, ads google.Ads, a *ent.Con
 	c := Change{CampaignID: g.CampaignID, CampaignName: g.CampaignName, Kind: KindLeadForm, Key: key,
 		Title: "Added a Google lead form to \"" + g.CampaignName + "\"", Points: []string{"Asks for name, email and phone", "Leads arrive in MarketFlow"}}
 	if general {
-		c.Points = append(c.Points, "Shows Codevertex's general privacy policy. To use your own, add its link in Settings, Public profile, before your next form.")
+		c.Points = append(c.Points, "Shows Codevertex's general privacy policy. To use your own, add its link under Your public page before your next form.")
 	}
 	if strings.EqualFold(t.BusinessType, tenant.BusinessTypeFLP) {
 		c.Points = append(c.Points, "Google does not allow lead forms on ads about health care. If it turns the form down for that, your lead page keeps collecting leads.")

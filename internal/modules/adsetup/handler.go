@@ -391,7 +391,7 @@ func (h *Handler) record(ctx context.Context, tid uuid.UUID, a *ent.ConnectedAcc
 // check reads the account and keeps the result.
 func (h *Handler) check(ctx context.Context, tid uuid.UUID, a *ent.ConnectedAccount, cfg Config) (Checklist, error) {
 	if a.Status != "active" {
-		return Checklist{}, &errStop{http.StatusConflict, "reconnect", "this ad account needs connecting again in Settings, Integrations"}
+		return Checklist{}, &errStop{http.StatusConflict, "reconnect", "this ad account needs connecting again under Connected accounts"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()

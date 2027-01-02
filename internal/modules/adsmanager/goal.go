@@ -87,7 +87,7 @@ func (h *Handler) leadTerms(ctx context.Context, page *ent.ConnectedAccount) *bo
 // The two things a form ad needs before Meta takes it.
 const (
 	needsLeadTerms = "Meta runs form ads only after the owner of the Page accepts its lead ads terms at " + LeadTermsURL + "."
-	needsPrivacy   = "A form ad needs your privacy policy link, which Meta shows on the form: add it in Settings, Public profile."
+	needsPrivacy   = "A form ad needs your privacy policy link, which Meta shows on the form: add it under Your public page."
 )
 
 // WhatsAppLinkURL is where a Page's owner links its WhatsApp number.

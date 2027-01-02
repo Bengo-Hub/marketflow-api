@@ -93,7 +93,7 @@ func (h *Handler) SetPageWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, err := h.keys.Decrypt(ctx, a.TokenCiphertext)
 	if err != nil || tok == "" {
-		httpapi.Error(w, http.StatusConflict, "reconnect", "connect Facebook again in Settings, Integrations", nil)
+		httpapi.Error(w, http.StatusConflict, "reconnect", "connect Facebook again under Connected accounts", nil)
 		return
 	}
 	if err := d.Graph.SetPageWebsite(ctx, tok, a.ExternalID, site); err != nil {
