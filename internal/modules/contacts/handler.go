@@ -322,6 +322,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		Birthday:         bday,
 		ClearBirthday:    clearBday,
 	})
+	if ent.IsNotFound(err) {
+		// Final for the caller: a website that reports a guest's "no" stops trying here.
+		httpapi.Error(w, http.StatusNotFound, "not_found", "contact not found", nil)
+		return
+	}
 	if err != nil {
 		h.logger.Error("failed to update contact", zap.Error(err))
 		httpapi.Error(w, http.StatusInternalServerError, "update_failed", "failed to update contact", nil)
@@ -659,12 +664,22 @@ func (h *Handler) UpdateInternal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bday, clearBday := birthdayUpdate(req.Birthday)
-
-	result, err := h.service.Update(r.Context(), tenantID, contactID, UpdateInput{
+	in := UpdateInput{
 		Email: req.Email, Phone: req.Phone, FirstName: req.FirstName, LastName: req.LastName,
 		ContactType: req.ContactType, Metadata: req.Metadata,
 		Birthday: bday, ClearBirthday: clearBday,
-	})
+	}
+	if req.OptedOut {
+		// A person's "no" counts whichever service hands it on. It was read here and dropped.
+		off := false
+		in.OptedOut, in.SubscribedEmail, in.SubscribedSMS = true, &off, &off
+	}
+
+	result, err := h.service.Update(r.Context(), tenantID, contactID, in)
+	if ent.IsNotFound(err) {
+		httpapi.Error(w, http.StatusNotFound, "not_found", "contact not found", nil)
+		return
+	}
 	if err != nil {
 		h.logger.Error("internal update contact failed", zap.Error(err))
 		httpapi.Error(w, http.StatusBadRequest, "update_failed", err.Error(), nil)
