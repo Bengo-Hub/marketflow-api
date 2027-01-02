@@ -73,7 +73,11 @@ func publishSummary(rows []*ent.PublishJob) (summary string, lines []string, don
 			short = append(short, name+" cancelled")
 			lines = append(lines, name+": cancelled")
 		default:
-			return "", nil, false
+			if !publishing.WaitingInTikTok(r) {
+				return "", nil, false
+			}
+			short = append(short, name+" waits for you")
+			lines = append(lines, name+": waits in the Inbox of your TikTok app. Open TikTok's message there and press Post")
 		}
 	}
 	return strings.Join(short, ", "), lines, len(rows) > 0

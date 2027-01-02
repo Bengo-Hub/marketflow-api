@@ -23,7 +23,10 @@ type Worker struct {
 	OnFailed func(ctx context.Context, j *Job)
 	// OnDone runs when a job reaches a final state (published, failed or cancelled); nil skips it.
 	OnDone func(ctx context.Context, j *Job)
-	kick   chan struct{}
+	// OnWaiting runs once when TikTok put the video in the person's inbox and they have to finish
+	// the post in the TikTok app; nil skips it.
+	OnWaiting func(ctx context.Context, j *Job)
+	kick      chan struct{}
 }
 
 func NewWorker(store *EntStore, runner *Runner, logger *zap.Logger) *Worker {
@@ -67,8 +70,13 @@ func (w *Worker) tick(ctx context.Context) {
 		go func(j *Job) {
 			defer func() { <-sem; wg.Done() }()
 			defer sharedcache.Recover(w.Logger, "publish step", zap.String("publish_job", j.ID))
-			if err := w.Runner.Step(ctx, j); err != nil && !errors.Is(err, ErrCancelled) {
+			waited := j.WaitingInInbox()
+			err := w.Runner.Step(ctx, j)
+			if err != nil && !errors.Is(err, ErrCancelled) {
 				w.Logger.Error("publish step", zap.String("job", j.ID), zap.String("platform", j.Platform), zap.Error(err))
+			}
+			if err == nil && !waited && j.WaitingInInbox() && w.OnWaiting != nil {
+				w.OnWaiting(ctx, j)
 			}
 			if j.Status == StatusFailed && w.OnFailed != nil {
 				w.OnFailed(ctx, j)

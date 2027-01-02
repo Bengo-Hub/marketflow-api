@@ -168,6 +168,9 @@ type JobView struct {
 	MadeForKids *bool `json:"made_for_kids,omitempty"`
 	// Preparing: the post is waiting for its 9:16 copy to finish encoding (no try used yet).
 	Preparing bool `json:"preparing,omitempty"`
+	// WaitingInTikTok: the video is in the Inbox of the person's TikTok app and they finish the post
+	// there (status stays processing). It can be cancelled, which only stops the waiting.
+	WaitingInTikTok bool `json:"waiting_in_tiktok,omitempty"`
 }
 
 const maxAccountsPerPost = 10
@@ -296,14 +299,6 @@ func (h *Handler) Schedule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if platform == TikTok {
-			if in.TikTok != nil && !TikTokAudited(ctx, h.Store.DB) {
-				// Until TikTok audits MarketFlow it takes Only me posts to private accounts only.
-				if in.TikTok.BrandContent {
-					httpapi.Error(w, http.StatusBadRequest, "tiktok_options_required", errBrandedNeedsAudit.Error(), nil)
-					return
-				}
-				in.TikTok.PrivacyLevel = "SELF_ONLY"
-			}
 			if msg := checkTikTokChoice(in.TikTok, in.TikTokConsent); msg != "" {
 				httpapi.Error(w, http.StatusBadRequest, "tiktok_options_required", msg, nil)
 				return
@@ -589,7 +584,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 // Cancel handles POST /api/v1/publishing/jobs/{id}/cancel. A job still waiting or uploading
-// stops; one the platform already has (processing, published) cannot be taken back here.
+// stops; one the platform already has (processing, published) cannot be taken back here. One that
+// waits for the person in the TikTok app only stops waiting.
 // @Summary Cancel a scheduled post
 // @Tags Publishing
 // @Param X-Tenant-ID header string true "Tenant UUID"
@@ -599,8 +595,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 // @Security bearerAuth
 // @Router /publishing/jobs/{id}/cancel [post]
 func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
-	h.transition(w, r, []string{StatusPending, StatusUploading}, func(u *ent.PublishJobUpdate) *ent.PublishJobUpdate {
-		return u.SetStatus(StatusCancelled)
+	h.transition(w, r, []string{StatusPending, StatusUploading, StatusProcessing}, func(u *ent.PublishJobUpdate) *ent.PublishJobUpdate {
+		return u.Where(publishjob.Or(publishjob.StatusNEQ(StatusProcessing), inInbox())).SetStatus(StatusCancelled)
 	}, "only a post that has not reached the platform can be cancelled")
 	// The video may now be fully used (its other posts done): the check is safe to run whether
 	// or not this cancel applied, since it reads the jobs' current state.
@@ -688,6 +684,7 @@ func view(row *ent.PublishJob) JobView {
 	if up, ok := row.Metadata["upload"].(map[string]any); ok && row.Status == StatusPending {
 		_, v.Preparing = up["reframe_since"].(string)
 	}
+	v.WaitingInTikTok = WaitingInTikTok(row)
 	return v
 }
 

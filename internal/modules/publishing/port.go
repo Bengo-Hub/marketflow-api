@@ -104,12 +104,17 @@ type UploadState struct {
 	NewPlaylistID    string   `json:"new_playlist_id,omitempty"`
 	NewPlaylistTried bool     `json:"new_playlist_tried,omitempty"`
 	PlaylistErrors   []string `json:"playlist_errors,omitempty"`
+	// Inbox marks a TikTok video sent to the person's inbox instead of posted directly; InboxSince
+	// is when TikTok delivered it there, so the post waits for the person (tiktok_inbox.go).
+	Inbox      bool       `json:"inbox,omitempty"`
+	InboxSince *time.Time `json:"inbox_since,omitempty"`
 }
 
 // Result is a platform's answer to a status check.
 type Result struct {
 	Done       bool // published or failed for good
 	Published  bool
+	Waiting    bool // the platform has the video and waits for the person to post it (TikTok inbox)
 	ExternalID string
 	Permalink  string
 	Error      string
@@ -142,7 +147,7 @@ type Account struct {
 	// TenantID is set for a Business Profile reference row: ordering's routes are by tenant.
 	TenantID string
 	Token    string
-	Scopes     []string
+	Scopes   []string
 }
 
 // ErrDisabled means the platform's switch is off (its approval has not landed).

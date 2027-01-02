@@ -7493,8 +7493,9 @@ definitions:
       stitch_disabled:
         type: boolean
       unaudited:
-        description: 'Unaudited is set while TikTok has not audited MarketFlow: only
-          Only me is offered, Note says why.'
+        description: |-
+          Unaudited is set while TikTok has not audited MarketFlow: the video goes to the TikTok inbox,
+          Note says so.
         type: boolean
       username:
         type: string
@@ -7549,6 +7550,11 @@ definitions:
         type: string
       status:
         type: string
+      waiting_in_tiktok:
+        description: |-
+          WaitingInTikTok: the video is in the Inbox of the person's TikTok app and they finish the post
+          there (status stays processing). It can be cancelled, which only stops the waiting.
+        type: boolean
     type: object
   publishing.PlannedPost:
     properties:

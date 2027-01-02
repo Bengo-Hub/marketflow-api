@@ -2,8 +2,8 @@ package publishing
 
 import (
 	"context"
-	"errors"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -11,26 +11,41 @@ import (
 	"github.com/bengobox/marketflow-api/internal/platform/svcconfig"
 )
 
-// Before TikTok audits an app for the Content Posting API, TikTok accepts a post only when the
-// TikTok account is private and privacy_level is SELF_ONLY; anything else is refused with
-// unaudited_client_can_only_post_to_private_accounts (seen 2026-11-30). The platform row
-// publishing.tiktok.audited says whether MarketFlow passed that audit (default false): until it
-// does, every TikTok post goes out as SELF_ONLY ("Only me") and the post dialog offers only that.
+// TikTok approves an app twice. App review makes it live and grants its permissions. The Content
+// Posting API audit is separate: until it passes, TikTok takes a direct post only from a private
+// account and only as Only me, and refuses anything else with
+// unaudited_client_can_only_post_to_private_accounts
+// (https://developers.tiktok.com/doc/content-sharing-guidelines, read 2027-01-02). Sending the
+// video to the person's TikTok inbox has no such limit, so a refused post goes there
+// (tiktok_inbox.go) and the person posts it with one tap.
+//
+// Nobody has to switch anything when the audit passes: every post tries the direct way first, and
+// the platform row publishing.tiktok.audited keeps what TikTok last answered. The post dialog and
+// the alert to the platform's admins read it.
 
-// KeyTikTokAudited is the platform service config key (true once TikTok audited MarketFlow).
+// KeyTikTokAudited is the platform row that holds what TikTok last answered: false after it refused
+// a public post as unaudited, true after it took one.
 const KeyTikTokAudited = "publishing.tiktok.audited"
 
 // TikTokUnauditedCode is TikTok's error code for a post an unaudited app may not make.
 const TikTokUnauditedCode = "unaudited_client_can_only_post_to_private_accounts"
 
-// TikTokUnauditedNote is the dialog's one-line explanation while the app is not audited.
-const TikTokUnauditedNote = "TikTok has not reviewed MarketFlow yet, so posts go out as Only me. Set your TikTok account to private first."
+// tiktokUserCapCode is TikTok's answer once an unaudited app has posted for its five people of the
+// day. The inbox is not counted there, so such a post goes to the inbox too.
+const tiktokUserCapCode = "reached_active_user_cap"
 
-// tiktokUnauditedReason is the plain reason shown when TikTok refuses a post for that.
-const tiktokUnauditedReason = "TikTok has not reviewed MarketFlow yet, so it only takes posts to a private TikTok account, " +
-	"seen by Only me. In the TikTok app open Profile, the menu, Settings and privacy, Privacy, turn on Private account, then post again."
+// TikTokAuditURL is TikTok's form for the audit (sign-in with the developer account needed).
+const TikTokAuditURL = "https://developers.tiktok.com/application/content-posting-api"
 
-// TikTokAudited reads the platform setting: true, on or yes once TikTok audited the app.
+// TikTokUnauditedNote is the dialog's explanation while TikTok has not audited the app.
+const TikTokUnauditedNote = "TikTok has not finished its own check of MarketFlow yet. Until then your video goes to the Inbox of your TikTok app: " +
+	"tap TikTok's message there and press Post. We email you when it is there. Once TikTok is done, your choices below are used and it posts by itself."
+
+// tiktokUnauditedReason is the plain reason when TikTok refuses a post for that after it took it.
+const tiktokUnauditedReason = "TikTok has not finished its check of MarketFlow yet, so it did not take this post the direct way. " +
+	"Press Try again: the video then goes to the Inbox of your TikTok app, where you post it with one tap."
+
+// TikTokAudited reads the platform row: true, on or yes once TikTok took a public post.
 func TikTokAudited(ctx context.Context, db *ent.Client) bool {
 	if db == nil {
 		return false
@@ -42,29 +57,16 @@ func TikTokAudited(ctx context.Context, db *ent.Client) bool {
 	return false
 }
 
-// errBrandedNeedsAudit is branded content before the audit: TikTok refuses it as Only me.
-var errBrandedNeedsAudit = errors.New("branded content has to be public on TikTok, which TikTok allows only after it has reviewed MarketFlow; turn off Branded content to post as Only me")
-
-// unauditedPost makes a post private for an app TikTok has not audited: privacy SELF_ONLY, the
-// person's other choices kept. Branded content cannot be private, so it is refused.
-func unauditedPost(p Post) (Post, error) {
-	o := TikTokOptions{AllowComment: !p.DisableComments, AllowDuet: true, AllowStitch: true}
-	if p.TikTok != nil {
-		o = *p.TikTok
-	}
-	if o.BrandContent {
-		return p, errBrandedNeedsAudit
-	}
-	o.PrivacyLevel = "SELF_ONLY"
-	p.TikTok = &o
-	return p, nil
-}
-
-// unauditedOptions limits a creator's privacy levels to Only me while the app is not audited.
-func unauditedOptions(info CreatorInfo) CreatorInfo {
-	info.PrivacyLevels = []string{"SELF_ONLY"}
+// unauditedInfo tells the post dialog that a post goes to the TikTok inbox for now. The person still
+// makes every choice, because they are used the moment TikTok takes the direct post.
+func unauditedInfo(info CreatorInfo) CreatorInfo {
 	info.Unaudited, info.Note = true, TikTokUnauditedNote
 	return info
+}
+
+// needsInbox says whether TikTok refused a direct post because the app is not audited.
+func needsInbox(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), TikTokUnauditedCode) || strings.Contains(err.Error(), tiktokUserCapCode))
 }
 
 // tiktokPlain replaces TikTok's unaudited refusal with what to do about it; other text is kept.
@@ -76,9 +78,9 @@ func tiktokPlain(msg string) string {
 }
 
 // KeyTikTokDefaultPrivacy is the platform key for the privacy level of a TikTok post made without
-// the person's choices (the autopilot), used only once the app is audited: PUBLIC_TO_EVERYONE,
-// MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR or SELF_ONLY. Unset keeps MF_PUBLISHING_TIKTOK_PRIVACY
-// (SELF_ONLY when that is unset too).
+// the person's choices (the autopilot): PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS,
+// FOLLOWER_OF_CREATOR or SELF_ONLY. Unset keeps MF_PUBLISHING_TIKTOK_PRIVACY (SELF_ONLY when that
+// is unset too).
 const KeyTikTokDefaultPrivacy = "publishing.tiktok.default_privacy"
 
 // TikTokDefaultPrivacy reads publishing.tiktok.default_privacy ("" when unset or not a level).
@@ -95,10 +97,28 @@ func TikTokDefaultPrivacy(ctx context.Context, db *ent.Client) string {
 	return ""
 }
 
-// WithAudited reads publishing.tiktok.audited and publishing.tiktok.default_privacy at post time,
-// so flipping either needs no restart.
-func (t *TikTokDirect) WithAudited(db *ent.Client) *TikTokDirect {
-	t.Audited = func(ctx context.Context) bool { return TikTokAudited(ctx, db) }
+// WithAudited reads publishing.tiktok.default_privacy at post time, and writes what TikTok answers
+// about the audit to publishing.tiktok.audited. changed runs once for each change (nil skips it).
+func (t *TikTokDirect) WithAudited(db *ent.Client, changed func(ctx context.Context, passed bool)) *TikTokDirect {
 	t.DefaultPrivacy = func(ctx context.Context) string { return TikTokDefaultPrivacy(ctx, db) }
+	var mu sync.Mutex // two posts at the same moment report one change
+	t.Learned = func(ctx context.Context, passed bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if TikTokAudited(ctx, db) == passed {
+			return
+		}
+		v := "false"
+		if passed {
+			v = "true"
+		}
+		if err := svcconfig.SetPlatform(ctx, db, KeyTikTokAudited, v,
+			"What TikTok last answered: false after it refused a public post as unaudited, true after it took one. MarketFlow sets it."); err != nil {
+			return // the next post reports it again
+		}
+		if changed != nil {
+			changed(ctx, passed)
+		}
+	}
 	return t
 }

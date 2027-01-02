@@ -80,7 +80,7 @@ func (h *Handler) TikTokCreatorInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !TikTokAudited(ctx, h.Store.DB) {
-		info = unauditedOptions(info) // TikTok takes only Only me posts until it audits MarketFlow
+		info = unauditedInfo(info)
 	}
 	httpapi.JSON(w, http.StatusOK, info)
 }

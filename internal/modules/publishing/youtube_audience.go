@@ -148,7 +148,7 @@ func (h *Handler) SetAudience(w http.ResponseWriter, r *http.Request) {
 	// The same permission as deleting (youtube.force-ssl): an older connection must reconnect.
 	if info := deleteInfoFor(row.Platform, row.ExternalID, accErr == nil, acct.Scopes); !info.CanDelete {
 		httpapi.Error(w, http.StatusConflict, "reconnect_required",
-			"reconnect YouTube in Settings, Integrations so MarketFlow may change the video, or set the audience in YouTube Studio", nil)
+			"connect YouTube again under Connected accounts so MarketFlow may change the video, or set the audience in YouTube Studio", nil)
 		return
 	}
 	if err := setter.SetMadeForKids(ctx, acct, row.ExternalID, *in.MadeForKids); err != nil {

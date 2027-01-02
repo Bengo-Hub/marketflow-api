@@ -66,7 +66,7 @@ func (g *GoogleBusinessPosts) PostPhoto(ctx context.Context, acct Account, v Vid
 	case gbp.NotApproved(err):
 		return Result{Done: true, Error: "waiting for Google to grant Business Profile access; post again once it is approved"}, nil
 	case gbp.NotConnected(err):
-		return Result{Done: true, Error: "the Business Profile connection needs attention; reconnect it in MarketFlow Settings > Integrations"}, nil
+		return Result{Done: true, Error: "the Business Profile connection needs attention; connect it again in MarketFlow under Connected accounts"}, nil
 	case err != nil:
 		return Result{}, err
 	}

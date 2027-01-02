@@ -115,10 +115,14 @@ func (s *EntStore) load(ctx context.Context, row *ent.PublishJob) (*Job, error) 
 	asset, err := s.DB.CreativeAsset.Query().
 		Where(creativeasset.IDEQ(row.AssetID), creativeasset.TenantIDEQ(owner)).
 		Only(ctx)
-	if err != nil {
+	switch {
+	case WaitingInTikTok(row): // TikTok has the file, ours is not needed any more
+		if err != nil {
+			asset = &ent.CreativeAsset{}
+		}
+	case err != nil:
 		return nil, fmt.Errorf("the video for this post no longer exists")
-	}
-	if asset.PurgedAt != nil {
+	case asset.PurgedAt != nil:
 		return nil, fmt.Errorf("the video for this post was removed")
 	}
 	// A post scheduled before the person's consent ended is stopped here; one already uploading ends.
@@ -304,7 +308,7 @@ type AccountTokenError struct {
 func (e *AccountTokenError) Error() string {
 	if e.Reconnect {
 		return Title(e.Platform) + " no longer accepts this connection (" + e.Err.Error() +
-			"). Connect it again on the Integrations page, then retry the post"
+			"). Connect it again under Connected accounts, then press Try again on the post"
 	}
 	return Title(e.Platform) + " token could not be renewed: " + e.Err.Error()
 }

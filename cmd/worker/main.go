@@ -639,7 +639,8 @@ func main() {
 			pubFacebook, pubInstagram, pubYouTube,
 			publishing.NewTikTokDirect("https://open.tiktokapis.com", os.Getenv("MF_PUBLISHING_TIKTOK_PRIVACY"),
 				os.Getenv("MF_PUBLISHING_TIKTOK_PULL") == "true").
-				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).WithAudited(entClient),
+				WithPullPrefix(os.Getenv("MF_PUBLISHING_TIKTOK_PULL_PREFIX")).
+				WithAudited(entClient, worker.NewPlatformAlert(entClient, tokenNotif, cfg.AuthServiceURL, cfg.CrossServiceKey, cfg.PlatformTenant, logger).TikTokAudit),
 			// Business Profile updates use the tenant's connection in MarketFlow (Phase 6).
 			publishing.NewGoogleBusiness(gbp.New(entClient, keys)))
 		if pubStore.CanReframe {
@@ -811,7 +812,8 @@ func main() {
 				subscriptions.NewClient(subscriptions.Config{ServiceURL: cfg.Subscriptions.URL, APIKey: cfg.Subscriptions.APIKey}).ConsumerHasFeature).Run)
 
 		pubWorker := publishing.NewWorker(pubStore, pubRunner, logger)
-		pubWorker.OnFailed = worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger).Notify
+		pubNotice := worker.NewPublishFailureNotice(entClient, tokenNotif, cfg.API.PortalURL, logger)
+		pubWorker.OnFailed = pubNotice.Notify
 		// Owner 2026-11-10: an approved video is removed 48 hours after it is used; the client is
 		// emailed the link first (afterUse is built with the autopilot pipeline above).
 		// Approve and post from WhatsApp (Sprint 17): the requester hears once every post is done.
@@ -820,6 +822,11 @@ func main() {
 				WithRich(rdb, waRichCfg).WithTemplates(waTplCfg, logger), cfg.API.PortalURL, logger)
 		pubWorker.OnDone = func(ctx context.Context, j *publishing.Job) {
 			afterUse.CheckJob(ctx, j.ID)
+			pubResult.Check(ctx, j.ID)
+		}
+		// A TikTok video that waits in the person's inbox: they hear at once what to tap.
+		pubWorker.OnWaiting = func(ctx context.Context, j *publishing.Job) {
+			pubNotice.Waiting(ctx, j)
 			pubResult.Check(ctx, j.ID)
 		}
 		jobs.Go("publishing", pubWorker.Run)

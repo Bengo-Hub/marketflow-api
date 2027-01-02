@@ -125,6 +125,9 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 		return r.fail(ctx, j, ErrDisabled.Error())
 	}
 	acct, err := r.Accounts.Account(ctx, j.TenantID, j.AccountID)
+	if err != nil && j.WaitingInInbox() {
+		return r.waitInbox(ctx, j) // the person has the video: not being able to look is no failure
+	}
 	if err != nil {
 		// A token that could not be renewed: a refused grant needs a reconnect (the message is
 		// what the integrations card reads), anything else is retried with backoff.
@@ -218,6 +221,9 @@ func (r *Runner) Step(ctx context.Context, j *Job) error {
 
 	// StatusProcessing: poll once; wait and come back if the platform is still working.
 	res, err := ad.Status(ctx, acct, j.State)
+	if res.Waiting || (err != nil && j.WaitingInInbox()) {
+		return r.waitInbox(ctx, j)
+	}
 	if err != nil {
 		return r.retry(ctx, j, err)
 	}
@@ -315,6 +321,9 @@ func keepCopy(next, prev UploadState) UploadState {
 // retry records a platform error and backs off (1, 2, 4, 8 minutes); the fifth error fails the
 // job. An expired YouTube session clears the state so the next attempt starts over.
 func (r *Runner) retry(ctx context.Context, j *Job, cause error) error {
+	if isFinal(cause) {
+		return r.fail(ctx, j, cause.Error())
+	}
 	j.Attempts++
 	j.Error = cause.Error()
 	if errors.Is(cause, ErrSessionExpired) {

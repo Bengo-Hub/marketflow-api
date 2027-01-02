@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,20 +22,21 @@ import (
 //  3. FILE_UPLOAD only: PUT each chunk with Content-Range (206 means more, 201 means done);
 //  4. POST /v2/post/publish/status/fetch/ until PUBLISH_COMPLETE or FAILED.
 //
-// Until the video.publish audit passes TikTok only allows SELF_ONLY, so Privacy defaults to it.
+// A post TikTok refuses because it has not audited the app goes to the person's TikTok inbox instead
+// (tiktok_inbox.go).
 type TikTokDirect struct {
 	API     string // https://open.tiktokapis.com
-	Privacy string // a privacy_level the creator allows; SELF_ONLY until audited
+	Privacy string // the privacy_level of a post without the person's choices
 	Pull    bool   // PULL_FROM_URL instead of FILE_UPLOAD, for videos under PullPrefix
 	// PullPrefix is the URL prefix verified in the TikTok developer portal. A video outside it
 	// (a provider-hosted link) goes as FILE_UPLOAD, because TikTok refuses to pull from an
 	// unverified prefix with url_ownership_unverified.
 	PullPrefix string
 	HTTP       *http.Client
-	// Audited says whether TikTok audited MarketFlow (publishing.tiktok.audited); false forces
-	// SELF_ONLY on every post. nil keeps the person's choice (tests and callers without config).
-	Audited func(ctx context.Context) bool
-	// DefaultPrivacy is the privacy level for a post without the person's choices once audited
+	// Learned hears what TikTok answered about the audit: false for a post it refused as unaudited,
+	// true for a public post it took (WithAudited keeps it). nil skips it.
+	Learned func(ctx context.Context, passed bool)
+	// DefaultPrivacy is the privacy level for a post without the person's choices
 	// (publishing.tiktok.default_privacy); "" or nil keeps Privacy.
 	DefaultPrivacy func(ctx context.Context) string
 }
@@ -124,7 +124,8 @@ type CreatorInfo struct {
 	DuetDisabled    bool     `json:"duet_disabled"`
 	StitchDisabled  bool     `json:"stitch_disabled"`
 	MaxVideoSeconds int      `json:"max_video_post_duration_sec"`
-	// Unaudited is set while TikTok has not audited MarketFlow: only Only me is offered, Note says why.
+	// Unaudited is set while TikTok has not audited MarketFlow: the video goes to the TikTok inbox,
+	// Note says so.
 	Unaudited bool   `json:"unaudited,omitempty"`
 	Note      string `json:"note,omitempty"`
 }
@@ -143,15 +144,13 @@ func (t *TikTokDirect) CreatorInfo(ctx context.Context, a Account) (CreatorInfo,
 func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (UploadState, error) {
 	var ci tiktokCreator
 	if err := t.call(ctx, a, "/v2/post/publish/creator_info/query/", map[string]any{}, &ci); err != nil {
+		if needsInbox(err) {
+			return t.startInbox(ctx, a, v)
+		}
 		return UploadState{}, fmt.Errorf("tiktok creator info: %w", err)
 	}
 	fallback := t.Privacy
-	if t.Audited != nil && !t.Audited(ctx) {
-		var uerr error
-		if p, uerr = unauditedPost(p); uerr != nil {
-			return UploadState{}, uerr
-		}
-	} else if t.DefaultPrivacy != nil {
+	if t.DefaultPrivacy != nil {
 		if v := t.DefaultPrivacy(ctx); v != "" {
 			fallback = v
 		}
@@ -163,17 +162,38 @@ func (t *TikTokDirect) Start(ctx context.Context, a Account, v Video, p Post) (U
 	if ci.MaxVideoPostDurationSec > 0 && v.DurationMS > ci.MaxVideoPostDurationSec*1000 {
 		return UploadState{}, fmt.Errorf("this TikTok account can post videos up to %d seconds", ci.MaxVideoPostDurationSec)
 	}
+	// The direct way is tried on every post, so nothing has to be switched once TikTok's audit passes.
+	st, err := t.open(ctx, a, v, tiktokDirectPath, postInfo)
+	if needsInbox(err) {
+		if strings.Contains(err.Error(), TikTokUnauditedCode) {
+			t.learned(ctx, false)
+		}
+		return t.startInbox(ctx, a, v)
+	}
+	if err == nil && postInfo["privacy_level"] == "PUBLIC_TO_EVERYONE" {
+		t.learned(ctx, true) // an unaudited app never gets a public post through
+	}
+	return st, err
+}
+
+// learned reports what TikTok answered about the audit.
+func (t *TikTokDirect) learned(ctx context.Context, passed bool) {
+	if t.Learned != nil {
+		t.Learned(ctx, passed)
+	}
+}
+
+// open starts an upload on path: a direct post with its post_info, or a video for the inbox, which
+// takes none.
+func (t *TikTokDirect) open(ctx context.Context, a Account, v Video, path string, postInfo map[string]any) (UploadState, error) {
 	pull := t.canPull(v.URL)
-	out, err := t.initPost(ctx, a, v, postInfo, pull)
+	out, err := t.initPost(ctx, a, v, path, postInfo, pull)
 	if err != nil && pull && strings.Contains(err.Error(), "url_ownership_unverified") {
 		// The prefix is not verified (yet) in the developer portal: send the bytes instead.
 		pull = false
-		out, err = t.initPost(ctx, a, v, postInfo, false)
+		out, err = t.initPost(ctx, a, v, path, postInfo, false)
 	}
 	if err != nil {
-		if strings.Contains(err.Error(), TikTokUnauditedCode) {
-			return UploadState{}, errors.New(tiktokUnauditedReason)
-		}
 		return UploadState{}, fmt.Errorf("tiktok init: %w", err)
 	}
 	if out.PublishID == "" || (!pull && out.UploadURL == "") {
@@ -245,8 +265,8 @@ type tiktokInit struct {
 	UploadURL string `json:"upload_url"`
 }
 
-// initPost calls video/init with PULL_FROM_URL or FILE_UPLOAD.
-func (t *TikTokDirect) initPost(ctx context.Context, a Account, v Video, postInfo map[string]any, pull bool) (tiktokInit, error) {
+// initPost calls an init path with PULL_FROM_URL or FILE_UPLOAD. nil postInfo sends none.
+func (t *TikTokDirect) initPost(ctx context.Context, a Account, v Video, path string, postInfo map[string]any, pull bool) (tiktokInit, error) {
 	source := map[string]any{"source": "PULL_FROM_URL", "video_url": v.URL}
 	if !pull {
 		if v.Bytes <= 0 {
@@ -255,8 +275,12 @@ func (t *TikTokDirect) initPost(ctx context.Context, a Account, v Video, postInf
 		chunk, count := tiktokChunks(v.Bytes)
 		source = map[string]any{"source": "FILE_UPLOAD", "video_size": v.Bytes, "chunk_size": chunk, "total_chunk_count": count}
 	}
+	in := map[string]any{"source_info": source}
+	if postInfo != nil {
+		in["post_info"] = postInfo
+	}
 	var out tiktokInit
-	err := t.call(ctx, a, "/v2/post/publish/video/init/", map[string]any{"post_info": postInfo, "source_info": source}, &out)
+	err := t.call(ctx, a, path, in, &out)
 	return out, err
 }
 
@@ -316,6 +340,8 @@ func (t *TikTokDirect) Status(ctx context.Context, a Account, st UploadState) (R
 		return Result{}, fmt.Errorf("tiktok status: %w", err)
 	}
 	switch out.Status {
+	case "SEND_TO_USER_INBOX":
+		return Result{ExternalID: st.ExternalID, Waiting: true}, nil
 	case "PUBLISH_COMPLETE":
 		r := Result{Done: true, Published: true, ExternalID: st.ExternalID}
 		if len(out.PostIDs) > 0 {
